@@ -33,14 +33,14 @@ You work this repo's sikstack workspace (`.sikstack/`) for its operator. Four in
 | A branch switch never carries the operator's edits | `pr branch` refuses uncommitted tracked changes |
 | A leased phase runs only in its checkout | in cloud mode a write to a phase leased to another checkout is refused |
 | Workflow state stays valid | `check` exits 1 on an invalid record; `check --no-rebuild` only reads |
-| This file fits one screen | smoke: the contract is at most 4,096 B |
-| Real-browser checks run on `playwright-cli`, the agent's own headless browser. Missing: install it yourself, `npm install -g @playwright/cli@0.1.25`. Run it plainly (no pipes or chains) outside repos: it writes `.playwright-cli/` there. A step only a person can do (a sign-in) is handed to the operator in an `--headed` window, then `state-save`d. Claude in Chrome only when the operator names it. | the guard hook allows `playwright-cli` and that exact install; smoke pins this one line |
+| This file fits one screen | the text budget (`tests/text_budget.json`): at most 4,096 B |
+| Real-browser checks run on `playwright-cli`, the agent's own headless browser. Missing: install it yourself, `npm install -g @playwright/cli@0.1.25`. Run it plainly (no pipes or chains) outside repos: it writes `.playwright-cli/` there. A step only a person can do (a sign-in) is handed to the operator in an `--headed` window, then `state-save`d. Claude in Chrome only when the operator names it. | the guard hook allows `playwright-cli` and that exact install |
 
 ## Where things live
 
 - Commands, IDs and statuses: `sikstack --help`; start with `next`.
 - Claude Code's side (executor routes, the meter, the resume hook): `sikstack-adapter --help`.
-- Playbooks: the plugin's `skills/` and `agents/slice-executor.md` (beside `code-reader.md`); dispatch agents by their prefixed names (`sikstack:slice-executor`, `sikstack:Explore`).
+- Skills: the plugin's `skills/`; a slice's playbook, if any: the `playbook=` path `route` prints. Agents: `agents/`, dispatched by prefixed names (`sikstack:slice-executor`, `sikstack:Explore`).
 - `/sikstack:sik-mode` is the entry. Asked to make a phase, use `/sikstack:create-phase`; product visual design follows `design-cowork`; commits follow `commit` (`type(scope): summary`).
 - An engine refusal or error ends with a `/sikstack:feedback` line: relay it once; send only on a yes.
 

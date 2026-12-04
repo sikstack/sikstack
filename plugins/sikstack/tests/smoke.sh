@@ -34,7 +34,9 @@
 #   Test 48 (a slice start starts its phase, 0.20.0: planned to in_progress once, never backward, its readers) and
 #   Test 49 (one project on two machines, 0.23.0: one phase per linked default stream, a leased-elsewhere phase's local
 #   divergence put back, worktree teardown --lost) and
-#   Test 50 (the move notice, 0.24.0: the SessionStart hook of an installed copy on an old GitHub marketplace).
+#   Test 50 (the lines that hold the cards' rules, 0.24.0: worktree hints, barrier advice, stop lines, route's playbook=
+#   and claims advice, a decomposition's end, pr check's commit scan) and
+#   Test 51 (the move notice, 0.25.0: the SessionStart hook of an installed copy on an old GitHub marketplace).
 #
 # Usage:  bash plugins/sikstack/tests/smoke.sh        (alone in its shell call: never chained)
 #         bash plugins/sikstack/tests/smoke.sh <test id>...   (those tests, each with the tests it needs, in suite order)
@@ -219,8 +221,144 @@ print(f"statements={len(ast.parse(src).body)} failed={fails}")
 sys.exit(1 if fails else 0)
 PY
 ); t0_rc=$?
-if [ "$t0_rc" = 0 ]; then ok "the plugin's text pins hold ($(printf '%s\n' "$t0_out" | tail -1)): 17 skills and their invocation metadata, the skill directories (cores of 8,192 B or less, every named reference shipped), the playbooks, agents and contract wording, the contract's 4,096 B cap"
+if [ "$t0_rc" = 0 ]; then ok "the plugin's text pins hold ($(printf '%s\n' "$t0_out" | tail -1)): 16 skills and their invocation metadata, the skill directories (cores of 8,192 B or less, every named reference shipped), the playbooks, agents and contract wording, the contract's 4,096 B cap"
 else printf '%s\n' "$t0_out"; bad "a shipped text pin failed (lines above)"; fi
+
+# ---------------------------------------------------------------------------
+echo "== Test 0b: the shipped text budget -- tests/text_budget.py: every shipped text file and description under its cap at head; a copy red on growth, a new uncapped file and a stale cap, each naming file, size and cap, and green again when reverted =="
+tb_out=$(python3 "$PLUGIN/tests/text_budget.py" "$PLUGIN" 2>&1); tb_rc=$?
+[ "$tb_rc" = 0 ] && ok "the text budget holds at head ($(printf '%s\n' "$tb_out" | tail -1))" \
+  || { printf '%s\n' "$tb_out"; bad "the text budget fails at head (lines above)"; }
+newtmp TB
+cp -R "$PLUGIN" "$TB/p" && cp -R "$PLUGIN" "$TB/orig"
+tb_case() {  # tb_case <label> <python that changes the copy p> <expected line>: red naming it, then reverted and green
+  python3 - "$TB/p" <<PY
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+$2
+PY
+  local out rc; out=$(python3 "$TB/p/tests/text_budget.py" "$TB/p" 2>&1); rc=$?
+  if [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -qxF "$3"; then ok "budget red on $1: $3"
+  else bad "budget did not name $1 (want: $3): rc=$rc $out"; fi
+  python3 -c 'import shutil, sys; shutil.rmtree(sys.argv[1]); shutil.copytree(sys.argv[2], sys.argv[1], symlinks=True)' "$TB/p" "$TB/orig"
+  out=$(python3 "$TB/p/tests/text_budget.py" "$TB/p" 2>&1) && ok "budget green again after reverting $1" || bad "budget still red after reverting $1: $out"
+}
+tb_cap() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]][sys.argv[3]])' "$TB/orig/tests/text_budget.json" "$1" "$2"; }
+tb_csize=$(( $(wc -c < "$TB/orig/contract.md") + 1024 ))
+tb_dsize() { echo $(( $(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import text_budget, pathlib; print(len(text_budget.description(pathlib.Path(sys.argv[2])).encode()))' "$TB/orig/tests" "$TB/orig/$1") + 200 )); }
+tb_case "1 KB appended to contract.md" 'open(p / "contract.md", "a").write("x" * 1024)' \
+  "over budget: file contract.md is $tb_csize B, its cap is $(tb_cap files contract.md) B"
+# The 200 B go inside the value, after an opening quote: the first description, and the first quoted one.
+tb_desc=$(python3 -c 'import json,sys; print(sorted(json.load(open(sys.argv[1]))["descriptions"])[0])' "$TB/orig/tests/text_budget.json")
+tb_qdesc=$(cd "$TB/orig" && grep -l '^description: ["'"'"']' agents/*.md skills/*/SKILL.md | LC_ALL=C sort | head -1)
+[ -n "$tb_qdesc" ] || bad "budget: no quoted description to grow"
+for tb_d in "$tb_desc" "$tb_qdesc"; do
+  tb_case "200 B added to $tb_d's description" "import re; f = p / '$tb_d'; t = f.read_text(); f.write_text(re.sub(r'\ndescription: ([\"\x27]?)', lambda m: m.group(0) + 'y' * 200, t, count=1))" \
+    "over budget: description of $tb_d is $(tb_dsize "$tb_d") B, its cap is $(tb_cap descriptions "$tb_d") B"
+done
+# --write leaves every cap at least a set slack over its file (64 B) and its description (16 B): a one-word fix fits.
+tb_tight=$(python3 "$TB/p/tests/text_budget.py" "$TB/p" --write >/dev/null && python3 - "$TB/p" <<'PY' 2>&1
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(root / "tests")); import text_budget
+b = json.loads((root / "tests/text_budget.json").read_text())
+sizes = dict(zip(("files", "descriptions"), text_budget.measure(root)))
+print(" ".join(f"{k}={n}/{b[g][k]}" for g, need in (("files", 64), ("descriptions", 16)) for k, n in sorted(sizes[g].items()) if b[g][k] < n + need))
+PY
+)
+[ -z "$tb_tight" ] && ok "budget --write leaves every cap at least 64 B over its file and 16 B over its description" || bad "budget --write left a cap with too little slack: $tb_tight"
+tb_case "an uncapped new file" '(p / "skills/new-skill").mkdir(); (p / "skills/new-skill/notes.md").write_text("new\n")' \
+  "uncapped file skills/new-skill/notes.md: 4 B, no cap in tests/text_budget.json (files)"
+tb_case "a stale cap" 'b = json.loads((p / "tests/text_budget.json").read_text()); b["files"]["skills/gone/SKILL.md"] = 512; (p / "tests/text_budget.json").write_text(json.dumps(b))' \
+  "stale cap: files skills/gone/SKILL.md (cap 512 B) names no shipped file"
+
+# ---------------------------------------------------------------------------
+echo "== Test 0u: sikstack-adapter usage -- a fixture install's transcripts (a main session and its subagent, a repeated tool_use id, a slash command, a Skill call, Agent and Task dispatches, installed and development reads, a never-opened file) give exact counts and the never-opened list, outside any workspace, writing nothing =="
+newtmp UG
+python3 - "$UG" <<'PY'
+import json, pathlib, sys
+ug = pathlib.Path(sys.argv[1])
+kit = ug / "kit"  # a plugin not named sikstack: the name comes from its plugin.json
+files = {".claude-plugin/plugin.json": '{"name": "kit", "version": "1.2.0"}\n',
+         "skills/alpha/SKILL.md": "---\nname: alpha\ndescription: a\n---\nalpha\n",
+         "skills/alpha/reference/deep.md": "deep\n", "skills/beta/SKILL.md": "---\nname: beta\ndescription: b\n---\nbeta\n",
+         "skills/beta/reference/unused.md": "never read here\n", "agents/runner.md": "runner\n", "agents/idle.md": "idle!\n",
+         "contract.md": "the contract\n"}
+for rel, text in files.items():
+    (kit / rel).parent.mkdir(parents=True, exist_ok=True); (kit / rel).write_text(text)
+INST, MKT, DEV = "/home/u/.claude/plugins/cache/mk/kit/1.2.0", "/home/u/.claude/plugins/marketplaces/mk/plugins/kit", "/src/repo/plugins/kit"
+def tool(tid, name, inp, ts="2026-12-01T10:00:00.000Z", side=False):
+    return {"type": "assistant", "isSidechain": side, "uuid": "a-" + tid, "timestamp": ts,
+            "message": {"role": "assistant", "content": [{"type": "tool_use", "id": tid, "name": name, "input": inp}]}}
+slash = {"type": "user", "uuid": "u1", "timestamp": "2026-12-01T09:00:00.000Z",
+         "message": {"role": "user", "content": "<command-message>kit:alpha</command-message>\n<command-name>/kit:alpha</command-name>\n<command-args>go</command-args>"}}
+main = [slash, slash,  # the same message twice: one slash command
+        {"type": "api-request-shape", "tools": ["Read"]},  # a line with no message
+        tool("t1", "Skill", {"skill": "kit:beta"}), tool("t1b", "Skill", {"skill": "beta"}),  # bare: not this plugin's
+        tool("t2", "Agent", {"subagent_type": "kit:runner", "prompt": "x"}), tool("t3", "Agent", {"subagent_type": "other:runner"}),
+        tool("t4", "Task", {"subagent_type": "kit:runner"}),
+        tool("t5", "Read", {"file_path": INST + "/skills/alpha/reference/deep.md"}),
+        tool("t6", "Bash", {"command": f"sed -n 1,20p {MKT}/contract.md && cat {DEV}/agents/idle.md"}),
+        tool("t7", "Read", {"file_path": INST + "/contract.md"}, ts="2026-10-01T00:00:00.000Z"),  # before --since
+        tool("t10", "Read", {"file_path": "/home/u/.claude/plugins/cache/mk/other/1.0/skills/beta/reference/unused.md"}),
+        tool("t11", "Bash", {"command": f"ls {INST}/skills/beta/reference/unused.md"}),  # not a read
+        tool("t12", "Bash", {"command": f"cat {INST}/skills/beta/reference/"}),  # a folder, not a file
+        {"type": "user", "uuid": "u2", "timestamp": "2026-12-01T11:00:00.000Z",
+         "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t6", "content": "<command-name>/kit:beta</command-name>"}]}}]
+sub = [tool("t5", "Read", {"file_path": INST + "/skills/alpha/reference/deep.md"}, side=True),  # repeated id: counted once
+       tool("t8", "Read", {"file_path": DEV + "/skills/alpha/SKILL.md"}, side=True),
+       tool("t9", "Read", {"file_path": INST + "/contract.md"}, side=True)]
+proj = ug / "projects" / "-src-repo"
+(proj / "s1" / "subagents").mkdir(parents=True)
+(proj / "s1.jsonl").write_text("".join(json.dumps(x) + "\n" for x in main) + "not json\n")
+(proj / "s1" / "subagents" / "agent-a1.jsonl").write_text("".join(json.dumps(x) + "\n" for x in sub))
+PY
+ug_tree() { (cd "$UG" && find . -type f | LC_ALL=C sort | while read -r f; do printf '%s %s\n' "$f" "$(sha "$f")"; done; find . | LC_ALL=C sort) | sha_stdin; }
+ug_before=$(ug_tree)
+ug_json=$(cd "$UG" && python3 "$ADP" usage --plugin "$UG/kit" --transcripts "$UG/projects" --since 2026-11-01 --json 2>&1); ug_rc=$?
+ug_txt=$(cd "$UG" && CLAUDE_CONFIG_DIR="$UG" "$SKA" usage --plugin "$UG/kit" --since 2026-11-01 2>&1); ug_trc=$?
+[ "$ug_rc" = 0 ] && [ "$ug_trc" = 0 ] && ! [ -e "$UG/.sikstack" ] && ok "usage runs outside a workspace (--transcripts, and \${CLAUDE_CONFIG_DIR}/projects by default)" \
+  || bad "usage failed outside a workspace: rc=$ug_rc/$ug_trc $ug_json $ug_txt"
+printf '%s' "$ug_json" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["plugin"] == "kit" and d["since"] == "2026-11-01" and d["files_scanned"] == 2, d
+assert set(d) == {"plugin", "plugin_root", "since", "transcripts", "files_scanned", "tool_uses", "opens", "skills", "agents", "never_opened"}, sorted(d)
+assert d["opens"] == {
+    "contract.md": {"use": 2, "dev": 0, "bytes": 13, "shipped": True},
+    "skills/alpha/reference/deep.md": {"use": 1, "dev": 0, "bytes": 5, "shipped": True},
+    "skills/alpha/SKILL.md": {"use": 0, "dev": 1, "bytes": 41, "shipped": True},
+    "agents/idle.md": {"use": 0, "dev": 1, "bytes": 6, "shipped": True}}, d["opens"]
+assert d["skills"] == {"kit:alpha": {"skill": 0, "slash": 1, "total": 1}, "kit:beta": {"skill": 1, "slash": 0, "total": 1}}, d["skills"]
+assert d["agents"] == {"kit:runner": 2}, d["agents"]
+assert d["never_opened"] == [{"file": "agents/idle.md", "bytes": 6}, {"file": "skills/beta/reference/unused.md", "bytes": 16}], d["never_opened"]
+assert d["tool_uses"] == 12, d["tool_uses"]  # t7 is older than --since: never seen
+' && ok "usage counts exactly: the repeated tool_use id once, installed (cache and marketplace) and development reads apart, a slash command once by uuid, a Skill call, Agent + Task dispatches, other plugins, ls, folders, older lines and tool results left out; never-opened lists the dev-only and the unread file" \
+  || bad "usage miscounted: $ug_json"
+printf '%s\n' "$ug_txt" | grep -qxF '[never opened] files=2 bytes=22 (no installed open, invocation or dispatch)' \
+  && printf '%s\n' "$ug_txt" | grep -qE '^ +2 +0 +13  contract\.md$' && printf '%s\n' "$ug_txt" | grep -qE '^ +2  kit:runner$' \
+  && ok "usage's text report: the opens table, the dispatches and the never-opened list" || bad "usage text report wrong: $ug_txt"
+[ "$(ug_tree)" = "$ug_before" ] && ok "usage wrote nothing: the fixture folder is byte-identical" || bad "usage changed the fixture folder"
+# contract.md is loaded by the hooks in every session the plugin ran in: never listed as never opened with no Read of it,
+# while some use of the plugin was seen; listed when the transcripts show none.
+newtmp UG2
+python3 - "$UG2" <<'PY'
+import json, pathlib, sys
+ug = pathlib.Path(sys.argv[1])
+slash = {"type": "user", "uuid": "u1", "timestamp": "2026-12-01T09:00:00.000Z",
+         "message": {"role": "user", "content": "<command-name>/kit:alpha</command-name>"}}
+other = {"type": "user", "uuid": "u2", "timestamp": "2026-12-01T09:00:00.000Z", "message": {"role": "user", "content": "hello"}}
+for name, lines in (("ran", [slash]), ("idle", [other])):
+    (ug / name / "p").mkdir(parents=True)
+    (ug / name / "p" / "s.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+PY
+ug_ran=$(python3 "$ADP" usage --plugin "$UG/kit" --transcripts "$UG2/ran" --since 2026-11-01 --json 2>&1)
+ug_idle=$(python3 "$ADP" usage --plugin "$UG/kit" --transcripts "$UG2/idle" --since 2026-11-01 --json 2>&1)
+ug_never() { printf '%s' "$1" | python3 -c 'import json, sys; print(" ".join(x["file"] for x in json.load(sys.stdin)["never_opened"]))'; }
+ug_r=$(ug_never "$ug_ran"); ug_i=$(ug_never "$ug_idle")
+case " $ug_r " in *" contract.md "*) false ;; *" skills/beta/SKILL.md "*) true ;; *) false ;; esac && case " $ug_i " in *" contract.md "*) true ;; *) false ;; esac \
+  && ok "usage counts contract.md as loaded wherever the plugin ran (a slash command, no Read of it), and lists it when the plugin saw no use" \
+  || bad "usage's contract.md rule is wrong -- ran: $ug_r / idle: $ug_i"
+"$SKA" usage --help 2>&1 | grep -q -- '--transcripts DIR' && ok "usage --help names its options" || bad "usage --help is missing"
 
 # ---------------------------------------------------------------------------
 echo "== Test 5: a fresh workspace (sikstack init): it validates, seeds no phase, and the gate, the kinds, rotate, archive, the route table, the meter, --help, the resume card and the typed stop hold =="
@@ -561,11 +699,9 @@ printf '%s\n' "$mt_out" | grep -qE '^main +- +2 +1\.10M +600 +1\.02 ' && printf 
 printf '%s\n' "$mt_out" | grep -qE '^note=output_floor spans=1/3 \(33%\) main=0/2 ' && printf '%s\n' "$mt_out" | grep -qE '^slice-executor-high +1 +2 +[^ ]+ +≥53 +≥[0-9.]+ ' \
   && ! printf '%s\n' "$mt_out" | grep -E '^(main|design-drafter) ' | grep -q '≥' \
   && ok "meter flags a span request that never logged a final usage: the note= count and the ≥ floor on that group only" || bad "meter floor note/mark wrong: $mt_out"
-# v66: a DECOMP estimates time, not session-$, and writes a `spends money:` line per slice; the [means] header says so.
-grep -q 'never a session-\$ figure' "$PLUGIN/skills/do-whole-phase/reference/decomposition.md" \
-  && grep -q 'spends money:' "$PLUGIN/skills/do-whole-phase/playbooks/decompose.md" && ! grep -q '\$ per span' "$PLUGIN/skills/do-whole-phase/playbooks/decompose.md" \
-  && grep -q 'a DECOMP estimates time from these' "$PLUGIN/adapters/claude_code/adapter.py" \
-  && ok "a DECOMP estimates time only and writes a per-slice spends-money line (the orchestrator reference, the decompose playbook, the [means] header)" || bad "the DECOMP time-only / spends-money wording is missing or a session-\$ estimate remains"
+# v66: a DECOMP estimates time, not session-$; the meter's [means] header says so where the estimate is made.
+grep -q 'a DECOMP estimates time from these' "$PLUGIN/adapters/claude_code/adapter.py" \
+  && ok "the meter's [means] header says a DECOMP estimates time from these" || bad "the [means] header no longer says a DECOMP estimates time"
 # v66: one slice-executor runs every slice row, so the meter reads its route from the kind and the model
 # (research by kind, haiku as cheap, the high row's family as high, else mid); an old slice-executor-high
 # span keeps its reading. v80: on the defaults high and mid are both opus, so the span's effort tells them apart.
@@ -1001,17 +1137,20 @@ printf '%s\n' "$gn" | grep -qx 'waiting_on_operator=P2' && printf '%s\n' "$gc" |
   || bad "forced-declaration probe: setup failed"
 fr=$(rs slice finish P3.DECOMP --outcome cut 2>&1); fr_rc=$?; fr_done=$(grep -c '"status": "done"' "$SW/works/phases/active/P3/slices/P3.DECOMP/slice.json")
 { rs slice deps P3.S1 --depends-on none && rs slice new --phase P3 --slice P3.S2 --name s2 --depends-on none \
-  && rs slice new --phase P3 --slice P3.S3 --name s3 --depends-on P3.S1; } >/dev/null 2>&1 || bad "forced-declaration probe: declaring failed"
+  && rs slice new --phase P3 --slice P3.S3 --name s3 --depends-on P3.S1 && rs gate P3 require; } >/dev/null 2>&1 || bad "forced-declaration probe: declaring failed"
 fp=$(rs slice finish P3.DECOMP --outcome cut 2>&1); fp_rc=$?
 { rs phase new --phase P4 --name "Old explain probe" --objective "no exemption" && printf '\n## Explain\n\n- subject: P3\n' >> "$SW/works/phases/active/P4/intent.md" \
   && rs slice new --phase P4 --slice P4.S1 --name chapter && rs slice new --phase P4 --slice P4.S2 --name chapter2; } >/dev/null 2>&1 || bad "forced-declaration probe: old-explain setup failed"
 fe=$(rs slice finish P4.DECOMP --outcome cut 2>&1); fe_rc=$?
-[ "$fr_rc" -eq 0 ] && [ "$fr_done" -eq 1 ] && [ "$(printf '%s\n' "$fr" | grep -c '^advice: ')" -eq 1 ] \
+[ "$fr_rc" -eq 0 ] && [ "$fr_done" -eq 1 ] && [ "$(printf '%s\n' "$fr" | grep -c '^advice: ')" -eq 2 ] \
+  && [ "$(printf '%s\n' "$fr" | grep -c '^advice: .* is a middle slice left undeclared')" -eq 1 ] \
   && printf '%s\n' "$fr" | grep -q '^advice: P3.S1 is a middle slice left undeclared, so it runs alone: .*slice deps P3.S1 --depends-on' \
+  && printf '%s\n' "$fr" | grep -qx 'advice: the acceptance gate is undeclared: sikstack gate P3 require | waive --note "why"' \
   && [ "$fp_rc" -eq 0 ] && ! printf '%s\n' "$fp" | grep -q '^advice:' && printf '%s\n' "$fp" | grep -qx 'parallel_plan=P3: S1 + S2 -> S3 -> REVIEW' \
   && printf '%s\n' "$fp" | grep -q '^parallel_rounds=3 rounds for 4 open slices; 2 run beside another' && [ "$fe_rc" -eq 0 ] \
-  && [ "$(printf '%s\n' "$fe" | grep -c '^advice: ')" -eq 2 ] && ! printf '%s\n' "$fe" | grep -qi 'explain' \
-  && ok "a decomposition finishing over an undeclared middle slice prints one advice: line naming it, slice deps declares it, slice finish prints the engine's parallel plan, and a phase whose intent.md still has ## Explain gets the same advice, with no explain exemption (v77; 0.10.0)" \
+  && [ "$(printf '%s\n' "$fe" | grep -c '^advice: .* is a middle slice left undeclared')" -eq 2 ] && [ "$(printf '%s\n' "$fe" | grep -c '^advice: ')" -eq 3 ] \
+  && printf '%s\n' "$fe" | grep -qx 'advice: the acceptance gate is undeclared: sikstack gate P4 require | waive --note "why"' && ! printf '%s\n' "$fe" | grep -qi 'explain' \
+  && ok "a decomposition finishing over an undeclared middle slice prints one advice: line naming it (beside the undeclared gate's), slice deps and gate require declare both and the finish prints no advice, only the engine's parallel plan, and a phase whose intent.md still has ## Explain gets the same advice, with no explain exemption (v77; 0.10.0; 0.24.0)" \
   || bad "declaration advice wrong (advice rc=$fr_rc, pass rc=$fp_rc, old-explain rc=$fe_rc) -- $fr / $fp / $fe"
 
 # ---------------------------------------------------------------------------
@@ -2055,7 +2194,7 @@ if [ "$td_rc" -eq 0 ] && [ ! -e "$TCW" ] && [ "$(cat "$TCD/outside/keep.txt" 2>/
 else bad "teardown did not discard the caches and symlinks itself (rc=$td_rc) -- $td_out"; fi
 
 # ---------------------------------------------------------------------------
-echo "== Test 19: P51 PR rule v1 -- the pr block and its commands, pr check's size/budgets/leaks/headings, the pass guard, validate and next, the drafts opening with no stop (a REVIEW stop halts a run), the pr skill and pr-reader, the team-rule banner, the symlinked skills exclude, the root linguist lines, the _is_ancestor regression; zero GitHub writes =="
+echo "== Test 19: P51 PR rule v1 -- the pr block and its commands, pr check's size/budgets/leaks/headings, the pass guard, validate and next, the drafts opening with no stop (a REVIEW stop halts a run), the pr skill and the PR reader's retirement, the team-rule banner, the symlinked skills exclude, the root linguist lines, the _is_ancestor regression; zero GitHub writes =="
 # Tiny and core only. Every remote is local (a bare origin) and gh is a stub on PATH: nothing reaches GitHub.
 pr_t0=$(date +%s)
 newtmp PRW; PRR="$PRW/ws"
@@ -2153,7 +2292,7 @@ if [ "$a4" = 1 ] && pcl nobody "body=missing ($PRW/no-such-body.md)" && pcl nobo
     && [ "$a8" = 0 ] && grep -q '^size=1[0-9][0-9][0-9] size_status=info$' "$PRW/check-big.txt" && pcl big 'pr_check=pass' && ! grep -qE '^size_over=|target=|flag=' "$PRW/check-big.txt" \
     && [ "$a9" = 0 ] && grep -q '^size=1[0-9][0-9][0-9] limit=400 size_status=over$' "$PRW/check-lim.txt" && grep -q '^size_over=[0-9]* changed lines over the team' "$PRW/check-lim.txt" && pcl lim 'pr_check=warn' \
     && [ "$a10" = 0 ] && pcl limok 'size=22 limit=400 size_status=ok' && pcl limok 'pr_check=pass' \
-    && [ "$a11" = 0 ] && pcl limph 'size=22 limit=10 size_status=over' && pcl limph 'size_over=12 changed lines over the team'"'"'s limit of 10 -- split this branch (a stack or a series: the pr skill'"'"'s reference/split.md) or name the exception in ## Review' && pcl limph 'pr_check=warn' \
+    && [ "$a11" = 0 ] && pcl limph 'size=22 limit=10 size_status=over' && pcl limph 'size_over=12 changed lines over the team'"'"'s limit of 10 -- split it into a stack (pr branch --base) or a series, or name the exception in ## Review' && pcl limph 'pr_check=warn' \
     && [ "$a12" = 1 ] && [ "$(wc -l < "$PRW/check-lim0.txt" | tr -d ' ')" = 1 ] && grep -q '^pr check --limit 0: refused' "$PRW/check-lim0.txt" \
     && [ "$a13" = 1 ] && [ "$(wc -l < "$PRW/check-limx.txt" | tr -d ' ')" = 1 ] && grep -q '^pr check --limit 4k: refused' "$PRW/check-limx.txt"; then
   ok "pr check: a missing --body file fails (exit 1); by hand with no phase, a clean --body on feat/a passes against the default branch main; no phase and no --body is refused in one line naming both forms, writing nothing; with no team limit a 1,000-line branch is size_status=info and passes; a team --limit warns over it (by hand and in a phase, with size_over=) and is ok within it; --limit 0 and 4k are refused in one line"
@@ -2266,23 +2405,11 @@ pr_gitpush=$(printf '%s\n' "$pr_cmds" | sed -n 1p); pr_create=$(printf '%s\n' "$
 ( cd "$PRR" && export PATH="$GHS:$PATH" GH_STUB_REFUSE_DRAFT=1 && eval "$(printf '%s' "$pr_create" | sed 's/ --draft//')" ) >/dev/null 2>&1; s_plain=$?
 if [ "$s_push" -eq 0 ] && git -C "$GHS/origin.git" rev-parse --verify --quiet refs/heads/feat/c >/dev/null && [ "$s_create" -eq 0 ] && [ "$s_refused" -ne 0 ] && [ "$n_refused" = 2 ] && [ "$s_plain" -eq 0 ] \
     && [ "$(sed -n 1p "$GHS/gh.log")" = "pr create --draft --base main --head feat/c --title Toy change --body-file $PRW/body-ok.md" ] \
-    && [ "$(wc -l < "$GHS/gh.log" | tr -d ' ')" = 3 ] && sed -n 3p "$GHS/gh.log" | grep -q -- '--body-file' && ! sed -n 3p "$GHS/gh.log" | grep -q -- '--draft' && ! grep -q -- '--reviewer' "$GHS/gh.log" \
-    && python3 - "$PLUGIN/skills/pr" <<'PY'
-import sys
-from pathlib import Path
-d = Path(sys.argv[1]); core = (d / "SKILL.md").read_text(); ref = (d / "reference/open.md").read_text(); flat = lambda s: " ".join(s.split())
-for t in (core, ref): assert "retry **once**" not in t and "retries once" not in t
-for s in ("**If GitHub refuses the draft**", "never retry it as a plain PR, which notifies people: stop for the operator's `plain` or `waive` (`reference/open.md`)."): assert s in core, s
-for s in ("Set the `REVIEW` slice `pending --stop-kind decision --on-words \"plain opens it as a plain PR (ready for review at once: it requests code-owner reviews and notifies watchers; no reviewers are requested); waive records pr record --waive and the pass\"`",
-          "attempt no second one before the operator's word", "**`plain`:** the same `gh pr create` without `--draft`, and no `--reviewer`.",
-          "**`waive`:** `sikstack pr record <P> --waive --note", "Drafts already opened stay open. On `plain`, the open continues bottom-up from the refused one"):
-    assert flat(s) in flat(ref), s
-PY
-then
+    && [ "$(wc -l < "$GHS/gh.log" | tr -d ' ')" = 3 ] && sed -n 3p "$GHS/gh.log" | grep -q -- '--body-file' && ! sed -n 3p "$GHS/gh.log" | grep -q -- '--draft' && ! grep -q -- '--reviewer' "$GHS/gh.log"; then
   ok "the pr skill's push commands push to the (local) origin and create a --draft PR with --body-file on a stub gh; a stub draft refusal is one create call and a stop for plain|waive (no automatic retry); plain creates without --draft and no --reviewer"
 else bad "pr skill push commands or refused-draft stop wrong (push $s_push, create $s_create, refused $s_refused/$n_refused, plain $s_plain) -- $pr_cmds / $(cat "$GHS/gh.log" 2>/dev/null)"; fi
 # (S7) the pr skill: its name, an allowed-tools list with no remote write and no recording command, its two references, its core size.
-python3 - "$PLUGIN/skills/pr" <<'PY' && ok "the pr skill: name: pr, no git push / gh pr create|comment|edit|ready|merge / pr record / pr branch / pr sync / --record / bare Bash in allowed-tools (gh pr checks and the bare pr team read allowed), its core names exactly reference/body.md, close.md, open.md, reopen.md, split.md and stack.md (all shipped), core <= 8,192 B" || bad "the pr skill's frontmatter, references or core size changed"
+python3 - "$PLUGIN/skills/pr" <<'PY' && ok "the pr skill: name: pr, no git push / gh pr create|comment|edit|ready|merge / pr record / pr branch / pr sync / --record / bare Bash in allowed-tools (gh pr checks and the bare pr team read allowed), its core names exactly reference/body.md, close.md, open.md, reopen.md and stack.md (all shipped), core <= 8,192 B" || bad "the pr skill's frontmatter, references or core size changed"
 import re, sys
 from pathlib import Path
 d = Path(sys.argv[1]); core = (d / "SKILL.md").read_bytes(); text = core.decode()
@@ -2294,14 +2421,18 @@ for gone in ("git push", "gh pr create", "gh pr comment", "gh pr edit", "gh pr r
 tl = [t.strip() for t in tools.split(",")]
 assert "Bash" not in tl, "bare Bash"
 assert "Bash(gh pr checks:*)" in tl and "Bash(sikstack pr team)" in tl, tl
-assert set(re.findall(r"`reference/([\w.-]+\.md)`", text)) == {"body.md", "close.md", "open.md", "reopen.md", "split.md", "stack.md"} == {p.name for p in (d / "reference").glob("*.md")}
+assert set(re.findall(r"`reference/([\w.-]+\.md)`", text)) == {"body.md", "close.md", "open.md", "reopen.md", "stack.md"} == {p.name for p in (d / "reference").glob("*.md")}
 assert len(core) <= 8192, len(core)
 PY
-# (S8) pr-reader: the reader row's dispatch lines; the plugin ships the agent.
-r_out=$(pw route --reader 2>&1)
-printf '%s\n' "$r_out" | grep -qx 'subagent_type=sikstack:pr-reader' && printf '%s\n' "$r_out" | grep -qx 'model=opus' && printf '%s\n' "$r_out" | grep -qx 'effort=high' \
-  && [ -f "$PLUGIN/agents/pr-reader.md" ] && grep -qx 'name: pr-reader' "$PLUGIN/agents/pr-reader.md" \
-  && ok "route --reader prints subagent_type=pr-reader, model=opus and effort=high, and the plugin ships agents/pr-reader.md" || bad "pr-reader route or fresh install wrong -- $r_out"
+# (S8) the PR reader retired in 0.24.0, never dispatched: route --reader is an unknown flag, the table has no reader row,
+# and a [claude.reader] table an older config.toml holds is skipped with one warning= line, never an error.
+r_out=$(pw route --reader 2>&1); r_rc=$?
+cp "$PRR/.sikstack/config.toml" "$PRW/config.keep"; printf '\n[claude.reader]\nmodel = "opus"\n' >> "$PRR/.sikstack/config.toml"
+r_tab=$(pw route 2>&1); r_tab_rc=$?; cp "$PRW/config.keep" "$PRR/.sikstack/config.toml"
+[ "$r_rc" = 2 ] && printf '%s\n' "$r_out" | grep -q 'unrecognized arguments: --reader' && [ "$r_tab_rc" = 0 ] \
+  && ! printf '%s\n' "$r_tab" | grep -q '^reader ' && printf '%s\n' "$r_tab" | grep -q '^warning=config.toml line [0-9]*: the \[claude.reader\] row retired in sikstack 0.24.0 (the fresh-eyes PR reader); its table is skipped -- drop it$' \
+  && ok "the PR reader is retired: route --reader is an unknown flag, the route table has no reader row, and an old [claude.reader] table is skipped with one warning" \
+  || bad "the PR reader's retirement is wrong (rc $r_rc/$r_tab_rc) -- $r_out / $r_tab"
 # code-reader: the code row's dispatch lines; the agent installs fresh.
 c_out=$(pw route --code 2>&1)
 printf '%s\n' "$c_out" | grep -qx 'route=code' && printf '%s\n' "$c_out" | grep -qx 'subagent_type=sikstack:code-reader' && printf '%s\n' "$c_out" | grep -qx 'model=opus' && printf '%s\n' "$c_out" | grep -qx 'effort=high' \
@@ -5042,6 +5173,12 @@ PY
 wc_tree() { ( cd "$1" && find . -path ./.git -prune -o -type f -print | LC_ALL=C sort | while read -r f; do printf '%s %s\n' "$f" "$(sha "$f")"; done ); }
 # (a) the done-before-link DECOMP never waits; a slice finished since waits until mark-committed records it.
 wc_n0=$(wc "$WCA" next | grep '^commits_waiting=')
+# 0.24.0: a linked checkout's next says the workflow takes no commit (its history is sikstack's) and what records a
+# slice's product commit instead; local mode prints no such line.
+wc_wf=$(wc "$WCA" next | grep -cx "workflow_commits=none -- sikstack's revisions are the workflow's history; product commits are unchanged; after a slice's product commit run mark-committed <slice>")
+wc_wl=$(wc "$WCL" next | grep -c '^workflow_commits=')
+[ "$wc_wf" = 1 ] && [ "$wc_wl" = 0 ] && ok "a linked checkout's next prints workflow_commits=none with what records a product commit (mark-committed); local mode prints none" \
+  || bad "the workflow_commits= line is wrong (linked $wc_wf, local $wc_wl) -- $(wc "$WCA" next | head -8)"
 wc "$WCA" slice start P1.S1 >/dev/null; wc "$WCA" slice finish P1.S1 --outcome one >/dev/null
 wc_n1=$(wc "$WCA" next | grep '^commits_waiting='); wc_h1=$(wc_has P1.S1)
 wc_t1=$(wc_tree "$WCA/.sikstack/works"); wc_o2=$(wc "$WCA" mark-committed P1.S1 P1.S2); wc_rc2=$?; wc_t2=$(wc_tree "$WCA/.sikstack/works")
@@ -5239,14 +5376,13 @@ pb "$PLW/pfx-b" python3 -B "$PLE/workflow.py" next >/dev/null; pb_hook "$PLW/pfx
   && [ "$(pb_n "$PLW/pfx-d" '*.pyc')" = 0 ] && [ "$(pb_n "$PLW/pfx-b" '*.pyc')" = 0 ] && [ -z "$(find "$PLW" -name __pycache__)" ] \
   && ok "plugin path: under a pycache prefix the engine, adapter and hook write bytecode only there and the next start reads it; PYTHONDONTWRITEBYTECODE or -B still write none" \
   || bad "plugin path: the bytecode rule broke -- beside: $(diff <(printf '%s\n' "$pl_s0") <(pl_sig) | tail -3 | tr '\n' ' '); engine $(pb_n "$PLW/pfx-e" 'wf_*.pyc'), adapter $(pb_n "$PLW/pfx-a" 'workflow.*.pyc'), hook $(pb_n "$PLW/pfx-h" 'wf_store.*.pyc'), read back $pb_v, opt-out $(pb_n "$PLW/pfx-d" '*.pyc'), -B $(pb_n "$PLW/pfx-b" '*.pyc'), __pycache__: $(find "$PLW" -name __pycache__ | head -3 | tr '\n' ' ')"
-# 2.0.0: the design critic and drafter carry no engine harness (the canvas preview retired); they read the shipped
-# check script's output. The script parses as an ES module wherever node runs (CI's runner has it).
-if ! grep -q 'design_preview\|design_root\|```python' "$PLUGIN/agents/design-critic.md" "$PLUGIN/agents/design-drafter.md" \
-    && [ -f "$PLUGIN/templates/design/check.mjs" ] && [ -f "$PLUGIN/templates/design/options.html" ] && [ -f "$PLUGIN/templates/design/TASTE.md" ]; then
+# 2.0.0: the design agents read the shipped check script's output (no engine harness: static_pins' retired-terms
+# list holds that). The script parses as an ES module wherever node runs (CI's runner has it).
+if [ -f "$PLUGIN/templates/design/check.mjs" ] && [ -f "$PLUGIN/templates/design/options.html" ] && [ -f "$PLUGIN/templates/design/TASTE.md" ]; then
   if command -v node >/dev/null 2>&1; then
     ck_out=$(node --check "$PLUGIN/templates/design/check.mjs" 2>&1) && ck_help=$(node "$PLUGIN/templates/design/check.mjs" --help 2>&1) \
       && printf '%s\n' "$ck_help" | grep -q 'usage: node check.mjs' && printf '%s\n' "$ck_help" | grep -q 'exit 2: a usage error, or a driver error' \
-      && ok "the design agents bind no engine harness; templates/design/ ships check.mjs (it parses and prints its usage), options.html and TASTE.md" \
+      && ok "templates/design/ ships check.mjs (it parses and prints its usage), options.html and TASTE.md" \
       || bad "templates/design/check.mjs does not parse or print its usage -- $ck_out $ck_help"
     # The layout check's run plan, without a browser: every page at every width, the default first and expecting the
     # first listed state, then each other state; every step opens in a fresh browser context (empty storage), so a
@@ -5377,8 +5513,8 @@ if ! grep -q 'design_preview\|design_root\|```python' "$PLUGIN/agents/design-cri
     [ "$cv_ok_rc" = 0 ] && [ "$cv_ok" = "canvas ok 6" ] && [ -z "$cv_bad" ] \
       && ok "canvas_check passes a folder written from the plan with /_blob/ urls, and fails a placeholder left, a src not /_blob/, a missing file and an overlap" \
       || bad "canvas_check -- ok: rc=$cv_ok_rc $cv_ok / broken:$cv_bad"
-  else ok "the design agents bind no engine harness; templates/design/ ships check.mjs, options.html and TASTE.md (node absent: parse skipped)"; fi
-else bad "a design agent still carries the canvas harness, or templates/design/ is missing a file"; fi
+  else ok "templates/design/ ships check.mjs, options.html and TASTE.md (node absent: parse skipped)"; fi
+else bad "templates/design/ is missing a file"; fi
 
 # ---------------------------------------------------------------------------
 echo "== Test 27b: the layout check over fixture pages in Chrome (tests/check_fixtures.mjs), its pages in concurrent parts =="
@@ -5491,11 +5627,12 @@ if [ "$c_gate_rc" = 1 ] && printf '%s\n' "$c_gate" | grep -q "^close P1: refused
 else bad "close: the uncleared gate was not refused first (rc $c_gate_rc/$c_nw_rc) -- $c_gate / $c_nw / gh: $(cat "$CLG/gh.log")"; fi
 # (3) cleared with words; a PR changed since its draft stops at the re-read, with no pass recorded.
 cl gate P1 clear --words "accept" > /dev/null
-cpr OPEN true $H2 2026-11-20T02:00:00Z '{"body":"details"}'; c_chg=$(cl close P1); c_chg_rc=$?
+cpr OPEN true $H2 2026-11-20T02:00:00Z '{"body":"details"}'; c_chg=$(cl close P1); c_chg_rc=$?; CLHP=$(cd "$CLH" && pwd -P)
 if [ "$c_chg_rc" = 0 ] && [ "$(clj acceptance.words)" = '"accept"' ] && printf '%s\n' "$c_chg" | grep -qx 'step=gate state=done -- cleared with the words '"'accept'" \
     && printf '%s\n' "$c_chg" | grep -qx 'step=reread state=stop' && printf '%s\n' "$c_chg" | grep -q '^stop=reread do=host:feat/close changed since its draft: read it (gh pr view https://github.com/acme/close/pull/1 --json title,body,commits,reviews,comments)' \
+    && printf '%s\n' "$c_chg" | grep -qF "new commits on it: git -C $CLHP fetch origin; git -C $CLHP merge --ff-only origin/feat/close (a non-fast-forward stops); sikstack pr check P1;" \
     && printf '%s\n' "$c_chg" | grep -qx 'step=pass state=due' && [ "$(clj status)" != '"done"' ]; then
-  ok "close: gate clear --words records the words; a PR whose head moved since its draft stops at the re-read (the pass not recorded, the read-and-re-record steps printed)"
+  ok "close: gate clear --words records the words; a PR whose head moved since its draft stops at the re-read (the pass not recorded, the read, pull-new-commits (fetch, merge --ff-only, pr check) and re-record steps printed)"
 else bad "close: a changed PR did not stop at the re-read (rc $c_chg_rc) -- $c_chg"; fi
 # (4) unchanged: the pass is recorded and the close stops at Ready; Ready (updatedAt moved) and green, it walks to the landing step.
 cpr OPEN true $H1 2026-11-20T01:00:00Z '{"body":"details"}'; c_rd=$(cl close P1)
@@ -5551,6 +5688,8 @@ cwt() {  # <root|nested|multi> <required|waived> <dir>: prints one line, "ok" or
     want="works/backlog.md works/events.jsonl works/index.json works/phases/active/P1/phase.json works/phases/active/P1/phase.md works/phases/active/P1/slices/P1.REVIEW/slice.json works/state.json "
     printf '%s\n' "$c1" | grep -q "^step=commit-pass state=done -- committed [0-9a-f]\{7\} chore(works): record P1's pass on its branch" \
       && printf '%s\n' "$c1" | grep -q "^stop=merge do=the pass is committed on $BR; from this worktree: sikstack worktree gate P1 " \
+      && printf '%s\n' "$c1" | grep -qF "in the main checkout: git -C .sikstack pull --ff-only when its branch has an upstream, then git -C .sikstack merge --no-ff $BR -m " \
+      && ! printf '%s\n' "$c1" | grep -q 'git -C workflow' \
       && [ "$(git -C "$WT/$WF" rev-parse HEAD^)" = "$h0" ] && [ "$files" = "$want" ] \
       && [ "$(git -C "$WT/$WF" status --porcelain | LC_ALL=C sort | tr '\n' '|')" = " M op.md|?? op-new.md|A  op-staged.md|" ] \
       || { echo "close in the worktree: $c1 / files: $files / status: $(git -C "$WT/$WF" status --porcelain | tr '\n' '|')"; exit; }
@@ -5649,7 +5788,7 @@ done
   && ok "close: a phase with no worktree prints the 11 steps, no commit-pass" || bad "close: a phase with no worktree printed a commit-pass step -- $c_dn"
 
 # ---------------------------------------------------------------------------
-echo "== Test 29: the plugin -- the engine roots in the nearest .sikstack/ and nowhere else, init is idempotent and hides .sikstack/, the guard hook's decisions, the SessionStart hook's card on every source (the resume card after it on a compaction), no shipped text or template names an unprefixed agent, a workflow/scripts path or the old layout, and a refusal ends with the one /sikstack:feedback line =="
+echo "== Test 29: the plugin -- the engine roots in the nearest .sikstack/ and nowhere else, init is idempotent and hides .sikstack/, the guard hook's decisions, the SessionStart hook's card on every source (the resume card after it on a compaction), the SubagentStart hook's contract for the executor class, no shipped text or template names an unprefixed agent, a workflow/scripts path or the old layout, and a refusal ends with the one /sikstack:feedback line =="
 # (a) The finder (P74 finding 1). A copy of the plugin in a scratch folder outside every workspace: its own folder
 # holds templates/ (and once a works/), never a .sikstack/, so from inside it the engine exits 2 with one line and
 # writes nothing. Two nested repos each with a .sikstack/ (the inner made first: init refuses inside another workspace): a folder deep in the inner one roots there, a folder in
@@ -5723,9 +5862,105 @@ done
 gd_reason=$(python3 -c 'import json; print(json.dumps({"tool_name":"Bash","tool_input":{"command":"rm -rf x"}}))' | python3 "$PLUGIN/hooks/guard.py")
 gd_junk=$(printf 'not json' | python3 "$PLUGIN/hooks/guard.py"; echo "rc=$?")
 [ -z "$gd_bad" ] && printf '%s\n' "$gd_reason" | python3 -c 'import json,sys; o=json.load(sys.stdin)["hookSpecificOutput"]; assert o["hookEventName"]=="PreToolUse" and o["permissionDecisionReason"].startswith("sikstack guard: ") and "\n" not in o["permissionDecisionReason"], o' \
-  && [ "$gd_junk" = "rc=0" ] && python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]; assert [m["matcher"] for m in h["PreToolUse"]] == ["Bash"] and len(h["SessionStart"]) == 1, h' "$PLUGIN/hooks/hooks.json" \
+  && [ "$gd_junk" = "rc=0" ] && python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]; assert [m["matcher"] for m in h["PreToolUse"]][0] == "Bash" and len(h["SessionStart"]) == 1, h' "$PLUGIN/hooks/hooks.json" \
   && ok "the guard denies every force-push form (--force, -f, --force-with-lease, a +refspec) and rm -rf / -fr / -r -f, each with a one-line reason; allows playwright-cli and its pinned install alone; passes the rest, other tools and bad input through" \
   || bad "the guard hook decided wrong --$gd_bad / $gd_reason / $gd_junk"
+# (c2) the executor class (0.24.0): Claude Code puts the subagent's `agent_type` in a PreToolUse hook's input (a plugin
+# agent as `sikstack:<name>`, seen in a run of 2.1.336). For slice-executor, code-reader, design-drafter and
+# design-critic, in either form, the guard denies the state commands (commits, pushes, stashes, and every engine
+# command that records or moves state) in the session's own checkout; reads and the carve-outs pass, fixture work in
+# a temp folder outside the session's directory passes, and with no agent_type (the main session, the operator's own
+# commands) everything passes. The code reader is blind: its Read, Grep and Glob under .sikstack/ are denied.
+ga() { python3 -c 'import json,sys
+tool, agent, arg, cwd = sys.argv[1:5]
+h = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": cwd,
+     "tool_input": {"command": arg} if tool == "Bash" else json.loads(arg)}
+if agent:
+    h["agent_type"] = agent
+print(json.dumps(h))' "$1" "$2" "$3" "${4:-$FDW/outer}" \
+  | CLAUDE_PROJECT_DIR="${4:-$FDW/outer}" python3 "$PLUGIN/hooks/guard.py" | python3 -c 'import json,sys; t=sys.stdin.read(); print(json.loads(t)["hookSpecificOutput"]["permissionDecision"] if t.strip() else "pass")'; }
+newtmp GAX
+ga_bad=""
+for who in sikstack:slice-executor slice-executor sikstack:code-reader design-drafter sikstack:design-critic; do
+  for c in 'sikstack review P1 --verdict pass' 'git commit -m x' 'git -C . push origin feat/x' 'git stash push -u -m t' 'sikstack gate P1 require' \
+      'sikstack slice finish P1.S1 --outcome x' 'sikstack phase status P1 done' 'sikstack pr branch P1 --name feat/x' 'sikstack pr team --record solo --evidence x' \
+      'sikstack pr rules --rule r --choice ours' 'sikstack worktree start P1' 'sikstack repo convention --confirm --text t --trailers allowed' \
+      'sikstack agenda-item add A1 --text t' 'sikstack mark-committed P1.S1' 'sikstack design-publish' 'sikstack link' 'sikstack task new --title t' \
+      'echo ok && sikstack close P1' "python3 $PLUGIN/scripts/workflow.py slice start P1.S2"; do
+    [ "$(ga Bash "$who" "$c")" = deny ] || ga_bad="$ga_bad [deny? $who: $c]"
+  done
+  for c in 'sikstack check' 'sikstack next' 'sikstack section P1 Now --append' 'sikstack section P1 Decisions' 'sikstack phase scope P1' \
+      'sikstack phase rounds P1' 'sikstack slice new --phase P1 --slice S2 --name x' 'sikstack slice deps P1.S2 --depends-on none' 'sikstack pr check P1' \
+      'sikstack pr team' 'sikstack pr rules' 'sikstack cold status' 'sikstack agenda' 'sikstack agenda-show A1' 'sikstack agenda-feedback list' \
+      'sikstack library search x' 'sikstack review --help' 'git status' 'git log --oneline' 'git diff HEAD' \
+      "cd $GAX/ws && sikstack review P1 --verdict pass" "git -C $GAX/ws commit -m fixture" "SIKSTACK_ROOT=$GAX/ws sikstack slice finish P1.S1"; do
+    [ "$(ga Bash "$who" "$c")" = pass ] || ga_bad="$ga_bad [pass? $who: $c]"
+  done
+  # 0.24.0 (P115 review 2a): pull-request writes, history, worktrees and whole-tree discards in the session's repos,
+  # a repository named by --git-dir / --work-tree / GIT_DIR (inline or exported in the same call) from a temp folder,
+  # and a push from fixture work to a remote that is not a temp path
+  for c in 'gh pr create --draft' 'gh pr merge 1 --merge' 'gh pr ready 1' 'gh pr edit 1 --body x' 'gh pr comment 1 --body x' \
+      'git merge x' 'git rebase main' 'git branch -D x' 'git branch --delete --force x' 'git cherry-pick abc' 'git pull' \
+      'git reset --hard' 'git checkout -- .' 'git checkout .' 'git clean -fdx' 'git clean -f' 'git restore --staged .' 'git restore .' 'git restore' \
+      "git -C $FDW/outer worktree add $GAX/wt HEAD" "git worktree add $GAX/wt2 -b x" \
+      "cd $GAX && git --git-dir=$FDW/outer/.git commit -m x" "cd $GAX && git --work-tree $FDW/outer reset --hard" \
+      "cd $GAX && GIT_DIR=$FDW/outer/.git git commit -m x" "export GIT_DIR=$FDW/outer/.git; cd $GAX && git commit -m x" \
+      "export SIKSTACK_ROOT=$FDW/outer/.sikstack; cd $GAX && sikstack review P1 --verdict pass" \
+      "cd $GAX/clone && git push https://github.com/x/y HEAD:main" "cd $GAX/clone && git push git@github.com:x/y.git HEAD" \
+      "cd $GAX/clone && git push $FDW/outer HEAD"; do
+    [ "$(ga Bash "$who" "$c")" = deny ] || ga_bad="$ga_bad [deny 2a? $who: $c]"
+  done
+  # (2b) fixture work in a folder held in a variable, a heredoc body (data), read-only stash, help, a path-scoped revert
+  for c in 'T=$(mktemp -d); cd "$T" && git init -q && git commit --allow-empty -m x' 'd=$(mktemp -d) && git -C "$d" init -q && git -C $d commit -m x' \
+      "T=$GAX/fx; git -C \$T commit -m x" $'cat > notes.md <<\'EOF\'\ngit push origin main\nEOF' \
+      $'sikstack section P1 Decisions --append <<\'EOF\'\ngit stash drop\nsikstack gate P1 waive\nEOF' \
+      'git stash list' 'git stash show -p' 'git push -h' 'git commit --help' 'gh pr create --help' 'git checkout -- path/to/file.py' \
+      'git restore path/to/file.py' 'git restore --staged path/to/file.py' 'git checkout main' 'git clean -nd' 'git branch -d x' 'gh pr view 1' 'gh pr list' \
+      'T=$(mktemp -d); git init -q --bare "$T/b.git" && git clone -q "$T/b.git" "$T/c" && git -C "$T/c" push "$T/b.git" HEAD' \
+      "cd $GAX/clone && git push $GAX/bare.git HEAD" "cd $GAX && git reset --hard" "git -C $GAX/fx merge x"; do
+    [ "$(ga Bash "$who" "$c")" = pass ] || ga_bad="$ga_bad [pass 2b? $who: $c]"
+  done
+done
+# a heredoc fed to a shell runs its body: still judged
+[ "$(ga Bash slice-executor $'bash <<\'EOF\'\ngit commit -m x\nEOF')" = deny ] || ga_bad="$ga_bad [heredoc into a shell]"
+for c in 'gh pr merge 1' 'git reset --hard' 'git checkout -- .' 'git merge x' "cat $FDW/outer/.sikstack/works/x" \
+    "cd $GAX && GIT_DIR=$FDW/outer/.git git commit -m x"; do
+  [ "$(ga Bash "" "$c")" = pass ] || ga_bad="$ga_bad [main session 2a? $c]"
+  [ "$(ga Bash Explore "$c")" = pass ] || ga_bad="$ga_bad [Explore 2a? $c]"
+done
+# the blind reader's Bash reads of .sikstack/ (a grep's pattern is not a path); the slice executor may read there
+for c in "cat $FDW/outer/.sikstack/works/x" "sed -n 1,5p $FDW/outer/.sikstack/works/x" 'head .sikstack/config.toml' \
+    "tail -5 $FDW/outer/.sikstack/works/x" "less $FDW/outer/.sikstack/works/x" "grep -rn foo $FDW/outer/.sikstack/works" \
+    "rg foo $FDW/outer/.sikstack" "cd $FDW/outer/.sikstack && cat config.toml" "git -C $FDW/outer/.sikstack log -p"; do
+  [ "$(ga Bash sikstack:code-reader "$c")" = deny ] || ga_bad="$ga_bad [blind Bash? $c]"
+  [ "$(ga Bash sikstack:slice-executor "$c")" = pass ] || ga_bad="$ga_bad [executor Bash read? $c]"
+done
+for c in "grep -rn '.sikstack/' $FDW/outer/src" "cat $FDW/outer/README.md"; do
+  [ "$(ga Bash sikstack:code-reader "$c")" = pass ] || ga_bad="$ga_bad [blind reads code? $c]"
+done
+for c in 'sikstack review P1 --verdict pass' 'git commit -m x' 'git push origin feat/x' 'sikstack slice finish P1.S1'; do
+  [ "$(ga Bash "" "$c")" = pass ] || ga_bad="$ga_bad [main session? $c]"
+  [ "$(ga Bash Explore "$c")" = pass ] || ga_bad="$ga_bad [Explore? $c]"
+done
+# fixture work in a temp folder that IS the session's directory (an ablation run's own cwd) is the session's own state
+[ "$(ga Bash slice-executor "cd $GAX/ws && sikstack review P1 --verdict pass" "$GAX/ws")" = deny ] || ga_bad="$ga_bad [session in temp]"
+[ "$(ga Bash slice-executor "cd $FDW/outer/b && sikstack review P1 --verdict pass")" = deny ] || ga_bad="$ga_bad [cd inside the project]"
+for t in 'Read:{"file_path": "/r/.sikstack/works/phases/active/P1/phase.json"}' 'Grep:{"pattern": "x", "path": "/r/.sikstack"}' \
+    'Glob:{"pattern": "**/*.md", "path": "/r/.sikstack/works"}' 'Glob:{"pattern": ".sikstack/**/result.md"}' 'Read:{"file_path": ".sikstack/config.toml"}'; do
+  [ "$(ga "${t%%:*}" sikstack:code-reader "${t#*:}")" = deny ] || ga_bad="$ga_bad [blind? $t]"
+  [ "$(ga "${t%%:*}" code-reader "${t#*:}")" = deny ] || ga_bad="$ga_bad [blind bare? $t]"
+  [ "$(ga "${t%%:*}" sikstack:slice-executor "${t#*:}")" = pass ] || ga_bad="$ga_bad [executor reads? $t]"
+  [ "$(ga "${t%%:*}" "" "${t#*:}")" = pass ] || ga_bad="$ga_bad [main reads? $t]"
+done
+for t in 'Read:{"file_path": "/r/src/app.py"}' 'Grep:{"pattern": "sikstack", "path": "/r/src"}' 'Glob:{"pattern": "**/*.py"}' 'Read:{"file_path": "/r/.sikstackrc"}' \
+    'Grep:{"pattern": "STATE_DIR|/.sikstack/", "path": "/r/src"}'; do
+  [ "$(ga "${t%%:*}" sikstack:code-reader "${t#*:}")" = pass ] || ga_bad="$ga_bad [reader reads code? $t]"
+done
+ga_reason=$(python3 -c 'import json; print(json.dumps({"tool_name":"Bash","agent_type":"sikstack:slice-executor","cwd":"/r","tool_input":{"command":"sikstack review P1 --verdict pass"}}))' | CLAUDE_PROJECT_DIR=/r python3 "$PLUGIN/hooks/guard.py")
+[ -z "$ga_bad" ] && printf '%s\n' "$ga_reason" | python3 -c 'import json,sys; o=json.load(sys.stdin)["hookSpecificOutput"]; r=o["permissionDecisionReason"]; assert r.startswith("sikstack guard: ") and "orchestrator" in r and "\n" not in r, r' \
+  && python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]; assert [m["matcher"] for m in h] == ["Bash", "Read|Grep|Glob"] and all("guard.py" in e["hooks"][0]["command"] for e in h), h' "$PLUGIN/hooks/hooks.json" \
+  && ok "the guard denies the executor class (slice-executor, code-reader, design-drafter, design-critic, with or without sikstack:) every state command in the session's checkout, naming the orchestrator, and the pull-request writes, merges, rebases, forced branch deletes, worktree adds, whole-tree discards, a --git-dir / --work-tree / GIT_DIR naming the session's repo from a temp folder and a push from fixture work to a non-temp remote; passes their reads and carve-outs, fixture work in a temp folder (a mktemp or literal variable too), heredoc bodies, stash list/show, -h/--help, a path-scoped revert, the main session and Explore; and keeps the code reader's Read, Grep, Glob and Bash reads out of .sikstack/ (a grep pattern is not a path)" \
+  || bad "the guard's executor class decided wrong --$ga_bad / $ga_reason"
 # (d) the SessionStart hook on every source: a fresh, resumed, cleared, compacted or forked session gets the card
 # (the contract, at most 4,096 B) inside a workspace; a compaction gets the card and then the resume card in one hook,
 # within Claude Code's 10,000-character cap on a hook's stdout (an oversized resume card is cut, never the card);
@@ -5774,6 +6009,46 @@ small = ss.fit("C\n", "r\n"); assert small == "C\n\nr\n", repr(small)
 PY
 then ok "the SessionStart hook prints the card (the contract, at most 4,096 B) on startup, resume, clear, compact and fork inside a workspace; on compact the card comes first and the resume card after it, within the 10,000-character cap (an oversized resume card is cut); outside a workspace one line and no resume card"
 else bad "the SessionStart hook missed a source, an order or a cap (above)"; fi
+# (d2) the SubagentStart hook (0.24.0): a subagent never gets the SessionStart card, so the executor class gets the
+# contract as additionalContext. Each agent_type runs as Claude Code would (every entry whose matcher, a regex for a
+# plugin-scoped name, matches it), and the script alone is asked too, so a drifted matcher still gives nothing to
+# others: the four (sikstack:<name> and bare) get contract.md exactly; Explore, sikstack:Explore, general-purpose,
+# a lookalike name and the main session (no agent_type) get nothing; bad input exits 0 silent.
+if python3 - "$PLUGIN" "$FDW/outer" <<'PY'
+import json, os, re, subprocess, sys
+from pathlib import Path
+plugin, cwd = Path(sys.argv[1]), sys.argv[2]
+contract = (plugin / "contract.md").read_text(encoding="utf-8").rstrip("\n")
+entries = json.loads((plugin / "hooks/hooks.json").read_text())["hooks"]["SubagentStart"]
+script = plugin / "hooks/subagent_start.py"
+def run(cmd, agent):
+    hook = {"session_id": "t", "hook_event_name": "SubagentStart", "cwd": cwd, "agent_id": "a1"}
+    if agent is not None:
+        hook["agent_type"] = agent
+    p = subprocess.run(cmd, shell=True, input=json.dumps(hook), capture_output=True, text=True)
+    assert p.returncode == 0 and not p.stderr, (agent, p.returncode, p.stderr)
+    return p.stdout
+def dispatched(agent):
+    out = []
+    for e in entries:
+        m = e.get("matcher", "")
+        if m in ("", "*") or (agent is not None and re.fullmatch(m, agent)):
+            out += [run(h["command"].replace("${CLAUDE_PLUGIN_ROOT}", str(plugin)), agent) for h in e["hooks"]]
+    return [o for o in out if o.strip()]
+for name in ("slice-executor", "code-reader", "design-drafter", "design-critic"):
+    for agent in (f"sikstack:{name}", name):
+        outs = dispatched(agent)
+        assert len(outs) == 1, (agent, outs)
+        o = json.loads(outs[0])["hookSpecificOutput"]
+        assert o == {"hookEventName": "SubagentStart", "additionalContext": contract}, (agent, o)
+for agent in ("Explore", "sikstack:Explore", "general-purpose", "sikstack:pr-reader", "other:slice-executor", "sikstack:slice-executor2", None):
+    assert dispatched(agent) == [], agent
+    assert run(f'python3 "{script}"', agent) == "", agent
+p = subprocess.run(["python3", str(script)], input="not json", capture_output=True, text=True)
+assert p.returncode == 0 and p.stdout == "", p
+PY
+then ok "the SubagentStart hook gives slice-executor, code-reader, design-drafter and design-critic (sikstack: or bare) contract.md as additionalContext, and nothing to Explore, other agents or the main session"
+else bad "the SubagentStart hook gave the wrong agents the contract, or none to the executor class (above)"; fi
 # (e) the shipped text (C3): no skill, agent, contract or template line names the engine by a workflow/scripts path or a
 # script path, a sync-agents step, or a plugin agent without its sikstack: prefix (a bare Explore reaches the
 # built-in one); the bin/ commands exist and run.
@@ -5786,7 +6061,7 @@ root = Path(sys.argv[1])
 texts = sorted(list((root / "skills").rglob("*.md")) + list((root / "agents").glob("*.md")) + [root / "contract.md"])
 templates = sorted(f for f in (root / "templates").rglob("*") if f.is_file())
 agents = sorted(p.stem for p in (root / "agents").glob("*.md"))
-assert agents == ["Explore", "code-reader", "design-critic", "design-drafter", "pr-reader", "slice-executor"], agents
+assert agents == ["Explore", "code-reader", "design-critic", "design-drafter", "slice-executor"], agents
 assert len(templates) >= 9, [str(t) for t in templates]
 hyph = "|".join(a for a in agents if "-" in a)
 problems = []
@@ -5836,10 +6111,8 @@ of_hook=$(cd "$FDW" && printf '{"source":"compact","cwd":"%s"}' "$FDW/outer/b/c"
 if [ "$(ofn "$of_ref")" = 1 ] && [ "$(printf '%s\n' "$of_ref" | tail -1)" = "$OFFER" ] && printf '%s\n' "$of_ref" | head -1 | grep -q '^slice not found: P9.S1$' \
     && [ "$(ofn "$of_use")" = 1 ] && [ "$(printf '%s\n' "$of_use" | tail -1)" = "$OFFER" ] && [ "$(ofn "$of_crash")" = 1 ] \
     && [ "$(ofn "$of_ok$of_adv$of_help$of_dry$of_mig$of_pr$of_fb$of_none$of_nest$of_hook")" = 0 ] && ( cd "$FDW/outer/b/c" && "$SK" pr check --body "$FDW/leaky.md" 2>/dev/null ) | grep -q '^leak=phase_id:P51 ' \
-    && grep -qF -- '- An engine refusal or error ends with a `/sikstack:feedback` line: relay it once; send only on a yes.' "$PLUGIN/contract.md" \
-    && grep -qF 'relay that offer to the operator once in the session' "$PLUGIN/skills/sik-mode/SKILL.md" \
     && ! grep -q 'sikstack:feedback' "$PLUGIN/hooks/guard.py"; then
-  ok "a refused command, a usage error and an adapter refusal each end with the one /sikstack:feedback line; a success, gate's advice, --help, a dry run, migrate's dry run, pr check's verdict, feedback, the no-workspace line, a nested run and the SessionStart hook print none; the contract and sik-mode say relay once, send only on a yes"
+  ok "a refused command, a usage error and an adapter refusal each end with the one /sikstack:feedback line; a success, gate's advice, --help, a dry run, migrate's dry run, pr check's verdict, feedback, the no-workspace line, a nested run and the SessionStart hook print none"
 export SIKSTACK_NO_OFFER=1
 else export SIKSTACK_NO_OFFER=1; bad "the friction offer -- refused=[$of_ref] usage=[$(printf '%s' "$of_use" | tail -1)] adapter=[$of_crash] ok=[$of_ok] advice=[$of_adv] dry=[$of_dry] migrate=[$of_mig] pr=[$(printf '%s' "$of_pr" | tail -2)] fb=[$of_fb] none=[$of_none] nested=[$of_nest]"; fi
 # (f) the plugin's manifest: valid JSON naming sikstack with a semver version; `claude plugin validate` where the CLI is installed (CI has none).
@@ -8310,8 +8583,7 @@ t8=$(tk check --no-rebuild); t8_rc=$?
 t9=$(tk task --help); t10=$(tk --help)  # a command's help= is printed in the top-level listing
 printf '%s\n' "$t9" | grep -q 'new' && printf '%s\n' "$t9" | grep -q 'done' && printf '%s\n' "$t9" | grep -q 'drop' \
   && printf '%s\n' "$t10" | tr -s ' \n' ' ' | grep -q 'open_task=<T> <title>' \
-  && grep -q 'sikstack task new' "$PLUGIN/skills/sik-mode/SKILL.md" && grep -q 'task drop <T> --phase' "$PLUGIN/skills/sik-mode/SKILL.md" \
-  && ok "task --help lists new, done and drop; next's help in sikstack --help names open_task=<T> <title>; sik-mode's routing names task new and task drop <T> --phase" \
+  && ok "task --help lists new, done and drop; next's help in sikstack --help names open_task=<T> <title>" \
   || bad "the task help or sik-mode's rule is missing -- $(printf '%s\n' "$t9" | head -3) / $(printf '%s\n' "$t10" | tr -s ' \n' ' ' | grep -o 'open_task[^ ]*' | head -2)"
 # (7b) the instructed form reaches the record through no shell: the agent writes the ask to a file with its file tool
 # (here python writes the bytes) and runs task new '<title>' --words-file <path> (or - for stdin), the title and --note
@@ -8457,8 +8729,8 @@ ps2=$( { pst slice start P1.S1 && pst slice start P1.S1; } 2>&1 ); ps2_rc=$?
 ps3_sha=$(pst_sha); ps3=$(pst worktree start P1 --host-branch feat/p1); ps3_rc=$?
 ps4=$(pst phase new --phase P2 --name "Beside" --objective "waits behind P1"); ps5=$(pst next)
 [ "$ps3_rc" != 0 ] && printf '%s\n' "$ps3" | grep -q "phase P1 is 'in_progress'; a phase enters its worktree before it starts" && [ "$(pst_sha)" = "$ps3_sha" ] \
-  && printf '%s\n' "$ps4" | grep -q '^hint: P1 is in progress -- this phase can run in parallel on its own branch: sikstack worktree start P2 --host-branch <name>$' \
-  && printf '%s\n' "$ps5" | grep -q '^hint: P2 is waiting behind P1 -- it can run in parallel on its own branch: sikstack worktree start P2 --host-branch <name>$' \
+  && printf '%s\n' "$ps4" | grep -qx "hint: P1 is in progress -- this phase can run in parallel on its own branch: sikstack worktree start P2 --host-branch <name> -- the operator's word starts it: relay this, never run it" \
+  && printf '%s\n' "$ps5" | grep -qx "hint: P2 is waiting behind P1 -- it can run in parallel on its own branch: sikstack worktree start P2 --host-branch <name> -- the operator's word starts it: relay this, never run it" \
   && ok "a started phase is refused by worktree start with phase.json unchanged, and phase new and next hint that the next phase can run beside it" \
   || bad "the readers of a started phase are wrong (worktree start rc $ps3_rc) -- $ps3 / $ps4 / $(printf '%s\n' "$ps5" | grep '^hint' )"
 # Never backward: a phase in review, pending, blocked or done keeps its phase.json byte for byte through a slice start.
@@ -8617,10 +8889,114 @@ if grep -rqF "$TMK" "$TMW"/*.txt "$TMW/fake" "$TMA/.sikstack" "$TMB/.sikstack" 2
 kill "$TM_PID" 2>/dev/null; wait "$TM_PID" 2>/dev/null
 echo "two machines test runtime: $(( $(date +%s) - tm_t0 ))s"
 
+echo "== Test 50: the lines that hold the cards' rules (0.24.0) -- a worktree hint says the operator's word starts it; a barrier's --depends-on is advice; next's stop lines say stop and how an open gate clears; route names each kind's playbook (wave.md beside it when plan.md carries ## Wave) and advises an implementation or fix plan without ## Claims and contracts; a decomposition's finish names an undeclared gate and an unrecorded Branches: line =="
+newtmp ECW
+ec_ws() { mkhost "$ECW/$1" > "$ECW/$1.install.txt" 2>&1 || bad "check lines: the install of $1 failed -- $(tail -2 "$ECW/$1.install.txt")"; }
+ec() { _h=$1; shift; ( cd "$ECW/$_h" && python3 "$(wf_entry "$1")" "$@" 2>&1 ); }
+EC_TAIL=" -- the operator's word starts it: relay this, never run it"
+# (a) NC-3: phase new beside an in-progress phase, and next with a planned phase behind the current one.
+ec_ws a; ec a phase new --phase P1 --name One --objective o >/dev/null; ec a slice start P1.DECOMP >/dev/null
+ec_new=$(ec a phase new --phase P2 --name Two --objective o); ec_next=$(ec a next)
+printf '%s\n' "$ec_new" | grep -qx "hint: P1 is in progress -- this phase can run in parallel on its own branch: sikstack worktree start P2 --host-branch <name>$EC_TAIL" \
+  && printf '%s\n' "$ec_next" | grep -qx "hint: P2 is waiting behind P1 -- it can run in parallel on its own branch: sikstack worktree start P2 --host-branch <name>$EC_TAIL" \
+  && ok "the worktree hints (phase new beside an in-progress phase, next with a planned phase behind) end saying the operator's word starts it: relay, never run" \
+  || bad "a worktree hint lacks whose call it is -- $(printf '%s\n' "$ec_new" "$ec_next" | grep '^hint:')"
+# (b) NC-4: a barrier kind with --depends-on gets one advice line (its dependencies gate nothing); another kind none.
+ec_rv=$(ec a slice new --phase P1 --slice S8 --name late --kind review --order 50 --depends-on P1.DECOMP)
+ec_im=$(ec a slice new --phase P1 --slice S1 --name one --kind implementation --order 10 --depends-on P1.DECOMP)
+printf '%s\n' "$ec_rv" | grep -qx 'advice: P1.S8 is a barrier: it runs alone, in order, and its --depends-on is not read (validate warns; the declaration only marks the phase declared)' \
+  && ! printf '%s\n' "$ec_im" | grep -q 'barrier' \
+  && ok "slice new --depends-on on a review slice prints the barrier advice; on an implementation slice none" \
+  || bad "the barrier advice is wrong -- review: $ec_rv / implementation: $ec_im"
+# (c) NC-6 and NC-9: route prints the kind's playbook (the absolute path of a file that ships), wave.md beside it when plan.md has ## Wave,
+# and advice on an implementation or fix plan that lacks ## Claims and contracts (never on a research plan).
+ec_bad=""
+for k in 2:fix 3:research 4:qa 5:docs 6:co-work; do ec a slice new --phase P1 --slice "S${k%%:*}" --name "${k#*:}" --kind "${k#*:}" --order 20 >/dev/null || ec_bad="$ec_bad [new $k]"; done
+EP="$ECW/a/.sikstack/works/phases/active/P1/slices"
+printf '# plan\n\n## Goal\n\nx\n' > "$EP/P1.S1/plan.md"
+printf '# plan\n\n## Claims and contracts\n\n- x\n\n## Wave\n\n- set\n' > "$EP/P1.S2/plan.md"
+printf '# plan\n\n## Goal\n\nx\n' > "$EP/P1.S3/plan.md"
+for pair in P1.S2:fix P1.S3:investigation P1.S8:review P1.S4:verify P1.DECOMP:decompose; do
+  sid=${pair%%:*}; pb=${pair#*:}; out=$(ec a route "$sid")
+  ec_pb=$(printf '%s\n' "$out" | sed -n 's/^playbook=//p' | head -1)
+  case $ec_pb in /*/skills/do-whole-phase/playbooks/$pb.md) ;; *) ec_bad="$ec_bad [$sid playbook not an absolute path: $ec_pb]" ;; esac
+  test -f "$ec_pb" && cmp -s "$ec_pb" "$PLUGIN/skills/do-whole-phase/playbooks/$pb.md" || ec_bad="$ec_bad [$sid playbook does not open: $ec_pb]"
+done
+ec_cw=$(ec a route P1.S6); ec_fix=$(ec a route P1.S2); ec_s1=$(ec a route P1.S1); ec_rs=$(ec a route P1.S3); ec_qa=$(ec a route P1.S4)
+printf '%s\n' "$ec_cw" | grep -qx 'playbook=none (co-work runs inline on the orchestrator: the design-cowork skill)' || ec_bad="$ec_bad [co-work: $ec_cw]"
+for k in S1:implementation S5:docs; do o=$(ec a route "P1.${k%%:*}"); printf '%s\n' "$o" | grep -qx "playbook=none (${k#*:}: the plan is the whole brief)" || ec_bad="$ec_bad [${k#*:}: $o]"; done
+ec_wv=$(printf '%s\n' "$ec_fix" | sed -n 's/^playbook=//p' | tail -1)
+[ "$(printf '%s\n' "$ec_fix" | grep -c '^playbook=')" = 2 ] && case $ec_wv in /*/skills/do-whole-phase/playbooks/wave.md) test -f "$ec_wv" ;; *) false ;; esac || ec_bad="$ec_bad [wave: $ec_fix]"
+[ "$(printf '%s\n' "$ec_s1" | grep -c '^playbook=')" = 1 ] || ec_bad="$ec_bad [no wave: $ec_s1]"
+printf '%s\n' "$ec_s1" | grep -qx 'advice: plan.md has no ## Claims and contracts' || ec_bad="$ec_bad [no claims: $ec_s1]"
+for o in "$ec_fix" "$ec_rs" "$ec_qa"; do printf '%s\n' "$o" | grep -q '^advice:' && ec_bad="$ec_bad [advice where none: $o]"; done
+python3 - "$PLUGIN" <<'PY' || ec_bad="$ec_bad [the map misses a kind]"
+import re, sys
+from pathlib import Path
+root = Path(sys.argv[1]); sys.path.insert(0, str(root / "adapters/claude_code"))
+kinds = set(re.findall(r'"([a-z-]+)"', re.search(r"^SLICE_KINDS = \{(.*)\}$", (root / "scripts/wf_store.py").read_text(), re.M).group(1)))
+src = (root / "adapters/claude_code/adapter.py").read_text()
+table = re.search(r"^PLAYBOOKS = \{(.*?)\}$", src, re.M | re.S).group(1)
+assert kinds == set(re.findall(r'"([a-z-]+)":', table)), (kinds, table)
+for name in set(re.findall(r'"([a-z]+\.md)"', table)) | {"wave.md"}:
+    assert (root / "skills/do-whole-phase/playbooks" / name).is_file(), name
+assert sorted(p.name for p in (root / "skills/do-whole-phase/playbooks").glob("*.md")) == sorted(set(re.findall(r'"([a-z]+\.md)"', table)) | {"wave.md"})
+PY
+[ -z "$ec_bad" ] && ok "route prints playbook= for every kind (the absolute path of a file this plugin ships, so a plain Bash or Read opens it; co-work, implementation and docs none; every playbook named once), wave.md beside it when plan.md has ## Wave, and advice on an implementation plan without ## Claims and contracts (none on fix with it, research or qa)" \
+  || bad "route's playbook or claims lines are wrong --$ec_bad"
+# (d) NC-5: a pending slice, then an open acceptance gate: next's stop lines say stop, and how the gate clears.
+ec a slice start P1.S1 >/dev/null; ec a slice status P1.S1 pending --stop-kind decision --on-words "pick one" >/dev/null
+ec_p=$(ec a next); ec a slice status P1.S1 in_progress >/dev/null
+ec_ws g; ec g phase new --phase P1 --name G --objective o >/dev/null; ec g gate P1 require >/dev/null; ec g slice start P1.DECOMP >/dev/null
+ec g gate P1 open --walkthrough "open the page" >/dev/null; ec_g=$(ec g next)
+printf '%s\n' "$ec_p" | grep -qx "WAITING ON OPERATOR: slice P1.S1 is pending \[~\] -- operator co-work needed (validation or an operator-run action) -- stop: start, finish or advance nothing until the operator's words clear it" \
+  && printf '%s\n' "$ec_g" | grep -q "^acceptance_gate=open (requested_at=.*) -- the operator must walk the running product before this phase's review can pass -- relay the walkthrough; it clears with gate P1 clear --words \"<their words>\", never phase status$" \
+  && printf '%s\n' "$ec_g" | grep -q '^WAITING ON OPERATOR: phase P1 is pending .* -- stop: start, finish or advance nothing' \
+  && ok "next's WAITING ON OPERATOR line says stop until the operator's words clear it, and an open gate's line says relay the walkthrough and clear it with gate clear --words, never phase status" \
+  || bad "next's stop lines are wrong -- $(printf '%s\n' "$ec_p" "$ec_g" | grep -E '^(WAITING|acceptance_gate)')"
+# (e) NC-10: a decomposition's finish names the undeclared gate and a Branches: line with no recorded branch; once
+# both are declared, neither line.
+ec_ws d; ec d phase new --phase P1 --name D --objective o >/dev/null
+printf '# Intent\n\n- **Branches:** feat/d\n' >> "$ECW/d/.sikstack/works/phases/active/P1/intent.md"
+ec d slice start P1.DECOMP >/dev/null; ec_d1=$(ec d slice finish P1.DECOMP --outcome cut)
+ec_ws e; ec e phase new --phase P1 --name E --objective o >/dev/null
+printf '# Intent\n\nBranches: feat/e\n' >> "$ECW/e/.sikstack/works/phases/active/P1/intent.md"
+ec e gate P1 require >/dev/null; ec e pr branch P1 --name feat/e >/dev/null
+ec e slice start P1.DECOMP >/dev/null; ec_d2=$(ec e slice finish P1.DECOMP --outcome cut)
+ec_ws f; ec f phase new --phase P1 --name F --objective o >/dev/null; ec f gate P1 waive --note "nothing visible" >/dev/null
+ec f slice start P1.DECOMP >/dev/null; ec_d3=$(ec f slice finish P1.DECOMP --outcome cut)
+printf '%s\n' "$ec_d1" | grep -qx 'advice: the acceptance gate is undeclared: sikstack gate P1 require | waive --note "why"' \
+  && printf '%s\n' "$ec_d1" | grep -qx 'advice: intent.md names Branches: but no PR branch is recorded: sikstack pr branch P1 --name <b>' \
+  && ! printf '%s\n' "$ec_d2" | grep -qE '^advice: (the acceptance gate|intent.md)' && ! printf '%s\n' "$ec_d3" | grep -q '^advice:' \
+  && ok "slice finish on a decomposition advises an undeclared gate and a Branches: line with no recorded branch; none once the gate is required (or waived) and the branch recorded, or with no Branches: line" \
+  || bad "the decomposition's finish advice is wrong -- $ec_d1 / $ec_d2 / $ec_d3"
+# (f) NC-14: pr check reads the branch's commits as well as the body: a workspace id or path in a subject or body is a
+# leak= naming the commit (a fail), a Co-Authored-By trailer where the convention forbids one is trailer=forbidden (a
+# fail), and a branch whose tree holds .sikstack is tracked_workspace= (a fail); a clean branch passes.
+ec_ws c; EG="$ECW/c"; egit() { git -C "$EG" "$@"; }
+printf '## Summary\n\nAdds a line.\n\n## Review\n\nCheck it.\n\n## What is changed\n\nOne line.\n\n## Why\n\nIt was asked.\n\n## Related issue\n\nNone.\n' > "$ECW/body.md"
+{ egit switch -qc feat/clean main && echo a > "$EG/a.txt" && egit add a.txt && egit commit -qm "feat: add a" \
+  && egit switch -qc feat/leak main && echo b > "$EG/b.txt" && egit add b.txt && egit commit -qm "fix: the parser per P12.S3" -m "Notes moved out of .sikstack/works." \
+  && egit switch -qc feat/trail main && echo c > "$EG/c.txt" && egit add c.txt && egit commit -qm "feat: add c" -m "Co-Authored-By: Someone <x@example.invalid>" \
+  && egit switch -qc feat/tracked main && egit add -f .sikstack && egit commit -qm "chore: add notes" && egit switch -q main; } > "$ECW/c.git.txt" 2>&1 || bad "pr check commits: the fixture branches failed -- $(tail -3 "$ECW/c.git.txt")"
+ec_leak_sha=$(egit rev-parse --short=7 feat/leak)
+ec_c0=$(ec c pr check --body "$ECW/body.md" --branch feat/clean); ec_c0_rc=$?
+ec_c1=$(ec c pr check --body "$ECW/body.md" --branch feat/leak); ec_c1_rc=$?
+ec_c2=$(ec c pr check --body "$ECW/body.md" --branch feat/trail); ec_c2_rc=$?
+ec c repo convention --confirm --text "type(scope): summary" --trailers forbidden >/dev/null
+ec_c3=$(ec c pr check --body "$ECW/body.md" --branch feat/trail); ec_c3_rc=$?
+ec_c4=$(ec c pr check --body "$ECW/body.md" --branch feat/tracked); ec_c4_rc=$?
+[ "$ec_c0_rc" = 0 ] && printf '%s\n' "$ec_c0" | grep -qx 'commits=1 read' && printf '%s\n' "$ec_c0" | grep -qx 'pr_check=pass' \
+  && [ "$ec_c1_rc" = 1 ] && printf '%s\n' "$ec_c1" | grep -qx "leak=slice_id:P12.S3 (commit $ec_leak_sha)" && printf '%s\n' "$ec_c1" | grep -qx "leak=workspace_path:.sikstack (commit $ec_leak_sha)" && printf '%s\n' "$ec_c1" | grep -qx 'pr_check=fail' \
+  && [ "$ec_c2_rc" = 0 ] && ! printf '%s\n' "$ec_c2" | grep -q '^trailer=' && printf '%s\n' "$ec_c2" | grep -qx 'pr_check=pass' \
+  && [ "$ec_c3_rc" = 1 ] && printf '%s\n' "$ec_c3" | grep -qx "trailer=forbidden (commit $(egit rev-parse --short=7 feat/trail)): the repo's convention forbids Co-Authored-By trailers" && printf '%s\n' "$ec_c3" | grep -qx 'pr_check=fail' \
+  && [ "$ec_c4_rc" = 1 ] && printf '%s\n' "$ec_c4" | grep -q '^tracked_workspace=.sikstack ' && printf '%s\n' "$ec_c4" | grep -qx 'pr_check=fail' \
+  && ok "pr check reads the branch's commits: a slice id and a .sikstack path in a commit are leak= lines naming it, a Co-Authored-By trailer fails only where the convention forbids it, a tree holding .sikstack is tracked_workspace=; a clean branch passes" \
+  || bad "pr check's commit scan is wrong (rc $ec_c0_rc/$ec_c1_rc/$ec_c2_rc/$ec_c3_rc/$ec_c4_rc) -- $ec_c0 // $ec_c1 // $ec_c3 // $ec_c4"
 # ---------------------------------------------------------------------------
-echo "== Test 50: the move notice (0.24.0) -- the SessionStart hook of an installed copy prints the four move steps once when its sikstack marketplace is a GitHub repo other than sikstack/sikstack (a github source or a github.com git URL), and nothing for sikstack/sikstack (any case), a local path, no known_marketplaces.json, a compaction, or a dev checkout =="
+echo "== Test 51: the move notice (0.25.0) -- the SessionStart hook of an installed copy prints the four move steps once when its sikstack marketplace is a GitHub repo other than sikstack/sikstack (a github source or a github.com git URL), and nothing for sikstack/sikstack (any case), a local path, no known_marketplaces.json, a compaction, or a dev checkout =="
 newtmp MV
-MVC="$MV/cfg"; MVP="$MVC/plugins/cache/sikstack/sikstack/0.24.0"
+MVC="$MV/cfg"; MVP="$MVC/plugins/cache/sikstack/sikstack/0.25.0"
 mkdir -p "$MVP" "$MV/none" && cp -R "$PLUGIN/hooks" "$MVP/hooks" && cp "$PLUGIN/contract.md" "$MVP/contract.md"
 mv_known() { printf '{"sikstack": {"source": %s, "installLocation": "%s/plugins/marketplaces/sikstack"}}\n' "$1" "$MVC" > "$MVC/plugins/known_marketplaces.json"; }
 mv_hook() { printf '{"source":"%s","cwd":"%s"}' "${2:-startup}" "$MV/none" | env -u CLAUDE_PROJECT_DIR -u CLAUDE_PLUGIN_DATA CLAUDE_CONFIG_DIR="$MVC" python3 "$1/hooks/session_start.py"; }

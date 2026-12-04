@@ -20,7 +20,7 @@ tool, so the script writes a plan, and you write the files from it.
    - `artboards`: each one's file, title and whole `.dc.html` text, with an `@@shot:<file>@@` placeholder per image. The first is `Main.dc.html`;
    - `uploads`: batches of at most 25 shots and 15 MB.
 
-   Act on its warnings: use `--pages` for fewer pages, or `--format jpeg` when the shots pass about 120 MB. To plan
+   Act on its warnings. To plan
    again from shots already taken, use `--plan-only <scratch>/canvas/shots` in place of `--base`. Keep the folder in
    scratch. Never commit it.
 2. **Open every shot.** The Artifact tool publishes nothing it has not seen. Say the cost before you start: one

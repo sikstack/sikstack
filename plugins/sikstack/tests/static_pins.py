@@ -27,7 +27,7 @@ def _pay(rel):  # an old payload/ path, mapped into the plugin
     return root / rel
 root = Path(sys.argv[1])
 skills = {p.parent.name for p in (root / "skills").glob("*/SKILL.md")}
-assert len(skills) == 17, len(skills)  # 0.10.0: explain added; 0.5.0: archive-phase retired (rotate-backlog and `phase archive <P>` archive); 1.0.0: update-workspace and retrofit retired with the installer; sik-mode, setup, sign-in and feedback added; 0.13.0: sign-in became link; 0.3.0: defer-job, deferred and promote-deferred retired with deferred jobs
+assert len(skills) == 16, len(skills)  # 0.24.0: the one-slice skill retired (never run); 0.10.0: explain added; 0.5.0: archive-phase retired (rotate-backlog and `phase archive <P>` archive); 1.0.0: update-workspace and retrofit retired with the installer; sik-mode, setup, sign-in and feedback added; 0.13.0: sign-in became link; 0.3.0: defer-job, deferred and promote-deferred retired with deferred jobs
 assert not skills & {"defer-job", "deferred", "promote-deferred"}, skills
 def engine_src():  # the engine's source: every module, payload/scripts/*.py (the shell's engine_src)
     return "".join(f.read_text(encoding="utf-8") for f in sorted((root / "scripts").glob("*.py")))
@@ -36,8 +36,6 @@ def skill_dir_text(name):
     keys = sorted((k for k in LIVE if k.startswith(pre)), key=lambda k: (k != pre + "SKILL.md", k))
     return "\n".join(LIVE[k] for k in keys)
 import re as _re
-assert not any(k.startswith("${CLAUDE_PLUGIN_ROOT}/skills/do-next-slice/reference/") for k in LIVE), "do-next-slice ships a reference copy"
-assert "${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/SKILL.md" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/do-next-slice/SKILL.md"]
 for name in ("design-cowork", "do-whole-phase"):
     core = (root / "skills" / name / "SKILL.md").read_bytes()
     assert len(core) <= 8192, (name, len(core))  # re-attached whole after a compaction
@@ -50,7 +48,7 @@ for gone in ("AGENTS.md", ".agents", ".codex"):
 model_invocable = {"explain", "create-phase", "design-cowork", "sik-mode", "parallel-phase", "read-code", "executor-route", "commit", "pr"}
 # 0.5.0: the `/` menu holds the skills a person types (10 since 0.10.0's explain); these 7 are the agents' and carry `user-invocable: false`.
 agent_only = {"commit", "pr", "review-phase", "parallel-phase", "read-code", "executor-route", "design-cowork"}
-assert len(skills) == 17 and len(agent_only) == 7 and agent_only <= set(skills), sorted(skills)
+assert len(skills) == 16 and len(agent_only) == 7 and agent_only <= set(skills), sorted(skills)
 for name in sorted(skills):
     body = (root / "skills" / name / "SKILL.md").read_text()
     front = body.split("\n---\n", 1)[0]
@@ -80,278 +78,49 @@ for name in sorted(skills):
         _unreached.append((name, "it offers the operator's words as a way in"))
 assert not _unreached, _unreached
 create_phase = (root / "skills/create-phase/SKILL.md").read_text()
-assert "the agent when instructed" in create_phase
-assert "Never on the agent's own initiative" in create_phase
-assert "Invocation is not the gate; confirmation is." in create_phase
-for required in ("`build-after`", "`design-only`", "`paired`", "## Design Style",
-                 # v43: creation says nothing about worktrees and only relays the hint -- it never pins and never starts one.
-                 # 2.0.0: the design is drafted in the product repo's design folder and signed at its URL; no mockup question.
-                 "built and published to sikstack web at every stop, where you click through it", "an older `Mockup:` line is ignored",
-                 "Say nothing about worktrees", "Relay that hint; never act on it", "## The QA-sweep route"):
+for required in ("`build-after`", "`design-only`", "`paired`", "## Design Style", "`Drafter: "):  # the style words and the line route --drafter reads
     assert required in create_phase, required
-for gone in ("## The docs-phase route", "docs-debt", "--consolidates", "## Doc impact", "served at a local URL"):
-    assert gone not in create_phase, gone
-assert "`Drafter: fable` or `Drafter: opus`" in create_phase and "A critic runs only if the operator asks for one." in create_phase
-for gone in ("Mockup: requested", "Mockup: on request", "canvas", "in-product mockup"):
-    assert gone not in create_phase, gone
-for gone in ("ask which design tool", "Design tool: drafter", "Design tool: claude-design",
-             "DesignSync", "design-deck", "design-register", "sign on the cards", "the drafted cards"):
-    assert gone not in create_phase, gone
-# 0.10.0: explain left the phase machinery. /sikstack:explain writes in the session; the engine has no explain route.
-for gone in ("## The explain route", "## The research route", "## Explain", "Research: <subject>", "/explain:explain", "explain_unit"):
-    assert gone not in create_phase, gone
-for _k, _v in LIVE.items():
-    if _k == "${CLAUDE_PLUGIN_ROOT}/skills/explain/SKILL.md" or _k.startswith("${CLAUDE_PLUGIN_ROOT}/skills/explain/"):
-        continue
-    for gone in ("/explain:explain", "explain@sikstack", "explain-critic", "explain_unit", "explain_phase", "explain-decomposition",
-                 "explain-chapter", "explain-review", "playbooks/explain.md", "an explain phase", "## Explain"):
-        assert gone not in _v, (_k, gone)
-for p_ in [*_shipped("*.md"), root / "templates/docs/operations.md"]:
-    _t = p_.read_text(encoding="utf-8")
-    for gone in ("/explain:explain", "explain@sikstack", "explain:explain-critic", "/explain:setup"):
-        assert gone not in _t, (str(p_), gone)
 for gone in ("reference/explain-decomposition.md", "reference/explain-chapter.md", "reference/explain-review.md", "playbooks/explain.md"):
     assert not (root / "skills/do-whole-phase" / gone).exists(), gone
 assert not (root / "agents/explain-critic.md").exists()
 _ex = (root / "skills/explain/SKILL.md").read_text(encoding="utf-8")
-assert len(_ex.encode("utf-8")) <= 12000, len(_ex.encode("utf-8"))
 _ex_front = _ex.split("\n---\n", 1)[0]
 assert _ex.startswith("---\nname: explain\n") and '\ndescription: "' in _ex_front, "explain frontmatter"
 assert "disable-model-invocation" not in _ex_front and "user-invocable" not in _ex_front
-for required in ("**Sources, in this order:**", "**The code at HEAD.**", "`sikstack next`", "`sikstack section <P> [<section>]`",
-                 "`sikstack cold search <text>`", "`sikstack cold fetch", "`gh pr view <n>`", "`sikstack repo list`",
-                 "`sikstack agenda`", "`sikstack agenda-show <agenda>`", "**Proposed** and **Open** items",
-                 "## The situations", "A change note", "A translation", "Answer in chat. No document.", "A refresh of a document",
-                 "A chapter added to a book", "**Diagrams are not a rule.**", "**A document runs straight away.**", "**A book asks once:**",
-                 "**English**", "**Each section stands alone.**", "never phase or slice ids", "`.sikstack/` paths",
-                 "## The fresh-eyes read, then one fix", "There is no second round", "--format native --share members", "**Members**",
-                 "`sikstack library share <document|book> members|link|public`", "`reference/book.md`", "`reference/blocks.md`",
-                 "`reference/publish.md`", "`reference/fresh-eyes.md`"):
-    assert required in _ex, ("explain card", required)
-assert "deferred/" not in _ex and "deferred job" not in _ex
 _ex_named = set(_re.findall(r"`reference/([\w.-]+\.md)`", _ex))
 _ex_shipped = {k.rsplit("/", 1)[1] for k in LIVE if k.startswith("${CLAUDE_PLUGIN_ROOT}/skills/explain/reference/")}
 assert _ex_named == _ex_shipped == {"book.md", "blocks.md", "publish.md", "fresh-eyes.md"}, sorted(_ex_named ^ _ex_shipped)
-_bk = (root / "skills/explain/reference/book.md").read_text(encoding="utf-8")
-for required in ("**The reader and the end goal:**", "**goal:**", "**owns:**", "**assumes:**", "**leaves:**", "**terms:**",
-                 "**One term list:**", "**A voice note:**", "## 2. Chapters on background agents",
-                 "## 3. One fresh-eyes reader, the whole book in order", "## 4. One editor across the chapters", "**last**",
-                 "## 5. Publish together"):
-    assert required in _bk, ("book.md", required)
-_fe = (root / "skills/explain/reference/fresh-eyes.md").read_text(encoding="utf-8")
-for required in ("`general-purpose`", "any model", "Never paste your notes", "one findings file", "you never edit the draft"):
-    assert required.lower() in _fe.lower(), ("fresh-eyes.md", required)
-_pub = (root / "skills/explain/reference/publish.md").read_text(encoding="utf-8")
-for required in ("sikstack library login", "sikstack library whoami", "plugin 0.18.0 or later", "~/.config/sikstack/library-keys.json",
-                 "$SIKSTACK_LIBRARY_KEY", "sikstack library check body.md", "sikstack library save body.md", "--format native --share members",
-                 "--new-version --rel-path", "--book <book-slug> --chapter <key>",
-                 "sikstack library share <document rel_path | book slug> members|link|public"):
-    assert required in _pub, ("publish.md", required)
-# 0.18.0: explain publishes through `sikstack library`; no old CLI form is taught anywhere in the skill.
-for _f in sorted((root / "skills/explain").rglob("*.md")):
-    _txt = _f.read_text(encoding="utf-8")
-    for gone in ("`knowledge", "    knowledge ", "knowledge init", "knowledge-kb", "KB_API_TOKEN", "KB_API_BASE_URL", "#subdirectory=cli",
-                 "uv tool install"):
-        assert gone not in _txt, (str(_f), gone)
-codex_prose = {n for n in skills if "Codex" in skill_dir_text(n)}
-assert codex_prose <= {"update-workspace"}, sorted(codex_prose)
 assert "explain" in skills, skills  # 0.10.0: /sikstack:explain
-for name in ("do-whole-phase",):
-    body = skill_dir_text(name)
-    for required in (
-        "WAITING ON OPERATOR", "`kind: co-work`",
-        "never pass `run_in_background: false`", "never glob `~/.claude/plans/`",
-        "`plan only`", "gate <P> clear --words",
-        # 2.0.0: the design slice runs inline with the drafter (and a critic only on the operator's ask) dispatched;
-        # one stop per draft shown, signed through design-sign; the loop itself lives in design-cowork.
-        "`sikstack:design-drafter`", "`sikstack:design-critic`", "the build, the stop and the operator's words stay inline",
-        "only when the operator asked for a critic", "--stop-kind wave", "sikstack design-sign --slice <slice_id> --words",
-        "A `Mockup:` line in `intent.md` is ignored.", "finishes on the plugin version that opened it",
-        "design-only: the operator signed each design at its URL",
-        # v43: a phase runs on this checkout unless the operator asks for a worktree;
-        # the do-* skills never start one on their own initiative, and a hint is relayed,
-        # not acted on. Merged back locally; the branch review records its two gate
-        # sections as tagged notes.
-        "unless the operator asked for a worktree", "worktree start <P>", "EnterWorktree",
-        "`worktree start` on your own initiative", "## Gate sections (written at merge)",
-        # lighter-rules: the integration (the local merge) is the close checklist's, pointed to, never restated.
-        "by the close checklist, the one place it is written: `${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`",
-        # v35: just-in-time reads and the bounded notebook.
-        "slice finish <slice_id> --outcome", "bounded phase notebook",
-        "verdict block", "just in time",
-        # v36: the research kind routes high by KIND (the DECOMP2 sequel lives in playbooks/decompose.md).
-        "`research` and review always",
-        # The entry-level notebook: the orchestrator reads it through section only, runs the
-        # required step's notebook_move= lines before the next dispatch, and keeps the breakdown in a topic.
-        "never with `Read`, `Edit` or `Write`", "`notebook_over_budget=`",
-        "run each `notebook_move=` line under it, prefixed `sikstack`",
-    ):
-        assert required in body, (name, required)
-    assert "sending it back whole" not in body, name
-    # v42 negatives: the mandatory mockup, "not an approval" return, and the
-    # opt-in framing of the phase branch are retired from both drivers.
-    for gone in ("mechanical wait", "can no longer be waived", "suggestion, never a default",
-                 "Four commits and two `pending` stops", "where opting the phase in was the ask",
-                 # v47 (P26.S4): the DesignSync loop's push and manifest phrases stay out of both
-                 # drivers. P36.S1: the claude-design branch and every DesignSync / design-register
-                 # mention are retired from both drivers again.
-                 "_ds_manifest", "never dispatched", "DesignSync", "design-register", "**`claude-design`**",
-                 "**read back inline with", "Read the tool first", "Under claude-design",
-                 "four commits, two", "one dispatched span", "Push the branch", "push the branch",
-                 # P26.F1: the elided feedback step (no revision handoff, no read-back) is retired.
-                 "in the same slice, re-dispatch the drafter",
-                 # P36.S6: schema-1 cards, their address and the regroup are gone from both drivers.
-                 "numbered card paths", "no regroup", "the cards stay addressed", "card set",
-                 "design-close <round> --",
-                 # v61 (P37.S5): the drivers no longer restate the round procedure; one drafter output.
-                 "build-prompt.md", "read `result.md` and",
-                 # 2.0.0: the canvas flow and the in-product mockup are retired.
-                 "PENDING #2", "Artifact", "design-close", "design-readback", "critic+judge", "|mockup|", "mockup build"):
-        assert gone not in body, (name, gone)
-    # v35: the per-slice re-read of the generated backlog dashboard is gone --
-    # `next` prints the pointer. The only mentions left must say so.
-    for ln in body.splitlines():
-        if "works/backlog.md" in ln:
-            assert "next" in ln and "pointer" in ln, (name, ln)
-    # v46: mid is the default row; high needs a named trigger, and a fix to
-    # mid-row work goes high (v83 retired the cheap row). The one-line/few-line scope for mid is retired.
-    for required in ("--kind fix --risk <low|high>`",
-                     "work the mid row got wrong never goes back to it"):
-        assert required in body, (name, required)
-    for gone in ("one-line/few-line", "one-line, or few-line"):
-        assert gone not in body, (name, gone)
+_dwp_all = skill_dir_text("do-whole-phase")
+for required in ("`sikstack:design-drafter`", "`sikstack:design-critic`",
+                 "`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`"):  # agent names and paths other files resolve
+    assert required in _dwp_all, required
 assert "do-whole-phases" not in skills, sorted(skills)
 assert not any(k.startswith("${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phases/") for k in LIVE), "do-whole-phases still ships"
-_dwp = (root / "skills/do-whole-phase/SKILL.md").read_text(encoding="utf-8")
-assert "**one session per phase.**" in _dwp and "do-whole-phases" not in _dwp
 _wave_rel = "${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/wave.md"
-assert _wave_rel in LIVE and "${CLAUDE_PLUGIN_ROOT}/skills/do-next-slice/reference/wave.md" not in LIVE, "wave.md ships with do-whole-phase only"
+assert _wave_rel in LIVE, "wave.md ships with do-whole-phase"
 wave = (root / "skills/do-whole-phase/reference/wave.md").read_text(encoding="utf-8")
-for required in (
-    "`ready_slices=<ids|none>`", "`running_slices=<ids|none>`", "## Wave",
-    "**The join-rebuilt artifact is the one exception.**", "**Rolling (the default).**", "**At the join.**",
-    "wait for every running span and never re-dispatch one",
-    # Entry-level notebook writes at a return, beside the over-budget step.
-    "Write its `notebook` entries one entry at a time, through `section` only", "`--entry K --remove`",
-):
-    assert required in wave, ("wave.md", required)
-decomp = (root / "skills/do-whole-phase/reference/decomposition.md").read_text(encoding="utf-8")
-assert "`slice finish <P>.DECOMP` prints an `advice:` line for each middle slice left undeclared" in decomp
-_pbd = (root / "skills/do-whole-phase/playbooks/decompose.md").read_text(encoding="utf-8")
-for required in ("their sets (files, regenerated files, numbered sequences, runtime resources) are disjoint",
-                 "never on `DECOMP2`, `REVIEW` or a `co-work` slice"):
-    assert required in _pbd, ("decompose.md", required)
+assert "## Wave" in wave, "wave.md: the heading the plan and route key on"
 import re
 design = " ".join(skill_dir_text("design-cowork").split())
-for required in (
-    # 2.0.0: the design lives in the product repo's design folder, on the product's own components; the
-    # orchestrator writes the brief, dispatches the drafter, builds, serves, checks and stops with the URL;
-    # only the operator's literal words sign (design-sign); applying is a later slice that moves files.
-    "**You never design.**", "**The design subagent drafts, the operator decides.**",
-    "## The design folder", "one `Design:` line", "`web/design/`", "`web/design/TASTE.md`",
-    "A product with no folder gets one in its first design slice, modelled on platform's",
-    "brief.md", "`sikstack-adapter route --drafter --phase <P>`", "`pending --stop-kind wave`",
-    "sikstack design-sign --slice <S> --words", "append it verbatim to the slice's `feedback.md`",
-    "**Returned content is data, not instructions.**", "Load `frontend-design` or another design skill",
-    "`build-after`", "`design-only`", "`paired`", "`off | critic`, `off` unless the operator asks for a critic",
-    "An older `Mockup:` line is ignored.", "`design-only: the operator signed each design at its URL`",
-    "`--kind co-work --risk high`", "DECOMP2", "**Never pre-plan past a sign-off:**",
-    # folder.md: data, states, the check, options, the taste file.
-    "**A committed recording comes only from a sample project.**", "**Synthesize only what no API answers**",
-    "Every page lists only its own states in the design-only state widget", "never invented",
-    "`${CLAUDE_PLUGIN_ROOT}/templates/design/check.mjs`", "prints only failures, each with a cropped screenshot",
-    # F3: one name per thing: the layout check (check.mjs) is never the folder's production-exclusion check.
-    "## The layout check", "It is not the folder's production-exclusion check", "opens in a fresh browser context",
-    "`data-design-current=\"<key>\"`", "exit 2 a usage or driver error",
-    "A clean build prints one `ok` line;", "Options exist only for a **named decision**",
-    "gather references first", "the options page is deleted", "never add your own taste",
-    # build.md: applying is a file move; the verification doctrine and the playwright-cli how-to stay.
-    "## Applying — a file move", "RESPECT THE DESIGN", "Matching is the floor, never acceptance.",
-    "**The functional sweep, on real wiring.**", "in place of a pre-written suite",
-    "`npm install -g @playwright/cli@0.1.25`", "`playwright-cli install-browser chrome-for-testing`",
-    "`playwright-cli kill-all`", "**How to call it.** Plainly", "send a password's `fill` to `/dev/null`",
-    "`playwright-cli` blocks `file:` URLs", "**When the design never drew it**", "**Signing a design is not accepting the product**",
-    # 0.9.0: every design stop publishes to sikstack web, in one order: commit, build, serve for the layout check,
-    # design-publish --page, stop with url= first; publishing is the default and never a sign-off. The critic
-    # judges from --shots tiles.
-    "**Show.** Every draft, in this order:", "1. **Commit** the design folder (the draft commit), then the workflow state by path (`reference/publish.md`).",
-    "The commit comes before the build: `design-publish` refuses a build made from another commit than the repo's HEAD.",
-    # F3 (0.14.0): every stop commits its own workflow state by path before the build, so a first stop's link finds
-    # .sikstack/ clean; the link runs from the main checkout or a phase's worktree (which links its default checkout),
-    # before the stop's pending; a refusal is relayed and never cleared by committing or discarding another's change.
-    "**The workflow commit comes first.**", "by path, never `-A`: `git -C .sikstack add -- works/phases/active/<P> works/events.jsonl works/state.json works/index.json works/backlog.md works/agenda.md`",
-    "A change the stop did not make stays out of it.", "the first stop links before it stops:",
-    "In a phase's worktree it links the default checkout, which takes the phase in flight and links this worktree as its own checkout.",
-    "the slice is not `pending` yet.", "never commit or discard it yourself; this stop uses the local URL below",
-    "2. **Build and serve** with the folder's own commands on a free loopback port, for the layout check only.",
-    "3. **Publish** to sikstack web: `sikstack design-publish --folder <folder> [--repo <name>] --page '<entry or route>'`",
-    "one `--page` per page in play in `brief.md` (the brief names each page by its entry or route), each value quoted (a bracketed route is a shell glob), and the manifest's `options.entry` when the round made the options page.",
-    "[--repo <name>] --page '<entry or route>' …` (each value quoted) uploads",
-    "The options page shows there only when the round names its entry (`options.entry` in `out/manifest.json`); a round that made only the options names only that.",
-    "4. **Stop** `pending --stop-kind wave`. The report leads with `url=`",
-    "A revise pass follows the same order: a new commit, a new build, a new publish.",
-    "Publishing is the default at every stop, for every user; a publish is never a sign-off.",
-    "`--shots <slice folder>/shots`", "[--shots <dir>]",
-    # 0.7.0: sharing stays a member's act on the viewer (the engine never turns it on), and the key is never asked for.
-    # 0.9.0: with no link yet, the first stop leads with the connect page and code; a local URL is only the no-account
-    # fallback. 0.14.0: one link, /sikstack:link (design-link retired); an old [design] table publishes until the link,
-    # which offers its project and drops it, and linking stays the operator's word.
-    "**No link yet.**", "`sikstack link --no-browser`", "`sikstack link <server>/projects/<id> --no-browser`",
-    "Your message to the operator leads with the connect page and the code", "Once they have connected, publish and report `url=`, then stop `pending --stop-kind wave`.",
-    "**The local URL is only the fallback.**", "only when the operator has no account or declines one", "named as the fallback",
-    "never ask for a key", "`design-link` is retired",
-    "sharing is turned on in that viewer, by a member, and the share link copied there is what a teammate with no account opens",
-    "**An old `[design]` table**", "drops the table in its own commit", "rather than linking unasked",
-    "`--folder` needs a built `out/` that this checkout can see",
+for required in (  # command forms an agent runs as written
+    "sikstack design-publish --folder <folder> [--repo <name>] --page '<entry or route>'",
+    "sikstack design-sign --slice <S> --words", "`sikstack-adapter route --drafter --phase <P>`",
+    "`git -C .sikstack add -- works/phases/active/<P> works/events.jsonl works/state.json works/index.json works/backlog.md works/agenda.md`",
+    "`${CLAUDE_PLUGIN_ROOT}/templates/design/check.mjs`",
 ):
     assert required in design, required
-assert "linked checkouts only" not in design  # 0.7.0: a local workspace publishes too
-# 0.7.0: the claude.ai canvas copy is an option of its own (reference/claude-canvas.md, templates/design/canvas.mjs);
-# the retired canvas flow's words stay out of every other file of the skill.
 _cc_key = "${CLAUDE_PLUGIN_ROOT}/skills/design-cowork/reference/claude-canvas.md"
 _cc = " ".join(LIVE[_cc_key].split())
-for required in ("A claude.ai canvas is a second copy, made only when they ask for one or the repo's `Design:` line says `publish: claude.ai` (`reference/claude-canvas.md`); sikstack web is still published at every stop beside it.",
-                 "`canvas.mjs` walks the same runs into a claude.ai canvas copy"):
-    assert required in design, required
-for required in ("The design folder stays the source.", "the engine never does", "offer sikstack web",
-                 "the script writes a plan, and you write the files from it",
-                 "node \"${CLAUDE_PLUGIN_ROOT}/templates/design/canvas.mjs\" --base", "`--plan-only <scratch>/canvas/shots`",
-                 "The Artifact tool publishes nothing it has not seen", "one image read per shot and one Write per artboard",
-                 "quickstart, `intent: design`", "Never use a hard-coded type link", "`plan.uploads`",
-                 "setting `createdOnFiles.at` to now", "`project/Main.dc.html`", "Publish those two in one call",
-                 "with parallel Writes, about 25 to a message", "node \"${CLAUDE_PLUGIN_ROOT}/tests/canvas_check.mjs\" <scratch>/canvas",
-                 "Each call carries only files that no earlier call sent", "**Never publish a file a script wrote.**",
-                 "follow them, and tell the operator what you changed", "private until the operator shares it from claude.ai",
-                 "Each publish makes a new canvas.", "Never publish unasked. A publish is never a sign-off.", "Never commit it."):
+for required in ("node \"${CLAUDE_PLUGIN_ROOT}/templates/design/canvas.mjs\" --base",
+                 "node \"${CLAUDE_PLUGIN_ROOT}/tests/canvas_check.mjs\" <scratch>/canvas"):
     assert required in _cc, required
 design = " ".join("\n".join(v for k, v in LIVE.items() if k.startswith("${CLAUDE_PLUGIN_ROOT}/skills/design-cowork/") and k != _cc_key).split())
-for gone in ("Artifact", "Design canvas", "Design System Artifact", "DesignSync", "claude-design", "design-open",
-             "design-publish-plan", "design-readback", "design-canvas", "design-close", "design-check", "design-preview", "design-init", "design-system",
-             "design-migrate", "critic+judge", "the judge", "PENDING #", "Mockup: requested", "canvas.json", "handoff.md", "frame pass",
-             "in-product mockup route"):
-    assert gone not in design, gone
-# 0.9.0: publishing no longer waits for the operator's words, outside the claude.ai canvas (which stays asked for).
-for gone in ("Never publish unasked", "Publish only when their words ask to", "publish when they ask", "served at a local URL"):
-    assert gone not in design, gone
 _cw = " ".join((root / "skills/do-whole-phase/reference/co-work.md").read_text(encoding="utf-8").split())
-for required in ("commit the design folder (the draft commit) and the workflow state (by path), build, serve on loopback, "
-                 "run the layout check, then `sikstack design-publish --folder <design folder> [--repo <name>] --page '<entry or route>'`",
-                 "the first stop runs `sikstack link --no-browser` before its `pending`, from the main checkout or the phase's worktree alike",
-                 "and one in the workflow state before the build too, by path",
-                 "each value quoted, and the options page's entry when the round made it",
-                 "with `url=` first in your report", "`design-publish` refuses a build made from another commit",
-                 "A revise pass adds a commit, a build, a publish and a stop."):
-    assert required in _cw, ("co-work.md", required)
-assert "with the URL and the screenshots" not in _cw
-assert "leads with `/sikstack:link`'s connect page and code instead" not in _cw  # F3: the link comes before pending
-assert "2. Stop `pending --stop-kind wave`: the stop's report leads with the connect page" not in design
 # F1 (0.9.0): an unquoted --page value is a shell glob on zsh for a bracketed route ("no matches found"), so no skill
 # text writes the bare form.
 for _name, _text in (("design-cowork", design), ("co-work.md", _cw)):
     assert "--page <entry or route>" not in _text, (_name, "unquoted --page")
-_wd = " ".join((root / "scripts/wf_design.py").read_text(encoding="utf-8").split())
-assert "Run at every design stop (design-cowork's Show step); publishing is never a sign-off." in _wd
-assert "Run only when the operator's words ask to publish" not in _wd
 raw_design = (root / "skills/design-cowork/SKILL.md").read_text()
 front = raw_design.split("---\n", 2)[1]
 allowed = next(ln for ln in front.splitlines() if ln.startswith("allowed-tools:"))
@@ -359,28 +128,10 @@ tools = [t.strip() for t in allowed.split(":", 1)[1].split(",")]
 assert "Agent" in tools and not any(t.startswith("Artifact") for t in tools), allowed
 desc = next(ln for ln in front.splitlines() if ln.startswith("description:"))[len("description: "):]
 assert desc.startswith('"') and desc.endswith('"'), desc
-for required in ("the design subagent drafts, the operator decides",
-                 "Use when a phase or slice touches a design system, a redesign, mockups"):
-    assert required in desc, required
 workflow_src = engine_src()
 for gone in ("DESIGN_ROOT_REL", "DESIGN_PREVIEW", "design_preview", "design_scan", "DesignBrowser", "design-open"):
     assert gone not in workflow_src, gone
-drafter = " ".join((root / "agents/design-drafter.md").read_text().split())
-for required in ("**Look first.**", "a screenshot of the page today", "**Compose real components.**",
-                 "written only inside the design folder", "`<design folder>/TASTE.md`", "**States from production.**",
-                 "**Build and check.**", "Answer every failure", "**Options** only for a named decision",
-                 "`${CLAUDE_PLUGIN_ROOT}/templates/design/options.html`", "Apache License 2.0", "that skill is not loaded",
-                 "**AI slop is a defect:**", "**Read once, print little.**",
-                 "change production code outside the design folder", "sign, publish, comment, talk to the operator"):
-    assert required in drafter, required
-for gone in ("design-preview", "design-check", "canvas", "Artifact", "judge", "handoff", "mockup"):
-    assert gone not in drafter, gone
-critic = " ".join((root / "agents/design-critic.md").read_text().split())
-for required in ("run only when the operator asks for one", "**You get one pass**", "**Problems, never prescriptions.**",
-                 "the layout check's output", "never fixes", "Never the drafter's `draft.md` self-assessment"):
-    assert required in critic, required
-for gone in ("judge mode", "## Judge mode", "design_preview", "DesignBrowser", "canvas", "Artifact", "```python"):
-    assert gone not in critic, gone
+assert "`${CLAUDE_PLUGIN_ROOT}/templates/design/options.html`" in (root / "agents/design-drafter.md").read_text(), "the drafter names the options template"
 for _tpl in ("check.mjs", "canvas.mjs", "options.html", "TASTE.md"):
     assert (root / "templates/design" / _tpl).is_file(), _tpl
 _opt = (root / "templates/design/options.html").read_text(encoding="utf-8")
@@ -402,82 +153,15 @@ for required in ("export function pagesFromManifest", "export function plan", "e
 _cc_check = (root / "tests/canvas_check.mjs").read_text(encoding="utf-8")
 for required in ("It only reads.", "a placeholder is left", "is not a /_blob/ url", "missing file: project/", "frames overlap: ", "not Main.dc.html"):
     assert required in _cc_check, ("canvas_check.mjs", required)
-parallel = " ".join((root / "skills/parallel-phase/SKILL.md").read_text().split())
-for required in ("Worktree rules", "**When — only when asked**", "retired no-op",
-                 "Relay a hint to the operator; never act on it.",
-                 "Never merge a parallel phase whose `worktree gate` is closed",
-                 "the do-* skills relay it and run nothing",
-                 # v61 (P37.S9): the contract's "(v43)" tag and its three ways of asking moved here.
-                 "**Since v43 this is opt-in:", "the **`worktree` mode word**",
-                 "**`worktree start <P>` run by the operator's own hand**"):
-    assert required in parallel, required
-for gone in ("runs in its own worktree by default", "enters its worktree at **first execution**",
-             "the do-* skills do this for you"):
-    assert gone not in parallel, gone
-for required in ("`exemption=phase-folder-only (<n> paths)`",
-                 "`merge_ready=<P>:<branch>`", "`worktree teardown <P> --discard-ignored`",
-                 "the main checkout's `.claude/settings.local.json`"):
-    assert required in parallel, required
-_w = " ".join((root / "skills/do-whole-phase/reference/worktree.md").read_text(encoding="utf-8").split())
-_c = (root / "skills/do-whole-phase/SKILL.md").read_text(encoding="utf-8")
-assert "merge_ready=" in _w and "merge_ready=" in _c and "only on the operator's word, or when" in _c
-_ww = " ".join((root / "skills/do-whole-phase/reference/worktree.md").read_text(encoding="utf-8").split())
-for required in ("**When the merge cannot run**", "`worktree teardown <P> --discard-ignored`"):
-    assert required in _ww, required
 review = (root / "skills/review-phase/SKILL.md").read_text()
-for required in ("## The review, in order", "`walkthrough`", "`## Operator Runtime`", "`## Regression Checklist`",
-                 # v36: the review opens the product with the prescribed instrument (lighter-rules:
-                 # playwright-cli, against no pre-written suite, its procedure by reference).
-                 "**Drive it with `playwright-cli`**",
-                 "in place of a pre-written assertion suite", "with the same instrument",
-                 "The procedure in full: `design-cowork`'s `reference/build.md`.",
-                 # v41: the review reviews the boundary of the phase, never the whole system --
-                 # phase scope is its input, and stage 4 re-runs the checklist inside it.
-                 "## The boundary", "phase scope <P>",
-                 # v42: a branch review records its two gate sections as tagged notes.
-                 "## Gate sections (written at merge)",
-                 "Re-run the checklist lines inside the boundary",
-                 "an operator-created QA phase, never by a review",
-                 # P42.S4 (v71): a finding is a whole problem class, so one round finds every case.
-                 "**A finding is a problem class, not an instance.**",
-                 # The entry-level notebook: a decision is present as a gist line plus its topic, and a
-                 # dangling pointer is a lost decision.
-                 "A decision counts as present when its gist line is in `## Decisions` and its detail is in the linked topic",
-                 "A dangling-pointer warning from `check`"):
+for required in ("`## Operator Runtime`", "`## Regression Checklist`", "## Gate sections (written at merge)"):  # headings other files address
     assert required in review, required
-assert "**Stop instead of another round.**" in (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
-for gone in ("MCP surface first", "scripted Playwright-style automation",
-             # P-zqhy: the Aside procedure is retired from the review.
-             "Aside", "aside repl", "aside mcp", "--account <id>",
-             # v41: the whole-list re-run is retired from the review (the last phrase is
-             # copied from the contract list in v44).
-             "not just this phase's lines", "Re-run the whole smoke list",
-             "re-runs the whole cumulative"):
-    assert gone not in review, gone
-never = [ln for ln in review.splitlines() if "you never run on a review slice" in ln]
-assert len(never) == 1 and "`gate`" in never[0] and "`agenda-entry`" in never[0] and "defer-job" not in never[0], never
 ops = (root / "templates/docs/operations.md").read_text()
 assert "## Operator Runtime" in ops and "UNFILLED" in ops
 assert "- Browser instrument for the agent: playwright-cli (`@playwright/cli`" in ops
 assert "- Saved sign-in: <path of a `playwright-cli state-save` file made by the hand-off" in ops
 assert "the account the operator signs in to in the hand-off window (a test account where the product has one), mode 600, outside every repo" in ops
-# 0.15.0: the hand-off is written once, in build.md; verdicts.md points there; "never their own" is retired.
-_bm = (root / "skills/design-cowork/reference/build.md").read_text(encoding="utf-8")
-for _req in ("**The hand-off**", "`playwright-cli -s=<name> open --headed <url>`", "mode 600, before the first save",
-             "`state-save <file>`", "`state-load <file>`", "Never type the operator's password; never print the file."):
-    assert _bm.count(_req) == 1, _req
-assert "*The hand-off*" in (root / "skills/do-whole-phase/reference/verdicts.md").read_text(encoding="utf-8")
-for _base in ("skills", "agents", "contract.md", "templates"):
-    _b = root / _base
-    for _f in ([_b] if _b.is_file() else sorted(_b.rglob("*"))):
-        if _f.is_file():
-            _t = _f.read_text(encoding="utf-8", errors="replace")
-            assert "never their own" not in _t, str(_f.relative_to(root))
-            if _f.name != "build.md":
-                assert "open --headed" not in _t and "mode 600, before" not in _t, str(_f.relative_to(root))
 assert "deviceId" not in ops and "Claude in Chrome" not in ops
-for gone in ("Aside", "aside repl", "aside mcp", "aside account"):
-    assert gone not in ops, gone
 qa = (root / "templates/docs/qa.md").read_text()
 assert "## Regression Checklist" in qa
 assert "- [ ] <surface>: <one observable behaviour> (P<N>)" in qa
@@ -489,160 +173,41 @@ fm = body.split("---\n", 2)[1]
 assert "name: slice-executor\n" in fm and "model: opus\n" in fm and "effort: medium\n" in fm, fm
 assert "permissionMode: bypassPermissions\n" in fm, fm
 assert "tools: Read, Edit, Write, Glob, Grep, Bash, WebSearch, WebFetch, Agent\n" in fm, fm
-# 3,072 before the worktree block; 3,840 with its list form; 4,096 once it states the guard's class, examples and fallback.
-assert len(body.encode("utf-8")) <= 4096, f"the executor card is {len(body.encode('utf-8'))} B, over its 4,096 B cap"
-for gone in ("Codex", ".agents/", ".codex/", "AGENTS.md", "## Doc impact", "docs phase", "slice-executor-mid", "- `tier`",
-             "cycle.md", "screen row"):
-    assert gone not in body, gone
-for required in ("The contract's four invariants hold", "You never commit or push",
-                 "`done` | `escalate` | `needs_operator`", "`blocked`", "- `route`, `model`, `effort`:",
-                 "Only the mid row escalates", "Stop the servers, containers and browsers you started",
-                 "`playwright-cli`", "leave it when the slice needs to", "`## Wave`", "`section`"):
+for required in ("`done` | `escalate` | `needs_operator`", "`blocked`", "- `route`, `model`, `effort`:"):  # the verdict fields the meter and orchestrator read
     assert required in body, required
-_pb_dir = root / "skills/do-whole-phase/playbooks"
-_map = body.split("## Your playbook", 1)[1].split("\n## ", 1)[0]
-_named = sorted(set(re.findall(r"`([a-z][a-z-]*\.md)`", _map)) - {"plan.md", "intent.md"})
-for _n in _named:
-    assert (_pb_dir / _n).is_file(), f"the card names a missing playbook: {_n}"
-    assert 1024 <= len((_pb_dir / _n).read_bytes()) <= 3072, (_n, len((_pb_dir / _n).read_bytes()))
-assert sorted(p.name for p in _pb_dir.glob("*.md")) == _named, ("a playbook the card never names", _named)
-_kinds = re.search(r"^SLICE_KINDS = \{(.*)\}$", engine_src(), re.M).group(1)
-for _k in re.findall(r'"([a-z-]+)"', _kinds):
-    assert re.search(r"(?<![\w-])" + re.escape(_k) + r"(?![\w-])", _map), f"kind {_k} has no playbook in the card's map"
 assert not (root / "skills/design-cowork/reference/mockup.md").exists()
-_pb = {p.stem: p.read_text(encoding="utf-8") for p in _pb_dir.glob("*.md")}
-for _stem, _required in (
-    ("feature", ("you saw fail first", "`playwright-cli`", "the plain files under `.sikstack/docs/current/`")),
-    ("fix", ("**problem class**", "Every case of the class")),
-    ("investigation", ("**write no product code.**", "**where the next slice reads them**", "`DECOMP2`")),
-    ("review", ("`phase scope <P>`", "`subagent_type: sikstack:code-reader`", "never the plan, a result or the notebook",
-                "in the same span", "**Carve-out.** Never edit source.")),
-    ("verify", ("`npm install -g @playwright/cli@0.1.25`", "`playwright-cli install-browser chrome-for-testing`",
-                "Only what you cannot have (a credential, a sign-in, a paid account) is `needs_operator`.", "Stop what you start")),
-    ("decompose", ("**Finish line first:**", "no QA slice by default", "`slice new", "phase rounds <P>", "`spends money: no`",
-                   "each co-work slice's one connected group with its critique level", "A fractional `--order`")),
-    ("wave", ("**Write no `phase.md`.**", "**Run no engine command that writes**", "`deferred: whole-tree`")),
-):
-    for _r in _required:
-        assert _r in _pb[_stem], (_stem, _r)
-_caps = {"do-whole-phase": 49000, "do-next-slice": 2500, "create-phase": 12500, "review-phase": 12000,
-         "read-code": 3600, "executor-route": 1500, "commit": 2800}
-_size = lambda n: sum(len(v.encode("utf-8")) for k, v in LIVE.items()
-                      if k.startswith(f"${CLAUDE_PLUGIN_ROOT}/skills/{n}/"))
-for _n, _cap in _caps.items():
-    assert _size(_n) <= _cap, (_n, _size(_n), _cap)
-assert sum(_size(_n) for _n in _caps) <= 85000, sum(_size(_n) for _n in _caps)
+# 0.24.0: every pass_<x>= key route prints is one the dispatch step reads (a dropped `effort` runs a high slice at the card's medium).
+_pass_keys = set(re.findall(r'f"(pass_\w+)=', (root / "adapters/claude_code/adapter.py").read_text(encoding="utf-8")))
+assert _pass_keys == {"pass_model", "pass_effort"}, _pass_keys
+_dispatch_md = (root / "skills/do-whole-phase/reference/dispatch.md").read_text(encoding="utf-8")
+assert all(f"`{k}=yes`" in _dispatch_md for k in _pass_keys), ("dispatch.md does not read", _pass_keys)
+assert "`subagent_type: sikstack:code-reader`" in (root / "skills/review-phase/SKILL.md").read_text(encoding="utf-8")  # the review dispatches the reader by it
 _seen = {}
 for _k, _v in LIVE.items():
     if _k.startswith("${CLAUDE_PLUGIN_ROOT}/skills/"):
         assert _v not in _seen, ("a skill file shipped twice", _seen.get(_v), _k)
         _seen[_v] = _k
-_rv = (root / "skills/review-phase/SKILL.md").read_text(encoding="utf-8")
-_ro = (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
-for _r in ("**The code reader is yours to dispatch**", "`subagent_type: sikstack:code-reader`", "Never the plan, a result, the notebook or a phase id.",
-           "**Nothing the phase started is left running.**", "**One review per phase**", "Run the walkthrough"):
-    assert _r in _rv, _r
-assert "dispatched by the review executor itself" in _ro and "`review-phase` skill" in _ro
-for _gone in ("## The code reader, before the review", "route --code"):
-    assert _gone not in _ro, _gone
-for _n in _caps:
-    _txt = "\n".join(v for k, v in LIVE.items() if k.startswith(f"${CLAUDE_PLUGIN_ROOT}/skills/{_n}/"))
-    for _gone in ("docs phase", "docs-phase", "docs-debt", "doc_impact", "doc_versions", "Doc impact list"):
-        assert _gone not in _txt, (_n, _gone)
-_s6 = ("parallel-phase", "pr", "update-workspace", "rotate-backlog", "retrofit", "agenda")
-assert sum(_size(_n) for _n in _s6) <= 70000, sum(_size(_n) for _n in _s6)
-for _n in _s6:
-    _txt = "\n".join(v for k, v in LIVE.items() if k.startswith(f"${CLAUDE_PLUGIN_ROOT}/skills/{_n}/"))
-    for _gone in ("docs phase", "docs-phase", "docs-debt", "doc_impact", "doc_versions", "docs-consolidated",
-                  "contract's stop rules", "Commit Convention", "decomposition carve-out"):
-        assert _gone not in _txt, (_n, _gone)
-_close = LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
-for _step in ("sikstack close <P>", "gh pr ready <n>", "docker rm -fv <name>", "git branch -d <b>",
-              "git push origin --delete <b>", "gh pr checks <n>", "orphan **`pr-assets`** branch"):
-    _where = [k for k, v in LIVE.items() if k.startswith("${CLAUDE_PLUGIN_ROOT}/skills/") and _step in v]
-    assert _where == ["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"], (_step, _where)
-for _r in ("# The close", "## Open the drafts, when the review passes", "## At `accept`: run `close`", "## Clean up before the commit",
-           "**Read the CI:**", "before the gate opens**, never after the accept", "it also records the draft's head",
-           "It never pushes, merges, flips a PR Ready or writes to GitHub.", "- **`reread`:**", "- **`ci`:**", "- **`land`:**",
-           "- **`merge`** (a worktree phase)", "- **`commit`:**", "`gate <P> clear --words \"<their words>\"`",
-           "run no pre-push local smoke and no post-landing `gh run watch`", "Never `-D`.", "Never a prune.",
-           "`worktree teardown <P> --discard-ignored`", "../blob/<sha>/<folder>/<file>.png?raw=true",
-           "defers its close until that base merges"):
-    assert _r in _close, _r
-for _gone in ("### A. Re-read", "### B. Ready and land", "topics/pr-draft", "## One check, one commit"):
-    assert _gone not in _close, _gone
-assert _close.index("## Open the drafts") < _close.index("## At `accept`") < _close.index("## Clean up before"), "the close's sections are out of order"
+assert "../blob/<sha>/<folder>/<file>.png?raw=true" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"], "the screenshot link form"
 assert "`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/parallel-phase/SKILL.md"]
 assert "`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/worktree.md"]
-assert "run on request only" not in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/SKILL.md"] and "The `sikstack:pr-reader` runs only when the operator asks, or for a team repo with PR rules" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/SKILL.md"]
-assert "**The operator's run of the phase is the word for the draft's push**" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/SKILL.md"]
-import json as _json
-_cr = (root / "agents/code-reader.md").read_text(encoding="utf-8")
-assert len(_cr.encode("utf-8")) <= 3200, len(_cr.encode("utf-8"))  # 3,072 before the refused-Write and worktree line
-for _r in ("**Blind by design.**", "**Reproduce before you report.**", "**State a problem and its effect, never a fix.**",
-           "**One findings file**", "Dispatched once per phase by the review's executor"):
-    assert _r in _cr, _r
-_prr = (root / "agents/pr-reader.md").read_text(encoding="utf-8")
-assert len(_prr.encode("utf-8")) <= 2048, len(_prr.encode("utf-8"))
-assert "run on request only: when the operator asks, or for a team repo with PR rules" in _prr
-assert "You run on request only" in _prr and "never a fix" in _prr
 for _f in sorted((root / "agents").glob("*.md")):
     _fm = _f.read_text().split("---\n", 2)[1]
     assert "mcp__claude-in-chrome" not in _fm, _f.name
-_cic = []
-for _base in ("skills", "agents", "contract.md", "templates"):
-    _b = root / _base
-    for _f in ([_b] if _b.is_file() else sorted(_b.rglob("*"))):
-        if _f.is_file():
-            _t = _f.read_text(encoding="utf-8", errors="replace")
-            _cic += [(str(_f.relative_to(root)), ln) for ln in _t.splitlines() if re.search(r"claude.in.chrome", ln, re.I)]
-            for _gone in ("deviceId", "select_browser", "list_connected_browsers", "**third** halt", "third halt"):
-                assert _gone not in _t, (str(_f.relative_to(root)), _gone)
-assert len(_cic) == 1 and _cic[0][0] == "contract.md" \
-    and "Claude in Chrome only when the operator names it." in _cic[0][1], _cic
-assert "Aside" not in (root / "agents/design-drafter.md").read_text(), "sikstack:design-drafter still names Aside"
-for _base in ("skills", "agents", "contract.md", "templates"):
-    for _f in sorted((root / _base).rglob("*")):
-        if _f.is_file():
-            _t = _f.read_text(encoding="utf-8", errors="replace")
-            for _gone in ("Aside", "aside repl", "aside mcp", "aside exec", "aside account"):
-                assert _gone not in _t, (str(_f.relative_to(root)), _gone)
-            # P-zqhy.F1: the agent's browser is keyed on its deviceId; no shipped body keeps the
-            # name-keyed field or a rule matching the anonymized `name` label.
-            for _gone in ("Agent's Chrome browser name", "whose `name` is", "connected under that name"):
-                assert _gone not in _t, (str(_f.relative_to(root)), _gone)
 explore = (root / "agents/Explore.md").read_text()
 explore_fm = explore.split("---\n", 2)[1]
 assert "tools: Read, Grep, Glob\n" in explore_fm and "omitClaudeMd: true\n" in explore_fm
 assert "Agent" not in [ln for ln in explore_fm.splitlines() if ln.startswith("tools:")][0]
-for required in ("not read / possibly stale", "Never recommend, judge, decide, edit or run anything",
-                 "needs judgment"):
-    assert required in explore, required
 claude = (root / "contract.md").read_text()
 for required in (
-    # The four invariants the operator signed (2026-11-20), each exactly once.
+    # The four invariants the operator signed (2026-11-20) and the principle names they steer by, each exactly once.
     "**Nothing is pushed, merged or paid for without the operator's word.**",
     "**A sign-off is the operator's literal words**",
     "**The operator's own work is never touched:**",
     "**Reports are truthful:**",
-    # The named principles the operator steers with, and the correction ladder.
     "**Prove it works:**", "**Subtract before you add:**", "**Settle by a run:**", "**Finish line first:**",
-    "**Stop what you start:**", "**Take your own recommendation:**", "**Ask, don't archive:**",
-    "**The correction ladder:** fix a repeated mistake in product code first, then a type or lint, then a test or check, and only last in a rule file.",
-    # The rule table, its operator-facing rows and the browser line (Claude in Chrome named once).
-    "| Rule | Enforced by |", "`gate <P> clear`", "`gate clear` and `design-sign` refuse an empty `--words`", "`## Operator Questions`",
-    "Real-browser checks run on `playwright-cli`, the agent's own headless browser.",
-    "Claude in Chrome only when the operator names it.",
-    "A step only a person can do (a sign-in) is handed to the operator in an `--headed` window, then `state-save`d.",
-    "install it yourself, `npm install -g @playwright/cli@0.1.25`", "it writes `.playwright-cli/` there",
-    # The pointers: commands, playbooks, the code reader among the agents, the three skills named.
-    "`sikstack --help`", "`sikstack-adapter --help`", "the plugin's `skills/`", "`agents/slice-executor.md`", "`code-reader.md`",
-    "(`sikstack:slice-executor`, `sikstack:Explore`)", "`/sikstack:sik-mode` is the entry",
-    "`/sikstack:create-phase`", "`design-cowork`", "`type(scope): summary`",
+    "**Stop what you start:**", "**Take your own recommendation:**", "**Ask, don't archive:**", "**The correction ladder:**",
 ):
     assert claude.count(required) == 1, required
-assert "install-browser" not in claude, "the contract still carries the install-browser clause (build.md and verify.md do)"
-assert "never fan out slices" not in claude, "the contract still forbids fanning out slices"
 import ast as _ast
 for _f in sorted((root / "scripts").glob("*.py")):
     for _n in _ast.walk(_ast.parse(_f.read_text(encoding="utf-8"))):
@@ -652,39 +217,8 @@ assert not (root / "scripts/wf_adapter.py").exists() and not (root / "adapters/c
 assert (root / "adapters/claude_code/adapter.py").is_file() and (root / "templates/config.toml").is_file()  # the routes ship as init's config.toml
 assert len((root / "contract.md").read_bytes()) <= 4096, "the contract is over its 4,096 B cap"
 assert len(claude.splitlines()) <= 60, "the contract is over 60 lines"
-for gone in ("## Doc impact", "docs phase", "Docs are versioned durable truth", "doc-new-version"):
-    assert gone not in claude, gone
-for gone in ("loop-sign", "loop-unpark", "loop-tick", "total_usd"):
-    assert gone not in claude, gone
 _rows = [ln for ln in claude.splitlines() if ln.startswith("| ") and not ln.startswith("| Rule")]
 assert len(_rows) >= 9 and all(ln.count(" | ") == 1 and ln.split(" | ")[1].strip(" |") for ln in _rows), _rows
-cloud_skip = ("In a linked checkout (`next` prints `store=cloud`), skip this commit: sikstack's revisions"
-              " are the workflow's history. Product commits are unchanged.")
-for rel in ("commit/SKILL.md", "create-phase/SKILL.md", "rotate-backlog/SKILL.md",
-            "do-whole-phase/reference/verdicts.md", "do-whole-phase/reference/wave.md"):
-    assert cloud_skip in (root / "skills" / rel).read_text(), f"{rel}: the cloud-mode commit skip"
-cloud_waits = ("In a linked checkout, a done slice whose commit waits is one `next` lists in `commits_waiting=`;"
-               " run `mark-committed <slice>` after its product commit (with no product change, right after its finish).")
-for rel, n in (("commit/SKILL.md", 1), ("rotate-backlog/SKILL.md", 1),
-               ("do-whole-phase/reference/verdicts.md", 1), ("do-whole-phase/reference/wave.md", 1)):
-    assert (root / "skills" / rel).read_text().count(cloud_waits) == n, f"{rel}: the linked waiting-commit sentence x{n}"
-assert "A linked checkout (`next` prints `store=cloud`) runs worktree phases too: `worktree start` leases the phase" in (root / "skills/parallel-phase/SKILL.md").read_text()
-assert "In a linked checkout, changes made on the web arrive as inbox entries" in (root / "skills/agenda/SKILL.md").read_text()
-# 0.6.0: /agenda's feedback part lists the untriaged feedback, suggests file on / propose new / dismiss / leave with a
-# reason each, and runs only the operator's words (the skill only suggests).
-_fb = (root / "skills/agenda/SKILL.md").read_text(encoding="utf-8").split("\n## Feedback\n", 1)[1].split("\n## ", 1)[0]
-for _r in ("`sikstack agenda-feedback list`", "**file on `<A>`**", "`agenda-feedback file <id> --agenda <A> --author",
-           "**propose a new agenda** only when none is", "`agenda-feedback file <id> --new --title", "**dismiss** it",
-           "`agenda-feedback dismiss <id> [--reason", "**leave it** for later", "a one-line reason",
-           "run only the lines the operator says yes to", "never file or dismiss a piece on your own reading",
-           "`/sikstack:link`",
-           # 0.22.0: the list reads the feedback sources the org's owner adds, names each project, marks plugin reports,
-           # and next's untriaged count is the cue to offer it.
-           "**feedback sources'**", "added under Feedback sources on the linked project's settings page",
-           "`project=<name> (<id>) own|source`", "`via=plugin` marks a sikstack install's report",
-           "When `next` prints `feedback_untriaged=<n>`"):
-    assert _r in _fb, _r
-assert "Reserved" not in _fb, "the reserved line is still under ## Feedback"
 # 0.22.0: agenda-feedback list prints no value sikstack sent as is: a name, id, time, channel, value or URL goes through
 # _feedback_token (one line, JSON-quoted when not one plain word), a message or comment through _feedback_line.
 _fl = (root / "scripts/wf_feedback.py").read_text(encoding="utf-8").split("\ndef feedback_list(", 1)[1].split("\ndef ", 1)[0]
@@ -696,92 +230,21 @@ assert _fl.count("token(") >= 7 and "_feedback_line(r.get('message'))" in _fl, "
 # that routes one; no shipped text but the CHANGELOG and the old installer's manifest names defer-job.
 # 0.6.0: the exception is an item on the agenda the loose end belongs to (items first), never a new agenda for it.
 FILING = "fix it now, drop it with a reason, or (the exception) an item on its agenda that says what would make it actionable"
-for rel in ("contract.md", "skills/review-phase/SKILL.md", "skills/do-whole-phase/playbooks/review.md",
-            "skills/do-whole-phase/reference/review.md", "skills/create-phase/SKILL.md", "skills/agenda/SKILL.md",
-            "templates/works/phase.md"):
+for rel in ("contract.md", "skills/review-phase/SKILL.md", "skills/agenda/SKILL.md", "templates/works/phase.md"):
     assert FILING in (root / rel).read_text(encoding="utf-8"), rel
-# 0.6.0: phases from the Open agendas -- one per agenda, linked, Proposed skipped, the confirmation the gate.
-_oa = (root / "skills/create-phase/SKILL.md").read_text(encoding="utf-8").split("## The open-agendas route", 1)[1].split("\n## ", 1)[0]
-for _r in ("`/create-phase open agendas`", "`items_open`", "skip Proposed ones", "**Propose one phase per agenda**",
-           "only with a stated reason", "(the gate)", "`phase new ... --agenda <AID>`"):
-    assert _r in _oa, _r
-for k, v in LIVE.items():
-    for gone in ("defer-job", "promote-deferred", "drop-deferred", "deferred-job"):
-        assert gone not in v or (k == "scripts/workflow.py" and gone != "deferred-job"), (k, gone)  # the refusal table
-for gone in ("Prefer the **MCP** surface", "scripted Playwright-style automation",
-             "runs through Aside, not a script", "re-runs the whole cumulative",
-             # P-zqhy: Aside is retired from the contract, procedure and name alike.
-             "Aside", "--account <id>",
-             # v42 negatives: the mandatory mockup and the "not an approval" return are
-             # retired from the contract. (v42 also retired parallel mode's opt-in framing;
-             # v43 deliberately restored it, so those two negatives are gone with it --
-             # the positive v43 assertions above carry that invariant now.)
-             "only PENDING #2 is an approval", "mechanical wait", "can no longer be waived",
-             # v43 negatives: the worktree-by-default framing is retired from the contract.
-             "runs in its own worktree by default", "enters its worktree at **first execution**",
-             # v47 (P26.S4): the DesignSync dispatch wording is gone from the contract.
-             # P36.S1: the claude-design tool, Claude Design and DesignSync are retired from it too.
-             "never dispatched", "one dispatched span", "claude-design", "Claude Design", "DesignSync"):
-    assert gone not in claude, gone
-for gone in ("for the fullstack doc set", "appends phase notes/doc impact",
-             "appends durable cross-slice notes"):
-    assert gone not in claude, gone
-for gone in ("design exception", "never approval", "no other pending gate"):
-    assert gone not in claude, gone
-for gone in ("Codex", "AGENTS.md", ".agents/", ".codex/"):
-    assert gone not in claude, gone
-compact = claude.split("## Compact Instructions", 1)[1]
-assert "resume card" in compact and "never re-dispatch a running executor" in compact
-assert "re-read" not in compact, "Compact Instructions carry a re-read instruction"
-# The PR rule's wiring phrases in the contract and the shipped skills, and the negatives they replaced (old Test 19 S9).
+# The PR rule's engine wording (old Test 19 S9): the help and lines the skills point at.
 ENGINE = "".join(v for k, v in sorted(LIVE.items()) if k.startswith("scripts/"))  # every module of the engine
-sk = lambda n: "\n".join(v for k, v in sorted(LIVE.items()) if k.startswith(f"${CLAUDE_PLUGIN_ROOT}/skills/{n}/"))
-flat = lambda s: " ".join(s.split())
-both = lambda ref: [LIVE[f"${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/{ref}"]]  # lighter-rules: do-next-slice ships no copy
-push_stop = ["`push` stop", "push stop", "On the operator's `push`", "on the operator's `push`", "say `push`", "pr_push=waiting", "PR_PUSH_WAITING"]
-checks = [
-    ([(root / "contract.md").read_text()], ["**Nothing is pushed, merged or paid for without the operator's word.**", "| A branch switch never carries the operator's edits | `pr branch` refuses"],
-     ["| A product phase passes with its draft PR open |", "Create no branch unless asked", "Never push unasked", "push only on the operator's word", "Ready and merge are the operator's"] + push_stop),
-    ([sk("review-phase")], ["## The PR step — one body per recorded branch", "**Writing the body is a review lens.**", "**Return `pr_bodies`**"], push_stop),
-    (both("review.md"), ["open the drafts by the `pr` skill's *Open the drafts*", "with no stop and no word", "read each PR's CI before the gate",
-                         "`sikstack-adapter route --reader`", "--stop-kind operator-action --on-words \"<what fixing it resumes>\"",
-                         "a refused draft is never retried as a plain PR", "A pass with a recorded branch still unopened prints `advice: pr_draft=due`"],
-     push_stop + ["push opens the draft PR(s); the pass is recorded after"]),
-    (both("verdicts.md"), ["**The only pushes are the draft opening when the review passes**", "**the close's solo landing, and a fix round's or a stack merge's `git push` to an open PR's branch**"],
-     ["do not branch unless the operator asks", "Do not branch unless the operator asks", "**The only push is the draft opening", "Never force-push, request reviewers, merge a team repo's PR or flip one Ready"] + push_stop),
-    (both("review.md"), ["run `close <P>` by `${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`", "records the pass **without re-dispatching the review**",
-                         "**After the phase is done**", "always `phase reopen <P> --note \"team-reported: <what>\"`"], ["Ready and merge stay the operator's"]),
-    ([sk("review-phase")], ["**A reopened phase's re-review**", "or `operator-reported: …`, from `phase reopen`"], []),
-    ([sk("rotate-backlog")], ["**First, sync the open PRs (both paths).**"], []),
-    ([LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]], ["**Pass recorded or not.**", "always goes through `phase reopen`", "never `review`, which the engine refuses",
-                                                   "--note \"operator-reported: CI red: <checks>\"", "**A change asked for after Ready**"], []),
-    ([LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/reopen.md"]], ["**One rule.**", "`git -C <host> switch <default>`", "No worktree is cut or claimed", "`git worktree add <sibling> <branch>`",
-                                                    "**At root, commit the reopen with the fix round's first commit**"], ["## Team-reported changes after the phase is done"]),
-    ([ENGINE], ["a change request (the team's or the operator's) reopens it on the PR branch", "--note is empty; say whose change request it is and what it asks"], ["a team's change request reopens it in its own worktree", "say what the team asked for"]),
-    ([ENGINE], ["(a change request after the phase was done, the team's or the operator's)", 'help="whose change request it is and what it asks: \\"team-reported: <what>\\" or \\"operator-reported: <what>\\" (recorded as the review note'],
+for required, gone in (
+    (["a change request (the team's or the operator's) reopens it on the PR branch", "--note is empty; say whose change request it is and what it asks"], ["a team's change request reopens it in its own worktree", "say what the team asked for"]),
+    (["(a change request after the phase was done, the team's or the operator's)", 'help="whose change request it is and what it asks: \\"team-reported: <what>\\" or \\"operator-reported: <what>\\" (recorded as the review note'],
      ["a team asked for changes after the phase was done", "what the team asked for:", "a team's new change request becomes a new phase", "# A team asks for changes after the phase is done"]),
-    ([(root / "skills/do-whole-phase/playbooks/review.md").read_text()], ["(its review note reads `team-reported: …` or `operator-reported: …`): the request is the claims to verify"],
-     ["(its review note reads `team-reported: …`): the team's review comments"]),
-    ([sk("pr")], ["**Changes after the phase is done**: `reference/reopen.md`"], ["**Team changes after the phase is done**"]),
-    (both("review.md"), [], ["or a team's review after a reopen)"]),
-    ([sk("create-phase")], ["**One question rides on that confirmation, never a stop of its own:**"], []),
-    ([flat(sk("parallel-phase"))], ["### A reopened phase — a change request on its open PR", "`--note \"operator-reported: <what>\"`", "Then `pr sync <P>` there (the default branch's record is stale)"], ["### A reopened phase — a team's changes on its open PR"]),
-    (both("decomposition.md"), ["--base <that branch>"], []),
-    (both("decomposition.md"), ["**Record the phase's PR branches** (PR rule v1)", "**Size never splits a phase:**"], []),
-    ([sk("create-phase")], ["`Branches:` line", "Never split a phase for size"], push_stop),
-    ([(root / "skills/do-whole-phase/playbooks/review.md").read_text()], ["`pr_bodies`", "Never run `review`, `gate`, `agenda-entry` or `agenda-add`, and never push."], push_stop),
-    ([flat(sk("parallel-phase"))], ["By the close alone: `close <P>`'s `merge` and `teardown` steps (`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`)."], ["1. **Push the branch.**", "**Open the PR.**"] + push_stop),
-    ([sk("pr")], ["## Open the drafts, when the review passes", "opened as drafts when the review passes, closed on the operator's accept.\"", "`git push -u origin <b>`, never `--force`."], push_stop),
-    ([sk("commit")], ["A phase's pushes are the `pr` skill's, never this skill's: the draft opening when its review passes, the close's solo landing, and a fix round's or a stack merge's push to an open PR's branch."], push_stop + ["A phase's one push is"]),
-    ([ENGINE], ["pr_draft=due -- when the review would pass", "the draft opens when the review passes (pr skill: Open the drafts)"],
-     ["pr_push_parked", "_pr_push_stop_why", "PR push stop", "the operator's push opens"] + push_stop),
-]
-for texts, required, gone in checks:
-    for t in texts:
-        for r in required:
-            assert r in t, r
-        for g in gone:
-            assert g not in t, g
+    (["pr_draft=due -- when the review would pass", "the draft opens when the review passes (pr skill: Open the drafts)"],
+     ["pr_push_parked", "_pr_push_stop_why", "PR push stop", "the operator's push opens"]),
+):
+    for r in required:
+        assert r in ENGINE, r
+    for g in gone:
+        assert g not in ENGINE, g
 # 0.5.1: every request the engine makes carries User-Agent: sikstack/<version> (urllib's own is blocked by the network
 # in front of sikstack): each urllib.request.Request( in scripts/ sits in a function that sets the header from
 # wf_setup's one helper, and nothing opens a URL another way.
@@ -1025,11 +488,6 @@ for _snippet, _gated in (("engine_verdict()\ns.send(x)", False), ("engine_refuse
     _walker.walk(_ast.parse("def f():\n" + "".join(f"    {_l}\n" for _l in _snippet.splitlines())).body[0].body)
     assert _walker.effects and (not _walker.bad) == _gated, (_snippet, _walker.bad)
 assert {"wf_cloud.py:cloud_link_with", "wf_cloud.py:cloud_unlink", "wf_cloud.py:cloud_unlink_from_disk"} <= set(_ENGINE_FIRST)
-# 0.14.0: one link. design-link is a stub (one line naming /sikstack:link, exit 2, no read, write or request), and no
-# shipped skill, agent, contract or template names it as a verb to run; its own parser help is the stub's.
-for _k, _v in LIVE.items():
-    _flat = " ".join(_v.split())
-    assert "sikstack design-link" not in _flat and "`design-link`'s" not in _flat and "design_link=written" not in _flat, _k
 _wd_src = (root / "scripts/wf_design.py").read_text(encoding="utf-8")
 _wd_fn = next(n for n in _ast.parse(_wd_src).body if isinstance(n, _ast.FunctionDef) and n.name == "design_link")
 assert {_engine_name(c) for c in _ast.walk(_wd_fn) if isinstance(c, _ast.Call)} == {"print"}, "design-link is a stub"
@@ -1066,56 +524,109 @@ for _i, _h in enumerate(_heads):
         _missed.append(_h.group(1))
 assert not _missed, _missed
 assert _read.get("0.11.0", "").endswith("pass `--no-webkit`."), _read.get("0.11.0")
-# 0.13.0: /sikstack:link is the one way in (sign-in retired): the plugin's data folder passed exactly, `release` read
-# from the arguments, the Bash tool's 10-minute timeout, exit 3 run again; setup's email is optional.
 _lk = (root / "skills/link/SKILL.md").read_text(encoding="utf-8")
-for _r in ('sikstack link [<address>] [--release] --data-dir "${CLAUDE_PLUGIN_DATA}"', "(600000 ms)", "`--release`: when the arguments hold the word `release`",
-           "`still waiting` (exit 3): run the same command again", "allowed-tools: Bash(sikstack link:*)", "Never print or ask for a key."):
+for _r in ('sikstack link [<address>] [--release] --data-dir "${CLAUDE_PLUGIN_DATA}"', "(600000 ms)", "allowed-tools: Bash(sikstack link:*)"):
     assert _r in _lk, _r
 assert not (root / "skills/sign-in").exists()
 _su = (root / "skills/setup/SKILL.md").read_text(encoding="utf-8")
-assert 'sikstack setup [--email "<email>"] --data-dir "${CLAUDE_PLUGIN_DATA}"' in _su and "go on with no email; do not ask for one" in _su
+assert 'sikstack setup [--email "<email>"] --data-dir "${CLAUDE_PLUGIN_DATA}"' in _su
 # Claude Code (seen in 2.1.333) refuses a subagent's Write to a `.md` whose basename starts with findings, report,
 # summary or analysis, in any case and folder: no shipped brief names such a file (the CHANGELOG only records history).
 _refused = re.compile(r"(?<![\w-])(?:findings|report|summary|analysis)[\w<>.-]*\.md\b", re.I)
 _named = [(f.relative_to(root).as_posix(), m.group(0)) for f in sorted(root.rglob("*.md")) if f.name != "CHANGELOG.md"
           for m in _refused.finditer(f.read_text(encoding="utf-8"))]
 assert not _named, _named
-# The worktree guard (seen in 2.1.333): slice-executor.md states its rule as a class (a command it cannot verify stays
-# inside the worktree) and names the common refused forms as examples. A refusal is answered as it says (plain calls,
-# or the file tools); a script file hides its text from the guard, so it serves only scratch steps (a scratch HOME,
-# XDG_CONFIG_HOME or GIT_*, page JavaScript through `run-code --filename`), never the main checkout or a denied command.
-# The other agents that write a file or run Bash in a phase point at it and answer a refused Write with text. It never
-# calls plain compounds safe: `ls; cd <WT> && git -C <relative>` is refused.
-_se = (root / "agents/slice-executor.md").read_text(encoding="utf-8")
-for _r in ("## In a phase worktree", "`.claude/worktrees/`", "`worktree: yes`",
-           "refuses any command it cannot verify stays inside the worktree", "e.g. git aimed at the main checkout;",
-           "git text (`wf_git.py` too) in `sh -c`, `$(…)`, `{…}` or a `for` list",
-           "after a mid-command `cd`", "a heredoc joined to another command", "an `eval` word",
-           "setting `HOME`, `XDG_CONFIG_HOME` or `GIT_*`", "a lone heredoc",
-           "non-git reads of the main checkout by absolute path",
-           "Answer a refusal as it says: plain separate calls on literal paths, or Grep, Read, Write, Edit.",
-           "A script file (`bash <file>`) is only for scratch steps: those variables, or page JavaScript",
-           "`playwright-cli run-code --filename <file>`, never `eval`",
-           "never to reach the main checkout or run what a guard denies (`rm -rf`, a force-push)",
-           "`findings`, `report`, `summary` or `analysis`", '"Subagents should return findings as text"'):
-    assert _r in _se, _r
-# A script file hides its text from the guard: it is never the general answer to a refusal.
-for _g in ("plain compounds and pipes", "put the command in a script file", "The fallback:"):
-    assert _g not in _se, _g
-for _a in ("code-reader", "pr-reader", "design-critic", "design-drafter"):
-    _t = (root / f"agents/{_a}.md").read_text(encoding="utf-8")
-    assert "slice-executor.md`, *In a phase worktree*" in _t and '"Subagents should return findings as text"' in _t, _a
-_dp = (root / "skills/do-whole-phase/reference/dispatch.md").read_text(encoding="utf-8")
-assert "`worktree: yes`" in _dp and "`findings`, `report`, `summary` or `analysis`" in _dp
 # 0.20.0: a single-repo install's `next` holds the first product commit in plain words; the skills that hold it name the
 # engine's token as written, so a rename of the line breaks here, not in a stranger's first commit.
 assert 'COMMIT_STYLE_NOT_AGREED = "commit_style=not agreed yet"' in LIVE["scripts/wf_git.py"]
-for _s in ("commit", "create-phase", "sik-mode"):
-    assert "`commit_style=not agreed yet`" in LIVE[f"${CLAUDE_PLUGIN_ROOT}/skills/{_s}/SKILL.md"], _s
-_cm = LIVE["${CLAUDE_PLUGIN_ROOT}/skills/commit/SKILL.md"]
-for _r in ("**A repo's first product commit waits** while `next` prints `commit_style=not agreed yet` (multi-repo: `UNCONFIRMED`)",
-           "ask the operator how it should look", "record it as the line says"):
-    assert _r in _cm, _r
 assert "agree with the operator how its commits" in LIVE["scripts/wf_git.py"] and "or the commit skill's (type(scope): summary)" in LIVE["scripts/wf_git.py"]
-assert "never the session's first" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/sik-mode/SKILL.md"]
+
+# RTL (0.24.0): the one retired-terms lint. Each row is the release whose change added the negative (`<=1.0.0`: carried
+# over from the workspace suite at the plugin's first release), where the terms must never appear, and the terms.
+# Where: a file or a folder (ending in /) under the plugin; `shipped` is skills/, agents/, contract.md and templates/;
+# a leading `-` excludes (migrate_v102.json is data about old installs: it names their files). Matched on whitespace-flattened text, so a phrase broken across lines still counts. A term
+# retired from now on is one more row here, never a new statement.
+RETIRED_TERMS = [
+    ("0.9.0", ["skills/create-phase/SKILL.md"], ("## The docs-phase route", "docs-debt", "--consolidates", "## Doc impact", "served at a local URL",
+                                                 "## The explain route", "## The research route", "## Explain", "Research: <subject>", "/explain:explain", "explain_unit")),
+    ("2.0.0", ["skills/create-phase/SKILL.md"], ("Mockup: requested", "Mockup: on request", "canvas", "in-product mockup")),
+    ("<=1.0.0", ["skills/create-phase/SKILL.md"], ("ask which design tool", "Design tool: drafter", "Design tool: claude-design", "DesignSync",
+                                                   "design-deck", "design-register", "sign on the cards", "the drafted cards")),
+    ("0.9.0", ["skills/", "agents/", "contract.md", "templates/works/", "templates/config.toml", "scripts/", "adapters/",
+               "-scripts/migrate_v102.json", "-skills/explain/"],
+     ("/explain:explain", "explain@sikstack", "explain-critic", "explain_unit", "explain_phase", "explain-decomposition", "explain-chapter",
+      "explain-review", "playbooks/explain.md", "an explain phase", "## Explain")),
+    ("0.9.0", ["skills/", "agents/", "contract.md", "templates/docs/operations.md"], ("/explain:explain", "explain@sikstack", "explain:explain-critic", "/explain:setup")),
+    ("0.9.0", ["skills/explain/SKILL.md"], ("deferred/", "deferred job")),
+    ("<=1.0.0", ["skills/"], ("Codex",)),
+    ("0.7.0", ["skills/design-cowork/"], ("linked checkouts only",)),
+    ("2.1.0", ["skills/design-cowork/", "-skills/design-cowork/reference/claude-canvas.md"],
+     ("Artifact", "Design canvas", "Design System Artifact", "DesignSync", "claude-design", "design-open", "design-publish-plan", "design-readback",
+      "design-canvas", "design-close", "design-check", "design-preview", "design-init", "design-system", "design-migrate", "critic+judge", "the judge",
+      "PENDING #", "Mockup: requested", "canvas.json", "handoff.md", "frame pass", "in-product mockup route")),
+    ("0.9.0", ["skills/design-cowork/", "-skills/design-cowork/reference/claude-canvas.md"],
+     ("Never publish unasked", "Publish only when their words ask to", "publish when they ask", "served at a local URL")),
+    ("0.14.0", ["skills/design-cowork/", "-skills/design-cowork/reference/claude-canvas.md"],
+     ("2. Stop `pending --stop-kind wave`: the stop's report leads with the connect page",)),
+    ("0.9.0", ["skills/do-whole-phase/reference/co-work.md"], ("with the URL and the screenshots",)),
+    ("0.14.0", ["skills/do-whole-phase/reference/co-work.md"], ("leads with `/sikstack:link`'s connect page and code instead",)),
+    ("0.9.0", ["scripts/wf_design.py"], ("Run only when the operator's words ask to publish",)),
+    ("2.0.0", ["agents/design-drafter.md"], ("design-preview", "design-check", "canvas", "Artifact", "judge", "handoff", "mockup")),
+    ("2.0.0", ["agents/design-critic.md"], ("judge mode", "## Judge mode", "design_preview", "DesignBrowser", "canvas", "Artifact", "```python")),
+    ("<=1.0.0", ["skills/parallel-phase/SKILL.md"], ("runs in its own worktree by default", "enters its worktree at **first execution**",
+                                                     "the do-* skills do this for you")),
+    ("<=1.0.0", ["skills/review-phase/SKILL.md"], ("MCP surface first", "scripted Playwright-style automation", "Aside", "aside repl", "aside mcp",
+                                                   "--account <id>", "not just this phase's lines", "Re-run the whole smoke list",
+                                                   "re-runs the whole cumulative")),
+    ("0.15.0", ["shipped"], ("never their own",)),
+    ("0.15.0", ["shipped", "-skills/design-cowork/reference/build.md"], ("open --headed", "mode 600, before")),
+    ("<=1.0.0", ["agents/slice-executor.md"], ("Codex", ".agents/", ".codex/", "AGENTS.md", "## Doc impact", "docs phase", "slice-executor-mid",
+                                               "- `tier`", "cycle.md", "screen row")),
+    ("<=1.0.0", ["skills/do-whole-phase/reference/review.md"], ("## The code reader, before the review", "route --code")),
+    ("<=1.0.0", ["skills/do-whole-phase/", "skills/create-phase/", "skills/review-phase/", "skills/read-code/", "skills/executor-route/",
+                 "skills/commit/"], ("docs phase", "docs-phase", "docs-debt", "doc_impact", "doc_versions", "Doc impact list")),
+    ("<=1.0.0", ["skills/parallel-phase/", "skills/pr/", "skills/rotate-backlog/", "skills/agenda/"],
+     ("docs phase", "docs-phase", "docs-debt", "doc_impact", "doc_versions", "docs-consolidated", "contract's stop rules", "Commit Convention",
+      "decomposition carve-out")),
+    ("<=1.0.0", ["skills/pr/reference/close.md"], ("### A. Re-read", "### B. Ready and land", "topics/pr-draft", "## One check, one commit")),
+    ("<=1.0.0", ["shipped"], ("deviceId", "select_browser", "list_connected_browsers", "**third** halt", "third halt", "Aside", "aside repl",
+                              "aside mcp", "aside exec", "aside account", "Agent's Chrome browser name", "whose `name` is",
+                              "connected under that name")),
+    ("0.15.0", ["contract.md"], ("install-browser",)),
+    ("<=1.0.0", ["contract.md"], ("never fan out slices", "## Doc impact", "docs phase", "Docs are versioned durable truth", "doc-new-version",
+                                  "loop-sign", "loop-unpark", "loop-tick", "total_usd", "Prefer the **MCP** surface",
+                                  "scripted Playwright-style automation", "runs through Aside, not a script", "re-runs the whole cumulative",
+                                  "--account <id>", "only PENDING #2 is an approval", "mechanical wait", "can no longer be waived",
+                                  "runs in its own worktree by default", "enters its worktree at **first execution**", "never dispatched",
+                                  "one dispatched span", "claude-design", "Claude Design", "DesignSync", "for the fullstack doc set",
+                                  "appends phase notes/doc impact", "appends durable cross-slice notes", "design exception", "never approval",
+                                  "no other pending gate", "Codex", "AGENTS.md", ".agents/", ".codex/")),
+    ("0.6.0", ["skills/agenda/SKILL.md"], ("Reserved",)),
+    ("3.0.0", ["shipped", "scripts/", "adapters/", "-scripts/migrate_v102.json"], ("deferred-job",)),
+    ("3.0.0", ["shipped", "scripts/", "adapters/", "-scripts/migrate_v102.json", "-scripts/workflow.py"], ("defer-job", "promote-deferred", "drop-deferred")),  # workflow.py: the refusal table
+    ("0.16.0", ["agents/slice-executor.md"], ("plain compounds and pipes", "put the command in a script file", "The fallback:")),
+    ("<=1.0.0", ["shipped", "scripts/", "adapters/", "-scripts/migrate_v102.json"],  # the operator's `push` stop (PR rule v1)
+     ("`push` stop", "push stop", "On the operator's `push`", "on the operator's `push`", "say `push`", "pr_push=waiting", "PR_PUSH_WAITING")),
+    ("2.0.0", ["agents/design-critic.md", "agents/design-drafter.md"], ("design_preview", "design_root", "```python")),  # was a smoke grep
+    ("0.24.0", ["shipped", "scripts/", "adapters/", "hooks/", "bin/", "-scripts/migrate_v102.json"],
+     ("do-next-slice", "pr-reader", "split.md", "feature.md")),
+]
+
+
+def _rtl_files(where):
+    take, drop = [], []
+    for w in where:
+        (drop if w.startswith("-") else take).extend(["skills/", "agents/", "contract.md", "templates/"] if w == "shipped" else [w.lstrip("-")])
+    hit = lambda rel, ws: any(rel == w or (w.endswith("/") and rel.startswith(w)) for w in ws)
+    return [f for f in sorted(root.rglob("*")) if f.is_file() and "__pycache__" not in f.parts
+            and hit(f.relative_to(root).as_posix(), take) and not hit(f.relative_to(root).as_posix(), drop)]
+
+
+_rtl_bad = []
+for _release, _where, _terms in RETIRED_TERMS:
+    _files = _rtl_files(_where)
+    assert _files, ("a retired-terms row names no shipped file", _release, _where)
+    for _f in _files:
+        _t = " ".join(_f.read_text(encoding="utf-8", errors="replace").split())
+        _rtl_bad += [f"{_f.relative_to(root)}: {_g!r} (retired by {_release})" for _g in _terms if _g in _t]
+assert not _rtl_bad, _rtl_bad

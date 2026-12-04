@@ -1,6 +1,6 @@
 ---
 name: explain
-description: "Explain code, a change or a subject as a short native document (or, on request, a book) in the sikstack Library: written in this session from the code at HEAD first, the workspace's records for the why when they exist, git log and PR bodies when they do not, and the web only for a subject the code does not hold. One fresh-eyes read, one fix, then a Members-only publish."
+description: "Explain code, a change or a subject as a short Library document (or, on request, a book), written from the code at HEAD, read once by fresh eyes, published Members-only."
 argument-hint: "[<topic> | <path> | <PR, branch or range> | book <topic> | refresh <document> | translate <document> <lang>]"
 ---
 
@@ -12,7 +12,7 @@ Read a reference only when the run needs it:
 
 - `reference/book.md`: a book or a chapter added to one.
 - `reference/blocks.md`: the native Markdown the server accepts (callouts, diagrams, code titles, ids).
-- `reference/publish.md`: connecting `sikstack library` (`sikstack library login`), `save`, versions, books and `share`.
+- `reference/publish.md`: explain's own publishing rules (`sikstack library guide` holds the rest).
 - `reference/fresh-eyes.md`: the brief for the fresh-eyes reader.
 
 ## Where it runs, and what it reads
@@ -74,7 +74,7 @@ Before publishing, dispatch one fresh-eyes reader (`reference/fresh-eyes.md`): a
 
 ## Publishing
 
-Keep the draft, the findings and any images in a scratch folder outside the repo (`mktemp -d`); explain writes nothing into the repo or the workspace. Check the body with `sikstack library check`, then publish a new document (or a new book's first chapter) with `sikstack library save … --format native --share members`. A refresh or a next chapter sends no `--share`, so the item keeps its sharing; `reference/publish.md` has the full rule. A new item starts as **Members**: only the org can read it. To change who can read it afterwards, the operator runs `sikstack library share <document|book> members|link|public`, or uses the reader's share switch; never change it unasked. With no `sikstack library` or no key, `reference/publish.md` says how to connect, and the draft stays on disk until then.
+Keep the draft, the findings and any images in a scratch folder outside the repo (`mktemp -d`); explain writes nothing into the repo or the workspace. Check the body with `sikstack library check`, then publish a new document (or a new book's first chapter) with `sikstack library save … --format native --share members`. A refresh or a next chapter sends no `--share`, so the item keeps its sharing; `reference/publish.md` has the full rule. A new item starts as **Members**: only the org can read it. To change who can read it afterwards, the operator runs `sikstack library share <document|book> members|link|public`, or uses the reader's share switch; never change it unasked. With no `sikstack library` or no key, `sikstack library guide` says how to connect, and the draft stays on disk until then.
 
 ## The report
 

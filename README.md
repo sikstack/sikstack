@@ -29,7 +29,7 @@ per machine. Then, in any git repository:
 
 ## Moving from the old marketplace
 
-Before 0.24.0, sikstack was installed from another marketplace, which will stop getting releases. Move an install
+Before 0.25.0, sikstack was installed from another marketplace, which will stop getting releases. Move an install
 once, in a terminal, then restart Claude Code:
 
     claude plugin uninstall sikstack@sikstack --keep-data
@@ -68,7 +68,6 @@ issues or pull requests: it is generated.
 - `plugins/sikstack/`: the plugin: the workflow engine, its skills, agents and hooks
   ([`CHANGELOG.md`](plugins/sikstack/CHANGELOG.md)).
 - `.claude-plugin/marketplace.json`: the marketplace that lists the plugin.
-- `.github/`: the uptime check of sikstack.com.
 
 ## Credits
 

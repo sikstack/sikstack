@@ -55,8 +55,3 @@ Name the instrument in `result.md`, and never report a browser run you did not m
 product): catalogue it as a one-line question on `phase.md`'s `## Operator Questions`, never invent it; the review
 routes every entry. **Signing a design is not accepting the product**: the operator meets the wired thing at the
 phase's acceptance gate and may change their mind there.
-
-## Never
-
-- Verify only against the design, or only in whichever runtime is convenient.
-- Fix a design gap silently, or "improve" it: catalogue it.

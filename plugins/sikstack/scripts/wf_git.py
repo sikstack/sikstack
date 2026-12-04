@@ -23,11 +23,11 @@ from wf_store import (  # noqa: E402
     ACTIVE, all_active_phases, append_event, ARCHIVED, archived_phase_ids, BUSY_PHASE_STATUSES, current_stream,
     engine_resolve_merge, ENGINE_STAMP_REL, GATE_EXEMPT_ADDED_PREFIXES, GENERATED_FILES, git_current_branch,
     HOST_ANCHOR_KEYS, RETIRED_GENERATED_FILES,
-    HOST_ROOT, MAIN_HOST, NESTED, NESTED_HOST_BRANCH_ARG, NESTED_HOST_BRANCH_REQUIRED, NESTED_MARKER,
+    HOST_ROOT, MAIN_HOST, NESTED, NESTED_HOST_BRANCH_ARG, WORKTREE_HINT_TAIL, NESTED_HOST_BRANCH_REQUIRED, NESTED_MARKER,
     nested_marker_problems, NESTED_REPO_NAME, nested_repo_path, nested_repos, NESTED_SET_NEEDS_HOST_BRANCH,
     now_iso, operator_wait_target, phase_acceptance, phase_dirs, phase_execution, phase_pinned, project_facts_mirror, read_json,
     rebuild_index_and_state, REPO_ANCHOR_KEYS, require_phase, resolve_current, ROOT, shown, slugify,
-    stamp_works_files, STAMP_WORKS_FILES, status_box, stream_phases, WORKFLOW_CMD, WORKS, WORKTREES_DIR, write_json,
+    STATE_DIR, stamp_works_files, STAMP_WORKS_FILES, status_box, stream_phases, WORKFLOW_CMD, WORKS, WORKTREES_DIR, write_json,
 )
 from wf_cold import (  # noqa: E402
     archived_phase_dir as cold_archived_phase_dir,
@@ -1743,6 +1743,21 @@ def _close_merge_precheck(P: str, rerun: str):
             f"(git -C {shlex.quote(str(ROOT))} merge --abort drops it); {rerun}. Nothing was touched")
 
 
+def _close_new_commits(P: str, entry: dict, data: dict) -> str:
+    """close's `reread` step for one changed PR: how commits pushed to it since the draft come into its checkout (the
+    worktree holding the branch, else the repo's), and the pr check that follows."""
+    branch = entry.get("branch")
+    try:
+        path = _pr_entry_path(entry, data)
+    except (OSError, SystemExit):
+        path = None
+    where = (_pr_checkout_of(path, branch) if path is not None and branch else None) or path
+    git = f"git -C {shlex.quote(str(where))}" if where is not None else "git"
+    repo_flag = f" --repo {entry['repo']}" if entry.get("repo") else ""
+    return (f"new commits on it: {git} fetch origin; {git} merge --ff-only origin/{branch} (a non-fast-forward stops); "
+            f"{WORKFLOW_CMD} pr check {P}{repo_flag}")
+
+
 def _close_mid_merge(P: str, branch: str, message: str, dry: bool, rerun: str) -> tuple:
     """`(state, note)` for close's `merge` step re-run in the main checkout while it is mid-merge (P105); `(None, "")`
     when it is not. MERGE_HEAD must be `branch`'s tip, else a stop. When every unmerged path is a generated file
@@ -1819,7 +1834,7 @@ def parallel_merge_finish(args: argparse.Namespace) -> None:
     travel with the repo). `docs/current/*.md` are authored: a conflict there is resolved by hand,
     keeping both sides' edits, never by taking a side. Makes no commit: the regenerated files belong to the merge commit's
     cleanup, which the orchestrator owns. In a nested install (P35) it runs in the nested repo,
-    where `phase/...` was merged (`git -C workflow merge`), and never touches the host repo: the
+    where `phase/...` was merged (`git -C .sikstack merge`), and never touches the host repo: the
     host branch is integrated by the host's own custom, never by the engine.
     """
     git_ok = _git_available()
@@ -2039,7 +2054,7 @@ def parallel_start_hint(state: dict, index: dict) -> str:
     if not waiting:
         return None
     return (f"hint: {waiting['id']} is waiting behind {current} -- it can run in parallel on its own branch: "
-            f"{WORKFLOW_CMD} worktree start {waiting['id']}{NESTED_HOST_BRANCH_ARG}")
+            f"{WORKFLOW_CMD} worktree start {waiting['id']}{NESTED_HOST_BRANCH_ARG}{WORKTREE_HINT_TAIL}")
 
 
 # ---------------------------------------------------------------------------
@@ -3969,7 +3984,8 @@ def cmd_close(args: argparse.Namespace) -> int:
         if changed:
             stop("reread", "; ".join(f"{_pr_label(e)} {'has no recorded draft state' if not e.get('head') else 'changed since its draft'}: "
                                      f"read it (gh pr view {e['url']} --json title,body,commits,reviews,comments) by the pr skill's "
-                                     f"close.md; when nothing there stops the close, re-record it: {WORKFLOW_CMD} pr record {P}"
+                                     f"close.md; {_close_new_commits(P, e, data)}; "
+                                     f"when nothing there stops the close, re-record it: {WORKFLOW_CMD} pr record {P}"
                                      f"{' --repo ' + e['repo'] if e.get('repo') else ''} --branch {e.get('branch')} --url {e['url']}"
                                      for e in changed) + f"; {rerun}")
         done("reread", "done" if entries else "skipped", "unchanged since the draft" if entries else "no PR")
@@ -4045,8 +4061,9 @@ def cmd_close(args: argparse.Namespace) -> int:
             else:
                 done("commit-pass", "skipped", "the main checkout: the close in the phase's worktree commits it")
             message = f"merge({P}): {data.get('name')}"
-            merge_it = (f"worktree gate {P} (GATE CLOSED: stop, never merge past it); ExitWorktree (keep); in the main checkout "
-                        f"(nested: git -C workflow) git merge --no-ff {branch} -m \"{message}\"; {rerun} there (a conflict only in the "
+            merge_it = (f"worktree gate {P} (GATE CLOSED: stop, never merge past it); ExitWorktree (keep); in the main checkout: "
+                        f"git -C {STATE_DIR} pull --ff-only when its branch has an upstream, then "
+                        f"git -C {STATE_DIR} merge --no-ff {branch} -m \"{message}\"; {rerun} there (a conflict only in the "
                         f"generated works/ files: close takes a side, regenerates them and commits the merge; any other conflict it names)")
             if on_branch:
                 stop("merge", f"the pass is committed on {branch}; from this worktree: {WORKFLOW_CMD} {merge_it}")
@@ -4439,6 +4456,12 @@ _PR_LEAK_WARNINGS = (
     ("slice", re.compile(r"\bslices?\b", re.I)),
 )
 PR_LEAKS_SHOWN = 10
+# A branch's commit messages (0.24.0): the same ids and workspace path as a body, plus an agenda id; a file name such as
+# plan.md may be the product's own, so it is not read there.
+_PR_COMMIT_LEAKS = tuple(k for k in _PR_LEAKS if k[0] != "workspace_file") + (
+    ("agenda_id", re.compile(r"\bA\d+-[a-z0-9]{2,4}(?:/[a-z0-9]+)?\b")),)
+_PR_TRAILER = re.compile(r"^co-authored-by:", re.I | re.M)
+WORKSPACE_DIR = ".sikstack"  # wf_store.STATE_DIR: a product branch's tree never holds it
 
 
 def _pr_fenced(lines: list) -> list:
@@ -4527,6 +4550,51 @@ def pr_leaks(text: str, where: str) -> tuple:
             for _m in rx.finditer(line):
                 warns.append((term, f"{where}:{n}"))
     return fails, warns
+
+
+def pr_commit_lines(path: Path, base: str, tip: str, branch: str, trailers) -> tuple:
+    """`(lines, failed)` for a branch's own commits (`git log <base>..<tip>`): `commits=<n> read`, a `leak=` per id or
+    workspace path in a subject or body (naming the commit), `trailer=forbidden` per commit carrying a Co-Authored-By
+    line when `trailers` (the repo's convention) is `forbidden`, and `tracked_workspace=` when the branch's tree holds
+    anything under `.sikstack`. Read-only."""
+    lines, failed = [], False
+    log = _git(["log", "--format=%H%x00%B%x1e", f"{base}..{tip}"], cwd=path, check=False)
+    if log.returncode != 0:
+        return [f"commits=unknown (git log {base}..{tip} failed)"], False
+    commits = [c.strip("\n").split("\0", 1) for c in log.stdout.split("\x1e") if c.strip("\n")]
+    lines.append(f"commits={len(commits)} read")
+    leaks = []
+    for sha, message in ((c[0], c[1] if len(c) > 1 else "") for c in commits):
+        short = sha[:7]
+        taken = []
+        for kind, rx in _PR_COMMIT_LEAKS:
+            for m in rx.finditer(message):
+                if any(m.start() < e and st < m.end() for st, e in taken):
+                    continue
+                taken.append((m.start(), m.end()))
+                leaks.append(f"leak={kind}:{m.group(0)} (commit {short})")
+        if trailers == "forbidden" and _PR_TRAILER.search(message):
+            lines.append(f"trailer=forbidden (commit {short}): the repo's convention forbids Co-Authored-By trailers")
+            failed = True
+    lines += leaks[:PR_LEAKS_SHOWN] + ([f"leak=+{len(leaks) - PR_LEAKS_SHOWN} more (commits)"] if len(leaks) > PR_LEAKS_SHOWN else [])
+    failed = failed or bool(leaks)
+    tracked = [t for t in _git(["ls-tree", "-r", "--name-only", tip, "--", WORKSPACE_DIR], cwd=path, check=False).stdout.split("\n") if t]
+    if tracked:
+        lines.append(f"tracked_workspace={WORKSPACE_DIR} ({len(tracked)} path(s) in {branch}'s tree, first {tracked[0]}) "
+                     "-- the workspace never enters a product branch")
+        failed = True
+    return lines, failed
+
+
+def _pr_repo_trailers(repo):
+    """The repo's Co-Authored-By rule (`allowed`, `forbidden`, `unknown`), or None outside a nested install."""
+    if NESTED is None:
+        return None
+    if repo is not None:
+        reg = next((r for r in nested_repos() if r["name"] == repo), None)
+        return effective_repo_convention(reg)["coauthor_trailers"] if reg else None
+    conv = NESTED.get("commit_convention")
+    return conv.get("coauthor_trailers") if isinstance(conv, dict) else None
 
 
 def pr_team_template(path: Path):
@@ -4669,6 +4737,7 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None) -> tuple:
     else:
         path, why = (HOST_ROOT if NESTED is not None else ROOT), None
     # Size: against origin/<base> when it exists (what GitHub diffs), else the local <base>
+    diff_full = None
     if path is None:
         size, why_size = None, why
     else:
@@ -4693,9 +4762,16 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None) -> tuple:
                      f"deleted {size['deleted']}, binary {size['binary']}; counted {size['files']} files)")
         lines.append(f"size_binary={size['binary']}")
         if limit is not None and n > limit:
-            lines.append(f"size_over={n - limit} changed lines over the team's limit of {limit} -- split this branch "
-                         "(a stack or a series: the pr skill's reference/split.md) or name the exception in ## Review")
+            lines.append(f"size_over={n - limit} changed lines over the team's limit of {limit} -- split it into a stack "
+                         "(pr branch --base) or a series, or name the exception in ## Review")
             mark("warn")
+    # The branch's own commits (0.24.0): their messages leak like a body, and the tree never holds the workspace
+    commit_failed = False
+    if size is not None and diff_full is not None:
+        got, commit_failed = pr_commit_lines(path, diff_full, size["tip"], entry.get("branch"), _pr_repo_trailers(repo))
+        lines += got
+        if commit_failed:
+            mark("fail")
     # Body
     suffix = f"-{repo}" if repo else ""
     body = Path(body_arg) if body_arg else pdir / "topics" / f"pr-body{suffix}.md"
@@ -4732,7 +4808,7 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None) -> tuple:
     for term, ats in terms.items():
         lines.append(f"leak_warn={term} x{len(ats)} (first {ats[0]})")
         mark("warn")
-    if not fails and not warns and (body.is_file() or (details is not None and details.is_file())):
+    if not fails and not warns and not commit_failed and (body.is_file() or (details is not None and details.is_file())):
         lines.append("leaks=none")
     # Headings
     if text is not None:

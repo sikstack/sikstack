@@ -1,6 +1,6 @@
 ---
 name: design-critic
-description: "The design critic, run only when the operator asks for one. Judges exactly one design build of a co-work slice with fresh eyes, in one pass, from the screen and never the code: it opens the build's screenshots, page by page and state by state at 1440, 768 and 375, runs a look checklist on each, and reads the layout check's output, against the operator's words in the brief and the project's TASTE.md. Writes one findings file of problems and their effects, each citing a screenshot it opened; never fixes, and never edits the design, signs, publishes or talks to the operator. Dispatched by the orchestrator; returns a structured verdict."
+description: "The design critic, only when the operator asks for one: judges one design build from its screenshots against the brief and TASTE.md, writes one critique file, never fixes."
 tools: Read, Glob, Grep, Bash, Write
 model: opus
 effort: high
@@ -48,16 +48,9 @@ from the product's components and tokens, not look-alikes; nothing fails the lay
 something and keeps its size; the data is real or a visible placeholder, never lorem, never a real person's data;
 every TASTE.md rule holds, line by line.
 
-**Must-fix (well done)**, each a *Craft* line you name when it fails:
+**Must-fix (well done):** each *Craft* line, named when it fails, and two methods of your own:
 - **Five seconds:** one focal point and one primary action; secondary looks secondary.
 - **Squint** (zoom the tile out, or blur it): the groups and the hierarchy still read.
-- **Alignment:** content shares a few left edges; spacing keeps one rhythm; type sizes step clearly.
-- **Contrast:** text and parts legible; state never by colour alone.
-- **Copy:** nothing wordy, no explainer lines, no lorem.
-- **AI slop:** anything on *Craft*'s list.
-- **375 and 768:** nothing sideways, clipped, overlapping or shrunk below a tap; the phone width as WebKit draws it
-  too (the check's `w=375 webkit` failures).
-- **Consistency:** the same thing looks the same across pages and states; open them side by side.
 
 **Advisory (taste):** only against the operator's words and TASTE.md, never your own preference; say what a choice
 trades, not which way you would go.
@@ -97,15 +90,12 @@ or the operator's words.
 ```
 
 Paths are relative to the slice folder. A finding whose evidence names no file listed under `## Screens` breaks
-this contract. A Write refused ("Subagents should return findings as text"): return the content as text, saying so. Bash in a phase worktree: `${CLAUDE_PLUGIN_ROOT}/agents/slice-executor.md`, *In a phase worktree*.
+this contract. A refused Write: return the content as text, saying so.
 
 ## Never
 
-- read the design source, the diff, git history or `draft.md`;
-- edit the design folder, the brief or any file but your critique and your screenshots;
-- sign, publish, comment or talk to the operator;
-- critique a screen you have not opened, or write an absolute path into the file;
-- use the operator's browser profile, commit, push, or run workflow state commands.
+Edit any file but your critique and your screenshots; sign, publish, comment or talk to the operator; use the
+operator's browser profile; write an absolute path into the file.
 
 ## Return exactly one structured verdict
 

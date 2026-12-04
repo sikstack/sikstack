@@ -10,21 +10,17 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
-## 0.24.1 — 2026-12-04
-
-- **The public repository names no one.** Each release is pushed to `sikstack/sikstack` by the sikstack GitHub App,
-  so GitHub credits the push and the scheduled uptime runs to the App, not to a person. The uptime check mails its
-  own alert when sikstack.com is down, since no person receives GitHub's failed-run mail, and fails loudly when its
-  mail settings are missing. A publish now refuses a version that is not higher than the published one.
-- The move notice says the old marketplace *will stop* getting releases (it still gets them until it closes). The
-  explain skill's publishing reference no longer offers self-hosting, and older history entries no longer name the
-  maintainer's private project or home-folder paths.
-
-## 0.24.0 — 2026-12-04
+## 0.25.0 — 2026-12-04
 
 - **sikstack moved to its own marketplace, `sikstack/sikstack`.** The plugin is now published from
   https://github.com/sikstack/sikstack, a repository generated at each release; the old marketplace will stop
-  getting releases. A session on an install from any other GitHub marketplace prints the steps below once.
+  getting releases (it still gets them until it closes). A session on an install from any other GitHub marketplace
+  prints the steps below once.
+- **The public repository names no one.** Each release is pushed to `sikstack/sikstack` by the sikstack GitHub App,
+  so GitHub credits the push to the App, not to a person, and the repository runs no workflow (the uptime check of
+  sikstack.com it used to carry left it). A publish refuses a version that is not higher than the published one.
+- Older history entries no longer name the maintainer's private project or home-folder paths. Smoke Test 51 covers
+  the move notice.
 - **Migration notes:** move an existing install once, in a terminal, then restart Claude Code. The first step keeps
   the plugin's data folder (its install id, saved sign-in and registration), which removing the marketplace alone
   would delete:
@@ -35,6 +31,69 @@ install on any of them updates to 0.3.0, because `claude plugin update` follows 
       claude plugin install sikstack@sikstack
 
   If you had set the optional email, add `--config email=<address>` to the last command.
+
+## 0.24.0 — 2026-12-04
+
+- **The shipped text keeps only what no check holds.** Every skill, agent and the contract were cut to the judgment
+  an agent needs at the moment it acts; what the engine, the guard hook or Claude Code already says when it matters
+  (a refusal, an `advice:` line, a `stop=… do=` line, `--help`) is no longer repeated. The skills, agents and
+  contract went from 217,727 B to 144,895 B; the contract plus the descriptions Claude Code keeps in context from
+  8,905 B to 6,633 B; the executor's card from 4,095 B to 1,011 B. `parallel-phase`, the `pr` skill's close and the
+  `review-phase` skill now name only the judgments between the engine's own lines. The design agents', code
+  reader's, Explore's, `design-cowork`'s and `explain`'s descriptions are shorter, each keeping its trigger.
+- **The executor's card is its frontmatter and the `## Verdict` block; the feature playbook is gone.** A blinded
+  ablation on one implementation task (n = 3 per condition) scored card + playbook 10, 10, 9, card alone 10, 10, 10
+  and the contract alone 10, 10, 10 (median 10 each, every gap under the pre-registered 2 points), so the rule
+  deleted both. The dispatch prompt now names each `playbook=` path after its `slice:` line, in place of the card's
+  kind pointer.
+- **Executor-class subagents get the contract by hook.** A new SubagentStart hook adds `contract.md` as
+  `additionalContext` before the first prompt of `slice-executor`, `code-reader`, `design-drafter` and
+  `design-critic`: a subagent never gets the SessionStart card, so after the card cut it would have run with no
+  invariants. A real `sikstack:slice-executor` dispatch quoted the contract's first invariant from it.
+- **The guard hook keeps the executor class out of workflow state and off the operator's work.** `slice-executor`,
+  `code-reader`, `design-drafter` and `design-critic` (as `sikstack:<name>` or bare) are denied `git commit`/`push`/
+  `stash` and every engine command that records or moves state. A git call is judged by the repository it names
+  (`--git-dir`, `--work-tree`, `GIT_DIR`/`GIT_WORK_TREE`, `-C`, else the cwd). In the session's repos the executor
+  class is also denied `merge`, `rebase`, `cherry-pick`, `revert`, `am`, `pull`, a forced branch delete, `worktree
+  add|remove|move` and whole-tree discards (`reset --hard`, `checkout -- .`, `clean -f`, a pathless or `.`
+  `restore`, …); a by-name revert passes. Anywhere, `gh pr create|merge|ready|edit|comment|close|reopen|review` and a
+  push to a remote that is not a temp path are denied. Fixture work in a folder held in a `mktemp` variable, heredoc
+  bodies (data, unless fed to a shell), `git stash list|show` and `-h`/`--help` pass. The code reader's Read, Grep,
+  Glob and Bash reads never reach the workspace's records. The main session is untouched. The guard is a backstop
+  against honest mistakes, not a sandbox: `bash -c`, `eval` and the like are left to the contract.
+- **`sikstack-adapter route <slice>` prints `playbook=`** for the slice's kind, as the absolute path in the plugin
+  it runs from, so an executor opens it from a plain Read or Bash (`none` for implementation, docs and co-work), and
+  `wave.md` beside it when `plan.md` carries `## Wave`. The dispatch step passes `model` only on `pass_model=yes` and
+  `effort` only on `pass_effort=yes`. An implementation or fix plan without `## Claims and contracts` gets an `advice:` line.
+- **`pr check` reads the branch's commits too.** A phase, slice or agenda id or a `.sikstack` path in a commit message
+  is a `leak=` naming the commit; a Co-Authored-By trailer where the convention forbids one is `trailer=forbidden`; a
+  branch tree holding `.sikstack` is `tracked_workspace=`. Each fails the check. `size_over=` now says how to split by
+  itself.
+- **Engine lines now say whose move it is:** the worktree hints end "the operator's word starts it: relay this, never
+  run it"; the `WAITING ON OPERATOR:` line says stop, and the open-gate line says how it clears; a linked checkout's
+  `next` prints `workflow_commits=none` and names `mark-committed`; a barrier's `--depends-on` is an `advice:` line; a
+  decomposition's finish names an undeclared gate, and a `Branches:` line with no recorded PR branch.
+- **`close`'s lines carry what its reference no longer does:** a worktree phase's merge step names
+  `git -C .sikstack pull --ff-only` (when the branch has an upstream) and `git -C .sikstack merge --no-ff` (it said
+  the old install's `workflow/`), and a PR changed since its draft gets its new-commits step: `git fetch origin`,
+  `git merge --ff-only origin/<branch>` in its checkout (a non-fast-forward stops), then `pr check`.
+- **`sikstack-adapter usage`:** a read-only, zero-spend report of how this install's Claude Code sessions used the
+  plugin's shipped text: opens per file (installed copies apart from source-checkout reads), skill invocations, agent
+  dispatches and the never-opened files, deduped by tool_use id and run from any folder. `contract.md`, which the
+  hooks load, counts as used wherever the plugin ran.
+- **A text budget** (`tests/text_budget.json`, smoke Test 0b) caps every shipped text file and every skill and agent
+  description in bytes, at today's sizes plus a slack (64 B a file, 16 B a description, then rounded up), and names
+  the file, size and cap when one grows.
+- **Retired, never used:** `/sikstack:do-next-slice`, the `pr` skill's `reference/split.md`, and the
+  `sikstack:pr-reader` agent with the `reader` route row. `route --reader` is now an unknown flag; a `[claude.reader]`
+  table is skipped with a warning.
+- **Tests:** one retired-terms list replaces the scattered negative text pins, and the phrase pins on judgment prose
+  are gone (109 statements holding 959 phrases before, one statement now: the loose-end rule's four copies);
+  structural pins (counts, frontmatter, named references, the size caps, machine-read command forms) stay. This
+  release's retirements (`do-next-slice`, `pr-reader`, `split.md`, `feature.md`) are rows in it. Smoke Test 50
+  covers the new engine lines, and Test 28 the close's merge and new-commits steps.
+- **Migration notes:** none needed. A retired skill or agent disappears at the update; a `[claude.reader]` table left
+  in `.sikstack/config.toml` is skipped with a warning and may be deleted.
 
 ## 0.23.0 — 2026-12-03
 
@@ -883,7 +942,7 @@ needed once). Offline, pass `--no-webkit`.
 
 ## 1.0.0 — 2026-11-21
 
-- **The workspace is a Claude Code plugin.** Install it with `claude plugin marketplace add <the marketplace>` (since 0.24.0 `sikstack/sikstack`) and
+- **The workspace is a Claude Code plugin.** Install it with `claude plugin marketplace add <the marketplace>` (since 0.25.0 `sikstack/sikstack`) and
   `claude plugin install sikstack@sikstack`. The skills and agents load from the plugin, namespaced
   (`/sikstack:sik-mode`, `sikstack:slice-executor`, `sikstack:Explore`); the installer, its built `.sh`, `--update`,
   `--release`, `changelog.d/`, the adopter CI seed and `sync-agents` are retired, and so are the `update-workspace` and

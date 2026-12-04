@@ -16,7 +16,7 @@ context.
 - Elsewhere: one line saying sikstack is installed and how to start (an old `workflow/` install above gets the
   `sikstack migrate` line instead).
 - Last, outside a compaction, on an installed copy whose `sikstack` marketplace (`known_marketplaces.json`) is a GitHub
-  repo other than sikstack/sikstack: the four steps that move the install there (0.24.0), keeping its data folder.
+  repo other than sikstack/sikstack: the four steps that move the install there (0.25.0), keeping its data folder.
 - First, outside a compaction, when setup left the registration pending in `$CLAUDE_PLUGIN_DATA`, it retries it once
   with a short timeout.
 

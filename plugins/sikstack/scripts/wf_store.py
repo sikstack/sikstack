@@ -377,6 +377,12 @@ WORKFLOW_CMD = os.environ.get("WORKFLOW_CMD", "").strip() or "sikstack"
 # Appended to every printed `worktree start <P>` hint: a nested install's start needs the host branch
 # (P35), which the operator names; at root it is empty, so the hints print exactly as before.
 NESTED_HOST_BRANCH_ARG = " --host-branch <name>" if NESTED is not None else ""
+# next's line in a linked checkout (0.24.0): the workflow state takes no commit there (sikstack's revisions are its
+# history), and mark-committed records a slice's product commit in place of the workflow repo's.
+WORKFLOW_COMMITS_NONE = ("workflow_commits=none -- sikstack's revisions are the workflow's history; product commits are "
+                         "unchanged; after a slice's product commit run mark-committed <slice>")
+# Ends every printed `worktree start <P>` hint (0.24.0): a worktree phase runs only on the operator's word.
+WORKTREE_HINT_TAIL = " -- the operator's word starts it: relay this, never run it"
 
 
 def shown(path: Path) -> str:
@@ -2166,15 +2172,17 @@ def declared_dependencies(phase_id: str, slice_id: str, order, values):
     return ids
 
 
-def declared_slice_lines(kind: str, deps) -> list:
-    """slice new's lines for a declared slice (none for an undeclared one)."""
+def declared_slice_lines(kind: str, deps, slice_id: str = "") -> list:
+    """slice new's lines for a declared slice (none for an undeclared one). A barrier kind's dependencies gate nothing
+    (ready_set admits a barrier only as the phase's first open slice and never reads its depends_on), so it gets one
+    advice line instead; its marker still makes the phase a declared one (phase_declared), which validate warns of."""
     if deps is None:
         return []
-    lines = [f"depends_on={','.join(deps)} (declared: binding; /do-whole-phase starts it once these are done)" if deps else
-             "depends_on=none (declared: no dependency; /do-whole-phase may start it beside other ready slices)"]
     if kind in BARRIER_KINDS:
-        lines.append(f"note: kind {kind} is a barrier that runs alone, so this declaration has no effect (validate warns)")
-    return lines
+        return [f"advice: {slice_id} is a barrier: it runs alone, in order, and its --depends-on is not read "
+                "(validate warns; the declaration only marks the phase declared)"]
+    return [f"depends_on={','.join(deps)} (declared: binding; /do-whole-phase starts it once these are done)" if deps else
+            "depends_on=none (declared: no dependency; /do-whole-phase may start it beside other ready slices)"]
 
 
 def declaration_checks(phase: dict, s: dict, errors: list, warnings: list) -> None:
@@ -3815,7 +3823,7 @@ def new_phase(args: argparse.Namespace) -> None:
     # In a nested install (P35) the command also names the host branch the operator must choose.
     busy = next((p for p in all_active_phases() if p["id"] != phase_id and p.get("status") == "in_progress" and phase_execution(p) is None), None)
     if busy:
-        print(f"hint: {busy['id']} is in progress -- this phase can run in parallel on its own branch: {WORKFLOW_CMD} worktree start {phase_id}{NESTED_HOST_BRANCH_ARG}")
+        print(f"hint: {busy['id']} is in progress -- this phase can run in parallel on its own branch: {WORKFLOW_CMD} worktree start {phase_id}{NESTED_HOST_BRANCH_ARG}{WORKTREE_HINT_TAIL}")
 
 
 def _clean_order(value):
@@ -3842,7 +3850,7 @@ def new_slice(args: argparse.Namespace) -> None:
     print(f"created slice {args.slice}: {shown(sdir)}")
     if args.kind not in SLICE_KINDS:
         print(f"advice: kind {args.kind} is not one of {', '.join(sorted(SLICE_KINDS))}; it routes on the high row")
-    for line in declared_slice_lines(args.kind, deps):
+    for line in declared_slice_lines(args.kind, deps, args.slice):
         print(line)
 
 
@@ -3865,7 +3873,7 @@ def set_slice_deps(args: argparse.Namespace) -> None:
         append_event("slice_declared", slice=args.slice, depends_on=deps)
         rebuild_index_and_state()
         print(f"declared {args.slice}")
-    for line in declared_slice_lines(data.get("kind"), deps):
+    for line in declared_slice_lines(data.get("kind"), deps, args.slice):
         print(line)
 
 
@@ -4014,6 +4022,9 @@ def finish_slice(args: argparse.Namespace) -> None:
     for s in loose:
         print(f"advice: {s.get('id')} is a middle slice left undeclared, so it runs alone: "
               f"{WORKFLOW_CMD} slice deps {s.get('id')} --depends-on <an earlier slice of this phase>|none")
+    if decomposition:  # 0.24.0: what DECOMP's end declares, named while it can still redirect the run
+        for line in decomposition_end_lines(pdir):
+            print(line)
     lines_n, bytes_n = phase_md_size(sdir.parents[1])  # .../<phase>/slices/<slice> -> <phase>
     if lines_n or bytes_n:  # the notebook is where the next slice reads its state; keep it in view
         over = " \u2014 OVER BUDGET" if bytes_n > PHASE_MD_BUDGET else ""  # bytes judge; lines are informational
@@ -4023,6 +4034,32 @@ def finish_slice(args: argparse.Namespace) -> None:
         report = notebook_report(pdir.name, (pdir / "phase.md").read_text(encoding="utf-8"))
         for section in report["flagged"]:  # a section over its own budget or holding long entries
             print(f"  {notebook_section_line(section)}")
+
+
+# intent.md's `Branches:` label line (create-phase writes it), after list, quote, bold and table markup; a value of
+# none or n/a names no branch.
+BRANCHES_LINE_RE = re.compile(r"^[\s>*_|-]*branches[*_\s]*[:=|][*_\s]*(.*)$", re.IGNORECASE | re.MULTILINE)
+
+
+def decomposition_end_lines(pdir: Path) -> list:
+    """slice finish's advice on a decomposition (0.24.0): the acceptance gate still undeclared, and an intent.md
+    `Branches:` line while the phase's pr block records no branch and no waiver. Read-only; a legacy phase (no gate
+    block, no pr block) gets neither line."""
+    data = read_json(pdir / "phase.json")
+    lines = []
+    acceptance = phase_acceptance(data)
+    if acceptance is not None and acceptance.get("required") is None:
+        lines.append(f"advice: the acceptance gate is undeclared: {WORKFLOW_CMD} gate {pdir.name} require | waive --note \"why\"")
+    block = data.get("pr")
+    try:
+        intent = (pdir / "intent.md").read_text(encoding="utf-8")
+    except OSError:
+        intent = ""
+    named = [m.group(1).strip(" *_|`") for m in BRANCHES_LINE_RE.finditer(intent)]
+    named = [v for v in named if v and v.lower().rstrip(".") not in ("none", "n/a", "-")]
+    if named and isinstance(block, dict) and not block.get("branches") and not block.get("waived"):
+        lines.append(f"advice: intent.md names Branches: but no PR branch is recorded: {WORKFLOW_CMD} pr branch {pdir.name} --name <b>")
+    return lines
 
 
 def _set_phase_status(pdir: Path, status: str) -> str:
@@ -4513,6 +4550,7 @@ def cmd_next(args: argparse.Namespace) -> None:
         print(line)
     if cloud_linked():  # cloud mode: sikstack's revisions are the history, so no workflow-repo commit
         print(cloud_store_line())
+        print(WORKFLOW_COMMITS_NONE)
         print(cloud_commits_waiting_line())  # the waiting-commit record git gives in local mode
         feedback = cloud_feedback_line()  # the head answer's untriaged count (0.22.0): found without asking
         if feedback:
@@ -4561,7 +4599,8 @@ def cmd_next(args: argparse.Namespace) -> None:
         for line in _pr_next_lines(state.get("current_phase")):  # P51: silent for a phase without a pr block
             print(line)
         print(f"waiting_on_operator={waiting}")
-        print(f"WAITING ON OPERATOR: {kind} {waiting} is pending [~] -- operator co-work needed (validation or an operator-run action).")
+        print(f"WAITING ON OPERATOR: {kind} {waiting} is pending [~] -- operator co-work needed (validation or an operator-run action) "
+              "-- stop: start, finish or advance nothing until the operator's words clear it")
         if kind == "slice":
             try:
                 record = read_json(require_slice(waiting) / "slice.json").get("pending")
@@ -4576,7 +4615,8 @@ def cmd_next(args: argparse.Namespace) -> None:
         for line in wave_lines(_active_phase(state.get("current_phase"))):  # P42: declared phases only
             print(line)
         if gate:
-            print(f"acceptance_gate=open (requested_at={gate.get('requested_at')}) -- the operator must walk the running product before this phase's review can pass.")
+            print(f"acceptance_gate=open (requested_at={gate.get('requested_at')}) -- the operator must walk the running product before this phase's review can pass "
+                  f"-- relay the walkthrough; it clears with gate {waiting} clear --words \"<their words>\", never phase status")
             print("WALKTHROUGH:")
             print(gate.get("walkthrough") or "(none recorded)")
         for line in notebook_step_lines(waiting.split(".", 1)[0]):  # §6: a notebook write, not an advance

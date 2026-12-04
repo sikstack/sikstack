@@ -19,7 +19,6 @@
 #                            alone, at this row's effort
 #   critic    opus @ high    sikstack:design-critic, judging one design
 #                            build when the operator asks: route --critic
-#   reader    opus @ high    sikstack:pr-reader, the fresh-eyes PR reader
 #   code      opus @ high    sikstack:code-reader, the blind code reader
 #   mid       opus @ medium  implementation, fix, docs and qa rated low (the
 #                            default)
@@ -47,9 +46,6 @@
 # effort = "high"
 # [claude.critic]
 # model = "opus"    # design-critic; may share the design row's model
-# effort = "high"
-# [claude.reader]
-# model = "opus"    # pr-reader, the fresh-eyes PR reader
 # effort = "high"
 # [claude.code]
 # model = "opus"    # code-reader, the blind code reader

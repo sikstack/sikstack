@@ -7,15 +7,8 @@ files production imports, on data recorded from the real API, with a browser sto
 held to the product's lint and typecheck, and the production build never contains it. So a design is real code
 from the first draft, and applying it moves files.
 
-The repo's rules file declares it on one `Design:` line: the folder, its commands, its taste file. platform's:
-
-- `web/design/` (its own Next config, static export to `web/design/out/` with `out/manifest.json`);
-- `pnpm --dir web design:record` (token on stdin; `--state <name>` for a state's answer; `--to local/<name>` for a
-  real project), `design:build`, `design:serve -- --port N --log`, `design:check` (the production-exclusion check:
-  production holds none of the design; it measures no page);
-- `web/design/TASTE.md`, the one-page taste file; `/system/` in the build, the tokens and every shared
-  component's states;
-- the click-through: `.claude/skills/sikstack-verify/features/design.md`.
+The repo's rules file declares it on one `Design:` line: the folder, its commands (record, build, serve, and a
+production-exclusion check that holds the design out of production) and its taste file.
 
 **A product without one** gets it in its first design slice, modelled on platform's: the same shape (a second build
 config beside production's, its pages importing production's components, a recording, a manifest, a
@@ -23,13 +16,7 @@ production-exclusion check), in the product's own toolchain, and a `Design:` lin
 starting from zero, with no components yet, starts from an options page (below).
 
 **Page files.** Each page's file sits in the build at `<route>.html` or `<route>/index.html` (the manifest's `entry`
-is the route). sikstack's design host and platform's `design:serve` find a page the same way, in the order Next's
-static-export guide lists: the path (query and fragment dropped, percent-decoded once) as a file, then `<path>.html`,
-then `<path>/index.html`, else the build's `404.html` with status 404. A path ending in `/` is only its folder's
-`index.html`: `/brands/` is `brands/index.html`, never `brands.html`. A file whose name holds `?`, `#` or `%` is
-entered as `%3F`, `%23` or `%25`. Next's `output: "export"` writes either form (`trailingSlash: true` writes
-`index.html`). A product's own serve script resolves no more than this, so a page the layout check passes locally
-opens on sikstack; `design-publish` refuses a manifest entry the host would not find.
+is the route).
 
 ## Data
 
@@ -63,33 +50,16 @@ key catches every `./parts` import, so the first design that needs two has to ch
 ## The layout check
 
 The layout check, `${CLAUDE_PLUGIN_ROOT}/templates/design/check.mjs`, drives `playwright-cli` over a served build. It
-is not the folder's production-exclusion check (platform's `design:check`), which measures no page:
+is not the folder's production-exclusion check, which measures no page:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/templates/design/check.mjs" --base http://127.0.0.1:<port> --manifest <folder>/out/manifest.json --out <evidence folder> [--shots <dir>]
 ```
 
-It walks every page of the manifest (or the URLs given) and each state its widget lists, at 1440, 768 and 375 px
-(desktop, tablet, and the iPhone 13 mini: a page that fits it fits every phone), and prints only failures, each with a
-cropped screenshot: a page the server answers with 400 or more (`FAIL page`, with where its file should sit; that
-run is not measured), console errors and failed requests, sideways overflow, clipped text, overlapping or covered
-controls, text drawn on top of other text, targets under 24 px. The phone width runs twice: in Chrome, and in WebKit
-18.2 with the iPhone 13 Mini profile (every iOS browser is WebKit, and this old one shows grid bugs newer builds
-hide); its failures read `w=375 webkit`. The WebKit driver, playwright-core 1.49.1 and its browser, installs on first
-use into one folder in the user's cache (a download of about 63 MiB, about 250 MB on disk, once;
-`SIKSTACK_WEBKIT_HOME` moves all of it); when it cannot be installed or launched the check stops with a driver error,
-and `--no-webkit` skips it on purpose. An overlap passes only under an opened menu or dialog, or under a fixed bar
-that some scroll position moves off what it covers: a header over the first line, a foot bar over the last at the
-end of the scroll, or a lifted badge over a link fails. A brief that names fewer devices passes their
-widths (`--widths 1440` for a desktop-only tool). Every run (a page, at one width, in one state)
-opens in a fresh browser context, so no state a run stores reaches the next, and a page with a state widget must
-show the state its run names, else `FAIL state` and that run is not measured. A clean build prints one `ok` line;
-exit 1 is layout failures, exit 2 a usage or driver error (`driver error: …`: no server, a `playwright-cli`
-failure, WebKit not to be had), where nothing was checked. `--shots <dir>` also saves every measured run as viewport-height tiles, what a
-person sees, for the critic to open (it runs `--shots <slice folder>/shots`); a tile's name can start with `-`, so
-pass `--` before it in a shell command. A product may copy it into its folder. Beside it, `canvas.mjs` walks the
-same runs into a claude.ai canvas copy (`claude-canvas.md`). The drafter answers every failure
-before it returns; you run it again before a stop.
+Its `--help` says what it measures, at which widths, and its exit codes; each failure line names what failed.
+`--shots <dir>` also saves every measured run as viewport-height tiles for the critic (it runs
+`--shots <slice folder>/shots`). Beside it, `canvas.mjs` walks the same runs into a claude.ai canvas copy
+(`claude-canvas.md`). The drafter answers every failure before it returns; you run it again before a stop.
 
 ## Options
 

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""The Claude Code adapter: `sikstack-adapter <route|meter|compact-resume> ...` (the plugin's bin/).
+"""The Claude Code adapter: `sikstack-adapter <route|meter|usage|compact-resume> ...` (the plugin's bin/).
 
 - route: the executor route table (the adapter's defaults overlaid by the workspace's `.sikstack/config.toml`) and
   one dispatch's row, model, effort and plugin agent (`sikstack:<agent>`);
 - meter: what a phase cost, metered from Claude Code's transcripts, and each slice's verdict read from its
   result.md (its `status:` line) or slice.json;
+- usage: which shipped skills, agents and text files this install's sessions really open, from every project's
+  transcripts; it needs no workspace, so it runs before the engine import;
 - compact-resume: run by the SessionStart hook after a compaction (hooks/session_start.py prints the rules card
   first), it prints the engine's resume card with the session's running spans.
 
@@ -26,6 +28,220 @@ from urllib.parse import urlparse
 # Never a __pycache__/ beside the engine or here: bytecode only under a pycache prefix, as workflow.py sets it.
 sys.dont_write_bytecode = sys.dont_write_bytecode or getattr(sys, "pycache_prefix", None) is None
 ADAPTER = Path(__file__).resolve()
+
+
+# --- usage: which shipped text this install's agents really open. Needs no workspace, so it is defined and run
+# before the engine import below (the engine's finder exits 2 outside a `.sikstack/` repo). Stdlib only.
+USAGE_DAYS = 14
+USAGE_HELP = ("Read-only, zero spend, no workspace needed: how this install's Claude Code sessions used the plugin's "
+              "shipped text, from the transcripts under ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/ (every project; "
+              "subagent transcripts included; each tool_use counted once by its id): opens per shipped text file "
+              "(Read, and cat/sed/head/tail/awk in Bash) of an installed copy, reads of a plugin source checkout "
+              "counted apart as dev, skill invocations (Skill calls and slash commands), agent dispatches "
+              "(Agent/Task with a <plugin>: subagent_type) and the shipped files never used (no installed open, and for a SKILL.md "
+              "or an agent file no invocation or dispatch either; contract.md, which the hooks load, only when the "
+              "plugin saw no use at all), with their bytes")
+_USAGE_READ_RE = re.compile(r"\b(cat|sed|head|tail|awk)\b")
+_USAGE_TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+
+
+def _usage_add_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--since", metavar="YYYY-MM-DD", help=f"only transcript lines from this day on (default: {USAGE_DAYS} days back)")
+    p.add_argument("--transcripts", action="append", metavar="DIR", help="scan this folder (recursively, every *.jsonl) instead of every project (repeatable)")
+    p.add_argument("--plugin", metavar="DIR", help="the plugin root whose shipped text and name (.claude-plugin/plugin.json) are counted; default: the plugin this command ships in")
+    p.add_argument("--json", action="store_true", help="print everything as one JSON object")
+
+
+def usage_shipped(root: Path) -> dict:
+    """{relative path: bytes} of the shipped text: every UTF-8 file under skills/, agents/*.md, contract.md."""
+    out = {}
+    cands = [p for p in sorted((root / "skills").rglob("*")) if p.is_file()] if (root / "skills").is_dir() else []
+    cands += sorted((root / "agents").glob("*.md")) if (root / "agents").is_dir() else []
+    cands += [root / "contract.md"] if (root / "contract.md").is_file() else []
+    for p in cands:
+        rel = p.relative_to(root).as_posix()
+        if any(part.startswith(".") or part == "__pycache__" for part in rel.split("/")):
+            continue
+        try:
+            data = p.read_bytes()
+            data.decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if b"\0" not in data:
+            out[rel] = len(data)
+    return out
+
+
+def _usage_path_re(plugin: str):
+    """One regex over a path or a command: an installed copy (cache/<marketplace>/<plugin>/<version>/ or
+    marketplaces/<marketplace>/plugins/<plugin>/) as `use`, any other .../plugins/<plugin>/ as `dev`."""
+    name = re.escape(plugin)
+    return re.compile(rf"(plugins/cache/[^/\s'\"]+/{name}/[^/\s'\"]+/|plugins/marketplaces/[^/\s'\"]+/plugins/{name}/)"
+                      rf"|(plugins/{name}/)")
+
+
+def _usage_rels(text: str, pat) -> list:
+    """[(kind, relative path)] of each file (a name with an extension; a bare folder is no open) named in `text`,
+    each once per call."""
+    seen, out = set(), []
+    for m in pat.finditer(text):
+        tail = re.match(r"((?:skills|agents)/(?:[\w.@+-]+/)*[\w@+-][\w.@+-]*\.[A-Za-z0-9]+|contract\.md)\b", text[m.end():])
+        if not tail:
+            continue
+        hit = ("use" if m.group(1) else "dev", tail.group(1))
+        if hit not in seen:
+            seen.add(hit)
+            out.append(hit)
+    return out
+
+
+def usage_scan(files: list, plugin: str, since: str) -> dict:
+    """Counts over the transcript files: opens {rel: {use, dev}}, skills {name: {skill, slash}}, agents {name: n}.
+    Every tool_use counted once by its id (a subagent transcript repeats blocks); a slash command once by its message
+    uuid; a line dated before `since` skipped; a file that vanishes mid-scan skipped."""
+    pat = _usage_path_re(plugin)
+    prefix = plugin + ":"
+    slash_re = re.compile(r"<command-name>/?(" + re.escape(prefix) + r"[\w.-]+)</command-name>")
+    opens: dict = {}
+    skills: dict = {}
+    agents: dict = {}
+    seen_ids, seen_uuids = set(), set()
+    scanned = 0
+    for f in files:
+        try:
+            fh = open(f, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        scanned += 1
+        with fh:
+            try:
+                lines = list(fh)
+            except OSError:
+                continue
+        for line in lines:
+            has_tool, has_cmd = '"tool_use"' in line, "<command-name>" in line
+            if not (has_tool or has_cmd):
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict) or not isinstance(d.get("message"), dict):
+                continue
+            ts = _USAGE_TS_RE.match(str(d.get("timestamp") or ""))
+            if ts and ts.group(1) < since:
+                continue
+            content = d["message"].get("content")
+            if d.get("type") == "user" and has_cmd:
+                if isinstance(content, list):
+                    if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+                        continue
+                    content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
+                uid = d.get("uuid")
+                if not isinstance(content, str) or uid in seen_uuids:
+                    continue
+                seen_uuids.add(uid)
+                for m in slash_re.finditer(content):
+                    skills.setdefault(m.group(1), {"skill": 0, "slash": 0})["slash"] += 1
+                continue
+            if d.get("type") != "assistant" or not isinstance(content, list):
+                continue
+            for b in content:
+                if not isinstance(b, dict) or b.get("type") != "tool_use" or not b.get("id") or b["id"] in seen_ids:
+                    continue
+                seen_ids.add(b["id"])
+                name, inp = b.get("name"), b.get("input") if isinstance(b.get("input"), dict) else {}
+                if name == "Skill":
+                    s = str(inp.get("skill") or "")
+                    if s.startswith(prefix):
+                        skills.setdefault(s, {"skill": 0, "slash": 0})["skill"] += 1
+                elif name in ("Agent", "Task"):
+                    s = str(inp.get("subagent_type") or "")
+                    if s.startswith(prefix):
+                        agents[s] = agents.get(s, 0) + 1
+                elif name in ("Read", "Bash"):
+                    text = str(inp.get("file_path") or "") if name == "Read" else str(inp.get("command") or "")
+                    if name == "Bash" and not _USAGE_READ_RE.search(text):
+                        continue
+                    for kind, rel in _usage_rels(text, pat):
+                        opens.setdefault(rel, {"use": 0, "dev": 0})[kind] += 1
+    return {"opens": opens, "skills": skills, "agents": agents, "files_scanned": scanned, "tool_uses": len(seen_ids)}
+
+
+def cmd_usage(args: argparse.Namespace) -> int:
+    """`sikstack-adapter usage`: the report USAGE_HELP describes. Writes nothing, calls nothing."""
+    from datetime import date, timedelta
+    root = Path(args.plugin).expanduser().resolve() if args.plugin else ADAPTER.parents[2]
+    try:
+        plugin = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["name"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise SystemExit(f"usage: no plugin name in {root / '.claude-plugin' / 'plugin.json'}")
+    if args.since:
+        try:
+            since = datetime.strptime(args.since, "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            raise SystemExit(f"usage: --since takes YYYY-MM-DD, not {args.since}")
+    else:
+        since = (date.today() - timedelta(days=USAGE_DAYS)).isoformat()
+    dirs = [Path(d).expanduser() for d in args.transcripts] if args.transcripts else \
+        [Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser() / "projects"]
+    floor = datetime.strptime(since, "%Y-%m-%d").timestamp()
+    files = []
+    for d in dirs:
+        for f in sorted(d.rglob("*.jsonl")) if d.is_dir() else []:
+            try:
+                if f.stat().st_mtime >= floor:
+                    files.append(f)
+            except OSError:
+                continue  # gone since the listing
+    res = usage_scan(files, plugin, since)
+    shipped = usage_shipped(root)
+    # The harness loads a skill's SKILL.md on its invocation and an agent's file on its dispatch: both are use.
+    loaded = {f"skills/{k.split(':', 1)[1]}/SKILL.md" for k in res["skills"]} | \
+             {f"agents/{k.split(':', 1)[1]}.md" for k in res["agents"]}
+    # contract.md is in every session the plugin ran in: the SessionStart hook prints it to the main session and the
+    # SubagentStart hook gives it to the executor-class agents, so a session with any use of the plugin loaded it.
+    if res["skills"] or res["agents"] or any(c.get("use") for c in res["opens"].values()):
+        loaded.add("contract.md")
+    never = [(rel, n) for rel, n in sorted(shipped.items())
+             if not res["opens"].get(rel, {}).get("use") and rel not in loaded]
+    if args.json:
+        print(json.dumps({
+            "plugin": plugin, "plugin_root": str(root), "since": since, "transcripts": [str(d) for d in dirs],
+            "files_scanned": res["files_scanned"], "tool_uses": res["tool_uses"],
+            "opens": {rel: {**c, "bytes": shipped.get(rel), "shipped": rel in shipped} for rel, c in sorted(res["opens"].items())},
+            "skills": {k: {**v, "total": v["skill"] + v["slash"]} for k, v in sorted(res["skills"].items())},
+            "agents": dict(sorted(res["agents"].items())),
+            "never_opened": [{"file": rel, "bytes": n} for rel, n in never],
+        }, ensure_ascii=False, indent=2))
+        return 0
+    print(f"plugin={plugin} root={root} since={since} transcripts={','.join(str(d) for d in dirs)} "
+          f"files={res['files_scanned']} tool_uses={res['tool_uses']}")
+    print("\n[opens] use = an installed copy, dev = a plugin source checkout (apart); * = no longer shipped")
+    rows = sorted(res["opens"].items(), key=lambda kv: (-kv[1]["use"], -kv[1]["dev"], kv[0]))
+    print(f"{'use':>6} {'dev':>6} {'bytes':>7}  file")
+    for rel, c in rows:
+        b = shipped.get(rel)
+        print(f"{c['use']:>6} {c['dev']:>6} {('-' if b is None else b):>7}  {rel}{'' if rel in shipped else ' *'}")
+    print("\n[skills] Skill calls + slash commands")
+    print(f"{'total':>6} {'skill':>6} {'slash':>6}  name")
+    for k, v in sorted(res["skills"].items(), key=lambda kv: (-(kv[1]["skill"] + kv[1]["slash"]), kv[0])):
+        print(f"{v['skill'] + v['slash']:>6} {v['skill']:>6} {v['slash']:>6}  {k}")
+    print("\n[agents] Agent/Task dispatches")
+    for k, n in sorted(res["agents"].items(), key=lambda kv: (-kv[1], kv[0])):
+        print(f"{n:>6}  {k}")
+    print(f"\n[never opened] files={len(never)} bytes={sum(n for _, n in never)} (no installed open, invocation or dispatch)")
+    for rel, n in never:
+        print(f"{n:>7}  {rel}")
+    return 0
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["usage"]:  # before the engine's finder: no workspace needed
+    _up = argparse.ArgumentParser(prog="sikstack-adapter usage", description=USAGE_HELP)
+    _usage_add_args(_up)
+    raise SystemExit(cmd_usage(_up.parse_args(sys.argv[2:])))
+
+
 sys.path.insert(0, str(ADAPTER.parents[2] / "scripts"))
 import workflow  # noqa: E402 -- the engine: it finds the workspace (or exits 2 with one line) and binds its seams
 from wf_store import (  # noqa: E402
@@ -58,13 +274,12 @@ RETIRED_ROUTES = ("cheap",)
 # Not a slice route; `route --critic` dispatches it, and it may run on the drafter's model (v75). The `judge` row
 # (the critic's judge mode, v60) retired in 2.0.0: a [claude.judge] table left in config.toml is a warning, never
 # an error (RETIRED_WARN_ROUTES); the meter still labels old judge spans.
-# `reader` (P51) owns .claude/agents/pr-reader.md, the fresh-eyes PR reader: it reads a PR as a
-# teammate would (the product diff, the body and details files, the team-rule files, the size count)
-# and writes one findings file. Not a slice route; `route --reader` dispatches it.
+# The `reader` row (P51), the fresh-eyes PR reader's, retired in 0.24.0 with its agent, never once dispatched: a
+# [claude.reader] table left in config.toml is a warning, never an error (RETIRED_WARN_ROUTES).
 # `code` owns .claude/agents/code-reader.md, the blind code reader: it reads one code change cold (the
 # diff over the product pathspec and the files at head, never the workspace's records), reproduces each
 # suspicion with a throwaway script and writes one findings file. Not a slice route; `route --code`
-# dispatches it. Its own row, so the operator can repoint it without moving the reader row.
+# dispatches it. Its own row, so the operator can repoint it alone.
 # One executor (workspace v66): the three slice rows -- high, research and mid -- all run the
 # one `slice-executor` file, whose frontmatter carries the mid row (the default route). The two
 # executor tiers of v23-v65 (slice-executor-mid / -high, split because the Agent tool could not set
@@ -76,8 +291,10 @@ RETIRED_ROUTES = ("cheap",)
 # v29-v52 (a top-level `mode` key) are retired; read_config_routes refuses one.
 # The defaults are the operator's own routes (workspace v80, v83): every opus row at high, mid on opus at
 # medium, haiku at xhigh for explore only.
-EXECUTOR_ROUTES = ("high", "research", "design", "critic", "reader", "code", "mid", "explore")  # print order
-RETIRED_WARN_ROUTES = ("judge",)  # 2.0.0: skipped with a warning= line, so an older config.toml still reads
+EXECUTOR_ROUTES = ("high", "research", "design", "critic", "code", "mid", "explore")  # print order
+# Skipped with a warning= line, so an older config.toml still reads: the release and what the row ran.
+RETIRED_WARN_ROUTES = ("judge", "reader")
+RETIRED_WARN_WHY = {"judge": "2.0.0 (the design critic's judge mode)", "reader": "0.24.0 (the fresh-eyes PR reader)"}
 CONFIG_WARNINGS: list = []  # read_config_routes' warning= lines, printed by route
 # v88 (P47-p5.S4): a per-page design round's spans carry `pass: frame | page <slug> | join` (drafter) or
 # `scope: page | cross` (critic) in their prompt; the meter labels them apart so the means estimate a round.
@@ -89,18 +306,16 @@ ROUTE_DEFAULTS = {
     "research": {"model": "opus", "effort": "high"},
     "design": {"model": "fable", "effort": "high"},
     "critic": {"model": "opus", "effort": "high"},
-    "reader": {"model": "opus", "effort": "high"},
     "code": {"model": "opus", "effort": "high"},
     "mid": {"model": "opus", "effort": "medium"},
     "explore": {"model": "haiku", "effort": "xhigh"},
 }
 # The plugin agent each row dispatches to (`plugin_agent` adds the namespace). The design row owns design-drafter and follows no other row, so one [claude.design]
 # override governs it alone (before v60 it followed the high row). The critic row owns
-# design-critic. The reader row owns pr-reader, the
-# code row code-reader.
+# design-critic, the code row code-reader.
 SLICE_AGENT = "slice-executor"
 ROUTE_AGENT = {"high": SLICE_AGENT, "research": SLICE_AGENT, "design": "design-drafter", "critic": "design-critic",
-               "reader": "pr-reader", "code": "code-reader", "mid": SLICE_AGENT,
+               "code": "code-reader", "mid": SLICE_AGENT,
                "explore": "Explore"}
 # The executor pair v66 retired (last shipped in v65): old transcripts still name them, so the meter
 # keeps reading them (`_meter_route`, `_meter_collect`'s canon map).
@@ -173,8 +388,8 @@ def read_config_routes() -> dict:
         if m:
             name = m.group(1)
             if name in RETIRED_WARN_ROUTES:
-                CONFIG_WARNINGS.append(f"warning=config.toml line {n}: the [claude.{name}] row retired in sikstack 2.0.0 "
-                                       "(the design critic's judge mode); its table is skipped -- drop it")
+                CONFIG_WARNINGS.append(f"warning=config.toml line {n}: the [claude.{name}] row retired in sikstack "
+                                       f"{RETIRED_WARN_WHY[name]}; its table is skipped -- drop it")
                 foreign, section = True, None
                 continue
             if name in RETIRED_ROUTES:
@@ -363,6 +578,41 @@ def slice_route(kind, risk, retry: bool) -> tuple:
     return "high", f"unknown kind {kind if kind not in (None, '') else 'unset'}"
 
 
+# The executor's playbook per slice kind (0.24.0): `route <slice>` prints it as `playbook=`, the absolute path in the
+# plugin this adapter runs from (an executor's Bash has no ${CLAUDE_PLUGIN_ROOT}), and the orchestrator pins it under
+# ## Dispatch with the other lines. A co-work slice runs inline on the orchestrator (the design-cowork skill), never
+# on an executor; implementation and docs have none (an ablation found the plan the whole brief). A plan.md carrying
+# `## Wave` adds wave.md beside it.
+PLAYBOOK_DIR = ADAPTER.parents[2] / "skills" / "do-whole-phase" / "playbooks"
+PLAYBOOKS = {"implementation": None, "docs": None, "fix": "fix.md", "research": "investigation.md",
+             "review": "review.md", "qa": "verify.md", "decomposition": "decompose.md", "co-work": None}
+CLAIMS_KINDS = ("implementation", "fix")  # a plan of these kinds carries `## Claims and contracts`
+CLAIMS_RE = re.compile(r"^##[ \t]+Claims and contracts[ \t]*$", re.M | re.I)
+WAVE_RE = re.compile(r"^##[ \t]+Wave[ \t]*$", re.M)
+
+
+def slice_plan_lines(kind, sdir: Path) -> list:
+    """`route <slice>`'s playbook= line(s) and its plan advice: the kind's playbook, wave.md when plan.md carries
+    `## Wave`, and one advice: line for an implementation or fix plan without `## Claims and contracts`."""
+    try:
+        plan = (sdir / "plan.md").read_text(encoding="utf-8")
+    except OSError:
+        plan = ""
+    if kind == "co-work":
+        lines = ["playbook=none (co-work runs inline on the orchestrator: the design-cowork skill)"]
+    elif PLAYBOOKS.get(kind):
+        lines = [f"playbook={PLAYBOOK_DIR}/{PLAYBOOKS[kind]}"]
+    elif kind in PLAYBOOKS:
+        lines = [f"playbook=none ({kind}: the plan is the whole brief)"]
+    else:
+        lines = [f"playbook=none (unknown kind {kind if kind not in (None, '') else 'unset'})"]
+    if WAVE_RE.search(plan):
+        lines.append(f"playbook={PLAYBOOK_DIR}/wave.md")
+    if kind in CLAIMS_KINDS and not CLAIMS_RE.search(plan):
+        lines.append("advice: plan.md has no ## Claims and contracts" + ("" if plan else " (no plan.md yet)"))
+    return lines
+
+
 def _dispatch_lines(row: str, routes: dict, proxy) -> tuple:
     """(the model..attribution lines for one dispatch on `row`, its fallback line or None)."""
     model, effort, fallback = _route_fallback(row, routes, proxy)
@@ -378,18 +628,16 @@ def _dispatch_lines(row: str, routes: dict, proxy) -> tuple:
 
 def cmd_executor_route(args: argparse.Namespace) -> None:
     """Print the deterministic routing decision the orchestrator dispatches from, one key=value per
-    line: bare, the resolved route table and the agent files' sync state; with a slice id, that
-    slice's route (--retry: its second attempt); --drafter / --critic / --reader / --code /
-    --explore, the design subagent's (the design row), the design critic's (the critic row), the fresh-eyes PR
-    reader's (the reader row, running
-    pr-reader), the blind code reader's (the code row, running code-reader) and
-    the lookup agent's (the explore row). Every form names the
+    line: bare, the resolved route table with any override, fallback and proxy lines; with a slice id, that
+    slice's route (--retry: its second attempt); --drafter / --critic / --code /
+    --explore, the design subagent's (the design row), the design critic's (the critic row), the blind code reader's
+    (the code row, running code-reader) and the lookup agent's (the explore row). Every form names the
     agent file it dispatches to as `subagent_type=`; the three slice rows all run slice-executor.
 
     The critic may share the drafter's model (v75).
     Reads config.toml (a malformed one errors here) and writes nothing."""
     forms = [f for f, on in (("<slice_id>", args.slice is not None), ("--drafter", args.drafter), ("--critic", args.critic),
-                             ("--reader", args.reader), ("--code", args.code),
+                             ("--code", args.code),
                              ("--explore", args.explore)) if on]
     if len(forms) > 1:
         raise SystemExit(f"route: {' and '.join(forms)} are mutually exclusive; give at most one")
@@ -418,10 +666,10 @@ def cmd_executor_route(args: argparse.Namespace) -> None:
         print(f"reason={reason}")
         print(f"subagent_type={plugin_agent(ROUTE_AGENT[row])}")
         print("\n".join(lines))
+        print("\n".join(slice_plan_lines(kind, sdir)))
         extra = [fallback] if fallback else []
-    elif args.drafter or args.critic or args.reader or args.code or args.explore:
-        row = ("design" if args.drafter else "critic" if args.critic
-               else "reader" if args.reader else "code" if args.code else "explore")
+    elif args.drafter or args.critic or args.code or args.explore:
+        row = ("design" if args.drafter else "critic" if args.critic else "code" if args.code else "explore")
         agent = ROUTE_AGENT[row]
         lines, fallback = _dispatch_lines(row, routes, proxy)
         print(f"agent={agent}")
@@ -867,8 +1115,6 @@ def _meter_route(agent: str, prompt: str, model, kind, families=None, effort=Non
             return "judge"
         found = METER_SCOPE_RE.search(prompt or "")
         return f"critic-{found.group(1).lower()}" if found else "critic"
-    if agent == "pr-reader":
-        return "reader"
     if agent == "code-reader":
         return "code"
     if agent == "Explore":
@@ -1380,16 +1626,15 @@ def cmd_compact_resume(args: argparse.Namespace) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The adapter's three commands."""
+    """The adapter's four commands."""
     parser = argparse.ArgumentParser(prog="sikstack-adapter", description="The Claude Code adapter of the sikstack engine.")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("route", help="Print the executor routing decision, one key=value per line, writing nothing: bare, the resolved route table (high, research, design, critic, reader, code, mid, explore) and an override= line per row .sikstack/config.toml sets (its value against the default); with a slice id, the route, subagent_type (sikstack:slice-executor for every slice row), model, effort and attribution its dispatch uses (kind first, then risk, then attempt); --drafter / --critic / --reader / --code / --explore, a non-slice agent's dispatch; plus fallback= and warning= lines for the environment. The critic may share the design row's model")
+    p = sub.add_parser("route", help="Print the executor routing decision, one key=value per line, writing nothing: bare, the resolved route table (high, research, design, critic, code, mid, explore) and an override= line per row .sikstack/config.toml sets (its value against the default); with a slice id, the route, subagent_type (sikstack:slice-executor for every slice row), model, effort and attribution its dispatch uses (kind first, then risk, then attempt); --drafter / --critic / --code / --explore, a non-slice agent's dispatch; plus fallback= and warning= lines for the environment. The critic may share the design row's model")
     p.add_argument("slice", nargs="?", help="the slice to route; omit for the table")
     p.add_argument("--retry", action="store_true", help="the slice's second attempt (an escalation, a failed or empty return, a fix of mid-row work): always the high row")
     p.add_argument("--drafter", action="store_true", help="the design-drafter's dispatch (its own design row, [claude.design]; not a slice route)")
     p.add_argument("--phase", help="with --drafter: the phase whose intent.md `## Design Style` may name the drafter's model (`Drafter: fable`); its effort stays the design row's, and an absent line is the design row. Behind a loopback proxy (no Fable) a Fable drafter falls back to opus")
     p.add_argument("--critic", action="store_true", help="the design-critic's dispatch (the critic row, [claude.critic]); it may share the drafter's model")
-    p.add_argument("--reader", action="store_true", help="the pr-reader's dispatch (the reader row, [claude.reader]): the fresh-eyes PR reader, which reads the product diff, the body and details files, the team-rule files and the pr check output only, and writes topics/pr-read.md")
     p.add_argument("--code", action="store_true", help="the code-reader's dispatch (the code row, [claude.code]): the blind code reader, which reads one code change cold (the diff over the product pathspec and the files at head, never the workspace's records), reproduces each suspicion and writes topics/code-read.md")
     p.add_argument("--explore", action="store_true", help="the read-only Explore lookup agent's dispatch (the explore row)")
     p.set_defaults(func=cmd_executor_route)
@@ -1400,6 +1645,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="print everything as one JSON object")
     p.add_argument("--transcripts", action="append", metavar="DIR", help="read this projects/<slug> directory instead of discovering the session root's (repeatable)")
     p.set_defaults(func=cmd_meter)
+
+    p = sub.add_parser("usage", help=USAGE_HELP)  # run before the engine import (see the usage section); listed here for --help
+    _usage_add_args(p)
+    p.set_defaults(func=cmd_usage)
 
     p = sub.add_parser("compact-resume", help="Run by the SessionStart hook after a compaction, below the rules card: print compaction=done source=compact and the engine's resume card with the running spans of the hook's transcript_path session, falling back to the plain pointer on any error; never fails, always exits 0")
     p.set_defaults(func=cmd_compact_resume)

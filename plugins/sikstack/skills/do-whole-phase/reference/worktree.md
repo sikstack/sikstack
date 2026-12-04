@@ -1,10 +1,9 @@
 # A phase in its own worktree
 
-**The phase runs on this checkout unless the operator asked for a worktree.** Never run `worktree start` on your own initiative: a `hint:` about a queued phase is relayed, not acted on.
+**Only the operator's word starts a worktree.**
 
-**Start.** On the operator's word (`worktree`, `in a worktree`, `in parallel`, `on its own branch`) and with the phase still `planned`: `sikstack worktree start <P>` (nested: `--host-branch <name>`, the name proposed from `repo convention` and confirmed), `EnterWorktree` into the printed path (nested: the host worktree), re-run `next` there (`stream=…`) and run the whole loop in that session. The same when the operator ran `worktree start` themselves. In a linked checkout (`store=cloud`) the start leases the phase to the worktree's checkout; integration is the same close. There the default stream is the project's, shared by every machine's default checkout, so `slice start` refuses a second phase on it, naming `worktree start <P>`: relay that to the operator, never start the worktree yourself. A lease whose checkout is lost (its machine gone, its account removed) is released from another default checkout by `worktree teardown <P> --lost`, only on the operator's word; the phase then runs and closes on that checkout's default stream.
+**Start.** On the operator's word (`worktree`, `in a worktree`, `in parallel`, `on its own branch`) and with the phase still `planned`: `sikstack worktree start <P>` (nested: `--host-branch <name>`, the name proposed from `repo convention` and confirmed), `EnterWorktree` into the printed path (nested: the host worktree), re-run `next` there and run the whole loop in that session. The same when the operator ran `worktree start` themselves. `worktree teardown <P> --lost` runs only on the operator's word.
 
-**Integrate after a `pass`** by the close checklist, the one place it is written: `${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md` (`close <P>`'s `merge` and `teardown` stops: the gate first, never past a closed one; the merge; the gate sections the branch review's `result.md` holds under `## Gate sections (written at merge)`; the teardown, which discards known caches and symlinks itself; `worktree teardown <P> --discard-ignored` for anything else it lists, only on the operator's word or when you know what it is).
+**Integrate after a `pass`** by `${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`.
 
-**When the merge cannot run** (a closed gate, something staged, a conflict outside the generated files that `close` names and you cannot resolve): leave the branch `done` and unmerged and say so. `next` on the default stream then prints `merge_ready=<P>:<branch>`; whoever drives that stream integrates it at its next slice boundary, `worktree gate <P>` first.
-
+**When the merge cannot run**, leave the branch `done` and unmerged and say so.

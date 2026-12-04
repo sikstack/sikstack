@@ -1,0 +1,25 @@
+{
+  "name": "sikstack",
+  "version": "0.24.1",
+  "description": "A phase-and-slice workflow for Claude Code: plan a phase, run each slice on its own executor, review it, and walk it before it lands. State lives in your repo's hidden .sikstack/ folder: run /sikstack:sik-mode in any repo, and /sikstack:link to see its work on sikstack.com (no setup needed).",
+  "author": {
+    "name": "sikstack"
+  },
+  "homepage": "https://sikstack.com",
+  "repository": "https://github.com/sikstack/sikstack",
+  "license": "MIT",
+  "keywords": [
+    "workflow",
+    "phases",
+    "agents",
+    "planning",
+    "review"
+  ],
+  "userConfig": {
+    "email": {
+      "type": "string",
+      "title": "Email",
+      "description": "Optional: the address /sikstack:setup registers this install under. Linking needs none: the account you confirm on the connect page is who you are."
+    }
+  }
+}

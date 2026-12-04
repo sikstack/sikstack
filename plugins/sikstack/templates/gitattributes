@@ -1,0 +1,37 @@
+# Merge policy for this agentic workspace's machine-written files.
+#
+# works/events.jsonl is an append-only log, so both sides of a merge are always
+# wanted: `union` is a built-in git merge driver and needs no per-clone config.
+works/events.jsonl merge=union
+
+# The files below are GENERATED -- never hand-authored -- from the folders that
+# hold the real truth (works/phases/**, works/agenda/**):
+#
+#   works/state.json   works/index.json
+#   works/backlog.md   works/agenda.md
+#
+# They deliberately get NO custom merge driver. A driver (merge=ours and friends)
+# only works where `git config merge.<driver>.driver` has been set in that clone,
+# so it does not travel with the repo and would silently fall back to a normal
+# merge for everyone else -- exactly where correctness would matter most.
+#
+# Instead: regenerate, don't merge. When a phase-branch merge conflicts in any of
+# them, take EITHER side to complete the merge and then run
+#
+#   sikstack worktree merge-finish
+#
+# (or `sikstack check`), which rewrites all of them from the
+# merged folders. `sikstack close <P>`, run mid-merge in the main
+# checkout, does this itself when only these files (or works/engine.json)
+# conflict: it takes a side, regenerates and commits the merge.
+
+# The workspace's machine-written state is marked GENERATED for GitHub: it folds
+# these files in a pull request's diff and leaves them out of language stats, and
+# the PR rule's size count (`pr check`) skips them. Only the workspace's own paths
+# are listed, so a product's own docs/ files stay visible, and so do docs/current/
+# (hand-written docs: a reviewer reads them and pr check counts them). A nested
+# install never puts this state in a host PR at all (it lives in .sikstack/, its own
+# repo), so there these lines are harmless.
+works/** linguist-generated=true
+docs/versions/** linguist-generated=true
+docs/index.json linguist-generated=true

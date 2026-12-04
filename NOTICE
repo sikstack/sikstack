@@ -1,0 +1,30 @@
+sikstack
+Copyright (c) 2026 sikstack
+Licensed under the MIT License (see LICENSE).
+
+pstack
+------
+sikstack is its author's personal take on pstack, Lauren Tan's plugin for Claude Code
+and Cursor (https://github.com/cursor/plugins, folder pstack; MIT License,
+Copyright (c) 2026 Lauren Tan). sikstack borrows pstack's ideas: install from a
+marketplace and go with no account, one setup per machine, a rule loaded into every
+session, and one entry point that routes the work to playbooks. It reshapes them around
+its own phase-and-slice workflow.
+
+No file in this repository is adapted from pstack: none of its code or text is copied
+here. sikstack is not a fork of pstack, and it is not affiliated with or endorsed by
+Cursor or Lauren Tan.
+
+The workflow engine's earlier history
+-------------------------------------
+The workflow engine in plugins/sikstack/ was developed, with its history, in an earlier
+repository by the same author, where it was published under the Apache License 2.0
+until it moved into sikstack's source in November 2026. Every commit in that
+repository was authored by its sole author, who relicenses that work, and its history
+as carried in sikstack's source, under the MIT License above.
+
+The public repository
+---------------------
+https://github.com/sikstack/sikstack is generated from sikstack's source at each
+release of the plugin: it holds the marketplace, the plugin, this NOTICE, the LICENSE
+and a README, and is never edited by hand.

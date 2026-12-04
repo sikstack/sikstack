@@ -10,6 +10,14 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.25.1 — 2026-12-04
+
+- **A command in a linked checkout reads the workspace from disk twice instead of four times.** A read-only
+  command such as `next` scanned `works/` and `docs/` again after an empty inbox step and again before
+  eviction; it now scans again only when the inbox step ran an entry, and eviction reuses the commit step's scan
+  (sending a batch writes nothing there). Each scan also walks plain strings instead of a `Path` per file
+  (39 → 22 ms on a 1,600-file workspace, same files in the same order). About 0.1 s less per command.
+
 ## 0.25.0 — 2026-12-04
 
 - **sikstack moved to its own marketplace, `sikstack/sikstack`.** The plugin is now published from

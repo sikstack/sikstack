@@ -411,36 +411,52 @@ def _sha(data: bytes) -> str:
 
 def cloud_scan(cache: dict) -> dict:
     """{rel: sha256} of the truth set on disk. `cache` (rel -> [mtime_ns, size, ino, sha256]) skips hashing a
-    file whose stat is unchanged; it is refreshed in place."""
-    found = {}
-    for top in ("works", "docs"):
-        for dirpath, dirnames, filenames in os.walk(str(ROOT / top)):
-            folder = Path(dirpath)
-            if _cloud_ignored_dir(folder):
-                dirnames[:] = []
+    file whose stat is unchanged; it is refreshed in place. Every command's begin and commit step runs it, so the walk
+    stays on plain strings (no Path per file): os.walk's order and its skips (an unreadable folder, a symlinked one)."""
+    found, root = {}, str(ROOT)
+
+    def walk(rel_dir: str) -> None:
+        try:
+            with os.scandir(os.path.join(root, rel_dir)) as listing:
+                entries = list(listing)
+        except OSError:
+            return
+        if any(entry.name == ".gitignore" for entry in entries) and _cloud_ignored_dir(ROOT / rel_dir):
+            return
+        folders = []
+        for entry in entries:
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    folders.append(entry.name)
+                    continue
+            except OSError:
+                pass
+            rel = f"{rel_dir}/{entry.name}"
+            if not cloud_truth_rel(rel):
                 continue
-            for name in filenames:
-                path = folder / name
-                rel = path.relative_to(ROOT).as_posix()
-                if not cloud_truth_rel(rel):
-                    continue
-                try:
-                    st = os.lstat(str(path))
-                except OSError:
-                    continue
-                if not stat.S_ISREG(st.st_mode):
-                    continue
-                key = [st.st_mtime_ns, st.st_size, st.st_ino]
-                hit = cache.get(rel)
-                if isinstance(hit, list) and len(hit) == 4 and hit[:3] == key:
-                    found[rel] = hit[3]
-                    continue
-                try:
-                    digest = _sha(path.read_bytes())
-                except OSError:
-                    continue
-                cache[rel] = key + [digest]
-                found[rel] = digest
+            try:
+                st = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            key = [st.st_mtime_ns, st.st_size, st.st_ino]
+            hit = cache.get(rel)
+            if isinstance(hit, list) and len(hit) == 4 and hit[:3] == key:
+                found[rel] = hit[3]
+                continue
+            try:
+                with open(entry.path, "rb") as f:
+                    digest = _sha(f.read())
+            except OSError:
+                continue
+            cache[rel] = key + [digest]
+            found[rel] = digest
+        for name in folders:
+            walk(f"{rel_dir}/{name}")
+
+    for top in ("works", "docs"):
+        walk(top)
     for rel in [r for r in cache if r not in found]:
         del cache[rel]
     return found
@@ -1303,8 +1319,7 @@ class CloudSession:
             disk = cloud_scan(self.cache)
         if project_facts_fold():  # works/project.json, sikstack's copy of the marker's project facts (written when absent)
             disk = cloud_scan(self.cache)
-        if inbox:
-            cloud_inbox_step(self)
+        if inbox and cloud_inbox_step(self):
             disk = cloud_scan(self.cache)
         self.read_leases(disk)
         if self.put_back_leased(disk):
@@ -1668,10 +1683,10 @@ class CloudSession:
         else:
             self.send(planned)
         if evict:
-            self.evict()
+            self.evict(post)  # the send writes only the session's own folder: the truth set on disk is still `post`
         return len(planned)
 
-    def evict(self) -> int:
+    def evict(self, disk=None) -> int:
         """Take off the disk what sikstack provably holds: each cold file whose bytes, hashed now, equal the base's
         sha256, and the event log's synced lines. Runs only with no journal (the push landed, the base updated)
         and the base at the newest head sikstack named. Never touches a path outside the truth set (a folder
@@ -1679,12 +1694,13 @@ class CloudSession:
         differ from the base's (a change not yet sent). Each file goes on its own and the base is never changed
         for it (an evicted path stays in the base), so a stop midway leaves files the next eviction takes; the
         event log is rewritten to its unsent tail first, then its offset set to 0 (stopped between, the next
-        settle_appends drops what sikstack holds). Returns the number of files taken off."""
+        settle_appends drops what sikstack holds). Returns the number of files taken off. `disk`: the caller's scan,
+        when nothing has written the truth set since."""
         self.evicted = 0
         if self.journal() is not None or not isinstance(self.cloud_head, int) or self.base["head"] != self.cloud_head:
             return 0
         files, logs = self.base["files"], False
-        for rel in sorted(cloud_scan(self.cache)):
+        for rel in sorted(disk if disk is not None else cloud_scan(self.cache)):
             b = files.get(rel)
             if not cloud_cold(rel) or not isinstance(b, dict):
                 continue
@@ -3287,17 +3303,18 @@ def cloud_inbox_apply(session: CloudSession, parser: argparse.ArgumentParser, en
     return "refused", f"inbox {eid}: refused, exit {code} ({what}): {line}"
 
 
-def cloud_inbox_step(session: CloudSession) -> None:
+def cloud_inbox_step(session: CloudSession) -> bool:
     """The web's agenda inbox, applied by a linked engine inside its lock: entries oldest first, each as its
     agenda command, each result in a batch of its own with the files that command wrote; one line printed per
     entry. Skipped while a journal is open (a push to resend, an interrupted command), and when P1 counted
     nothing pending. After a 409 the inbox is read again, so an entry another checkout took is not tried. A stale
     process (judged after the pull) applies and answers nothing: an older engine's refusal is never sikstack's final
-    answer, so every entry stays pending for a current engine."""
+    answer, so every entry stays pending for a current engine. True when an entry was tried (the disk may have
+    changed: the caller scans again)."""
     if session.inbox_pending == 0 or session.journal() is not None:
-        return
+        return False
     if engine_verdict()["stale"]:
-        return
+        return False
     with CloudLock():
         parser, tried = None, set()
         while len(tried) < CLOUD_INBOX_MAX:
@@ -3305,7 +3322,7 @@ def cloud_inbox_step(session: CloudSession) -> None:
             todo = [e for e in (entries if isinstance(entries, list) else [])
                     if isinstance(e, dict) and isinstance(e.get("id"), str) and e["id"] not in tried]
             if not todo:
-                return
+                return bool(tried)
             parser = parser or build_parser()
             again = False
             for entry in todo[:CLOUD_INBOX_MAX - len(tried)]:
@@ -3316,7 +3333,8 @@ def cloud_inbox_step(session: CloudSession) -> None:
                     again = True
                     break
             if not again:
-                return
+                return True
+    return bool(tried)
 
 
 def cloud_differences(session: CloudSession, running: bool) -> list:

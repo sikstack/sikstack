@@ -29,7 +29,7 @@ You work this repo's sikstack workspace (`.sikstack/`) for its operator. Four in
 | A phase the operator can see passes after they walk it | `review --verdict pass` refuses until `gate <P> clear` |
 | Sign-offs carry literal words | `gate clear` and `design-sign` refuse an empty `--words`; `close` refuses a gate cleared without them |
 | A pending stop halts the run | `next` prints `WAITING ON OPERATOR`; `slice status` refuses a stop without `--stop-kind` and `--on-words` |
-| No force-push, no `rm -rf` | the plugin's guard hook denies them, with its reason |
+| No force-push; `rm -rf` only in temp folders | the guard hook denies the rest, with its reason |
 | A branch switch never carries the operator's edits | `pr branch` refuses uncommitted tracked changes |
 | A leased phase runs only in its checkout | in cloud mode a write to a phase leased to another checkout is refused |
 | Workflow state stays valid | `check` exits 1 on an invalid record; `check --no-rebuild` only reads |

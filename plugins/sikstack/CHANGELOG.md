@@ -10,6 +10,24 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.26.0 — 2026-12-07
+
+- **An agent cleans up its own temp folders.** The guard now passes an `rm -rf` whose every path resolves strictly
+  inside a temp folder (`/tmp`, `/var/tmp`, `/var/folders` and their macOS real paths under `/private`, `$TMPDIR`,
+  so a session's scratchpad), or inside the transcript folder of a Claude Code session started in one
+  (`~/.claude/projects/-private-tmp-…`). Everywhere else it is still denied: the home folder, a repo, `/tmp` itself,
+  a glob straight under `/tmp`, a symlink out of a temp folder, and any path it cannot read (a variable it does not
+  know, `$(...)`, targets fed by `xargs`). It reads a path as the shell would: from the session's working folder,
+  after a literal `cd` or `NAME=value` earlier in the same command, with `~`, `$HOME` and `$TMPDIR`. A passed delete
+  still goes through Claude Code's own permission check.
+- **Text that names a command no longer trips the guard.** Quoted text is one word, so a commit message or a search
+  pattern that mentions `rm -rf` or `--force` passes, and a heredoc body is data unless a shell reads it
+  (`bash <<EOF`). Commands it used to miss are read now: `$(...)` and backticks inside double quotes, `bash -c`,
+  `eval`, and a command after a `#` comment holding a quote.
+- The temp folders are written out, `/private/tmp` included, so the guard decides the same on a Mac and on a host
+  where `/tmp` is not a symlink; an executor's fixture work counts the same temp folders.
+- The contract's row reads "No force-push; `rm -rf` only in temp folders".
+
 ## 0.25.1 — 2026-12-04
 
 - **A command in a linked checkout reads the workspace from disk twice instead of four times.** A read-only

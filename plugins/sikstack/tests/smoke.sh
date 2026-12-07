@@ -5845,17 +5845,30 @@ iny=$( cd "$INW/nested" && python3 "$ENG" init 2>&1 ); iny_rc=$?
   && ok "init refuses outside git, and inside another workspace's tree, with one line and nothing written" \
   || bad "init's refusals wrong (rc=$inx_rc/$iny_rc) -- $inx / $iny"
 # (c) the guard hook (R5: a plugin's settings permissions are ignored): its PreToolUse JSON for each form.
-gd() { python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","tool_name":sys.argv[1],"tool_input":{"command":sys.argv[2]}}))' "$1" "$2" \
-  | python3 "$PLUGIN/hooks/guard.py" | python3 -c 'import json,sys; t=sys.stdin.read(); print(json.loads(t)["hookSpecificOutput"]["permissionDecision"] if t.strip() else "pass")'; }
+# Run as Claude Code would: the hook's cwd is a repo outside any temp folder; HOME and TMPDIR are fixed.
+gd() { python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","tool_name":sys.argv[1],"cwd":"/Users/tester/repo","tool_input":{"command":sys.argv[2]}}))' "$1" "$2" \
+  | HOME=/Users/tester TMPDIR=/var/folders/ab/xyz/T/ CLAUDE_CONFIG_DIR= python3 "$PLUGIN/hooks/guard.py" | python3 -c 'import json,sys; t=sys.stdin.read(); print(json.loads(t)["hookSpecificOutput"]["permissionDecision"] if t.strip() else "pass")'; }
 gd_bad=""
+# deny: every force push; an rm -rf reaching outside a temp folder, or naming a path the guard cannot read, however the
+# shell gets to it (a cd, a variable, $(...), backticks, bash -c, eval, xargs, a heredoc a shell reads, after a comment)
 for c in 'git push --force origin main' 'git push -f' 'git push -fu origin x' 'git -C repo push --force-with-lease origin x' 'git push --force-with-lease=main:abc origin' \
-    'git push origin +main' 'git push origin +HEAD:refs/heads/x' 'rm -rf build' 'rm -fr build' 'rm -r -f build' 'rm -Rf /tmp/x' 'sudo rm -rf /' 'cd x && rm -rf y' 'echo ok; git push --force'; do
+    'git push origin +main' 'git push origin +HEAD:refs/heads/x' 'echo ok; git push --force' \
+    'rm -rf build' 'rm -fr build' 'rm -r -f build' 'sudo rm -rf /' 'rm -rf /tmp' 'rm -rf /tmp/*' 'rm -rf /tmp/x*' 'rm -rf ~' 'rm -rf $HOME' \
+    'rm -rf /tmp/../Users/tester' 'rm -rf /tmp/ok /Users/tester/repo' 'rm -rf $UNSET/x' 'rm -rf "$(pwd)/x"' 'cd x && rm -rf y' 'cd /tmp && cd /Users && rm -rf tester' \
+    'find /tmp/x | xargs rm -rf' "bash -c 'rm -rf /Users/tester/repo'" 'bash -lc "rm -rf build"' 'eval rm -rf build' 'echo $(rm -rf build)' 'echo "`rm -rf build`"' \
+    $'bash <<\'EOF\'\nrm -rf build\nEOF' $'ls # don\'t\nrm -rf build' 'rm -rf /Users/tester/.claude/projects/-Users-tester-repo' 'rm -rf /Users/tester/.claude/projects'; do
   [ "$(gd Bash "$c")" = deny ] || gd_bad="$gd_bad [deny? $c]"
 done
 for c in 'playwright-cli --version' 'playwright-cli -s=s goto http://127.0.0.1:3030' 'npm install -g @playwright/cli@0.1.25'; do
   [ "$(gd Bash "$c")" = allow ] || gd_bad="$gd_bad [allow? $c]"
 done
-for c in 'git push origin main' 'git push -u origin feat/x' 'git push origin --delete feat/x' 'rm -r build' 'rm -f x' 'ls -la' 'playwright-cli open && curl x' 'echo --force'; do
+# pass: an rm -rf inside a temp folder or a temp session's transcripts, and text that only names the command
+for c in 'git push origin main' 'git push -u origin feat/x' 'git push origin --delete feat/x' 'rm -r build' 'rm -f x' 'ls -la' 'playwright-cli open && curl x' 'echo --force' \
+    'rm -rf /tmp/x' 'rm -Rf /private/tmp/claude-502/s/scratchpad/walk' 'rm -rf /var/folders/ab/xyz/T/tmp.1' 'rm -rf "$TMPDIR/build"' 'rm -rf /tmp/claude/scratch/*' \
+    'SP=/private/tmp/c/s; rm -rf "$SP/walk"' 'export SP=/tmp/a && rm -rf ${SP}/b' 'cd /tmp/work && rm -rf out' "bash -c 'rm -rf /tmp/a'" \
+    'rm -rf /Users/tester/.claude/projects/-private-tmp-claude-502-s-scratchpad-probe2' \
+    "git commit -m 'guard: allow rm -rf in temp folders'" 'grep -n "x\|rm -rf is never\|y" f' "git grep -n -E 'rm -rf|rm -fr' -- plugins" \
+    $'cat > notes.md <<\'EOF\'\nthe guard refuses (rm -rf) outside temp\nEOF' $'git commit -m "$(cat <<\'EOF\'\nno rm -rf here\nEOF\n)"'; do
   [ "$(gd Bash "$c")" = pass ] || gd_bad="$gd_bad [pass? $c]"
 done
 [ "$(gd Read 'rm -rf /')" = pass ] || gd_bad="$gd_bad [non-Bash]"
@@ -5863,7 +5876,7 @@ gd_reason=$(python3 -c 'import json; print(json.dumps({"tool_name":"Bash","tool_
 gd_junk=$(printf 'not json' | python3 "$PLUGIN/hooks/guard.py"; echo "rc=$?")
 [ -z "$gd_bad" ] && printf '%s\n' "$gd_reason" | python3 -c 'import json,sys; o=json.load(sys.stdin)["hookSpecificOutput"]; assert o["hookEventName"]=="PreToolUse" and o["permissionDecisionReason"].startswith("sikstack guard: ") and "\n" not in o["permissionDecisionReason"], o' \
   && [ "$gd_junk" = "rc=0" ] && python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]; assert [m["matcher"] for m in h["PreToolUse"]][0] == "Bash" and len(h["SessionStart"]) == 1, h' "$PLUGIN/hooks/hooks.json" \
-  && ok "the guard denies every force-push form (--force, -f, --force-with-lease, a +refspec) and rm -rf / -fr / -r -f, each with a one-line reason; allows playwright-cli and its pinned install alone; passes the rest, other tools and bad input through" \
+  && ok "the guard denies every force-push form (--force, -f, --force-with-lease, a +refspec) and an rm -rf / -fr / -r -f outside a temp folder or unreadable (cd, variables, \$(...), bash -c, eval, xargs, a shell's heredoc), each with a one-line reason; passes one inside a temp folder and text that only names it; allows playwright-cli and its pinned install alone; passes the rest, other tools and bad input through" \
   || bad "the guard hook decided wrong --$gd_bad / $gd_reason / $gd_junk"
 # (c2) the executor class (0.24.0): Claude Code puts the subagent's `agent_type` in a PreToolUse hook's input (a plugin
 # agent as `sikstack:<name>`, seen in a run of 2.1.336). For slice-executor, code-reader, design-drafter and

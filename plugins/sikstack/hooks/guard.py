@@ -1,8 +1,18 @@
 #!/usr/bin/env python3
 """The plugin's guard, a PreToolUse hook on Bash, Read, Grep and Glob (a plugin's settings.json permissions are ignored,
 R5). For everyone it denies a force push (`--force`, `-f`, `--force-with-lease`, `--force-if-includes`, a `+refspec`)
-and `rm -rf` / `rm -fr` (any rm with both a recursive and a force flag), each with a one-line reason, and allows
-`playwright-cli` and its pinned install when that is the whole command.
+and an `rm -rf` / `rm -fr` (any rm with both a recursive and a force flag) that reaches outside a temp folder, each
+with a one-line reason, and allows `playwright-cli` and its pinned install when that is the whole command.
+
+A recursive force delete passes when every path it names resolves strictly inside a temp folder (TEMP_ROOTS: `/tmp`,
+`/var/tmp`, `/var/folders` and their macOS real paths under `/private`, written out so a decision is the same on every
+host; `$TMPDIR`; a session's scratchpad lives there), or inside a Claude Code transcript folder of a session started in
+one (`~/.claude/projects/-private-tmp-...`). A path is read as the shell would: from the hook's `cwd`, after a literal
+`cd` and `NAME=value` earlier in the same command, `~`, `$HOME` and `$TMPDIR`; symlinks are resolved. A path the guard
+cannot read (another variable, a command substitution, targets from `xargs`) is denied. For these two checks the
+command is read as the shell reads it: quoted text is one word (a commit message or a search pattern that names rm is
+not a command), a heredoc body is data unless a shell reads it, and `$(...)`, backticks, `bash -c` and `eval` are read
+as the commands they run.
 
 The executor class (0.24.0): a subagent's hook input carries `agent_type` (a plugin agent as `sikstack:<name>`). For
 the agents in EXECUTOR_CLASS it denies, in the session's own repos (judged by the repository a git call names:
@@ -56,6 +66,15 @@ STATE_VERBS = {"slice": ("start", "finish", "status"), "phase": ("new", "status"
                "pr": ("branch", "record", "sync"), "worktree": ("start", "add-repo", "merge-finish", "teardown"),
                "repo": ("add", "remove")}
 READ_AGENDA = ("agenda-show",)
+# The temp folders, and their macOS real paths written out: a path the session gives on a Mac (/private/tmp/...) is
+# judged the same on a host where /tmp is not a symlink.
+TEMP_ROOTS = ("/tmp", "/var/tmp", "/var/folders", "/private/tmp", "/private/var/tmp", "/private/var/folders")
+TRANSCRIPT_PREFIXES = ("-private-tmp-", "-tmp-", "-private-var-folders-", "-var-folders-")
+UNREADABLE = object()
+
+
+def _base(word: str) -> str:
+    return word.rsplit("/", 1)[-1]
 
 
 def _split(part: str) -> list:
@@ -84,6 +103,68 @@ def _segments(command: str, env: bool = False) -> list:
     return out
 
 
+def _shell_parts(command: str):
+    """(segments, substitutions): the simple commands of a shell line, split on ; & | newline ( ) outside quotes, and
+    the text of every $(...) and backtick substitution, which runs even inside double quotes."""
+    segs, subs, cur, q, i, n = [], [], [], None, 0, len(command)
+    while i < n:
+        c = command[i]
+        if q == "'":
+            cur.append(c)
+            q = None if c == "'" else q
+            i += 1
+            continue
+        if c == "\\" and i + 1 < n:
+            cur.append(command[i:i + 2])
+            i += 2
+            continue
+        if c == "$" and command[i + 1:i + 2] == "(":
+            depth, j = 1, i + 2
+            while j < n and depth:
+                depth += {"(": 1, ")": -1}.get(command[j], 0)
+                j += 1
+            subs.append(command[i + 2:j - 1])
+            cur.append("$(SUB)")
+            i = j
+            continue
+        if c == "`":
+            j = command.find("`", i + 1)
+            j = n if j < 0 else j
+            subs.append(command[i + 1:j])
+            cur.append("$(SUB)")
+            i = j + 1
+            continue
+        if q == '"':
+            cur.append(c)
+            q = None if c == '"' else q
+            i += 1
+            continue
+        if c == "#" and (not cur or cur[-1][-1:].isspace()):  # a comment, to the end of its line
+            j = command.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if c in "'\"":
+            q = c
+        elif c in ";&|\n()":
+            segs.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(c)
+        i += 1
+    segs.append("".join(cur))
+    return [s for s in segs if s.strip()], subs
+
+
+def _tokens(segment: str):
+    """(tokens, fed_by_xargs): the words of one simple command, its leading wrappers and assignments dropped."""
+    tokens, xargs = _split(segment), False
+    while tokens and (tokens[0] in WRAPPERS or tokens[0] == "env" or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[0])):
+        xargs = xargs or tokens[0] == "xargs"
+        tokens = tokens[1:]
+    return tokens, xargs
+
+
 def _git_push_args(tokens: list):
     """The arguments after `push` when the tokens are a `git ... push` call, else None."""
     if not tokens or tokens[0].rsplit("/", 1)[-1] != "git":
@@ -109,21 +190,85 @@ def _force_push(args: list) -> bool:
     return False
 
 
-def _rm_rf(tokens: list) -> bool:
-    if not tokens or tokens[0].rsplit("/", 1)[-1] != "rm":
-        return False
+def _rm_rf_targets(tokens: list):
+    """The paths of an `rm` with both a recursive and a force flag, else None."""
+    if not tokens or _base(tokens[0]) != "rm":
+        return None
     recursive = force = False
+    targets, ended = [], False
     for a in tokens[1:]:
-        if a == "--":
-            break
-        if a in ("--recursive",):
+        if ended or not a.startswith("-") or a == "-":
+            targets.append(a)
+        elif a == "--":
+            ended = True
+        elif a == "--recursive":
             recursive = True
         elif a == "--force":
             force = True
         elif re.fullmatch(r"-[A-Za-z]+", a):
             recursive = recursive or "r" in a or "R" in a
             force = force or "f" in a
-    return recursive and force
+    return targets if recursive and force else None
+
+
+def _known(word: str, env: dict):
+    """The word with ~ and the variables the guard can know replaced, or UNREADABLE."""
+    if "$(SUB)" in word:
+        return UNREADABLE
+    if word == "~" or word.startswith("~/"):
+        word = env["HOME"] + word[1:]
+    elif word.startswith("~"):
+        return UNREADABLE
+
+    def sub(m):
+        name = m.group(1) or m.group(2)
+        if name not in env:
+            raise KeyError(name)
+        return env[name]
+    try:
+        return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)", sub, word)
+    except KeyError:
+        return UNREADABLE
+
+
+def _temp_roots(env: dict) -> list:
+    """The temp folders, as written and resolved; a $TMPDIR that is / or holds the home folder is not one."""
+    home = os.path.realpath(env["HOME"])
+    roots = set()
+    for r in list(TEMP_ROOTS) + ([env["TMPDIR"]] if env.get("TMPDIR") else []):
+        for form in (os.path.normpath(r), os.path.realpath(r)):
+            if form != "/" and not (home == form or home.startswith(form.rstrip("/") + "/")):
+                roots.add(form)
+    return sorted(roots)
+
+
+def _strictly_inside(path: str, root: str) -> bool:
+    return path != root and path.startswith(root.rstrip("/") + "/")
+
+
+def _deletable(target: str, cwd, env: dict) -> bool:
+    """True when the recursive delete of this target stays inside a temp folder or a temp session's transcripts."""
+    word = _known(target, env)
+    if word is UNREADABLE or word == "":
+        return False
+    if any(ch in word for ch in "*?["):  # a glob: its fixed directory must already be inside a temp folder
+        prefix = re.split(r"[*?\[]", word, maxsplit=1)[0]
+        word = prefix if prefix.endswith("/") else os.path.dirname(prefix)
+        if not word:
+            return False
+    if not os.path.isabs(word):
+        if cwd is None:
+            return False
+        word = os.path.join(cwd, word)
+    path = os.path.realpath(word)
+    if any(_strictly_inside(path, root) for root in _temp_roots(env)):
+        return True
+    config = os.path.realpath(env.get("CLAUDE_CONFIG_DIR") or os.path.join(env["HOME"], ".claude"))
+    projects = os.path.join(config, "projects")
+    if _strictly_inside(path, projects):
+        first = path[len(projects) + 1:].split("/", 1)[0]
+        return first.startswith(TRANSCRIPT_PREFIXES)
+    return False
 
 
 def _agent(hook: dict):
@@ -234,7 +379,7 @@ def _scratch(path, session: str) -> bool:
     """True for fixture work: a folder under a temp root and outside the session's own directory."""
     if path is None or _inside(path, session):
         return False
-    roots = {os.path.realpath(r) for r in (tempfile.gettempdir(), "/tmp", "/var/folders")}
+    roots = {os.path.realpath(r) for r in (tempfile.gettempdir(),) + TEMP_ROOTS}
     return any(_inside(path, r) for r in roots)
 
 
@@ -465,16 +610,66 @@ def decide_blind(agent: str, tool_input: dict, tool: str = "Read"):
     return None
 
 
-def decide(command: str):
-    """("deny" | "allow", reason) or None to pass through."""
-    for tokens in _segments(command):
+def _decide(command: str, cwd, env: dict, depth: int = 0):
+    """("deny", reason) for a force push or an rm -rf outside a temp folder anywhere in the command, else None."""
+    if depth > 4:
+        return None
+    segments, subs = _shell_parts(_bodies_out(command))
+    for inner in subs:
+        verdict = _decide(inner, cwd, env, depth + 1)
+        if verdict:
+            return verdict
+    for segment in segments:
+        tokens, xargs = _tokens(segment)
+        if not tokens or tokens[0] == "export":  # NAME=value: known to the later commands of the same line
+            for w in _split(segment):
+                m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", w, re.S)
+                if m:
+                    value = _known(m.group(2), env)
+                    env.pop(m.group(1), None)
+                    if value is not UNREADABLE:
+                        env[m.group(1)] = value
+            continue
+        if tokens[0] == "cd":
+            dest = _known(tokens[1], env) if len(tokens) > 1 else env["HOME"]
+            if dest is UNREADABLE or dest == "-":
+                cwd = None
+            elif cwd is not None or os.path.isabs(dest):
+                cwd = os.path.normpath(os.path.join(cwd or "/", dest))
+            continue
+        flag = next((k for k, a in enumerate(tokens[1:-1], 1) if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", a)), None)
+        if _base(tokens[0]) in SHELLS and flag is not None:
+            verdict = _decide(tokens[flag + 1], cwd, dict(env), depth + 1)
+            if verdict:
+                return verdict
+        if tokens[0] == "eval" and len(tokens) > 1:
+            verdict = _decide(" ".join(tokens[1:]), cwd, dict(env), depth + 1)
+            if verdict:
+                return verdict
         push = _git_push_args(tokens)
         if push is not None and _force_push(push):
             return "deny", ("sikstack guard: a force push rewrites shared history and is never run by an agent; "
                             "push normally, or ask the operator to run it themselves")
-        if _rm_rf(tokens):
-            return "deny", ("sikstack guard: rm -rf is never run by an agent; remove the named files one by one, "
-                            "or ask the operator")
+        targets = _rm_rf_targets(tokens)
+        if targets is not None:
+            bad = "the paths xargs feeds it" if xargs else next(
+                (t for t in targets if not _deletable(t, cwd, env)), None)
+            if bad is not None:
+                return "deny", ("sikstack guard: rm -rf runs only on paths inside a temp folder (/tmp, $TMPDIR, the "
+                                f"session scratchpad); {bad!r} is outside one or unreadable here: write the path out, "
+                                "remove the named files one by one, or ask the operator")
+    return None
+
+
+def decide(command: str, cwd=None, env=None):
+    """("deny" | "allow", reason) or None to pass through. `cwd` is the session's working folder (None: unknown, so a
+    relative rm -rf path is denied); `env` gives HOME, TMPDIR and CLAUDE_CONFIG_DIR (default: this process's)."""
+    source = os.environ if env is None else env
+    known = {name: source[name] for name in ("TMPDIR", "CLAUDE_CONFIG_DIR") if source.get(name)}
+    known["HOME"] = source.get("HOME") or os.path.expanduser("~")
+    verdict = _decide(command, cwd, known)
+    if verdict:
+        return verdict
     stripped = command.strip()
     if stripped in PLAYWRIGHT_INSTALLS:
         return "allow", "sikstack guard: the pinned playwright-cli install"
@@ -502,7 +697,8 @@ def main() -> int:
             return 0
         else:
             command = tool_input["command"]
-            verdict = decide(command)
+            given = hook.get("cwd") if isinstance(hook.get("cwd"), str) and os.path.isabs(hook.get("cwd")) else None
+            verdict = decide(command, given)
             if (verdict is None or verdict[0] != "deny") and agent is not None:
                 cwd = hook.get("cwd") if isinstance(hook.get("cwd"), str) else os.getcwd()
                 session = os.environ.get("CLAUDE_PROJECT_DIR") or cwd

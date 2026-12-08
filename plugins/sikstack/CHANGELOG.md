@@ -10,6 +10,14 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.27.0 — 2026-12-08
+
+- **Intake names the problem a vague request could be, then picks one.** When a request could mean two or three
+  different problems, `create-phase`'s Refine step lists each with the sign that tells it apart, takes the likeliest
+  and says why; the operator corrects the pick at Confirm instead of answering a question first. Clarify now asks
+  only what the operator alone can settle (scope, one phase or several, now or later). The idea is from the first step
+  of pstack's `/reframe`; no text is copied.
+
 ## 0.26.0 — 2026-12-07
 
 - **An agent cleans up its own temp folders.** The guard now passes an `rm -rf` whose every path resolves strictly

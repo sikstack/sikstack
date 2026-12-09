@@ -2023,11 +2023,80 @@ if printf '%s\n' "$wt_next" | grep -q "^stream=phase/P1-" && ! printf '%s\n' "$m
     && grep -A8 '^## Streams' "$NW/works/backlog.md" | grep -E '^\|' | grep -F 'P1' | grep -qF 'feat/side'; then
   ok "the worktree's next prints stream=phase/P1-..., the main checkout skips P1, and backlog.md's ## Streams row carries P1 with feat/side"
 else bad "stream claim or Streams row wrong -- worktree: $wt_next -- main: $main_next -- $(grep -A8 '^## Streams' "$NW/works/backlog.md")"; fi
+# 0.28.0: who the parallel phase waits on, where its row was read from, and stale, in next and in the Streams row.
+pr_sha=$(git -C "$NW" rev-parse "$PBR" | cut -c1-7); pr_row() { grep -A8 '^## Streams' "$NW/works/backlog.md" | grep -E '^\|' | grep -F '`P1`'; }
+printf '%s\n' "$main_next" | grep -qx "parallel_phases_elsewhere=P1:$PBR (waits=nobody source=$pr_sha) (not in this stream; each runs from its own branch)" \
+  && pr_row | grep -qF "| nobody |" && pr_row | grep -qF "| \`$pr_sha\` |" \
+  && ok "an untouched parallel phase reads waits=nobody source=<its branch commit> in the default checkout's next and Streams row" \
+  || bad "the untouched parallel row -- $(printf '%s\n' "$main_next" | grep '^parallel_') -- $(pr_row)"
 # v67: a state change in the worktree refreshes the main checkout's backlog, read from the worktree's files (uncommitted).
 ( cd "$HWT" && python3 "$ENG" slice status P1.DECOMP in_progress >/dev/null 2>&1 )
 grep -F '`P1.DECOMP`' "$NW/works/backlog.md" | grep -qF '`in_progress`' && grep -qF '_Read live from its worktree `' "$NW/works/backlog.md" \
   && ok "a slice status changed in the worktree shows in the main checkout's backlog, with nothing run there" \
   || bad "the main backlog did not follow the worktree -- $(grep -F 'P1.' "$NW/works/backlog.md")"
+pr_n1=$(nw next 2>&1 | grep '^parallel_phases_elsewhere='); pr_r1=$(pr_row)
+touch -t 202001010000 "$HWT/.sikstack/works/phases/active/P1/slices/P1.DECOMP/"*
+pr_n2=$(nw next 2>&1 | grep '^parallel_phases_elsewhere='); pr_r2=$(pr_row)
+( cd "$HWT" && python3 "$ENG" slice status P1.DECOMP pending --stop-kind decision --on-words "an answer resumes it" >/dev/null 2>&1 )
+pr_n3=$(nw next 2>&1 | grep '^parallel_phases_elsewhere='); pr_r3=$(pr_row)
+( cd "$HWT" && python3 "$ENG" slice status P1.DECOMP in_progress >/dev/null 2>&1 )
+printf '%s\n' "$pr_n1" | grep -q "^parallel_phases_elsewhere=P1:$PBR (waits=agent source=worktree) " && printf '%s\n' "$pr_r1" | grep -qF '| agent |' && printf '%s\n' "$pr_r1" | grep -qF '| worktree |' \
+  && printf '%s\n' "$pr_n2" | grep -q "^parallel_phases_elsewhere=P1:$PBR (waits=agent source=worktree stale) " && printf '%s\n' "$pr_r2" | grep -qF '| agent (stale) |' \
+  && printf '%s\n' "$pr_n3" | grep -q "^parallel_phases_elsewhere=P1:$PBR (waits=operator source=worktree) " && printf '%s\n' "$pr_r3" | grep -qF '| operator |' \
+  && ok "a slice in_progress in the worktree reads waits=agent source=worktree (uncommitted), stale once its folder has no write for hours, and a pending stop reads waits=operator, in next and the Streams row" \
+  || bad "the parallel waits/source/stale fields -- $pr_n1 / $pr_r1 / $pr_n2 / $pr_r2 / $pr_n3 / $pr_r3"
+# Every status maps to who it waits on, each set by the worktree's own engine and read by the default checkout's next:
+# a blocked slice or phase waits on the operator; a slice in review or with changes requested (its fix due) on an agent;
+# ready or todo with nothing running and no stop on nobody.
+pr_w() { nw next 2>&1 | sed -n 's/^parallel_phases_elsewhere=P1:[^ ]* (waits=\([a-z]*\)[ )].*/\1/p'; }
+pr_got=""
+for pr_st in blocked in_review changes_requested ready todo in_progress; do
+  ( cd "$HWT" && python3 "$ENG" slice status P1.DECOMP "$pr_st" >/dev/null 2>&1 ); pr_got="$pr_got $pr_st=$(pr_w)"; done
+pr_ps=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$HWT/.sikstack/works/phases/active/P1/phase.json")
+( cd "$HWT" && python3 "$ENG" phase status P1 blocked >/dev/null 2>&1 ); pr_got="$pr_got phase-blocked=$(pr_w)"
+( cd "$HWT" && python3 "$ENG" phase status P1 "$pr_ps" >/dev/null 2>&1 )
+[ "$pr_got" = " blocked=operator in_review=agent changes_requested=agent ready=nobody todo=nobody in_progress=agent phase-blocked=operator" ] \
+  && ok "a blocked slice or phase reads waits=operator, a slice in_review or changes_requested waits=agent, ready or todo alone waits=nobody" \
+  || bad "the waits map --$pr_got"
+# The map covers every status the engine defines, and stale reads a copy from a branch or sikstack (no folder) by the
+# stamp every status change writes: a slice resumed now after a 6 h old start is not stale; idle 5 h by it, it is.
+newtmp PRS
+( cd "$NW" && python3 - "$PLUGIN/scripts" "$PRS" ) <<'PY' && ok "the waits map covers every phase and slice status; a slice copy read from a branch or sikstack is stale by its last status change, not its first start" || bad "the waits map's cover or the stale stamp"
+import json, sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+sys.path.insert(0, sys.argv[1]); import wf_store as s
+import wf_cloud; s.COMMITTED_AT = wf_cloud.COMMITTED_AT  # bound by the engine entry in a real run
+assert set(s.PARALLEL_PHASE_WAITS) == s.PHASE_STATUSES and set(s.PARALLEL_SLICE_WAITS) == s.SLICE_STATUSES
+ago = lambda h: (datetime.now(timezone.utc) - timedelta(hours=h)).isoformat(timespec="seconds")
+start = ago(6)
+d = Path(sys.argv[2]) / "P1" / "slices" / "P1.S1"; d.mkdir(parents=True)
+(d / "slice.json").write_text(json.dumps({"id": "P1.S1", "status": "in_progress", "started_at": start}))
+s._set_slice_status(d, "pending", {"kind": "decision", "on_words": "x", "since": start}); s._set_slice_status(d, "in_progress")
+resumed = json.loads((d / "slice.json").read_text())
+assert resumed["started_at"] == start, resumed
+assert not s.parallel_stale([resumed], None), resumed
+assert s.parallel_stale([{**resumed, "status_at": ago(5)}], None)
+assert s.parallel_stale([{"id": "P1.S1", "status": "in_progress", "started_at": ago(5)}], None)  # an older slice.json: started_at
+PY
+# The same from a real branch read: the slice resumed now after a 6 h old start, committed on the phase branch, its
+# folder away from the worktree so the default checkout reads the branch -- not stale; idle 5 h by the stamp -- stale.
+pr_sj="$HWT/.sikstack/works/phases/active/P1/slices/P1.DECOMP/slice.json"
+pr_age() { python3 -c 'import json,sys
+from datetime import datetime, timedelta, timezone
+p = sys.argv[1]; d = json.load(open(p))
+for k in sys.argv[2:]: d[k] = (datetime.now(timezone.utc) - timedelta(hours={"started_at": 6, "status_at": 5}[k])).isoformat(timespec="seconds")
+open(p, "w").write(json.dumps(d, indent=2) + "\n")' "$pr_sj" "$@"; }
+pr_branch_read() { git -C "$HWT/.sikstack" add -- works/phases/active/P1/slices/P1.DECOMP/slice.json >/dev/null 2>&1 \
+  && git -C "$HWT/.sikstack" commit -qm "probe: slice record" >/dev/null 2>&1 && mv "$HWT/.sikstack/works/phases/active/P1" "$NS/pr-P1-away" \
+  && nw next 2>&1 | grep '^parallel_phases_elsewhere='; mv "$NS/pr-P1-away" "$HWT/.sikstack/works/phases/active/P1"; }
+pr_age started_at; pr_b1=$(pr_branch_read); pr_s1=$(git -C "$NW" rev-parse "$PBR" | cut -c1-7)
+pr_age status_at; pr_b2=$(pr_branch_read); pr_s2=$(git -C "$NW" rev-parse "$PBR" | cut -c1-7)
+git -C "$HWT/.sikstack" reset -q HEAD~2 >/dev/null 2>&1 || bad "the branch-read probe: could not drop its two commits"
+printf '%s\n' "$pr_b1" | grep -q "^parallel_phases_elsewhere=P1:$PBR (waits=agent source=$pr_s1) " \
+  && printf '%s\n' "$pr_b2" | grep -q "^parallel_phases_elsewhere=P1:$PBR (waits=agent source=$pr_s2 stale) " \
+  && ok "read from its branch, a slice resumed now after a 6 h old start is not stale, and one idle 5 h by its last status change is" \
+  || bad "the branch-read stale -- $pr_b1 / $pr_b2"
 hook_out=$(cd "$NS" && printf '{"session_id":"t","source":"compact","cwd":"%s"}' "$HWT" | CLAUDE_PROJECT_DIR="$NH" python3 "$PLUGIN/hooks/session_start.py" 2>&1)
 printf '%s\n' "$hook_out" | grep -q "^stream=phase/P1-" && printf '%s\n' "$hook_out" | grep -q "^pointer: phase P1 " \
   && ok "the plugin's SessionStart hook on a compaction, given the worktree's cwd, answers from the worktree's own .sikstack/ stream" \
@@ -2964,17 +3033,25 @@ import sys
 sys.path.insert(0, sys.argv[1])
 import wf_net as n
 import wf_cloud as c
-got = (n.CLOUD_TIMEOUT, n.CLOUD_STEP, n.CLOUD_HOOK_BUDGET, c.CLOUD_LOCK_WAIT, c.CLOUD_HOOK_LOCK_WAIT, n.CLOUD_FLOOR)
+got = (n.CLOUD_TIMEOUT, n.CLOUD_STEP, n.CLOUD_HOOK_BUDGET, c.CLOUD_LOCK_WAIT, c.CLOUD_HOOK_LOCK_WAIT, n.CLOUD_FLOOR,
+       n.CLOUD_UPLOAD_IDLE)
 s = 0.25 if sys.argv[2] == "0.25" else None
-want = (10, 1.0, 9.0, 120.0, 5.0, 1024) if s is None else (10 * s, 1.0 * s, 9.0 * s, 120.0 * s, 5.0 * s, 1024)
+want = (10, 1.0, 9.0, 120.0, 5.0, 1024, 90) if s is None else (10 * s, 1.0 * s, 9.0 * s, 120.0 * s, 5.0 * s, 1024, 90 * s)
 same = c.CLOUD_HOOK_BUDGET is n.CLOUD_HOOK_BUDGET
-print("ok" if same and all(type(g) is type(w) and g == w for g, w in zip(got, want)) else f"[{sys.argv[2]}] {got!r} {same}")
+# A request's own idle limit (the design upload's) holds once it is connected, from sending the body through to the
+# answer: the connect (with the TLS handshake) keeps CLOUD_TIMEOUT, as every request without one does throughout.
+up, plain = n._CloudWire(idle=n.CLOUD_UPLOAD_IDLE), n._CloudWire()
+during = (up.limit(), plain.limit())
+up.connected = plain.connected = True
+limits = during + (up.limit(), plain.limit()) == (n.CLOUD_TIMEOUT,) * 2 + (n.CLOUD_UPLOAD_IDLE, n.CLOUD_TIMEOUT)
+print("ok" if same and limits and all(type(g) is type(w) and g == w for g, w in zip(got, want))
+      else f"[{sys.argv[2]}] {got!r} {same} {limits}")
 PY
   ) 2>&1; done | sort -u)
 sf_reads=$(grep -rn 'SIKSTACK_TEST_TIME_SCALE' "$PLUGIN/scripts" | grep -c 'environ')
 sf_names=$(grep -rl 'SIKSTACK_TEST_TIME_SCALE' "$PLUGIN/scripts" "$PLUGIN/adapters" "$PLUGIN/hooks" "$PLUGIN/bin" "$PLUGIN/skills" "$PLUGIN/agents" | sed "s|^$PLUGIN/||")
 [ "$sf_clock" = ok ] && [ "$sf_reads" = 1 ] && [ "$sf_names" = scripts/wf_net.py ] \
-  && ok "the test-only clock: unset, empty, 0, -1, 1, 2, abc, nan or inf, the engine's cloud limits are the shipped ones in value and type (10, 1.0, 9.0, 120.0, 5.0, 1024); 0.25 scales each wait and keeps the floor; one read of the variable, in scripts/wf_net.py, and no other engine, adapter, hook, bin or skill file names it" \
+  && ok "the test-only clock: unset, empty, 0, -1, 1, 2, abc, nan or inf, the engine's cloud limits are the shipped ones in value and type (10, 1.0, 9.0, 120.0, 5.0, 1024, and the design upload's 90, which holds once it is connected); 0.25 scales each wait and keeps the floor; one read of the variable, in scripts/wf_net.py, and no other engine, adapter, hook, bin or skill file names it" \
   || bad "the test-only clock -- $(printf '%s' "$sf_clock" | tr '\n' ' ')/ reads=$sf_reads / $(printf '%s' "$sf_names" | tr '\n' ' ')"
 SFK="cloud-smoke-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 printf '%s\n' "$SFK" > "$SFW/key"; chmod 600 "$SFW/key"
@@ -5831,12 +5908,36 @@ in1=$( cd "$INW" && python3 "$ENG" init 2>&1 ); in1_rc=$?
 in_sig() { ( cd "$INW" && find . -path ./.git -prune -o -type f -print | LC_ALL=C sort | while read -r f; do printf '%s %s\n' "$f" "$(sha "$f")"; done; sha .git/info/exclude ); }
 in_s1=$(in_sig); in2=$( cd "$INW" && mkdir -p sub && cd sub && python3 "$ENG" init 2>&1 ); in2_rc=$?; in_s2=$(in_sig)
 [ "$in1_rc" -eq 0 ] && [ "$in2_rc" -eq 0 ] && printf '%s\n' "$in1" | grep -q '^initialized: ' && printf '%s\n' "$in2" | grep -q '^already initialized: ' \
-  && [ "$in_s1" = "$in_s2" ] && [ "$(grep -cx '/.sikstack/' "$INW/.git/info/exclude")" = 1 ] && [ -z "$(git -C "$INW" status --porcelain)" ] \
+  && [ "$in_s1" = "$in_s2" ] && [ "$(grep -cx '/.sikstack/' "$INW/.git/info/exclude")" = 1 ] && [ "$(grep -cx '.playwright-cli/' "$INW/.git/info/exclude")" = 1 ] \
+  && [ -z "$(git -C "$INW" status --porcelain)" ] \
   && [ "$(git -C "$INW/.sikstack" log --oneline | wc -l | tr -d ' ')" = 1 ] && [ -z "$(git -C "$INW/.sikstack" status --porcelain)" ] \
   && [ -f "$INW/.sikstack/config.toml" ] && [ -f "$INW/.sikstack/works/backlog.md" ] && [ -f "$INW/.sikstack/docs/current/qa.md" ] \
   && [ ! -e "$INW/.sikstack/works/templates" ] && grep -q '"host_root": ".."' "$INW/.sikstack/.agentic-nested.json" \
-  && ok "sikstack init makes .sikstack/ (its own repo, one commit; config.toml, works/backlog.md, the five docs, no templates copy), one /.sikstack/ exclude line, a clean product status; run again from a subfolder it changes nothing" \
+  && ok "sikstack init makes .sikstack/ (its own repo, one commit; config.toml, works/backlog.md, the five docs, no templates copy), one /.sikstack/ and one .playwright-cli/ exclude line, a clean product status; run again from a subfolder it changes nothing" \
   || bad "init or its second run went wrong (rc=$in1_rc/$in2_rc) -- $in1 / $in2 / $(git -C "$INW" status --porcelain)"
+# 0.28.0: an install made before the .playwright-cli/ line gets it from a re-run of init (the repair), once.
+grep -vx '.playwright-cli/' "$INW/.git/info/exclude" > "$INW/.git/info/exclude.old"; mv "$INW/.git/info/exclude.old" "$INW/.git/info/exclude"
+in3=$( cd "$INW" && python3 "$ENG" init 2>&1 ); in3_rc=$?; in4=$( cd "$INW" && python3 "$ENG" init 2>&1 ); in4_rc=$?
+mkdir -p "$INW/.playwright-cli" && printf 'x\n' > "$INW/.playwright-cli/log.txt"
+[ "$in3_rc" -eq 0 ] && [ "$in4_rc" -eq 0 ] && printf '%s\n' "$in3" | grep -q '^repaired: ' && printf '%s\n' "$in3" | grep -qxF -- "- excluded .playwright-cli/ in the repo's .git/info/exclude" \
+  && printf '%s\n' "$in4" | grep -q '^already initialized: ' && [ "$(grep -cx '.playwright-cli/' "$INW/.git/info/exclude")" = 1 ] \
+  && [ "$(grep -cx '/.sikstack/' "$INW/.git/info/exclude")" = 1 ] && [ -z "$(git -C "$INW" status --porcelain)" ] \
+  && ok "init re-run on an install whose exclude lacks .playwright-cli/ adds it once (repaired), a second re-run adds nothing, and a .playwright-cli/ folder stays out of git status" \
+  || bad "the .playwright-cli/ exclude repair went wrong (rc=$in3_rc/$in4_rc) -- $in3 / $in4 / $(cat "$INW/.git/info/exclude")"
+/bin/rm -r "$INW/.playwright-cli"
+# An anchored /.playwright-cli/ hides only the top's folder (git help gitignore), so it does not stand for the line: init
+# adds the bare one and a .playwright-cli/ made in a subfolder stays out of git status; a **/ form does stand for it.
+cp "$INW/.git/info/exclude" "$INW/exclude.keep"
+grep -vxF '.playwright-cli/' "$INW/exclude.keep" > "$INW/.git/info/exclude"; printf '/.playwright-cli/\n' >> "$INW/.git/info/exclude"
+in5=$( cd "$INW" && python3 "$ENG" init 2>&1 ); in5_rc=$?
+mkdir -p "$INW/web/.playwright-cli" && printf 'x\n' > "$INW/web/.playwright-cli/log.txt"; in5_st=$(git -C "$INW" status --porcelain --untracked-files=all -- web)
+grep -vxF '.playwright-cli/' "$INW/exclude.keep" > "$INW/.git/info/exclude"; printf '**/.playwright-cli/\n' >> "$INW/.git/info/exclude"
+in6=$( cd "$INW" && python3 "$ENG" init 2>&1 ); in6_rc=$?; in6_st=$(git -C "$INW" status --porcelain --untracked-files=all -- web)
+[ "$in5_rc" -eq 0 ] && printf '%s\n' "$in5" | grep -qxF -- "- excluded .playwright-cli/ in the repo's .git/info/exclude" && [ -z "$in5_st" ] \
+  && [ "$in6_rc" -eq 0 ] && printf '%s\n' "$in6" | grep -q '^already initialized: ' && [ -z "$in6_st" ] && [ "$(grep -cxF '.playwright-cli/' "$INW/.git/info/exclude")" = 0 ] \
+  && ok "an anchored /.playwright-cli/ does not stand for the line: init adds .playwright-cli/ and web/.playwright-cli/ stays out of git status; a **/.playwright-cli/ line does stand for it" \
+  || bad "the anchored exclude case (rc=$in5_rc/$in6_rc) -- $in5 / [$in5_st] / $in6 / [$in6_st] / $(cat "$INW/.git/info/exclude")"
+mv "$INW/exclude.keep" "$INW/.git/info/exclude"; /bin/rm -r "$INW/web"
 newtmp INX; inx=$( cd "$INX" && python3 "$ENG" init 2>&1 ); inx_rc=$?
 mkdir -p "$INW/nested" && git -C "$INW/nested" init -q
 iny=$( cd "$INW/nested" && python3 "$ENG" init 2>&1 ); iny_rc=$?
@@ -6034,8 +6135,8 @@ plugin, cwd = Path(sys.argv[1]), sys.argv[2]
 contract = (plugin / "contract.md").read_text(encoding="utf-8").rstrip("\n")
 entries = json.loads((plugin / "hooks/hooks.json").read_text())["hooks"]["SubagentStart"]
 script = plugin / "hooks/subagent_start.py"
-def run(cmd, agent):
-    hook = {"session_id": "t", "hook_event_name": "SubagentStart", "cwd": cwd, "agent_id": "a1"}
+def run(cmd, agent, at=None):
+    hook = {"session_id": "t", "hook_event_name": "SubagentStart", "cwd": at or cwd, "agent_id": "a1"}
     if agent is not None:
         hook["agent_type"] = agent
     p = subprocess.run(cmd, shell=True, input=json.dumps(hook), capture_output=True, text=True)
@@ -6059,8 +6160,21 @@ for agent in ("Explore", "sikstack:Explore", "general-purpose", "sikstack:pr-rea
     assert run(f'python3 "{script}"', agent) == "", agent
 p = subprocess.run(["python3", str(script)], input="not json", capture_output=True, text=True)
 assert p.returncode == 0 and p.stdout == "", p
+# outside a worktree the output is 0.27.0's, byte for byte (one JSON line of the contract alone)
+old = json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": contract}}) + "\n"
+for at in (cwd, "/tmp/claude/worktreesish/x", "/r/.claude/worktree/P1-x", "/r/claude/worktrees/P1-x"):
+    assert run(f'python3 "{script}"', "sikstack:slice-executor", at) == old, at
+# in a phase worktree (the host's, or a repo inside it): the contract, then the four worktree rules
+brief = ("One plain command per Bash call: no `&&`, `;`, pipes, heredocs or `cd`.", "File changes by Edit/Write.",
+         "(`playwright-cli run-code --filename <file>`), never an inline eval string.", "read by its absolute path.")
+for at in ("/h/.claude/worktrees/P1-toy", "/h/.claude/worktrees/P1-toy/platform"):
+    for agent in ("sikstack:slice-executor", "code-reader"):
+        text = json.loads(run(f'python3 "{script}"', agent, at))["hookSpecificOutput"]["additionalContext"]
+        assert text.startswith(contract + "\n\n## In this phase worktree\n") and all(b in text for b in brief), (at, agent, text[len(contract):])
+    for agent in ("Explore", "general-purpose", None):
+        assert run(f'python3 "{script}"', agent, at) == "", (at, agent)
 PY
-then ok "the SubagentStart hook gives slice-executor, code-reader, design-drafter and design-critic (sikstack: or bare) contract.md as additionalContext, and nothing to Explore, other agents or the main session"
+then ok "the SubagentStart hook gives slice-executor, code-reader, design-drafter and design-critic (sikstack: or bare) contract.md as additionalContext (0.27.0's bytes outside a worktree; under .claude/worktrees/ the four worktree rules after it), and nothing to Explore, other agents or the main session"
 else bad "the SubagentStart hook gave the wrong agents the contract, or none to the executor class (above)"; fi
 # (e) the shipped text (C3): no skill, agent, contract or template line names the engine by a workflow/scripts path or a
 # script path, a sync-agents step, or a plugin agent without its sikstack: prefix (a bare Explore reaches the
@@ -6252,6 +6366,22 @@ PY
 # ---------------------------------------------------------------------------
 echo "== Test 31: sikstack migrate -- refusals (uncommitted tracked changes, an install before v102, a target with .sikstack/) write nothing; the dry run writes nothing (a tree hash, the host's files and both .git folders included); --apply on a nested multi-repo host moves workflow/ to .sikstack/ (history kept: one cleanup commit, untracked files moved, the marker and every phase record byte for byte), carries executors.toml and link.json into config.toml, rewrites the exclude and CLAUDE.local.md blocks only, removes only the installer copies that match what it shipped, and next and check run; an at-root install gets a seeded .sikstack/ with one import commit =="
 newtmp MGW; cp -R "$PLUGIN" "$MGW/plugin"; ME="$MGW/plugin/scripts/workflow.py"; MGA="$MGW/plugin/adapters/claude_code/adapter.py"
+# The exclude rule migrate shares with init (gitignore's anchoring): an anchored /.playwright-cli/ does not stand for the
+# .playwright-cli/ line, in or out of the installer's block; an unanchored or **/ spelling does; /.sikstack/ matches as before.
+python3 - "$PLUGIN/scripts" <<'PY' && ok "migrate's exclude rewrite adds .playwright-cli/ beside an anchored /.playwright-cli/ (in and out of the block), not beside an unanchored or **/ spelling, and matches /.sikstack/ as before" || bad "migrate's exclude matching"
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1]); import wf_migrate as m
+B, E = m.EXCLUDE_BEGIN, m.EXCLUDE_END
+def adds(text): return m.rewrite_exclude(text, set(), Path("/nonexistent"))[1]
+assert adds("/.sikstack/\n/.playwright-cli/\n") == ["add .playwright-cli/"]
+assert adds(f"{B}\n/.sikstack/\n/.playwright-cli/\n{E}\n") == ["add .playwright-cli/"]
+for line in (".playwright-cli", ".playwright-cli/", "**/.playwright-cli", "**/.playwright-cli/"):
+    assert adds(f"/.sikstack/\n{line}\n") == [] and adds(f"{B}\n/.sikstack/\n{line}\n{E}\n") == [], line
+for line in (".sikstack", ".sikstack/", "/.sikstack", "/.sikstack/"):
+    assert adds(f"{line}\n.playwright-cli/\n") == [], line
+assert adds(".playwright-cli/\n**/.sikstack/\n") == ["add /.sikstack/"]
+PY
 mg_tree() { python3 - "$1" <<'PY'
 import hashlib, os, sys
 root = sys.argv[1]; h = hashlib.sha256()
@@ -6358,7 +6488,7 @@ for f in scripts adapters CLAUDE.workspace.md executors.toml works/.workspace-ve
 [ "$mg_next1" = "$mg_next0" ] && [ -n "$mg_next0" ] || mg_problems="$mg_problems [next: $mg_next1 vs $mg_next0]"
 ( cd "$MGH" && python3 "$ME" check --no-rebuild >/dev/null 2>&1 ) || mg_problems="$mg_problems [check]"
 [ -z "$(git -C "$MGS" status --porcelain --untracked-files=no)" ] && [ -z "$(git -C "$MGH" status --porcelain)" ] || mg_problems="$mg_problems [dirty: $(git -C "$MGS" status --porcelain --untracked-files=no | head -2) $(git -C "$MGH" status --porcelain | head -2)]"
-[ "$(sed -n '/# BEGIN/,/# END/p' "$MGH/.git/info/exclude" | tr '\n' ' ')" = "# BEGIN agentic-workspace (nested) /.sikstack/ /CLAUDE.local.md /.claude/settings.local.json /.claude/skills/agenda/ /alpha/ /beta/ # END agentic-workspace (nested) " ] \
+[ "$(sed -n '/# BEGIN/,/# END/p' "$MGH/.git/info/exclude" | tr '\n' ' ')" = "# BEGIN agentic-workspace (nested) /.sikstack/ /CLAUDE.local.md /.claude/settings.local.json /.claude/skills/agenda/ /alpha/ /beta/ .playwright-cli/ # END agentic-workspace (nested) " ] \
   && grep -qx '/mine-outside/' "$MGH/.git/info/exclude" && grep -qx '/.claude/skills/mine' "$MGH/.git/info/exclude" || mg_problems="$mg_problems [exclude: $(tr '\n' ' ' < "$MGH/.git/info/exclude")]"
 python3 - "$MGH/CLAUDE.local.md" "$mg_local0" <<'PY' || mg_problems="$mg_problems [CLAUDE.local.md]"
 import sys
@@ -6662,6 +6792,139 @@ dp_o23=$(dp "$DPH" design-publish --folder "$DPR/nosource"); dp_rc23=$?
   && [ "$dp_rc23" = 0 ] && [ "$(printf '%s\n' "$dp_o23" | grep -c '')" = 1 ] && printf '%s\n' "$dp_o23" | grep -q '^published=b.* commit=none ' \
   && ok "the stale-commit check: a build made from a commit that is not its repo's HEAD is refused in one line naming both, before any request; a dirty tree's build publishes with one stale: line; a manifest with no source publishes with no line" \
   || bad "the stale-commit check is wrong -- rc=$dp_rc21/$dp_rc22/$dp_rc23 sent=$dp_n21/$dp_n21b [$dp_o21] [$dp_o22] [$dp_o23]"
+# (i) the upload's own idle limit (wf_net.CLOUD_UPLOAD_IDLE, 90 s once connected): a server silent for 30 s after a
+# 4 MB upload's last byte (busy with it) still publishes; a listing silent as long still fails at the 10 s every other
+# request keeps; an upload silent past its limit after the whole body is one line that cannot say whether the build
+# landed and names design-builds (in-process, the limit at 2 s, the server silent for 10 s). Each silence sits at least 8 s, on the suite's clock, from every limit
+# it is judged against (30 against 90 and 10, 10 against 2), so a loaded machine's scheduling lag cannot cross it: a
+# silence of 3 s against the limit of 2 s once published under the parallel runner.
+dp_ctl '{"design_wait": {"seconds": 30, "method": "POST"}}'
+dp_o24=$(dp "$DPH" design-publish --folder "$DPW/wide"); dp_rc24=$?
+dp_ctl '{"design_wait": {"seconds": 30, "method": "GET"}}'
+dp_o25=$(dp "$DPH" design-builds); dp_rc25=$?
+dp_ctl '{"design_wait": {"seconds": 10, "method": "POST"}}'
+dp_o26=$( cd "$DPH" && XDG_CONFIG_HOME="$DPX" python3 - "$DPW/wide" <<'PY2' 2>&1
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("workflow_engine", os.environ["ENG"])
+mod = importlib.util.module_from_spec(spec); sys.modules["workflow_engine"] = mod; spec.loader.exec_module(mod)
+net = sys.modules["wf_net"]  # the transport the engine imported: the limit design-publish reads at its upload
+net.CLOUD_UPLOAD_IDLE = 2 * net.CLOUD_TIME_SCALE
+try:
+    sys.exit(mod.main(["design-publish", "--folder", sys.argv[1]]))
+except SystemExit as exc:
+    print(exc.code if isinstance(exc.code, str) else f"exit {exc.code}")
+PY2
+)
+dp_ctl '{"design_wait": null}'
+[ "$dp_rc24" = 0 ] && printf '%s\n' "$dp_o24" | grep -q '^published=b' && [ "$(printf '%s\n' "$dp_o24" | grep -c '')" = 1 ] \
+  && [ "$dp_rc25" = 1 ] && [ "$dp_o25" = "design-builds: sikstack is not reachable at $DPS (no byte moved for $(sc 10) s): nothing was read" ] \
+  && [ "$dp_o26" = "design-publish: sikstack is not reachable at $DPS (no byte moved for $(sc 2) s): the build may still have been published: design-builds lists the project's builds" ] \
+  && ok "a server silent for 30 s after an upload's last byte still publishes it (the upload waits up to 90 s); a listing as silent fails at 10 s in one line; an upload silent past its limit says the build may still have landed and names design-builds" \
+  || bad "the upload's idle limit is wrong -- rc=$dp_rc24/$dp_rc25 [$dp_o24] [$dp_o25] [$dp_o26]"
+# (j) the line is chosen only by whether the whole request was handed to the socket. Not yet: a body stopped mid-send
+# (the server reads 1 MB of about 24 MB, then stays silent 10 s: it fails at the upload's own limit, patched to 2 s), a
+# refused connection (at once) and a set-up that stalls (a TLS port that never answers: at the connect's 10 s, the
+# upload's 2 s notwithstanding) say nothing was published. Handed over: a server that reads the whole body, then closes
+# 0, 0.3 or 0.8 s later (on the suite's clock) with no answer says the build may still have been published, over HTTP
+# (the fake) and over TLS (a local server, when openssl makes its certificate). In-process, the refused, stalled and
+# TLS targets stand in for the server at the upload only (the key check before it reaches the fake).
+mkdir -p "$DPW/heavy/out" && cp "$DPW/files/out/manifest.json" "$DPW/heavy/out/" \
+  && head -c 24000000 /dev/urandom > "$DPW/heavy/out/noise"
+dp_may="the build may still have been published: design-builds lists the project's builds"
+dp_o27=""
+for dp_d in 0 0.3 0.8; do
+  dp_ctl "{\"design_stall\": {\"after\": 100000000, \"seconds\": $dp_d, \"method\": \"POST\"}}"
+  dp_o=$(dp "$DPH" design-publish --folder "$DPW/wide"); dp_o27="$dp_o27$dp_o rc=$?
+"
+done
+dp_whole=$(python3 -c 'import json, sys
+print(sum(1 for l in open(sys.argv[1]) for e in [json.loads(l)] if e.get("status") == "stalled" and e.get("bytes") and e.get("bytes") == e.get("length")))' "$DPL")
+dp_tls=""
+if command -v openssl >/dev/null 2>&1 && openssl req -x509 -newkey rsa:2048 -nodes -keyout "$DPW/tls.key" -out "$DPW/tls.crt" -days 2 \
+     -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" > "$DPW/openssl.txt" 2>&1; then
+  dp_tls="$DPW/tls"
+else
+  echo "note: no openssl to make a test certificate: the TLS close rows are skipped ($(tail -1 "$DPW/openssl.txt" 2>/dev/null))"
+fi
+dp_ctl '{"design_stall": {"after": 1000000, "seconds": 10, "method": "POST"}}'
+dp_o28=$( cd "$DPH" && XDG_CONFIG_HOME="$DPX" python3 - "$DPW/heavy" "$DPW/wide" "$dp_tls" <<'PY2' 2>&1
+import importlib.util, os, socket, ssl, sys, threading, time
+spec = importlib.util.spec_from_file_location("workflow_engine", os.environ["ENG"])
+mod = importlib.util.module_from_spec(spec); sys.modules["workflow_engine"] = mod; spec.loader.exec_module(mod)
+net, wf_cloud = sys.modules["wf_net"], sys.modules["wf_cloud"]  # the transport and the module the design verbs call
+net.CLOUD_UPLOAD_IDLE = 2 * net.CLOUD_TIME_SCALE
+real = wf_cloud.api_call
+heavy, wide, tls = sys.argv[1:4]
+def publish(name, folder, server=None):
+    def call(link, prog, nothing, method, path, **kw):
+        if method == "POST" and server:
+            link.server = server
+        return real(link, prog, nothing, method, path, **kw)
+    wf_cloud.api_call = call
+    try:
+        code = mod.main(["design-publish", "--folder", folder])
+    except SystemExit as exc:
+        code = exc.code
+    line = code if isinstance(code, str) else f"exit {code}"
+    print(f"{name}: " + (line.replace(server, "<server>") if server else line))
+def tls_close(delay, whole):  # reads the whole body over TLS, then closes `delay` s later (the suite's clock), unanswered
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(tls + ".crt", tls + ".key")
+    ls = socket.socket(); ls.bind(("127.0.0.1", 0)); ls.listen(4)
+    def run():
+        raw, _ = ls.accept()
+        try:
+            c = ctx.wrap_socket(raw, server_side=True)
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                piece = c.recv(65536)
+                if not piece:
+                    return
+                buf += piece
+            head, rest = buf.split(b"\r\n\r\n", 1)
+            length = int([h for h in head.split(b"\r\n") if h.lower().startswith(b"content-length:")][0].split(b":")[1])
+            got = len(rest)
+            while got < length:
+                piece = c.recv(65536)
+                if not piece:
+                    break
+                got += len(piece)
+            whole.append(got == length)
+            time.sleep(delay * net.CLOUD_TIME_SCALE)
+        except (OSError, ssl.SSLError):
+            pass
+        finally:
+            raw.close(); ls.close()
+    threading.Thread(target=run, daemon=True).start()
+    return f"https://127.0.0.1:{ls.getsockname()[1]}"
+publish("mid-send", heavy)
+dead = socket.socket(); dead.bind(("127.0.0.1", 0)); dead_port = dead.getsockname()[1]; dead.close()
+publish("refused", wide, f"http://127.0.0.1:{dead_port}")
+mute = socket.socket(); mute.bind(("127.0.0.1", 0)); mute.listen(4)  # the kernel accepts; nothing ever answers
+publish("set-up", wide, f"https://127.0.0.1:{mute.getsockname()[1]}")
+if tls:
+    ssl._create_default_https_context = lambda *a, **k: ssl.create_default_context(cafile=tls + ".crt")
+    whole = []
+    for delay in (0, 0.3, 0.8):
+        publish(f"tls-{delay:g}", wide, tls_close(delay, whole))
+    print(f"tls-whole: {sum(whole)}")
+PY2
+)
+dp_ctl '{"design_stall": null}'
+dp_st28=$(grep '"status": "stalled"' "$DPL" | grep -c '"bytes": 1000000,')
+dp_x28='design-publish: sikstack is not reachable at <server> '
+dp_tls_ok=1
+if [ -n "$dp_tls" ]; then
+  [ "$(printf '%s\n' "$dp_o28" | grep -c "^tls-[0-9.]*: $dp_x28(.*): $dp_may\$")" = 3 ] \
+    && [ "$(printf '%s\n' "$dp_o28" | sed -n 7p)" = "tls-whole: 3" ] || dp_tls_ok=0
+fi
+[ "$(printf '%s' "$dp_o27" | grep -c "^design-publish: sikstack is not reachable at $DPS (.*): $dp_may rc=1\$")" = 3 ] \
+  && [ "$dp_whole" = 3 ] && [ "$dp_st28" = 1 ] && [ "$dp_tls_ok" = 1 ] \
+  && [ "$(printf '%s\n' "$dp_o28" | sed -n 1p)" = "mid-send: design-publish: sikstack is not reachable at $DPS (no byte moved for $(sc 2) s): nothing was published" ] \
+  && printf '%s\n' "$dp_o28" | sed -n 2p | grep -q "^refused: $dp_x28(.*[Cc]onnection refused): nothing was published\$" \
+  && printf '%s\n' "$dp_o28" | sed -n 3p | grep -Eq "^set-up: $dp_x28\((no byte moved for|fewer than 1024 bytes moved in) $(sc 10) s\): nothing was published\$" \
+  && ok "only whether the whole request was handed to the socket picks the line: a body stopped mid-send (at the upload's own limit), a refused connection and a set-up that stalls (at the connect's 10 s) say nothing was published; a server that reads the whole body and closes 0, 0.3 or 0.8 s later says the build may still have been published, over HTTP and over TLS$([ -n "$dp_tls" ] || printf ' (TLS skipped: no openssl)')" \
+  || bad "the upload's failure line is wrong -- whole=$dp_whole stalled=$dp_st28 tls=$dp_tls_ok [$dp_o27] [$dp_o28]"
 if grep -rqF "$DPK" "$DPH" "$DPW"/*.txt "$DPW/fake" 2>/dev/null || printf '%s\n' "$dp_o2$dp_o4$dp_o5$dp_o13$dp_o15" | grep -qF "$DPK"; then
   bad "the workspace key leaked into the tree, the output or the request log"
 fi
@@ -7905,6 +8168,24 @@ pw_dreq=$(tail -n +"$((pw_m + 1))" "$PWW/fake/requests.jsonl" | grep -c "\"check
   && [ "$pw_dreq" = 0 ] \
   && ok "a slice made in the leased phase's checkout shows in the default checkout's backlog with nothing run there, re-rendered on its disk with no request under $pw_id" \
   || bad "the linked default backlog did not follow the phase checkout -- rc=$pw_rc requests=$pw_dreq $(grep -F 'P1.' "$PWH/.sikstack/works/backlog.md" | head -5)"
+# (0.28.0) linked: the leased phase's slice in_progress in its checkout reads waits=agent, source=worktree (its branch
+# holds no workflow commit in cloud mode), in the default checkout's next and Streams row.
+pw "$PWH" next > "$PWW/next-w.txt"
+grep -q '^parallel_phases_elsewhere=P1:phase/P1-toy (waits=agent source=worktree) ' "$PWW/next-w.txt" \
+  && grep -A8 '^## Streams' "$PWH/.sikstack/works/backlog.md" | grep -F '`P1`' | grep -F '| agent |' | grep -qF '| worktree |' \
+  && ok "a linked default checkout's next and Streams row say the leased phase waits on an agent and was read from its worktree" \
+  || bad "the linked parallel fields -- $(grep '^parallel_' "$PWW/next-w.txt") -- $(grep -A8 '^## Streams' "$PWH/.sikstack/works/backlog.md" | grep -F '`P1`')"
+# Read from sikstack (the phase checkout's folder away from this disk): P1.S1, first started 6 h ago and resumed now in
+# its checkout (the resume lands in sikstack), is not stale -- the stamp every status change writes says so.
+python3 -c 'import json,sys
+from datetime import datetime, timedelta, timezone
+d = json.load(open(sys.argv[1])); d["started_at"] = (datetime.now(timezone.utc) - timedelta(hours=6)).isoformat(timespec="seconds")
+open(sys.argv[1], "w").write(json.dumps(d, indent=2) + "\n")' "$PWT/.sikstack/works/phases/active/P1/slices/P1.S1/slice.json"
+pw "$PWT" slice status P1.S1 in_progress > "$PWW/resume.txt"; pw_rc=$?
+mv "$PWT/.sikstack/works/phases/active/P1" "$PWW/P1-away"; pw "$PWH" next > "$PWW/next-s.txt"; mv "$PWW/P1-away" "$PWT/.sikstack/works/phases/active/P1"
+[ "$pw_rc" = 0 ] && grep -q '^parallel_phases_elsewhere=P1:phase/P1-toy (waits=agent source=sikstack) ' "$PWW/next-s.txt" \
+  && ok "read from sikstack, a slice resumed now after a 6 h old start reads waits=agent with no stale" \
+  || bad "the sikstack-read stale -- rc=$pw_rc $(cat "$PWW/resume.txt") / $(grep '^parallel_' "$PWW/next-s.txt")"
 # (C9) unlink refuses while a lease is held.
 pw "$PWH" unlink > "$PWW/unlink.txt"; pw_rc=$?
 [ "$pw_rc" = 1 ] && grep -q "^unlink refused, the checkout is still linked: phase P1 is leased to checkout $pw_id.P1.*run worktree teardown P1" "$PWW/unlink.txt" && grep -q '^\[cloud\]' "$PWH/.sikstack/config.toml" \

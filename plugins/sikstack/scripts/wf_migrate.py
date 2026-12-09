@@ -43,6 +43,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from wf_init import exclude_spellings
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 ENGINE = PLUGIN_ROOT / "scripts" / "workflow.py"
 MANIFEST = json.loads((Path(__file__).resolve().parent / "migrate_v102.json").read_text(encoding="utf-8"))
@@ -250,17 +252,20 @@ def exclude_file(host: Path):
 def rewrite_exclude(text: str, gone: set, host: Path) -> tuple:
     """(new text, changes): the installer's block rewritten -- /workflow/ -> /.sikstack/, and a skill or agent line
     dropped when its path is in `gone` (this move removes it) or not there at all; every line outside the markers kept.
-    No block: one /.sikstack/ line added at the end (unless the file has one)."""
+    The `.playwright-cli/` line (the folder playwright-cli writes in its cwd, as `sikstack init` hides it) joins the
+    block's end once. No block: a /.sikstack/ line and that one added at the end, each unless the file has it."""
     lines = text.split("\n")
     try:
         begin, end = lines.index(EXCLUDE_BEGIN), lines.index(EXCLUDE_END)
     except ValueError:
         begin = end = None
     if begin is None or end < begin:
-        if any(l.strip() in ("/.sikstack/", ".sikstack/", "/.sikstack", ".sikstack") for l in lines):
+        bare = {l.strip() for l in lines}
+        missing = [line for line in ("/.sikstack/", PLAYWRIGHT_EXCLUDE) if not _exclude_variants(line) & bare]
+        if not missing:
             return text, []
         sep = "" if not text or text.endswith("\n") else "\n"
-        return text + sep + "/.sikstack/\n", ["add /.sikstack/"]
+        return text + sep + "".join(f"{line}\n" for line in missing), [f"add {line}" for line in missing]
     block, changes = [], []
     for line in lines[begin + 1:end]:
         bare = line.strip()
@@ -276,7 +281,14 @@ def rewrite_exclude(text: str, gone: set, host: Path) -> tuple:
     if "/.sikstack/" not in [b.strip() for b in block]:
         block.insert(0, "/.sikstack/")
         changes.append("add /.sikstack/")
+    if not _exclude_variants(PLAYWRIGHT_EXCLUDE) & {l.strip() for l in lines}:
+        block.append(PLAYWRIGHT_EXCLUDE)
+        changes.append(f"add {PLAYWRIGHT_EXCLUDE}")
     return "\n".join(lines[:begin + 1] + block + lines[end:]), changes
+
+
+PLAYWRIGHT_EXCLUDE = ".playwright-cli/"  # wf_init's line too: playwright-cli writes this folder in its cwd
+_exclude_variants = exclude_spellings  # the exclude lines that already hide what one line hides (gitignore's anchoring)
 
 
 def _local_line(line: str) -> str:

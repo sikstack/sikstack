@@ -156,6 +156,9 @@ for required in ("It only reads.", "a placeholder is left", "is not a /_blob/ ur
 review = (root / "skills/review-phase/SKILL.md").read_text()
 for required in ("`## Operator Runtime`", "`## Regression Checklist`", "## Gate sections (written at merge)"):  # headings other files address
     assert required in review, required
+# an upheld, reproduced code-reader finding in the phase's own lines never ends as only an agenda note.
+assert "An upheld, reproduced code reader finding in lines the phase added is `fix now` or a walkthrough decision, never only a note" in review
+assert "an upheld code reader finding in the phase's own lines goes to the walkthrough as a decision, never only to an agenda" in (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
 ops = (root / "templates/docs/operations.md").read_text()
 assert "## Operator Runtime" in ops and "UNFILLED" in ops
 assert "- Browser instrument for the agent: playwright-cli (`@playwright/cli`" in ops

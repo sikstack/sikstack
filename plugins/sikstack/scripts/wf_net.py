@@ -60,6 +60,15 @@ CLOUD_TLS_PIECE = 16384  # plaintext encrypted at a time (one TLS record), so an
 # The session hook's whole cloud time: the lock wait and every request of its boundary, against the hook's 15 s
 # timeout in settings.json; the interpreter's start, the disk scan and the resume card fit in the 6 s left.
 CLOUD_HOOK_BUDGET = _cloud_wait(9.0)
+# A design build's upload (design-publish's POST): the connect (with the TLS handshake) waits up to CLOUD_TIMEOUT;
+# once connected, the upload waits up to this long with no byte moving, from sending the body through to the answer
+# (_CloudWire.connected); every other request keeps CLOUD_TIMEOUT. A 28 MB body leaves this checkout before Cloudflare
+# and the server are done with it, and the answer then comes after a silence that grows with the build (a 35 MB build
+# stalled at 10 s every time, 0.27.0).
+# Below Cloudflare's proxy read timeout (100 s on its plans for years, 125 s in its "Connection limits" page read
+# 2026-12-09) and the sikstack edge's nginx proxy_read_timeout of 120 s: the client gives up before either edge cuts
+# the answer off, so its own line is the one the user reads.
+CLOUD_UPLOAD_IDLE = _cloud_wait(90)
 
 
 class _CloudStall(Exception):
@@ -76,14 +85,25 @@ class _CloudWire:
     only the idle limit and the deadline judge it. During the set-up only the peer's bytes count toward the floor
     (`moved(n, floor=False)` for this checkout's own: they still reset the idle clock). The request's sending, and from
     the answer's first byte its reading, have floor windows apart. There is no timer: nothing can fire after the answer
-    is read."""
+    is read. `idle` (CLOUD_UPLOAD_IDLE for a design upload) is the idle limit once `connected`, from sending the body
+    through to the answer; the connect (with a proxy's tunnel and the TLS handshake), every floor window and every
+    request without one keep CLOUD_TIMEOUT. `asked` is set once the whole request has been handed to the socket: a
+    connection lost or silent before it cannot have delivered the request, and one lost or silent after it (a timeout,
+    a close, a reset) may have. An HTTP answer is read as before."""
 
-    def __init__(self, deadline=None) -> None:
+    def __init__(self, deadline=None, idle=None) -> None:
         self.deadline = deadline  # time.monotonic() past which no wait starts (the session hook's budget), or None
+        self.idle = idle  # this request's idle limit once connected, or None: CLOUD_TIMEOUT (read at each wait)
+        self.connected = False  # the connect, a proxy's tunnel and the TLS handshake are done (_cloud_handlers)
+        self.asked = False  # the whole request has been handed to the socket (_cloud_handlers, after endheaders)
         self.last = self.window = time.monotonic()
         self.count = 0
         self.sending = True  # until the answer's first byte
         self.by_deadline = False  # the last wait was cut short by the deadline (a socket timeout then names the budget)
+
+    def limit(self) -> float:
+        """The idle limit now: CLOUD_TIMEOUT, or this request's own `idle` once `connected`."""
+        return self.idle if self.idle is not None and self.connected else CLOUD_TIMEOUT
 
     def answer(self) -> None:
         """The answer's first byte (over TLS its first decrypted byte): the answer's own floor window starts here."""
@@ -101,12 +121,13 @@ class _CloudWire:
 
     def left(self, judge: bool = True) -> float:
         now = time.monotonic()
-        idle = CLOUD_TIMEOUT - (now - self.last)
+        limit = self.limit()
+        idle = limit - (now - self.last)
         hook = None if self.deadline is None else self.deadline - now
         if hook is not None and hook < 0.1:
             raise _CloudStall(f"the session hook's {CLOUD_HOOK_BUDGET:g} s for sikstack ran out")
         if idle <= 0:
-            raise _CloudStall(f"no byte moved for {CLOUD_TIMEOUT:g} s")
+            raise _CloudStall(f"no byte moved for {limit:g} s")
         if judge and now - self.window >= CLOUD_TIMEOUT:
             if self.count < CLOUD_FLOOR:
                 raise _CloudStall(f"fewer than {CLOUD_FLOOR} bytes moved in {CLOUD_TIMEOUT:g} s")
@@ -118,7 +139,7 @@ class _CloudWire:
         """The line for a connect that timed out (the one wait that is not a _CloudSocket step)."""
         if self.by_deadline:
             return f"the session hook's {CLOUD_HOOK_BUDGET:g} s for sikstack ran out"
-        return f"no byte moved for {CLOUD_TIMEOUT:g} s"
+        return f"no byte moved for {self.limit():g} s"
 
 
 def _cloud_unsent(sock):
@@ -267,7 +288,9 @@ def _cloud_connect(address, wire: _CloudWire, source_address=None):
 def _cloud_handlers(wire: _CloudWire) -> list:
     """urllib's HTTP and HTTPS handlers, whose connections wait only on a _CloudSocket: http.client's own connect
     (the TCP connect, then a proxy's CONNECT tunnel) runs on a socket made through the wire, and HTTPS then runs its
-    handshake and every TLS byte through that same socket (never wrap_socket's own waits)."""
+    handshake and every TLS byte through that same socket (never wrap_socket's own waits). The wire is `connected`
+    once that set-up is done, and `asked` once endheaders has handed the whole request (its headers and body) to the
+    socket."""
     import http.client
     import urllib.request
 
@@ -281,6 +304,11 @@ def _cloud_handlers(wire: _CloudWire) -> list:
                 if tls:
                     self.sock.start_tls(self._context, self._tunnel_host or self.host)
                 self.sock.setup, self.sock.answers = False, not tls
+                wire.connected = True
+
+            def endheaders(self, *args, **kwargs):
+                super().endheaders(*args, **kwargs)
+                wire.asked = True
         return Connection
 
     out = []

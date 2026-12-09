@@ -10,6 +10,30 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.28.0 — 2026-12-09
+
+- **A reproduced reader finding in new lines is fixed or walked, never only noted.** When review upholds a code
+  reader finding it reproduced in lines the phase added, it is fixed now or becomes a decision on the gate
+  walkthrough; an agenda note alone no longer closes it.
+- **Executors in a worktree get its command rules.** The SubagentStart hook adds the four worktree command rules when
+  a dispatch runs under `.claude/worktrees/`. Elsewhere nothing changes.
+- **`library check` warns about a bar label only on a real collision.** A label beside its bar no longer warns unless
+  it overlaps something, and a broad figure's box now spans its drawing.
+- **Parallel phases say who they wait on.** `next`'s `parallel_phases_elsewhere=` entries and the Streams table carry
+  `waits=operator|agent|nobody`, the row's source, and `stale` after 4 h without activity: a blocked phase or slice
+  waits on the operator, one in review or with changes requested on the agent, and `stale` goes by a `status_at`
+  stamp written on every status change.
+- **`init` keeps `playwright-cli`'s folder out of git.** It writes `.playwright-cli/` into the host's exclude block,
+  matching an existing line as git anchors it (`/.playwright-cli/` covers only the top folder, so it does not count).
+- **A large design upload no longer times out at 10 s.** The connect (with the TLS handshake) waits up to 10 s.
+  Once connected, the upload waits up to 90 s with no byte moving (`CLOUD_UPLOAD_IDLE`), from sending the body
+  through to the answer; every other request keeps 10 s. A connection lost or silent before the whole request is
+  handed to the socket says nothing was published; one lost or silent after it says the build may still have been
+  published (`design-builds` lists the project's builds). An HTTP error answer (a 502 from the edge, say) keeps its
+  0.27.0 line.
+- **Migration notes:** an existing install gains the `.playwright-cli/` exclude line by running `sikstack init` once
+  from its host folder. Nothing else is needed.
+
 ## 0.27.0 — 2026-12-08
 
 - **Intake names the problem a vague request could be, then picks one.** When a request could mean two or three

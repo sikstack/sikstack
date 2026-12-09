@@ -735,8 +735,9 @@ try:
           and "--strict: 3 drawn-layout warning(s)" in err,
           "a block that could not be laid out, and groups drawn without their box, warn; --strict exits 1", repr(err))
     # The layout call asks for the broad box (1152) beside 612 and 358. A timeline comes back with its axis per column:
-    # tick labels still on top of each other warn with their numbers; bar labels drawn outside their bar are named
-    # once, with the columns; thinned ticks are a --verbose note.
+    # tick labels still on top of each other warn with their numbers; a bar label drawn outside its bar warns only
+    # when it collides (named once, with what it hits and the columns), else it is a --verbose note; thinned ticks are
+    # a --verbose note.
     def html(column, ticks=None, outside=()):
         return {"column": column, "W": None, "H": None, "drawn": column, "floor": None, "fits": True, "way": "html",
                 "per": None, "crossings": None, "throughNodes": None, "labelOverlaps": None, "cutLabels": None,
@@ -745,28 +746,52 @@ try:
     thinned = {"axis": 358, "total": 6, "shown": 5, "overlaps": 0, "overlapPx": 0, "pairs": []}
     crowded = {"axis": 358, "total": 2, "shown": 2, "overlaps": 1, "overlapPx": 128,
                "pairs": [["The kickoff meeting with the whole team", "The release to every customer at once"]]}
-    freeze = {"lane": "Build", "label": "Deploy freeze window", "place": "before"}
-    schema = {"lane": "Build", "label": "Schema", "place": "after"}
+    freeze = {"lane": "Build", "label": "Deploy freeze window", "place": "before", "collides": False, "hits": []}
+    schema = {"lane": "Build", "label": "Schema", "place": "after", "collides": True, "hits": ['the bar "Migrate"']}
     t8 = {"id": "t8", "line": 70, "kind": "timeline", "title": "T", "failed": None,
           "columns": [html(1152, calm, [freeze]), html(612, calm, [freeze]), html(358, thinned, [freeze, schema])]}
     t7x = {"id": "t7x", "line": 90, "kind": "timeline", "title": "X", "failed": None,
            "columns": [html(1152, calm), html(612, calm), html(358, crowded)]}
+    t9 = {"id": "t9", "line": 110, "kind": "timeline", "title": "Calm", "failed": None,
+          "columns": [html(c, calm, [freeze]) for c in (1152, 612, 358)]}
     stub.reset()
-    stub.queue[("POST", "/api/documents/layout")] = [(200, {"columns": [1152, 612, 358], "blocks": [t8, t7x],
+    stub.queue[("POST", "/api/documents/layout")] = [(200, {"columns": [1152, 612, 358], "blocks": [t8, t7x, t9],
                                                              "violations": []})]
     rc, _, err = run("check", native, "--verbose")
     asked = [c["query"] for c in stub.calls if c["path"] == "/api/documents/layout"]
     check(rc == 0 and asked == [{"widths": ["1152,612,358"]}]
-          and "note: warning: #t8 draws 2 bar label(s) outside their bar, each longer than its bar: "
-              "'Deploy freeze window' in 'Build' (beside it, before its start; in the 1152, 612, 358 px column); "
-              "'Schema' in 'Build' (beside it, past its end; in the 358 px column)" in err
+          and "note: warning: #t8 draws 1 bar label(s) outside their bar that collide: "
+              "'Schema' in 'Build' (beside it, past its end; runs into the bar \"Migrate\"; in the 358 px column)" in err
+          and "note: #t8 sets 1 bar label(s) outside their bar (longer than it): 'Deploy freeze window'" in err
+          and "note: #t9 sets 1 bar label(s) outside their bar (longer than it): 'Deploy freeze window'" in err
           and "note: warning: #t7x prints 1 pair(s) of tick labels on top of each other in the 358 px column (by up to "
               "128 px on a 358 px axis: 'The kickoff meeting with the whole team' and 'The release to every customer "
               "at once')" in err
           and "note: #t8 shows 5 of its 6 tick labels in the 358 px column, so none overlap" in err
+          and "#t9" not in "".join(l for l in err.splitlines() if "warning:" in l)
           and err.count("warning:") == 2,
-          "check asks for 1152, 612 and 358; a timeline's overlapping ticks and labels outside their bars warn with "
-          "their numbers, and thinned ticks are a --verbose note", repr((asked, err)))
+          "check asks for 1152, 612 and 358; a timeline's overlapping ticks and only its colliding outside labels warn "
+          "with their numbers; labels beside their bar clear of everything and thinned ticks are --verbose notes",
+          repr((asked, err)))
+    # A server older than `collides` sends outside labels without it: no per-label warning, only the note.
+    old_freeze = {k: v for k, v in freeze.items() if k not in ("collides", "hits")}
+    old_schema = {k: v for k, v in schema.items() if k not in ("collides", "hits")}
+    old = {"id": "t8", "line": 70, "kind": "timeline", "title": "T", "failed": None,
+           "columns": [html(1152, calm, [old_freeze]), html(612, calm, [old_freeze]),
+                       html(358, calm, [old_freeze, old_schema])]}
+    stub.reset()
+    stub.queue[("POST", "/api/documents/layout")] = [(200, {"columns": [1152, 612, 358], "blocks": [old],
+                                                             "violations": []})]
+    rc, _, err = run("check", native, "--strict")
+    check(rc == 0 and "warning:" not in err and "bar label" not in err,
+          "an old layout route without `collides` gives no per-label warning, and --strict passes", repr(err))
+    stub.reset()
+    stub.queue[("POST", "/api/documents/layout")] = [(200, {"columns": [1152, 612, 358], "blocks": [old],
+                                                             "violations": []})]
+    rc, _, err = run("check", native, "--verbose")
+    check(rc == 0 and "warning:" not in err
+          and "note: #t8 sets 2 bar label(s) outside their bar (longer than it): 'Deploy freeze window', 'Schema'" in err,
+          "with --verbose, an old route's outside labels are one note per diagram", repr(err))
     stub.reset()
     rc, out, err = run("check", native, "--strict")
     check(rc == 0 and "OK — would publish" in out and err.count("drawn-layout check was skipped") == 1

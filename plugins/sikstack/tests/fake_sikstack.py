@@ -74,7 +74,12 @@ manifest.json at its root, else 400; a recording under design/data/local/ is pri
 GET .../builds -> {builds}, newest first; DELETE .../builds/<id> -> {deleted}, an unknown id 404; a wrong key 401,
 another project 404. Each request is logged (route "design": method, bytes, Content-Type, the tar's names, the
 status, and the uploaded manifest's round, "absent" without one; never the key). control design_answer: {status, detail, method?} answers the next design request (of that
-method) with that one line (a 403, a 413, ...); one-shot. A refused key is answered before the body is read, and the
+method) with that one line (a 403, a 413, ...); one-shot. control design_wait: {seconds, method?} holds the next
+design request (of that method) silent that long after its body is read, then answers it (on the test-only clock);
+one-shot. control design_stall: {after, seconds, method?} reads only the first `after` bytes of the next design
+request's body (of that method; an `after` past its length reads it whole), then stays silent that long (on the
+test-only clock) and closes the connection unanswered; one-shot, logged with status "stalled", the bytes read and the
+body's length. A refused key is answered before the body is read, and the
 connection closed, as the server does (a big upload then sees its pipe broken).
 
 The triage API (P82-1g.S5's, agenda-feedback): GET /api/feedback/<project>/triage[?limit=] -> {project, projects,
@@ -188,8 +193,8 @@ class Store:
         self.sources = []   # the feedback sources: [{id, name}], the projects whose feedback this workspace also reads
         self.control = {"offline": False, "commit": None, "race": None, "gate": None, "fetch_page": None,
                         "inbox_race": None, "break": None, "slow": 0, "drip": 0, "drip_route": None,
-                        "rate": 0, "feedback_limit": 2, "design_answer": None, "triage_answer": None,
-                        "block": None, "block_form": "text", "workspace_answer": None, "no_release": False}
+                        "rate": 0, "feedback_limit": 2, "design_answer": None, "design_wait": None,
+                        "design_stall": None, "triage_answer": None, "block": None, "block_form": "text", "workspace_answer": None, "no_release": False}
         self.gate = threading.Condition()
         self.gate_seen = 0
 
@@ -697,7 +702,19 @@ def make_handler(store: Store, key: str, log_path: str):
                 store.control["design_answer"] = None
             else:
                 answer = None
+            wait = store.control.get("design_wait")
+            if isinstance(wait, dict) and wait.get("method") in (None, method):
+                store.control["design_wait"] = None
+                self.wait = float(wait.get("seconds", 0)) * TIME_SCALE  # slept in _serve, outside the store's lock
             length = int(self.headers.get("Content-Length") or 0)
+            stall = store.control.get("design_stall")
+            if isinstance(stall, dict) and stall.get("method") in (None, method):  # a body stopped mid-send
+                store.control["design_stall"] = None
+                entry["bytes"], entry["status"] = len(self.rfile.read(min(int(stall.get("after", 0)), length))), "stalled"
+                entry["length"] = length
+                self.wait, self.close_connection = float(stall.get("seconds", 0)) * TIME_SCALE, True
+                self._log(entry)
+                return None  # no answer: the connection closes after the wait, the rest of the body unread
             if entry["auth"] != "ok" and answer is None:  # like the server: a key refused before the body is read
                 raw, self.close_connection = b"", True
             else:
@@ -1050,8 +1067,10 @@ def make_handler(store: Store, key: str, log_path: str):
                 self.reply = (status, payload)  # sent outside the store's lock: a slow or broken answer holds no one
 
         def _serve(self, method: str) -> None:
-            self.reply = None
+            self.reply, self.wait = None, 0
             self._handle(method)
+            if self.wait:  # design_wait: the body read, nothing sent yet (a server busy with the upload)
+                time.sleep(self.wait)
             if self.reply is not None:
                 self._send(*self.reply)
 

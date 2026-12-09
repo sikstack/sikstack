@@ -702,9 +702,14 @@ def api_link(prog: str, nothing: str) -> CloudLink:
 
 
 def api_call(link: CloudLink, prog: str, nothing: str, method: str, path: str, body=None,
-             content_type: str = "application/json", fallback: bool = False) -> dict:
+             content_type: str = "application/json", fallback: bool = False, idle=None, unsure=None) -> dict:
     """One request to `<server><path>` with the workspace key as the Bearer; the 2xx answer's JSON, else one line
     (the server's own words with their status, a block in front of it, or sikstack unreachable), the key never in it.
+    `idle` is the request's own idle limit once connected, from sending the body through to the answer (the connect,
+    with the TLS handshake, keeps CLOUD_TIMEOUT; None: CLOUD_TIMEOUT throughout). `unsure`, when given, ends the
+    unreachable line instead of `nothing` once the whole request has been handed to the socket (_CloudWire.asked): a
+    connection lost or silent after that may have delivered it; one before it (a refusal, a stalled set-up, a failure
+    partway through the send) keeps `nothing`. An HTTP error answer keeps its own line.
     A dict or list `body` is sent as JSON; bytes as they are, under `content_type`. `fallback`: sikstack's own 401 or
     403 raises CloudKeyRefused instead (link trying a saved key). In a linked checkout, sikstack's own 401, or its
     scope 403, reads as the begin step's and a push's do (cloud_refused_line: the key refused, link and unlink
@@ -723,13 +728,14 @@ def api_call(link: CloudLink, prog: str, nothing: str, method: str, path: str, b
         body = json.dumps(body, ensure_ascii=False).encode("utf-8")
     if body is not None:
         headers["Content-Type"] = content_type
-    wire = _CloudWire()
+    wire = _CloudWire(idle=idle)
     handlers = [NoRedirect()] + _cloud_handlers(wire) + ([urllib.request.ProxyHandler({})] if link.local else [])
     request = urllib.request.Request(f"{link.server}{path}", data=body, method=method, headers=headers)
     try:
         status, raw, kind = link._exchange(urllib.request.build_opener(*handlers), request, wire)
     except CloudUnreachable as exc:
-        raise SystemExit(f"{prog}: sikstack is not reachable at {link.server} ({exc}): {nothing}")
+        raise SystemExit(f"{prog}: sikstack is not reachable at {link.server} ({exc}): "
+                         f"{unsure if unsure and wire.asked else nothing}")
     blocked = wf_setup.block_line(status, raw, kind, link._key)
     if blocked:
         raise SystemExit(f"{prog}: the request to {link.server} was {blocked}, by something in front of it ({nothing})")

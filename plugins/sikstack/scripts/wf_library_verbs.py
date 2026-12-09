@@ -431,22 +431,36 @@ def _px(n) -> str:
     return f"{int(round(n)):,}" if isinstance(n, (int, float)) else "?"
 
 
-def _outside_lines(name: str, block: dict) -> list:
-    """One warning naming each timeline bar label drawn outside its bar, with where and in which columns."""
+def _outside_lines(name: str, block: dict) -> tuple:
+    """(warnings, notes) for the timeline bar labels drawn outside their bar. A label the route says runs into
+    something (`collides`: the drawing's edge, a bar, another label) is one warning per diagram, naming each with what
+    it hits and in which columns. A label beside its bar that hits nothing reads fine: one note, for `--verbose`. A
+    route that predates `collides` cannot tell the two apart, so its outside labels are only that note."""
     where = {"after": "beside it, past its end", "before": "beside it, before its start"}
-    seen: dict = {}
+    hit: dict = {}
+    clear: dict = {}
     for col in block.get("columns") or []:
         for lab in col.get("outsideLabels") or []:
             key = (lab.get("lane"), lab.get("label"))
-            seen.setdefault(key, {"place": lab.get("place"), "columns": []})["columns"].append(col.get("column"))
-    if not seen:
-        return []
-    parts = []
-    for (lane, label), info in seen.items():
-        how = where.get(info["place"], "under it, past its ends: no room beside it")
-        parts.append(f"{label!r} in {lane!r} ({how}; in the {', '.join(str(c) for c in info['columns'])} px column)")
-    return [f"{name} draws {len(parts)} bar label(s) outside their bar, each longer than its bar: {'; '.join(parts)}; "
-            "lengthen the bar's span or shorten the label to keep it on its bar"]
+            into = hit if lab.get("collides") is True else clear
+            info = into.setdefault(key, {"place": lab.get("place"), "columns": [], "hits": []})
+            info["columns"].append(col.get("column"))
+            info["hits"] += [h for h in lab.get("hits") or [] if h not in info["hits"]]
+    warnings, notes = [], []
+    if hit:
+        parts = []
+        for (lane, label), info in hit.items():
+            how = where.get(info["place"], "under it, past its ends: no room beside it")
+            into = f"; runs into {', '.join(info['hits'])}" if info["hits"] else ""
+            parts.append(f"{label!r} in {lane!r} ({how}{into}; in the "
+                         f"{', '.join(str(c) for c in info['columns'])} px column)")
+        warnings.append(f"{name} draws {len(parts)} bar label(s) outside their bar that collide: {'; '.join(parts)}; "
+                        "lengthen the bar's span or shorten the label to keep it on its bar")
+    clear = {k: v for k, v in clear.items() if k not in hit}
+    if clear:
+        notes.append(f"{name} sets {len(clear)} bar label(s) outside their bar (longer than it): "
+                     f"{', '.join(repr(label) for _, label in clear)}")
+    return warnings, notes
 
 
 def drawn_problems(measure: dict) -> tuple:
@@ -454,8 +468,8 @@ def drawn_problems(measure: dict) -> tuple:
     not draw well (it could not be laid out at all, it scrolls or goes below the 11 px floor, an author's grid wider
     than the column, more than CROSSINGS_MAX crossings, overlapping or cut labels, edges through nodes, groups drawn
     without their box, a timeline's tick labels on top of each other), with its numbers, and one per timeline naming
-    each bar label drawn outside its bar; a note for a layout the fit changed to fit, or ticks a timeline thinned
-    (`--verbose`)."""
+    each bar label drawn outside its bar that collides; a note for a layout the fit changed to fit, ticks a timeline
+    thinned, or bar labels set beside their bar clear of everything (`--verbose`)."""
     warnings: list = []
     notes: list = []
     for block in measure.get("blocks") or []:
@@ -464,7 +478,9 @@ def drawn_problems(measure: dict) -> tuple:
             warnings.append(f"{name} could not be laid out ({block['failed']}): readers see \"This block couldn't be "
                             "shown.\" in its place; split it, or use fewer edges between groups")
             continue
-        warnings.extend(_outside_lines(name, block))
+        outside_warnings, outside_notes = _outside_lines(name, block)
+        warnings.extend(outside_warnings)
+        notes.extend(outside_notes)
         for col in block.get("columns") or []:
             ticks = col.get("ticks")
             if isinstance(ticks, dict):

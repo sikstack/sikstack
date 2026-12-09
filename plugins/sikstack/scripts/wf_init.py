@@ -10,8 +10,8 @@ nothing else):
 - `.gitattributes` (the event log merges by union);
 - `works/engine.json`, the engine stamp (`{"version": "<this plugin's version>"}`), in a new workspace only (an
   existing one is stamped by its next write, so an older engine's backlog line still names where it came from);
-- one `/.sikstack/` line in the repo's `.git/info/exclude` (never `.gitignore`), plus `/<repo>/` for each repo a
-  multi-repo host registers;
+- one `/.sikstack/` line and one `.playwright-cli/` line in the repo's `.git/info/exclude` (never `.gitignore`), plus
+  `/<repo>/` for each repo a multi-repo host registers;
 then the generated files by `check`, and one commit in `.sikstack/` when git has an identity there."""
 from __future__ import annotations
 
@@ -63,15 +63,28 @@ def _plugin_version():
     return version.strip() if isinstance(version, str) and version.strip() else None
 
 
+def exclude_spellings(line: str) -> set:
+    """The exclude lines that already hide what the folder line `line` hides (wf_migrate's rule too). By gitignore's
+    rules (`git help gitignore`) a `/` at the start or in the middle anchors a pattern to the repo's top, while one
+    with no `/` but the trailing one matches at any depth. So an anchored line (`/x/`) is met by its anchored and
+    unanchored spellings alike, and an unanchored one (`x/`) only by an unanchored spelling: `/x/` hides the top's
+    `x/` and not `web/x/`."""
+    core = line.strip("/")
+    if line.startswith("/") or "/" in core:
+        return {core, f"/{core}", f"{core}/", f"/{core}/"}
+    return {core, f"{core}/", f"**/{core}", f"**/{core}/"}
+
+
 def _exclude(repo: Path, lines: list) -> list:
-    """Add each `/<path>/` line to the repo's common info/exclude once; returns the lines it added."""
+    """Add each folder line to the repo's common info/exclude unless a line there already hides it; returns the lines
+    it added."""
     proc = _init_git(repo, "rev-parse", "--git-common-dir")
     if proc.returncode != 0 or not proc.stdout.strip():
         return []
     exclude = (repo / proc.stdout.strip()).resolve() / "info" / "exclude"
     existing = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
     have = {line.strip() for line in existing.splitlines()}
-    added = [line for line in lines if not ({line, line.strip("/"), line.lstrip("/"), line.rstrip("/")} & have)]
+    added = [line for line in lines if not exclude_spellings(line) & have]
     if added:
         exclude.parent.mkdir(parents=True, exist_ok=True)
         sep = "\n" if existing and not existing.endswith("\n") else ""
@@ -132,7 +145,9 @@ def init_main(argv: list) -> int:
         repos = json.loads((state / MARKER).read_text(encoding="utf-8")).get("repos") or []
     except (OSError, ValueError, AttributeError):
         repos = []
-    added = _exclude(top, [f"/{STATE_DIR}/"] + [f"/{r['path']}/" for r in repos if isinstance(r, dict) and isinstance(r.get("path"), str)])
+    # `.playwright-cli/`: the folder playwright-cli (the agent's browser) writes in its cwd. A re-run of init is how
+    # an existing install gets it: a repair adds only what is missing, so the line lands once.
+    added = _exclude(top, [f"/{STATE_DIR}/", ".playwright-cli/"] + [f"/{r['path']}/" for r in repos if isinstance(r, dict) and isinstance(r.get("path"), str)])
     check = subprocess.run([sys.executable, str(PLUGIN_ROOT / "scripts" / "workflow.py"), "check"], cwd=str(top),
                            capture_output=True, text=True, env={**os.environ, "SIKSTACK_ROOT": str(state)})
     if check.returncode != 0:

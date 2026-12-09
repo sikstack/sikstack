@@ -207,12 +207,14 @@ def design_link(args: argparse.Namespace) -> int:
     return 2
 
 
-def _design_call(link, prog: str, nothing: str, method: str, suffix: str = "", body=None, fallback: bool = False) -> dict:
-    """One request to the design API; the 2xx answer's JSON, else one line (the server's own, with its status)."""
+def _design_call(link, prog: str, nothing: str, method: str, suffix: str = "", body=None, fallback: bool = False,
+                 idle=None, unsure=None) -> dict:
+    """One request to the design API; the 2xx answer's JSON, else one line (the server's own, with its status).
+    `idle` and `unsure` as wf_cloud.api_call's (the upload's own idle limit, and its unreachable line's end)."""
     from urllib.parse import quote
     import wf_cloud
     return wf_cloud.api_call(link, prog, nothing, method, f"/api/design/{quote(link.project, safe='')}/builds{suffix}",
-                             body=body, content_type="application/gzip", fallback=fallback)
+                             body=body, content_type="application/gzip", fallback=fallback, idle=idle, unsure=unsure)
 
 
 def _build_folder(args, prog: str) -> Path:
@@ -349,7 +351,13 @@ def design_publish(args: argparse.Namespace) -> None:
     # The key first, by one small request: the server refuses a key before it reads a body, so a refused key on a
     # megabytes upload would reach this checkout as a broken pipe instead of the server's one line.
     _design_call(link, prog, nothing, "GET")
-    answer = _design_call(link, prog, nothing, "POST", body=body)
+    # The connect (with the TLS handshake) waits up to 10 s. Once connected, the upload waits up to
+    # wf_net.CLOUD_UPLOAD_IDLE (90 s) with no byte moving, from sending the body through to the answer. A connection
+    # lost or silent before the whole request is handed to the socket published nothing; one lost or silent after it
+    # may have published the build, so its line says how to see. An HTTP error answer keeps its own line.
+    import wf_net
+    answer = _design_call(link, prog, nothing, "POST", body=body, idle=wf_net.CLOUD_UPLOAD_IDLE,
+                          unsure="the build may still have been published: design-builds lists the project's builds")
     build = answer.get("build") if isinstance(answer.get("build"), dict) else {}
     private = bool(build.get("private"))
     print(f"published={build.get('id')} url={_open_url(build, answer)} private={'yes' if private else 'no'} "
@@ -422,7 +430,12 @@ def add_design_parsers(sub) -> None:
                        "Every publish is a new build, kept beside the earlier ones. When the manifest names its source "
                        "commit and the folder sits in a git repo, a build made from another commit than that repo's HEAD "
                        "is refused (build again after the commit), and one made from uncommitted changes publishes with "
-                       "one stale: line; a manifest with no source commit, or a folder outside a repo, is not checked.")
+                       "one stale: line; a manifest with no source commit, or a folder outside a repo, is not checked. "
+                       "The connect (with the TLS handshake) waits up to 10 s. Once connected, the upload waits up to "
+                       "90 s with no byte moving, from sending the body through to the answer (every other request: "
+                       "10 s). A connection lost or silent before the whole request is handed to the socket says nothing "
+                       "was published; one lost or silent after it says the build may still have been published "
+                       "(design-builds lists the project's builds). An HTTP error answer keeps its own line.")
     p.add_argument("--folder", required=True, help="the design folder: its path inside the product repo (e.g. web/design) or an absolute path")
     p.add_argument("--repo", default=None, help="the product repo's registered name (a multi-repo host with more than one repo)")
     p.add_argument("--page", action="append", default=None, metavar="ENTRY_OR_ROUTE",

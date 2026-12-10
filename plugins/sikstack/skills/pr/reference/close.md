@@ -20,7 +20,9 @@ The review would pass and every body passes `pr check`. With no stop and no word
 
 Then the walkthrough lines (each URL, what to read on GitHub, the CI state) open `gate <P> open`'s walkthrough, or are a waived gate's pass report.
 
-**An open failure** (no `gh`, auth, the network, a refused push): the `REVIEW` slice `pending --stop-kind operator-action --on-words "<what fixing it resumes>"`, and STOP. Never `--force`. **A draft already open** (a fix round): `reopen.md`'s update step, never a second `gh pr create`.
+**A PR asked for mid-phase**, before the review: `read-code` on its branch first, its fixes (fix slices, then a read of their diff), then steps 1–4; the guard and `pr record` refuse until a read of the tip holds. The review updates that draft; Ready and the merge wait for the pass.
+
+**An open failure** (no `gh`, auth, the network, a refused push): the `REVIEW` slice `pending --stop-kind operator-action --on-words "<what fixing it resumes>"`, and STOP. Never `--force`. **A draft already open** (a fix round, a mid-phase PR): `reopen.md`'s update step, never a second `gh pr create`.
 
 ## At `accept`: run `close`
 

@@ -37,7 +37,10 @@
 #   Test 50 (the lines that hold the cards' rules, 0.24.0: worktree hints, barrier advice, stop lines, route's playbook=
 #   and claims advice, a decomposition's end, pr check's commit scan) and
 #   Test 51 (the move notice, 0.25.0: the SessionStart hook of an installed copy on an old GitHub marketplace) and
-#   Test 52 (the default writer, 0.30.0: sikstack-adapter write against a fake agy, and [writer] beside the route rows).
+#   Test 52 (the default writer, 0.30.0: sikstack-adapter write against a fake agy, and [writer] beside the route rows) and
+#   Test 53 (the pass record, P125: topics/review-record.json refuses the pass, gate open, the close's pass and a pre-pass
+#   pr record; pr check's claims=; route's unchanged and unread-contract advice; the findings parser on P124's findings) and
+#   Test 54 (the guard's pass-record hold, P125: no push or draft of an unread PR branch, no Ready or merge before the pass).
 #
 # Usage:  bash plugins/sikstack/tests/smoke.sh        (alone in its shell call: never chained)
 #         bash plugins/sikstack/tests/smoke.sh <test id>...   (those tests, each with the tests it needs, in suite order)
@@ -165,6 +168,10 @@ mkhost() {
     && { git -C "$1" rev-parse -q --verify HEAD >/dev/null || git -C "$1" commit -q --allow-empty -m "chore: start"; } \
     && ( cd "$1" && python3 "$ENG" init >/dev/null )
 }
+# mkrec <dir> <P> [--kind read] [--merge '<json>']: write a valid pass record (topics/review-record.json, P125) for P at
+# its phase scope tip, run from <dir> (a workspace's repo, host or worktree): what a phase with product files needs
+# before its pass, its gate opens or a PR is recorded before the pass (tests/write_record.py).
+mkrec() { local _d=$1; shift; ( cd "$_d" && python3 "$PLUGIN/tests/write_record.py" "$@" >/dev/null ); }
 # mkws <var>: a workspace for a test that once ran on an at-root install. The variable names a folder to make
 # (or an empty one); the repo goes there and the variable is set to its `.sikstack/`, the state folder.
 mkws() { local _h="${!1}"; mkhost "$_h" || return 1; printf -v "$1" '%s' "$_h/.sikstack"; }
@@ -2301,6 +2308,8 @@ b_out=$(pw pr branch P1 --name feat/a 2>&1); b_rc=$?
 seq 1 30 > "$PRR/gen/out.txt"; printf '{"a":1}\n' > "$PRR/package-lock.json"; pgit rm -q src/old.py; printf '\000\001\002bin' > "$PRR/src/logo.bin"
 seq 1 20 | sed 's/^/assert /' > "$PRR/tests/test_app.py"; printf 'd\ne\n' >> "$PRR/src/app.py"
 ( cd "$PRR" && git add gen src tests package-lock.json && git commit -qm "feat: toy" ) >/dev/null 2>&1 || bad "pr probe: product commit failed"
+# the review's record (P125), whose one claim every body below makes: the pass, the pre-pass pr record and pr check's claims= read it
+mkrec "$PRR" P1 --merge '{"claims": [{"text": "Adds two lines to the toy app.", "proof": "src/app.py"}]}'
 c_out=$(pw pr check P1 2>&1); c_rc=$?
 [ "$c_rc" -eq 0 ] && printf '%s\n' "$c_out" | grep -qx 'size=22 size_status=info' \
   && printf '%s\n' "$c_out" | grep -qx 'size_excluded=4 files (generated 1, lockfiles 1, deleted 1, binary 1; counted 2 files)' \
@@ -2400,12 +2409,12 @@ pw phase new --phase P2 --name "PR probe 2" --objective "toy" >/dev/null 2>&1; (
   && echo more >> src/app.py && git add src && git commit -qm "feat: more" ) >/dev/null 2>&1
 { pw slice finish P2.DECOMP --outcome cut && pw gate P2 waive --note toy && pw slice start P2.REVIEW && : > "$PRR/.sikstack/works/phases/active/P2/slices/P2.REVIEW/result.md"; } >/dev/null 2>&1
 k_out=$(pw pr branch P2 --name feat/c 2>&1); pw slice status P2.REVIEW in_review >/dev/null 2>&1; nx2=$(pw next 2>&1)
-e_out=$(pw review P2 --verdict pass 2>&1); e_rc=$?
+mkrec "$PRR" P2; e_out=$(pw review P2 --verdict pass 2>&1); e_rc=$?
 ( cd "$PRR/.sikstack" && git add -A && git commit -q --allow-empty -m "p2 done" && cd .. && git add -A && git commit -q --allow-empty -m "p2 done" ) >/dev/null 2>&1
 pw phase new --phase P5 --name "PR probe 5" --objective "toy" >/dev/null 2>&1; ( cd "$PRR/.sikstack" && git add -A && git commit -q --allow-empty -m p5 && cd .. && git add -A && git commit -q --allow-empty -m p5 \
   && echo five >> src/app.py && git add src && git commit -qm "feat: five" ) >/dev/null 2>&1
 { pw slice finish P5.DECOMP --outcome cut && pw gate P5 waive --note toy && pw slice start P5.REVIEW && : > "$PRR/.sikstack/works/phases/active/P5/slices/P5.REVIEW/result.md"; } >/dev/null 2>&1
-f_out=$(pw review P5 --verdict pass 2>&1); f_rc=$?
+mkrec "$PRR" P5; f_out=$(pw review P5 --verdict pass 2>&1); f_rc=$?
 if printf '%s\n' "$k_out" | grep -q '^pr branch: feat/c recorded (already checked out)' && printf '%s\n' "$nx2" | grep -q '^pr_draft=due ' \
     && [ "$e_rc" -eq 0 ] && printf '%s\n' "$e_out" | grep -q '^phase P2 review: pass' && printf '%s\n' "$e_out" | grep -q '^advice: pr_draft=due -- host:feat/c (base main) has no draft PR: the draft opens when the review passes (pr skill: Open the drafts)' \
     && [ "$f_rc" -eq 0 ] && printf '%s\n' "$f_out" | grep -q '^phase P5 review: pass' && printf '%s\n' "$f_out" | grep -q '^advice: pr_draft=due -- phase P5 changed 1 product file(s) (phase scope P5) but records no PR branch'; then
@@ -2425,7 +2434,7 @@ w_out=$( { pw gate P3 clear --words accept && pw review P3 --verdict pass; } 2>&
   && ok "cleared with words, the waived PR's pass records with its pr: waived line and no pr_draft advice" || bad "the waived pass wrong (rc $w_rc) -- $w_out"
 { pw phase new --phase P4 --name "Old phase" --objective "toy" && python3 - "$PRR/.sikstack/works/phases/active/P4/phase.json" <<'PY'
 import json, sys
-d = json.load(open(sys.argv[1])); d.pop("pr"); json.dump(d, open(sys.argv[1], "w"), indent=2)
+d = json.load(open(sys.argv[1])); d.pop("pr"); d.pop("pass_record"); json.dump(d, open(sys.argv[1], "w"), indent=2)
 PY
 } >/dev/null 2>&1
 ( cd "$PRR/.sikstack" && git add -A && git commit -q --allow-empty -m p4 && cd .. && git add -A && git commit -q --allow-empty -m p4 && echo again >> src/app.py && git add src && git commit -qm "feat: again" ) >/dev/null 2>&1
@@ -2517,7 +2526,7 @@ BH="$PRH/bare"; bw() { ( cd "$BH" && PATH="$PRG:$PATH" python3 "$ENG" "$@" ); }
 bw phase new --phase P1 --name toy --objective toy >/dev/null 2>&1; ( cd "$BH" && echo c > c.txt && git add c.txt && git commit -qm "feat: c" ) >/dev/null 2>&1
 s_out=$(bw phase scope P1 2>&1); s_rc=$?
 { bw slice finish P1.DECOMP --outcome cut && bw gate P1 waive --note toy && bw slice start P1.REVIEW && : > "$BH/.sikstack/works/phases/active/P1/slices/P1.REVIEW/result.md" \
-  && bw pr branch P1 --name feat/toy && bw pr record P1 --url https://github.com/example/toy/pull/2; } >/dev/null 2>&1
+  && bw pr branch P1 --name feat/toy && mkrec "$BH" P1 && bw pr record P1 --url https://github.com/example/toy/pull/2; } >/dev/null 2>&1
 v_out=$(bw review P1 --verdict pass 2>&1); v_rc=$?
 if [ "$s_rc" -eq 0 ] && printf '%s\n' "$s_out" | grep -q '^product_files=1 ' && [ "$v_rc" -eq 0 ] && printf '%s\n' "$v_out" | grep -q '^phase P1 review: pass' \
     && ! printf '%s\n%s\n' "$s_out" "$v_out" | grep -q TypeError \
@@ -2600,7 +2609,7 @@ qpass() { { qw slice status "$1.REVIEW" in_progress && : > "$QH/.sikstack/works/
 # P1: a required-gate phase done with its draft recorded the P51 way (a URL, no lifecycle state).
 { qw phase new --phase P1 --name "Toy" --objective toy && qw gate P1 require && qw slice status P1.DECOMP done \
   && qw pr branch P1 --name feat/one && echo one >> "$QH/app.txt" && qg commit -qam "feat: one" && qg push -q -u origin feat/one \
-  && qw pr record P1 --url https://github.com/acme/toy/pull/1 && qw slice status P1.REVIEW in_progress \
+  && mkrec "$QH" P1 && qw pr record P1 --url https://github.com/acme/toy/pull/1 && qw slice status P1.REVIEW in_progress \
   && : > "$QH/.sikstack/works/phases/active/P1/slices/P1.REVIEW/result.md" && qw gate P1 open --walkthrough probe && qw gate P1 clear --words accept \
   && qw review P1 --verdict pass && qn add -A && qn commit -qm "chore: P1 done"; } > "$QW/p1.txt" 2>&1 || bad "lifecycle probe: P1 failed -- $(tail -3 "$QW/p1.txt")"
 P1J="$QH/.sikstack/works/phases/active/P1/phase.json"; QEV="$QH/.sikstack/works/events.jsonl"
@@ -2648,13 +2657,13 @@ else bad "pr team wrong (noev rc $q_t4, validate rc $q_t7, ownership '$q_own') -
 # with one advice: line.
 { qnew P2 && qg switch -q main && qw pr branch P2 --name feat/two && echo two > "$QH/two.txt" && qg add two.txt && qg commit -qm "feat: two" && qg push -q -u origin feat/two \
   && qw pr branch P2 --name feat/three --base feat/two && echo three > "$QH/three.txt" && qg add three.txt && qg commit -qm "feat: three" && qg push -q -u origin feat/three \
-  && qw pr record P2 --branch feat/two --url https://github.com/acme/toy/pull/2 && qw pr record P2 --branch feat/three --url https://github.com/acme/toy/pull/3; } > "$QW/p2.txt" 2>&1 \
+  && mkrec "$QH" P2 && qw pr record P2 --branch feat/two --url https://github.com/acme/toy/pull/2 && qw pr record P2 --branch feat/three --url https://github.com/acme/toy/pull/3; } > "$QW/p2.txt" 2>&1 \
   || bad "lifecycle probe: P2 failed -- $(tail -3 "$QW/p2.txt")"
 qpass P2; P2J="$QH/.sikstack/works/phases/active/P2/phase.json"
 qpr 2 MERGED false '"2026-11-05T08:00:00Z"'; s0=$(cat "$P2J" "$QEV" | sha_stdin); q_h1=$(qw pr sync P2 2>&1); q_h1rc=$?; s1=$(cat "$P2J" "$QEV" | sha_stdin)
 qpr 3 MERGED false '"2026-11-05T09:00:00Z"' feat/two; qw pr sync P2 >/dev/null 2>&1; q_h3=$(qw phase archive P2 2>&1); q_h3rc=$?
 { qnew P3 && qg switch -q main && qw pr branch P3 --name feat/four && echo four > "$QH/four.txt" && qg add four.txt && qg commit -qm "feat: four" && qg push -q -u origin feat/four \
-  && qw pr record P3 --url https://github.com/acme/toy/pull/4; } > "$QW/p3.txt" 2>&1 || bad "lifecycle probe: P3 failed -- $(tail -3 "$QW/p3.txt")"
+  && mkrec "$QH" P3 && qw pr record P3 --url https://github.com/acme/toy/pull/4; } > "$QW/p3.txt" 2>&1 || bad "lifecycle probe: P3 failed -- $(tail -3 "$QW/p3.txt")"
 qpass P3; qpr 4 CLOSED false null; qw pr sync P3 >/dev/null 2>&1
 q_h4=$(qw next 2>&1); q_h6=$(qw phase rotate 2>&1); q_h6rc=$?; q_h6a=$([ -d "$QH/.sikstack/works/phases/active/P3" ] && [ -d "$QH/.sikstack/works/phases/active/P1" ] && echo y)
 q_h5=$(qw phase archive P3 2>&1); q_h5rc=$?
@@ -2669,8 +2678,8 @@ else bad "archive hold wrong (rc $q_h1rc/$q_h3rc/$q_h5rc/$q_h6rc, rotate kept '$
 # (5) pr_open= on the plain pointer and WAITING paths, then pr_stack=: P5 stacked on P4's feat/lo. A teammate's push to the lower
 # branch reads lower=moved; its steps, run as printed, clear it. A true --no-ff landing of feat/lo reads lower=merged by ancestry.
 { qw phase new --phase P4 --name lower --objective toy && qg switch -q main && qw pr branch P4 --name feat/lo && echo lo > "$QH/lo.txt" && qg add lo.txt && qg commit -qm "feat: lo" && qg push -q -u origin feat/lo \
-  && qw pr record P4 --url https://github.com/acme/toy/pull/5 && qw phase new --phase P5 --name upper --objective toy && qw pr branch P5 --name feat/up --base feat/lo \
-  && echo up > "$QH/up.txt" && qg add up.txt && qg commit -qm "feat: up" && qg push -q -u origin feat/up && qw pr record P5 --url https://github.com/acme/toy/pull/6 \
+  && mkrec "$QH" P4 && qw pr record P4 --url https://github.com/acme/toy/pull/5 && qw phase new --phase P5 --name upper --objective toy && qw pr branch P5 --name feat/up --base feat/lo \
+  && echo up > "$QH/up.txt" && qg add up.txt && qg commit -qm "feat: up" && qg push -q -u origin feat/up && mkrec "$QH" P5 && qw pr record P5 --url https://github.com/acme/toy/pull/6 \
   && qn add -A && qn commit -qm "chore: the stack"; } > "$QW/p45.txt" 2>&1 || bad "lifecycle probe: P4/P5 failed -- $(tail -3 "$QW/p45.txt")"
 q_p1=$(qw next 2>&1); qw slice status P4.DECOMP pending --stop-kind decision --on-words "an answer resumes it" >/dev/null 2>&1; q_p2=$(qw next 2>&1); q_p2c=$(qw next --card 2>&1)
 qw slice status P4.DECOMP in_progress >/dev/null 2>&1
@@ -2698,11 +2707,11 @@ q_rrs=$(qj P5 pr.branches.0.state); q_rrn=$(qw next 2>&1 | grep -c '^pr_stack=')
   || bad "the base re-record wrong (rc $q_rrc, untouched '$q_same', state $q_rrs, lines $q_rrn) -- $q_rr"
 # (7) a squash landing has no ancestry: no line until the lower PR's record reads merged, active and then archived; a vanished
 # lower branch reads lower=gone, and an entry with no URL drops the gh step.
-{ qnew P6 && qw pr branch P6 --name feat/l2 && echo l2 > "$QH/l2.txt" && qg add l2.txt && qg commit -qm "feat: l2" && qg push -q -u origin feat/l2 && qw pr record P6 --url https://github.com/acme/toy/pull/7 \
+{ qnew P6 && qw pr branch P6 --name feat/l2 && echo l2 > "$QH/l2.txt" && qg add l2.txt && qg commit -qm "feat: l2" && qg push -q -u origin feat/l2 && mkrec "$QH" P6 && qw pr record P6 --url https://github.com/acme/toy/pull/7 \
   && qw phase new --phase P7 --name u2 --objective toy && qw pr branch P7 --name feat/u2 --base feat/l2 && echo u2 > "$QH/u2.txt" && qg add u2.txt && qg commit -qm "feat: u2" && qg push -q -u origin feat/u2 \
-  && qw pr record P7 --url https://github.com/acme/toy/pull/8 && qg switch -q main && qg merge -q --squash feat/l2 && qg commit -qm "feat: l2 (squash)" && qg push -q origin main \
+  && mkrec "$QH" P7 && qw pr record P7 --url https://github.com/acme/toy/pull/8 && qg switch -q main && qg merge -q --squash feat/l2 && qg commit -qm "feat: l2 (squash)" && qg push -q origin main \
   && qn add -A && qn commit -qm "chore: P6 P7"; } > "$QW/p67.txt" 2>&1 || bad "lifecycle probe: P6/P7 failed -- $(tail -3 "$QW/p67.txt")"
-q_sq0=$(qw next 2>&1 | grep -c '^pr_stack=P7'); qpass P6; qpr 7 MERGED false '"2026-11-05T10:00:00Z"'; qw pr sync P6 >/dev/null 2>&1
+q_sq0=$(qw next 2>&1 | grep -c '^pr_stack=P7'); mkrec "$QH" P6; qpass P6; qpr 7 MERGED false '"2026-11-05T10:00:00Z"'; qw pr sync P6 >/dev/null 2>&1
 q_sq1=$(qw next 2>&1 | grep '^pr_stack=P7'); qw phase archive P6 >/dev/null 2>&1; q_sq2=$(qw next 2>&1 | grep '^pr_stack=P7')
 { qw phase new --phase P8 --name u3 --objective toy && qg switch -q -c feat/l3 && qw pr branch P8 --name feat/u3 --base feat/l3 && qg branch -q -D feat/l3; } > "$QW/p8.txt" 2>&1 || bad "lifecycle probe: P8 failed -- $(tail -3 "$QW/p8.txt")"
 q_gone=$(qw next 2>&1 | grep '^pr_stack=P8')
@@ -2734,11 +2743,11 @@ else bad "the reopen refusals wrong (rc $q_c1rc/$q_c2rc/$q_c3rc/$q_c4rc/$q_c5rc/
 q_m0=$(qg rev-parse main); q_n0=$(qn rev-list --count HEAD)
 q_ro=$(qw phase reopen P1 --note "team-reported: rename the toy flag" 2>&1); q_rorc=$?
 QWT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["execution"]["host_worktree"] or "")' "$P1J" 2>/dev/null)
-qwt() { ( cd "$QWT" && PATH="$QG:$PATH" python3 "$ENG" "$@" ); }
+qwt() { [ -n "$QWT" ] || return 1; ( cd "$QWT" && PATH="$QG:$PATH" python3 "$ENG" "$@" ); }
 git -C "$QWT/.sikstack" config user.email smoke@example.invalid; git -C "$QWT/.sikstack" config user.name smoke
 q_dn=$(qw next 2>&1); q_wn=$(qwt next 2>&1); q_ws=$(qwt phase reopen P1 --note "team-reported: again" 2>&1); q_wsrc=$?
 { qwt slice status P1.REVIEW in_progress && echo fix > "$QWT/fix.py" && git -C "$QWT" add fix.py && git -C "$QWT" commit -qm "fix: rename" \
-  && qwt gate P1 open --walkthrough again && qwt gate P1 clear --words accept && qwt review P1 --verdict pass && git -C "$QWT/.sikstack" add -A && git -C "$QWT/.sikstack" commit -qm "chore: P1 re-pass"; } > "$QW/repass.txt" 2>&1
+  && mkrec "$QWT" P1 && qwt gate P1 open --walkthrough again && qwt gate P1 clear --words accept && qwt review P1 --verdict pass && git -C "$QWT/.sikstack" add -A && git -C "$QWT/.sikstack" commit -qm "chore: P1 re-pass"; } > "$QW/repass.txt" 2>&1
 q_rprc=$?; q_sc=$(qwt phase scope P1 2>&1)
 if [ "$q_rorc" -eq 0 ] && printf '%s\n' "$q_ro" | grep -qx "reopened=P1 branch=host:feat/one worktree=$QH/.claude/worktrees/P1-toy" && [ "$(( $(qn rev-list --count HEAD) - q_n0 ))" = 1 ] \
     && [ "$(qn log -1 --format=%s)" = "chore(works): reopen P1 in its own worktree" ] && [ "$(git -C "$QWT" branch --show-current)" = feat/one ] \
@@ -2772,14 +2781,14 @@ qm() { ( cd "$QM" && PATH="$QG:$PATH" python3 "$ENG" "$@" ); }
   && qm phase new --phase P1 --name multi --objective toy && qm gate P1 waive --note toy && qm slice status P1.DECOMP done \
   && qm pr branch P1 --repo api --name feat/api && echo x >> "$QM/api/api.txt" && git -C "$QM/api" commit -qam "feat: x" && git -C "$QM/api" push -q -u origin feat/api \
   && qm pr branch P1 --repo web --name feat/web && echo y >> "$QM/web/web.txt" && git -C "$QM/web" commit -qam "feat: y" && git -C "$QM/web" push -q -u origin feat/web \
-  && qm pr record P1 --repo api --url https://github.com/acme/api/pull/11 && qm pr record P1 --repo web --url https://github.com/acme/web/pull/21 \
+  && mkrec "$QM" P1 && qm pr record P1 --repo api --url https://github.com/acme/api/pull/11 && qm pr record P1 --repo web --url https://github.com/acme/web/pull/21 \
   && qm slice status P1.REVIEW in_progress && : > "$QM/.sikstack/works/phases/active/P1/slices/P1.REVIEW/result.md" && qm review P1 --verdict pass \
   && git -C "$QM/.sikstack" add -A && git -C "$QM/.sikstack" commit -qm "P1 done"; } > "$QMW/setup.txt" 2>&1 || bad "multi-repo lifecycle probe: setup failed -- $(tail -3 "$QMW/setup.txt")"
 mv "$QG/gh.log" "$QG/gh.log.nested" 2>/dev/null
 qpr 11 OPEN false null; q_ms=$(qm pr sync P1 --repo api 2>&1); q_msrc=$?; q_mslog=$(cat "$QG/gh.log" 2>/dev/null)
 q_mt0=$(qm pr team 2>&1); q_mt0rc=$?; q_mt=$(qm pr team --repo api 2>&1); q_mtr=$(qm pr team --record solo --repo api --evidence "one author" 2>&1); q_mo=$(qm next 2>&1 | grep '^pr_open=P1 api:')
 { qm phase new --phase P2 --name up --objective toy && qm pr branch P2 --repo api --name feat/api2 --base feat/api && echo z >> "$QM/api/api.txt" && git -C "$QM/api" commit -qam "feat: z" \
-  && git -C "$QM/api" push -q -u origin feat/api2 && qm pr record P2 --repo api --url https://github.com/acme/api/pull/12 && git -C "$QM/api" switch -q main \
+  && git -C "$QM/api" push -q -u origin feat/api2 && mkrec "$QM" P2 && qm pr record P2 --repo api --url https://github.com/acme/api/pull/12 && git -C "$QM/api" switch -q main \
   && git -C "$QM/api" merge -q --no-ff feat/api -m "merge feat/api" && git -C "$QM/api" push -q origin main && git -C "$QM/web" switch -q main \
   && git -C "$QM/.sikstack" add -A && git -C "$QM/.sikstack" commit -qm "P2"; } > "$QMW/p2.txt" 2>&1 || bad "multi-repo lifecycle probe: P2 failed -- $(tail -3 "$QMW/p2.txt")"
 q_mst=$(qm next 2>&1 | grep '^pr_stack=')
@@ -5687,7 +5696,7 @@ H1=1111111111111111111111111111111111111111; H2=22222222222222222222222222222222
 { echo a > "$CLH/app.txt" && hg add app.txt && hg commit -qm base \
   && cl phase new --phase P1 --name "Close" --objective toy && cl gate P1 require && cl slice finish P1.DECOMP --outcome cut \
   && clg add -A && clg commit -qm p1 && cl pr branch P1 --name feat/close && echo b >> "$CLH/app.txt" && hg commit -qam "feat: b" \
-  && cl slice start P1.REVIEW && : > "$CLW/works/phases/active/P1/slices/P1.REVIEW/result.md"; } > "$CLT/setup.txt" 2>&1 \
+  && mkrec "$CLH" P1 && cl slice start P1.REVIEW && : > "$CLW/works/phases/active/P1/slices/P1.REVIEW/result.md"; } > "$CLT/setup.txt" 2>&1 \
   || bad "close: the toy phase failed to set up -- $(tail -3 "$CLT/setup.txt")"
 # (1) the draft's state: pr record --url reads it; pr sync compares against it.
 cpr OPEN true $H1 2026-11-20T01:00:00Z '{"body":"details"}'
@@ -5725,6 +5734,31 @@ if printf '%s\n' "$c_rd" | grep -qx 'step=pass state=done -- recorded' && printf
     && printf '%s\n' "$c_ld" | grep -q '^stop=land do=land host:feat/close by its repo.s custom' && [ "$(clj pr.branches.0.ci)" = '"green"' ]; then
   ok "close: a PR unchanged since its draft records the pass and stops at Ready (gh pr ready printed, never run); Ready and green, it walks to the landing step"
 else bad "close: the unchanged walk wrong -- $c_rd / $c_ld"; fi
+# (4b) two drafts (PRs 2 and 3) beside a held phase (P9): the ready stop prints each gh pr ready on its own line, and each
+# line, run alone, passes the guard (one `;` list of them would wait at the hold); then the drafts and P9 go again.
+CLA="$CLW/works/phases/active"; CLU=https://github.com/acme/close/pull
+for n in 2 3; do sed 's/"isDraft":false/"isDraft":true/; s/"updatedAt":"[^"]*"/"updatedAt":"2026-11-20T01:00:00Z"/' "$CLG/pr-1.json" > "$CLG/pr-$n.json"; done
+clp() { python3 -c 'import json,sys
+p=sys.argv[1]; d=json.load(open(p)); b=d["pr"]["branches"]
+if sys.argv[2] == "add":
+    for n in (2, 3): b.append({k: v for k, v in dict(b[0], branch="feat/close%d" % n, url=sys.argv[3] + "/%d" % n, state="draft", head=sys.argv[4],
+                               updated_at="2026-11-20T01:00:00Z", comments=1).items() if k != "ci"})
+else: d["pr"]["branches"] = b[:1]
+json.dump(d, open(p, "w"), indent=2)' "$CLA/P1/phase.json" "$@"; }
+clp add "$CLU" "$H1"; c_two=$(cl close P1)
+python3 -c 'import json,os,sys
+d=json.load(open(os.path.join(sys.argv[1], "P1", "phase.json"))); d.pop("review", None)
+d.update(id="P9", status="active", pr={"branches": [{"branch": "feat/held", "url": "https://github.com/acme/close/pull/9"}]})
+os.makedirs(os.path.join(sys.argv[1], "P9")); json.dump(d, open(os.path.join(sys.argv[1], "P9", "phase.json"), "w"))' "$CLA"
+clk() { python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":sys.argv[1],"tool_input":{"command":sys.argv[2]}}))' "$CLH" "$1" \
+  | python3 "$PLUGIN/hooks/guard.py" | python3 -c 'import json,sys; t=sys.stdin.read(); print(json.loads(t)["hookSpecificOutput"]["permissionDecision"] if t.strip() else "pass")'; }
+c_lines=$(printf '%s\n' "$c_two" | grep '^gh pr ready ')
+if [ "$(printf '%s\n' "$c_two" | grep -c '^stop=ready do=run each line below alone')" = 1 ] && [ "$c_lines" = "gh pr ready $CLU/2"$'\n'"gh pr ready $CLU/3" ] \
+    && [ "$(printf '%s\n' "$c_two" | tail -1)" = 'then sikstack close P1' ] && [ "$(clk "gh pr ready $CLU/2")" = pass ] && [ "$(clk "gh pr ready $CLU/3")" = pass ] \
+    && [ "$(clk "gh pr ready $CLU/2; gh pr ready $CLU/3")" = deny ]; then
+  ok "close: two drafts print one gh pr ready per line, then the rerun; beside a held phase each line alone passes the guard (the joined list waits)"
+else bad "close: the two-draft ready stop wrong -- $c_two / guard: $(clk "gh pr ready $CLU/2") $(clk "gh pr ready $CLU/3")"; fi
+rm -rf "$CLA/P9" "$CLG/pr-2.json" "$CLG/pr-3.json"; clp cut
 # (5) a red check stops at the CI step, naming the reopen.
 cck fail; c_red=$(cl close P1)
 printf '%s\n' "$c_red" | grep -qx 'step=ci state=stop' && printf '%s\n' "$c_red" | grep -q '^stop=ci do=CI is red on host:feat/close: the phase is done' \
@@ -9212,7 +9246,7 @@ ec_bad=""
 for k in 2:fix 3:research 4:qa 5:docs 6:co-work; do ec a slice new --phase P1 --slice "S${k%%:*}" --name "${k#*:}" --kind "${k#*:}" --order 20 >/dev/null || ec_bad="$ec_bad [new $k]"; done
 EP="$ECW/a/.sikstack/works/phases/active/P1/slices"
 printf '# plan\n\n## Goal\n\nx\n' > "$EP/P1.S1/plan.md"
-printf '# plan\n\n## Claims and contracts\n\n- x\n\n## Wave\n\n- set\n' > "$EP/P1.S2/plan.md"
+printf '# plan\n\n## Claims and contracts\n\n- x\n- Unchanged: none -- a toy\n\n## Wave\n\n- set\n' > "$EP/P1.S2/plan.md"
 printf '# plan\n\n## Goal\n\nx\n' > "$EP/P1.S3/plan.md"
 for pair in P1.S2:fix P1.S3:investigation P1.S8:review P1.S4:verify P1.DECOMP:decompose; do
   sid=${pair%%:*}; pb=${pair#*:}; out=$(ec a route "$sid")
@@ -9328,6 +9362,428 @@ wr_check=$(cd "$WRT/repo" && python3 "$ENG" check --no-rebuild 2>&1); wr_check_r
   && grep -q '^# \[writer\]' "$PLUGIN/templates/config.toml" \
   && ok "a config.toml holding [writer]: route exits 0 with no warning= line, check --no-rebuild passes; the template documents [writer]" \
   || bad "[writer] beside the route rows -- route rc=$wr_route_rc [$wr_route] check rc=$wr_check_rc [$wr_check]"
+
+echo "== Test 53: the pass record (P125) -- topics/review-record.json and its validator (scripts/wf_record.py): a stamped phase with product files passes, opens its gate, closes and records a PR before its pass only on a record that holds (R0 tip, R1 every finding ruled and changed lines fixed, L2 an adding suggestion's run, R2 surfaces walked, R3 unchanged cases equal, R4 claims, L1 no unread contract); pr check's claims=; route's unchanged and unread-contract advice; check reads the shape; a legacy phase, a phase with no product file and by-hand pr check unchanged; the findings parser on P124's real findings =="
+newtmp PRC; PRC=$(cd "$PRC" && pwd -P)
+RG="$PRC/gh"; mkdir -p "$RG"; printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/gh.log"\n[ "$1 $2" = "pr view" ] && [ -f "%s/view.json" ] && { cat "%s/view.json"; exit 0; }\necho "stub: no such PR" >&2; exit 1\n' "$RG" "$RG" "$RG" > "$RG/gh"; chmod +x "$RG/gh"
+# r <dir> <command...>: the engine (or the adapter) run in <dir> with the stub gh; rsig <dir>: P1's phase.json and the events
+r() { local _d=$1; shift; ( cd "$_d" && PATH="$RG:$PATH" python3 "$(wf_entry "$1")" "$@" 2>&1 ); }
+rsig() { cat "$1/.sikstack/works/phases/active/P1/phase.json" "$1/.sikstack/works/events.jsonl" | sha_stdin; }
+# rnew <dir> [require]: a scratch repo whose app.py holds a, b at the base; its P1 (gate waived, or required) adds c as line 3
+rnew() { local _g="gate P1 waive --note toy"; [ "${2:-}" = require ] && _g="gate P1 require"
+  mkhost "$1" >/dev/null 2>&1 && printf 'a\nb\n' > "$1/app.py" && mkdir -p "$1/tests" && printf 'def test_blank(): pass\n' > "$1/tests/test_app.py" \
+    && printf 'docs\n' > "$1/docs.txt" && git -C "$1" add -A && git -C "$1" commit -qm "chore: base" \
+    && ( cd "$1" && python3 "$ENG" phase new --phase P1 --name toy --objective toy && python3 "$ENG" $_g && python3 "$ENG" slice status P1.DECOMP done ) >/dev/null 2>&1 \
+    && { [ "${3:-}" = nocommit ] || { printf 'c\n' >> "$1/app.py" && git -C "$1" commit -qam "feat: c"; }; }; }
+# rtry <dir> [command...]: run it (default review P1 --verdict pass), print rc=<n> and its output, then put the workspace back as
+# it was (committed first), so one repo tries many records
+rtry() { local _d=$1; shift; [ $# -gt 0 ] || set -- review P1 --verdict pass
+  git -C "$_d/.sikstack" add -A >/dev/null 2>&1; git -C "$_d/.sikstack" commit -qm snap >/dev/null 2>&1
+  local _o _rc; _o=$(r "$_d" "$@"); _rc=$?
+  git -C "$_d/.sikstack" reset -q --hard HEAD; git -C "$_d/.sikstack" clean -qfd; printf 'rc=%s\n%s\n' "$_rc" "$_o"; }
+# rslice <dir> <id> <kind> <plan> <result>: a slice of P1, done, with that plan.md and result.md
+rslice() { r "$1" slice new --phase P1 --slice "$2" --name "$2" --kind "$3" --order 20 >/dev/null; local _s="$1/.sikstack/works/phases/active/P1/slices/$2"
+  printf '%b' "$4" > "$_s/plan.md"; printf '%b' "$5" > "$_s/result.md"; r "$1" slice status "$2" done >/dev/null; }
+RF='### C01 · failure paths · major · confirmed\n\n**Evidence.** `app.py:3`\n\n### C02 · tests · minor · suspected\n\n**Evidence.** `app.py:1`\n\n### C03 · contract · minor · confirmed\n\n**Evidence:** `app.py:3`\n'
+rfind() { mkdir -p "$1/.sikstack/works/phases/active/P1/topics" && printf "$RF" > "$1/.sikstack/works/phases/active/P1/topics/code-read.md"; }
+RCR='"code_reader": {"files": ["topics/code-read.md"]}'
+REJ='{"file": "topics/code-read.md", "id": "C0N", "ruling": "rejected", "why": "not reproduced"}'
+rej() { printf '%s' "$REJ" | sed "s/C0N/$1/"; }
+p_bad=""
+# (1) a pass needs the record: refused naming it, nothing written; gate open the same; close on a cleared gate stops at step=pass.
+RA="$PRC/a"; rnew "$RA"; s0=$(rsig "$RA"); o=$(r "$RA" review P1 --verdict pass); rc=$?; s1=$(rsig "$RA")
+[ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -q '^review P1 --verdict pass: refused -- the pass record (topics/review-record.json) does not hold:$' \
+  && printf '%s\n' "$o" | grep -qx '  R0: no topics/review-record.json: the review writes it (kind: review, heads at the tip, every finding ruled)' \
+  && printf '%s\n' "$o" | grep -qx 'nothing was written' || p_bad="$p_bad [1 pass: rc $rc $o]"
+RB="$PRC/b"; rnew "$RB" require; s0=$(rsig "$RB"); o=$(r "$RB" gate P1 open --walkthrough walk); rc=$?; s1=$(rsig "$RB")
+[ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -q '^gate P1 open: refused -- the pass record (topics/review-record.json) does not hold:$' || p_bad="$p_bad [1 gate: rc $rc $o]"
+mkrec "$RB" P1; o_open=$(r "$RB" gate P1 open --walkthrough walk); rc_open=$?; r "$RB" gate P1 clear --words accept >/dev/null
+rm "$RB/.sikstack/works/phases/active/P1/topics/review-record.json"; o=$(r "$RB" close P1)
+[ "$rc_open" = 0 ] && printf '%s\n' "$o" | grep -qx 'step=pass state=stop' \
+  && printf '%s\n' "$o" | grep -q '^stop=pass do=the pass was refused: review P1 --verdict pass: refused -- the pass record (topics/review-record.json) does not hold: *R0: no topics/review-record.json' \
+  && [ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["review"]["status"])' "$RB/.sikstack/works/phases/active/P1/phase.json")" = pending ] \
+  || p_bad="$p_bad [1 close: rc_open $rc_open $o_open // $o]"
+# (2) the record must match the head: an older commit's record is refused naming both shas; at the tip it passes.
+mkrec "$RA" P1; old=$(git -C "$RA" rev-parse HEAD); printf 'd\n' >> "$RA/app.py"; git -C "$RA" commit -qam "feat: d"; new=$(git -C "$RA" rev-parse HEAD)
+o=$(rtry "$RA"); printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF "R0: heads.host is ${old:0:12}, the phase's tip is ${new:0:12}: the record is for an older commit" \
+  || p_bad="$p_bad [2 stale: $o]"
+mkrec "$RA" P1; o=$(rtry "$RA"); printf '%s\n' "$o" | grep -qx 'rc=0' && printf '%s\n' "$o" | grep -qx 'phase P1 review: pass (status -> done)' || p_bad="$p_bad [2 tip: $o]"
+# (3) every finding is ruled: C03 unruled is refused naming it; a listed findings file that is missing is refused; all ruled passes.
+rfind "$RA"
+mkrec "$RA" P1 --merge '{"code_reader": {"files": ["topics/code-read-x.md"]}}'; o=$(rtry "$RA")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R1: findings file topics/code-read-x.md is missing' || p_bad="$p_bad [3 missing: $o]"
+mkrec "$RA" P1 --merge "{$RCR, \"rulings\": [$(rej C01), $(rej C02)]}"; o=$(rtry "$RA")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R1: topics/code-read.md: C03 unruled: rule every finding' || p_bad="$p_bad [3 unruled: $o]"
+mkrec "$RA" P1 --merge "{$RCR, \"rulings\": [$(rej C01), $(rej C02), $(rej C03)]}"; o=$(rtry "$RA")
+printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [3 ruled: $o]"
+# (F2) a findings file is classified at the head it read: read-code's code-read-<sha7>.md names it, so a later commit that
+# moves its lines (a, b deleted: c, d now lines 1-2) leaves C01 at app.py:3 in changed lines; two files of one repo with no
+# head are refused, naming each head.
+h1=$(git -C "$RA" rev-parse HEAD); s7=${h1:0:7}; RAT="$RA/.sikstack/works/phases/active/P1/topics"; cp "$RAT/code-read.md" "$RAT/code-read-$s7.md"
+printf 'c\nd\n' > "$RA/app.py"; git -C "$RA" commit -qam "fix: drop a and b"
+RUL7=$(printf '{"file": "topics/code-read-%s.md", "id": "C01", "ruling": "upheld", "outcome": "agenda"}, %s, %s' "$s7" "$(rej C02 | sed "s/code-read/code-read-$s7/")" "$(rej C03 | sed "s/code-read/code-read-$s7/")")
+mkrec "$RA" P1 --merge "{\"code_reader\": {\"files\": [\"topics/code-read-$s7.md\"]}, \"rulings\": [$RUL7]}"; o=$(rtry "$RA")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF "R1: C01 (topics/code-read-$s7.md) is upheld in lines the phase changed, app.py:3 (added hunk +3,2 at $s7)" \
+  || p_bad="$p_bad [F2 drift: $o]"
+mkrec "$RA" P1 --merge "{\"code_reader\": {\"files\": [\"topics/code-read.md\", \"topics/code-read-x.md\"]}}"; cp "$RAT/code-read.md" "$RAT/code-read-x.md"; o=$(rtry "$RA")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R1: topics/code-read.md, topics/code-read-x.md are findings files of host that name no head' \
+  || p_bad="$p_bad [F2 headless: $o]"
+# (F5) R1 refuses a findings file it cannot place, whatever its ruling's lines say: a repo the phase did not change, a head
+# that is no commit, the base itself. A read taken before a rebase onto a newer main is classified at its own head, from
+# the base rule's base there: main's edit to line 1 is not the phase's, so it may go to the agenda.
+R5="$PRC/f5"; rnew "$R5" waive nocommit; r "$R5" pr branch P1 --name feat/h >/dev/null; f5b=$(git -C "$R5" rev-parse HEAD)
+printf 'c\n' >> "$R5/app.py"; git -C "$R5" commit -qam "feat: c"; f5h=$(git -C "$R5" rev-parse HEAD); R5T="$R5/.sikstack/works/phases/active/P1/topics"
+mkdir -p "$R5T"; printf '### C01 · failure paths · major · confirmed\n\n**Evidence.** `app.py:3`\n' > "$R5T/code-read.md"
+printf '### C01 · failure paths · minor · confirmed\n\n**Evidence.** `app.py:1`\n' > "$R5T/code-read-${f5h:0:7}.md"
+f5try() { mkrec "$R5" P1 --merge "{\"code_reader\": {\"files\": [{\"path\": \"topics/code-read.md\", $2}]}, \"rulings\": [{\"file\": \"topics/code-read.md\", \"id\": \"C01\", \"ruling\": \"upheld\", \"outcome\": \"agenda\", \"lines\": \"pre-existing\"}]}"
+  o=$(rtry "$R5"); printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF "R1: findings file topics/code-read.md cannot be placed: $3" || p_bad="$p_bad [F5 $1: $o]"; }
+f5try typo '"repo": "hsot"' 'it read hsot, which has no range here (host): the phase changed no file of hsot, or this checkout cannot read its range'
+f5try unknown '"head": "deadbeefdeadbeef"' 'its head deadbeefdead is not a commit of host'
+f5try base "\"head\": \"$f5b\"" "its head ${f5b:0:12} is the phase base in host"
+# a sha in the file name is held as a head field is: one that is no commit is refused, never classified at the tip
+cp "$R5T/code-read.md" "$R5T/code-read-1234567.md"
+mkrec "$R5" P1 --merge '{"code_reader": {"files": ["topics/code-read-1234567.md"]}, "rulings": [{"file": "topics/code-read-1234567.md", "id": "C01", "ruling": "upheld", "outcome": "agenda", "lines": "pre-existing"}]}'
+o=$(rtry "$R5"); printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R1: findings file topics/code-read-1234567.md cannot be placed: its head 1234567 is not a commit of host' \
+  || p_bad="$p_bad [F9 file-name sha: $o]"; rm "$R5T/code-read-1234567.md"
+# (F11) an upper-case sha in the file name is the same head, lower-cased: held, never classified at the tip
+cp "$R5T/code-read.md" "$R5T/code-read-BF3B5DE.md"
+mkrec "$R5" P1 --merge '{"code_reader": {"files": ["topics/code-read-BF3B5DE.md"]}, "rulings": [{"file": "topics/code-read-BF3B5DE.md", "id": "C01", "ruling": "upheld", "outcome": "agenda", "lines": "pre-existing"}]}'
+o=$(rtry "$R5"); printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R1: findings file topics/code-read-BF3B5DE.md cannot be placed: its head bf3b5de is not a commit of host' \
+  || p_bad="$p_bad [F11 upper-case sha: $o]"; rm "$R5T/code-read-BF3B5DE.md"
+git -C "$R5" switch -q main; printf 'A\nb\n' > "$R5/app.py"; git -C "$R5" commit -qam "fix: A"; git -C "$R5" switch -q feat/h; git -C "$R5" rebase -q main
+mkrec "$R5" P1 --merge "{\"code_reader\": {\"files\": [\"topics/code-read-${f5h:0:7}.md\"]}, \"rulings\": [{\"file\": \"topics/code-read-${f5h:0:7}.md\", \"id\": \"C01\", \"ruling\": \"upheld\", \"outcome\": \"agenda\"}]}"
+o=$(rtry "$R5"); printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [F5 rebase: $o]"
+# (4) a finding in the phase's own lines never goes to the agenda: C01 (app.py:3, added) ruled agenda is refused naming the hunk,
+# and so is the same ruling saying lines: pre-existing; C02 on a base line ruled agenda is allowed; fixed by a done fix slice it
+# passes. (5) a minor one (C03) fixed by the suggestion slice F2 passes with no fix round recorded. (22) an adding suggestion
+# needs its run; a shrinking one does not.
+RD="$PRC/d"; rnew "$RD"; rfind "$RD"
+up() { printf '{"file": "topics/code-read.md", "id": "%s", "ruling": "upheld", "outcome": "%s"%s}' "$1" "$2" "${3:-}"; }
+mkrec "$RD" P1 --merge "{$RCR, \"rulings\": [$(up C01 agenda), $(up C02 agenda), $(rej C03)]}"; o=$(rtry "$RD")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R1: C01 (topics/code-read.md) is upheld in lines the phase changed, app.py:3 (added hunk +3,1), and ruled agenda: fix it in this round' \
+  && ! printf '%s\n' "$o" | grep -q 'C02' || p_bad="$p_bad [4 agenda: $o]"
+mkrec "$RD" P1 --merge "{$RCR, \"rulings\": [$(up C01 agenda ', "lines": "pre-existing"'), $(rej C02), $(rej C03)]}"; o=$(rtry "$RD")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF '(added hunk +3,1) (the ruling says pre-existing; the diff decides), and ruled agenda' || p_bad="$p_bad [4 said: $o]"
+mkrec "$RD" P1 --merge "{$RCR, \"rulings\": [$(up C01 fix ', "by": "P1.F1"'), $(rej C02), $(rej C03)]}"; o=$(rtry "$RD")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R1: C01 (topics/code-read.md) is ruled fix by P1.F1, which is no slice of P1' || p_bad="$p_bad [4 no F1: $o]"
+FPLAN='# fix\n\n## Claims and contracts\n\n- Unchanged: none -- a toy fix\n'; FRES='# result\n\n- status: done\n- claims: the toy line is fixed\n'
+rslice "$RD" P1.F1 fix "$FPLAN" "$FRES"; rslice "$RD" P1.F2 fix "$FPLAN" "$FRES"
+mkrec "$RD" P1 --merge "{$RCR, \"rulings\": [$(up C01 fix ', "by": "P1.F1"'), $(up C02 agenda), $(up C03 fix ', "by": "P1.F2", "change": "add"')]}"; o=$(rtry "$RD")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'L2: C03 (topics/code-read.md) is a suggestion ruled fix with change: add and no run' \
+  && [ "$(printf '%s\n' "$o" | grep -c '^  ')" = 1 ] || p_bad="$p_bad [22 add: $o]"
+mkrec "$RD" P1 --merge "{$RCR, \"rulings\": [$(up C01 fix ', "by": "P1.F1"'), $(up C02 agenda), $(up C03 fix ', "by": "P1.F2", "change": "shrink"')]}"; o=$(rtry "$RD")
+printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [22 shrink: $o]"
+mkrec "$RD" P1 --merge "{$RCR, \"rulings\": [$(up C01 fix ', "by": "P1.F1"'), $(up C02 agenda), $(up C03 fix ', "by": "P1.F2", "change": "add", "run": "python3 app.py -> c"')]}"
+fp0=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["review"].get("fix_passes"))' "$RD/.sikstack/works/phases/active/P1/phase.json")
+o=$(r "$RD" review P1 --verdict pass); rc=$?
+[ "$rc" = 0 ] && [ "$fp0" = None ] && ! grep -q '"verdict": "changes_requested"' "$RD/.sikstack/works/events.jsonl" || p_bad="$p_bad [4/5/22 pass: rc $rc fp $fp0 $o]"
+# (6) a changed user surface is walked: unwalked refused naming the file; fresh playwright-cli evidence passes; evidence older
+# than the head commit is stale; the operator's words pass. (7) [review] not_surfaces takes promo/ out; surfaces = [] means none.
+RE="$PRC/e"; rnew "$RE"; mkdir -p "$RE/web/app" "$RE/promo" "$RE/shots"; printf '<input/>\n' > "$RE/web/app/form.tsx"; printf '<p/>\n' > "$RE/promo/a.html"
+git -C "$RE" add web promo && git -C "$RE" commit -qm "feat: form"; cp "$RE/.sikstack/config.toml" "$PRC/config.base"
+mkrec "$RE" P1; o=$(rtry "$RE")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R2: web/app/form.tsx is a user surface the phase changed and no surface covers it' \
+  && printf '%s\n' "$o" | grep -qF 'R2: promo/a.html is a user surface' || p_bad="$p_bad [6 unwalked: $o]"
+printf 'png' > "$RE/shots/form.png"
+SURF='"surfaces": [{"name": "form", "files": ["web/app/form.tsx", "promo/a.html"], "evidence": ["shots/form.png"]}]'
+mkrec "$RE" P1 --merge "{$SURF}"; o=$(rtry "$RE"); printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [6 walked: $o]"
+touch -t 200001010000 "$RE/shots/form.png"; o=$(rtry "$RE")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF "R2: surface 'form' evidence shots/form.png is stale: written before the head commit" || p_bad="$p_bad [6 stale: $o]"
+mkrec "$RE" P1 --merge '{"surfaces": [{"name": "form", "files": ["web/app/form.tsx", "promo/a.html"], "not_walked": "operator: \"no browser today\""}]}'
+o=$(rtry "$RE"); printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [6 words: $o]"
+printf 'png' > "$RE/shots/form.png"; mkrec "$RE" P1 --merge '{"surfaces": [{"name": "form", "files": ["web/app/form.tsx"], "evidence": ["shots/form.png"]}]}'
+o=$(rtry "$RE"); printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R2: promo/a.html' || p_bad="$p_bad [7 promo counted: $o]"
+{ cat "$PRC/config.base"; printf '\n[review]\nnot_surfaces = ["promo/**"]\n'; } > "$RE/.sikstack/config.toml"
+o=$(rtry "$RE"); printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [7 not_surfaces: $o]"
+{ cat "$PRC/config.base"; printf "\n[review]\nnot_surfaces = [\n  'promo/**', # the promo site\n]\n"; } > "$RE/.sikstack/config.toml"
+o=$(rtry "$RE"); printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [F2 toml: $o]"
+{ cat "$PRC/config.base"; printf '\n[review]\nsurfaces = []\n'; } > "$RE/.sikstack/config.toml"; mkrec "$RE" P1
+o=$(rtry "$RE"); printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [7 no surfaces: $o]"
+# (8) the unchanged case: route advises a plan with none; at the pass a done slice with no entry is refused, unequal results are
+# refused showing both, equal ones pass, and `Unchanged: none -- <why>` needs none. (10) no claims field is refused. (21) route
+# names an external contract with no run unread; claims still listing it unread are refused, with its run they pass.
+RS="$PRC/s"; rnew "$RS"
+rslice "$RS" P1.S1 implementation '# plan\n\n## Claims and contracts\n\n- Claim: c is line 3.\n- External contract: Bash stops a command at 600 s (source: tool description)\n\n## Validate\n\nx\n' '# result\n\n- claims: c is line 3\n'
+o_rt=$(r "$RS" route P1.S1)
+printf '%s\n' "$o_rt" | grep -q '^advice: plan.md names no unchanged case' \
+  && printf '%s\n' "$o_rt" | grep -qF 'advice: external contract unread: "Bash stops a command at 600 s (source: tool description)" -- its source is a tool description or a sibling file' \
+  || p_bad="$p_bad [8/21 route: $o_rt]"
+SP="$RS/.sikstack/works/phases/active/P1/slices/P1.S1"
+printf '# plan\n\n## Claims and contracts\n\n- Unchanged: a user with an age set sees it\n- External contract: Bash stops a command at 600 s (run: `bash -c "sleep 1"` -> exit 0)\n' > "$SP/plan.md"
+o_rt2=$(r "$RS" route P1.S1); printf '%s\n' "$o_rt2" | grep -q '^advice:' && p_bad="$p_bad [8/21 route advice where none: $o_rt2]"
+mkrec "$RS" P1 --merge '{"unchanged": []}'; o=$(rtry "$RS")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R3: P1.S1 has no unchanged entry' || p_bad="$p_bad [8 none: $o]"
+mkrec "$RS" P1 --merge '{"unchanged": [{"slice": "P1.S1", "case": "age set", "run": "python3 app.py", "base": "age=7", "head": "age="}]}'; o=$(rtry "$RS")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF "R3: P1.S1's unchanged case 'age set' differs: base='age=7' head='age='" || p_bad="$p_bad [8 differs: $o]"
+mkrec "$RS" P1 --merge '{"unchanged": [{"slice": "P1.S1", "case": "age set", "run": "python3 app.py", "base": "age=7", "head": "age=7"}]}'; o=$(rtry "$RS")
+printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [8 equal: $o]"
+printf '# plan\n\n## Steps\n\n- the rule: name a case, or write `Unchanged: none -- <why>`\n\n## Claims and contracts\n\n- Unchanged: a user with an age set sees it\n' > "$SP/plan.md"
+mkrec "$RS" P1 --merge '{"unchanged": []}'; o=$(rtry "$RS")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R3: P1.S1 has no unchanged entry' || p_bad="$p_bad [F2 quoted none: $o]"
+printf '# plan\n\n## Claims and contracts\n\n- Unchanged: none -- a new file no user reads yet\n' > "$SP/plan.md"; mkrec "$RS" P1 --merge '{"unchanged": []}'; o=$(rtry "$RS")
+printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [8 none-why: $o]"
+printf '# result\n\n- status: done\n- validation: ran\n' > "$SP/result.md"; o=$(rtry "$RS")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF "R4: P1.S1's result.md has no claims field" || p_bad="$p_bad [10 no claims: $o]"
+printf '# result\n\n- claims:\n  - c is line 3\n  - External contract: Bash stops a command at 600 s (source: tool description) -- unread\n- deviations: none\n' > "$SP/result.md"; o=$(rtry "$RS")
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF "L1: P1.S1's claims list an external contract still unread" || p_bad="$p_bad [21 unread: $o]"
+printf '# result\n\n- claims:\n  - c is line 3\n  - External contract: Bash stops a command at 600 s (run: bash -c "sleep 1" -> exit 0)\n- deviations: none\n' > "$SP/result.md"; o=$(rtry "$RS")
+printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [21 run: $o]"
+printf '# result\n\n- claims:\n  - c is line 3 (run: python3 app.py -> c); no external contract is unread\n- deviations: none\n' > "$SP/result.md"; o=$(rtry "$RS")
+printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [F2 the word unread: $o]"
+# check reads the record's shape: a bad ruling fails check, the fixed record passes it.
+mkrec "$RS" P1 --merge '{"rulings": [{"file": "topics/code-read.md", "id": "C01", "ruling": "maybe"}]}'
+o_ck=$(r "$RS" check --no-rebuild); rc_ck=$?; mkrec "$RS" P1; o_ck2=$(r "$RS" check --no-rebuild); rc_ck2=$?
+[ "$rc_ck" = 1 ] && printf '%s\n' "$o_ck" | grep -qF "phase P1 topics/review-record.json rulings[0]: ruling 'maybe': expected upheld or rejected" && [ "$rc_ck2" = 0 ] \
+  || p_bad="$p_bad [check: rc $rc_ck/$rc_ck2 $o_ck // $o_ck2]"
+[ -z "$p_bad" ] && ok "the pass record: no record refuses review pass and gate open (nothing written) and stops the close at step=pass; an older head, a missing or unruled finding, a changed-line finding sent to the agenda (even said pre-existing), a fix by no done fix slice, an adding suggestion with no run, an unwalked or stale surface, a missing or unequal unchanged case, no claims field, an unread contract and a findings file R1 cannot place (a repo with no range here, a head that is no commit, in the record or in its file name, the base) are each refused naming the item; each fixed record passes (a base-line finding on the agenda, a read taken before a rebase classified at its own head, a shrink with no run, the operator's words, [review] not_surfaces and surfaces = [], Unchanged: none -- why); route advises the unchanged case and an unread contract; check reads the shape" \
+  || bad "the pass record --$p_bad"
+# (11) pr check's claims=; (12) a pr record before the pass needs a read of the tip; (14) a Ready PR before the pass is warned; (19) by hand unchanged.
+q_bad=""; RH="$PRC/h"; rnew "$RH" waive nocommit
+r "$RH" pr branch P1 --name feat/h >/dev/null; printf 'c\n' >> "$RH/app.py"; git -C "$RH" commit -qam "feat: c"
+BODY="$RH/.sikstack/works/phases/active/P1/topics/pr-body.md"; mkdir -p "${BODY%/*}"
+printf '## Summary\n\nThe field stays blank when the age is unknown.\n\n## Review\n\nCheck it.\n\n## What is changed\n\nOne line.\n\n## Why\n\nIt was asked.\n\n## Related issue\n\nNone.\n' > "$BODY"
+s0=$(rsig "$RH"); o=$(r "$RH" pr record P1 --url https://github.com/acme/toy/pull/1); rc=$?; s1=$(rsig "$RH")
+[ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -q '^pr record P1 --url: refused -- host:feat/h is recorded before P1.s review passed, and no read of its tip holds (topics/review-record.json): run read-code' \
+  && printf '%s\n' "$o" | grep -qx 'nothing was written' || q_bad="$q_bad [12 no read: rc $rc $o]"
+rfind "$RH"; mkrec "$RH" P1 --kind read --merge "{$RCR, \"rulings\": [$(rej C01), $(rej C02)]}"; s0=$(rsig "$RH"); o=$(r "$RH" pr record P1 --url https://github.com/acme/toy/pull/1); rc=$?; s1=$(rsig "$RH")
+[ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -qF 'R1: topics/code-read.md: C03 unruled' || q_bad="$q_bad [12 unruled: rc $rc $o]"
+printf '{"state":"OPEN","isDraft":false,"headRefOid":"%s","updatedAt":"2026-12-10T00:00:00Z","comments":[]}\n' "$(git -C "$RH" rev-parse HEAD)" > "$RG/view.json"
+# (F2) an unreadable [review] is R2's, a rule pr record does not run: no R2: line there
+cp "$RH/.sikstack/config.toml" "$PRC/config.h"; printf '\n[review]\nsurfaces = *.tsx\n' >> "$RH/.sikstack/config.toml"
+mkrec "$RH" P1 --kind read --merge "{$RCR, \"rulings\": [$(rej C01), $(rej C02), $(rej C03)]}"; o=$(r "$RH" pr record P1 --url https://github.com/acme/toy/pull/1); rc=$?
+cp "$PRC/config.h" "$RH/.sikstack/config.toml"
+[ "$rc" = 0 ] && printf '%s\n' "$o" | grep -qx 'pr_branch=host:feat/h base=main url=https://github.com/acme/toy/pull/1' \
+  && printf '%s\n' "$o" | grep -qx "warning: host:feat/h is Ready on GitHub before P1's review passed; a PR stays a draft until the pass (close P1 flips it): gh pr ready --undo https://github.com/acme/toy/pull/1" \
+  && ! printf '%s\n' "$o" | grep -q 'R2:' || q_bad="$q_bad [12/14 read: rc $rc $o]"
+pcc() { o=$(r "$RH" pr check P1); printf 'rc=%s\n%s\n' "$?" "$o"; }
+rm "$RH/.sikstack/works/phases/active/P1/topics/review-record.json"; o=$(pcc)
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qx 'claims=fail (no topics/review-record.json: each behaviour claim the body makes goes in R.claims with its proof)' \
+  && printf '%s\n' "$o" | grep -qx 'pr_check=fail' || q_bad="$q_bad [11 no record: $o]"
+mkrec "$RH" P1; o=$(pcc)
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qx 'claims=fail (R.claims has no entry for topics/pr-body.md: quote each behaviour claim the body makes, with its proof; or {"body": "topics/pr-body.md", "none": "<why>"} when it makes none)' || q_bad="$q_bad [11 no entry: $o]"
+mkrec "$RH" P1 --merge '{"claims": [{"body": "topics/pr-body.md", "none": "a toy rename"}]}'; o=$(pcc)
+printf '%s\n' "$o" | grep -qx 'rc=0' && printf '%s\n' "$o" | grep -qx 'claims=pass none (a toy rename)' || q_bad="$q_bad [F2 none: $o]"
+CL='"text": "The field stays blank when the age is unknown."'
+mkrec "$RH" P1 --merge "{\"claims\": [{\"body\": \"topics/pr-body.md\", $CL, \"proof\": \"app.py\"}, {$CL, \"proof\": \"tests/test_app.py::test_blank\"}]}"; o=$(pcc)
+printf '%s\n' "$o" | grep -qx 'rc=0' && printf '%s\n' "$o" | grep -qx 'claims=pass 2/2 backed' && printf '%s\n' "$o" | grep -qx 'pr_check=pass' || q_bad="$q_bad [11 backed: $o]"
+mkrec "$RH" P1 --merge "{\"claims\": [{\"text\": \"The field is filled.\", \"proof\": \"app.py\"}, {$CL, \"proof\": \"nope.py\"}, {$CL, \"proof\": \"docs.txt\"}]}"; o=$(pcc)
+printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qx 'claims=fail 0/3 backed' && printf '%s\n' "$o" | grep -qx "claim_fail=quote not in the body: 'The field is filled.'" \
+  && printf '%s\n' "$o" | grep -q "^claim_fail=proof 'nope.py' does not exist at head" && printf '%s\n' "$o" | grep -q '^claim_fail=proof docs.txt is neither a file the branch changed nor a test' \
+  || q_bad="$q_bad [11 bad claims: $o]"
+o=$(r "$RH" pr check --body "$BODY" --branch feat/h); rc=$?
+[ "$rc" = 0 ] && ! printf '%s\n' "$o" | grep -q '^claim' && printf '%s\n' "$o" | grep -qx 'pr_check=pass' || q_bad="$q_bad [19 by hand: rc $rc $o]"
+[ -z "$q_bad" ] && ok "pr record before the pass is refused with no read of the tip or an unruled finding (nothing written) and records on a read (kind read) of the tip, warning gh pr ready --undo for a PR already Ready; pr check's phase route prints claims= (no record, no entry, a quote not in the body, a proof missing at head or neither changed nor a test fail it; quoted claims proven by a changed file or a test pass), and by hand prints none" \
+  || bad "pr record / pr check claims --$q_bad"
+# (16) a phase with no product file passes, opens its gate and closes with no record asked; (17) a legacy phase passes with one line.
+u_bad=""; RJ="$PRC/j"; rnew "$RJ" require nocommit
+o_g=$(r "$RJ" gate P1 open --walkthrough walk); rc_g=$?; r "$RJ" gate P1 clear --words accept >/dev/null; o_c=$(r "$RJ" close P1)
+[ "$rc_g" = 0 ] && printf '%s\n' "$o_c" | grep -qx 'step=pass state=done -- recorded' && ! printf '%s\n' "$o_g" "$o_c" | grep -q 'review-record\|pass_record' || u_bad="$u_bad [16: rc $rc_g $o_g // $o_c]"
+RK="$PRC/k"; rnew "$RK"; python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d.pop("pass_record"); json.dump(d, open(sys.argv[1], "w"), indent=2)' "$RK/.sikstack/works/phases/active/P1/phase.json"
+o=$(r "$RK" review P1 --verdict pass); rc=$?
+[ "$rc" = 0 ] && [ "$(printf '%s\n' "$o" | grep -c '^pass_record: legacy phase -- pass recorded without the record$')" = 1 ] && printf '%s\n' "$o" | grep -qx 'phase P1 review: pass (status -> done)' || u_bad="$u_bad [17: rc $rc $o]"
+[ -z "$u_bad" ] && ok "a phase with no product file opens its gate and closes with no record asked; a legacy phase (no pass_record) passes with its one pass_record: legacy line" || bad "the unchanged cases --$u_bad"
+# The parser on P124's real findings (copied to tests/fixtures/), and the hunk reader on a -U0 diff with a pure deletion.
+python3 - "$PLUGIN" <<'PY' && ok "the findings parser reads P124's real findings (heads with lens, severity and status; the first path:line after Evidence, bare or backticked, on its line or below; section headings skipped) and the hunk reader takes added ranges only" || bad "the findings parser or the hunk reader is wrong (its assertion above)"
+import sys
+from pathlib import Path
+root = Path(sys.argv[1]); sys.path.insert(0, str(root / "scripts")); import wf_record as w
+fx = root / "tests" / "fixtures"
+got = [(f["id"], f["severity"], f["path"], f["start"], f["end"]) for f in w.parse_findings((fx / "code-read-p124-fix.md").read_text())]
+assert got == [("C01", "major", "adapter.py", 469, 470), ("C02", "minor", "adapter.py", 245, 245), ("C03", "minor", "adapter.py", 378, 384),
+               ("C04", "minor", "adapter.py", 491, 495), ("C05", "minor", "adapter.py", 252, 252), ("C06", "minor", "adapter.py", 487, 490)], got
+got = [(f["id"], f["path"], f["start"]) for f in w.parse_findings((fx / "code-read-p124-round3.md").read_text())]
+assert got[0] == ("C01", "plugins/sikstack/skills/pr/reference/body.md", 34) and got[-1][0] == "C05" and len(got) == 5, got
+spans = w.added_spans("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,0 +2,3 @@\n+a\n@@ -9,2 +11,0 @@\n-b\ndiff --git a/y b/y\n--- /dev/null\n+++ b/y\n@@ -0,0 +1 @@\n+c\n")
+assert spans == {"x": [(2, 4)], "y": [(1, 1)]}, spans
+assert not w.is_surface(("deploy/nginx.conf.j2",), {}) and w.is_surface(("templates/page.html.j2",), {}), "R2's default globs"
+print("parsed", len(got) + 6, "findings")
+PY
+# (F5) [review] read by the fallback parser, forced (CI's Python has tomllib, so nothing else runs it there), as TOML 1.0
+# reads it (and as tomllib does, where it exists); and a bare findings file on a two-repo phase naming a path both repos
+# hold is refused as ambiguous, whatever its ruling's lines say. (F9) The table's lines split on TOML's newlines only:
+# the fallback parser refuses a CR, so the CRLF row fails unless the split takes CRLF. (F11) A lone CR is refused only in
+# raw text: the engine's caller reads config.toml with universal newlines, so there it is a newline and the file reads.
+python3 - "$PLUGIN" "$PRC" <<'PY' && ok "the [review] table splits on TOML's newlines only (a CRLF file reads; in raw text a lone CR or a form feed is refused, while the engine's caller reads a lone CR as a newline; U+2028 and U+0085 stay in their glob), and the fallback parser (forced, no tomllib) reads TOML escapes, multi-line strings and tabs and refuses a JSON-only escape, a control character and a bad \\u, as tomllib does; a bare findings file naming a path of two repos is refused as ambiguous" || bad "the [review] fallback parser or R1's ambiguous path is wrong (its assertion above)"
+import subprocess, sys
+from pathlib import Path
+root, scratch = Path(sys.argv[1]), Path(sys.argv[2]); sys.path.insert(0, str(root / "scripts")); import wf_record as w
+try:
+    import tomllib  # noqa: F401
+    paths = (False, True)
+except ImportError:
+    paths = (False,)
+R = "[review]\n"
+for text, want in ((R + 'surfaces = ["\\U0001F600.tsx", "caf\\u00e9/*", "a\\tb"]\n', ["\U0001F600.tsx", "caf\u00e9/*", "a\tb"]),
+                   (R + "surfaces = ['''\n*.tsx''', \"\"\"web/\\\n    *.html\"\"\", \"\"\"a\"\"\"\"\"]\n", ["*.tsx", "web/*.html", 'a""']),
+                   (R + 'surfaces = ["a\tb"] # a tab\tin a comment\r\nnot_surfaces = [\r\n  "x/**",\r\n]\r\n', ["a\tb"]),
+                   (R + 'surfaces = [\r"a"]\n', ValueError), (R + 'surfaces = ["a"]\x0c\n', ValueError),
+                   (R + 'surfaces = ["x y", "x\x85y"]\n', ["x y", "x\x85y"]),
+                   (R + 'surfaces = ["a\\/b"]\n', ValueError), (R + 'surfaces = ["a\x01b"]\n', ValueError),
+                   (R + "surfaces = ['a\x7fb']\n", ValueError), (R + 'surfaces = ["\\uD800"]\n', ValueError),
+                   (R + 'surfaces = ["a"] # \x01\n', ValueError)):
+    for use in paths:
+        try:
+            got = w.read_review_config(text, use_tomllib=use)["surfaces"]
+        except ValueError:
+            got = ValueError
+        assert got == want, (use, text, got, want)
+import os
+os.chdir(scratch / "f5"); import wf_git
+crd = scratch / "f11-cr"; crd.mkdir(); (crd / "config.toml").write_bytes((R + 'surfaces = [\r"a"]\n').encode())
+wf_git.ROOT = crd
+assert wf_git._pass_record_config()["surfaces"] == ["a"], wf_git._pass_record_config()
+reps = []
+for name in ("api", "web"):
+    d = scratch / f"f5-{name}"
+    subprocess.run(["git", "init", "-q", str(d)], check=True)
+    for body, msg in (("a\nb\n", "base"), ("a\nb\nc\n", "c")):
+        (d / "app.py").write_text(body)
+        subprocess.run(["git", "-C", str(d), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(d), "commit", "-qm", msg], check=True)
+    out = subprocess.run(["git", "-C", str(d), "rev-list", "HEAD"], capture_output=True, text=True, check=True).stdout.split()
+    reps.append({"name": name, "cwd": str(d), "base": out[1], "head": out[0], "files": ["app.py"], "prefix": name + "/"})
+pdir = scratch / "f5-phase"
+(pdir / "topics").mkdir(parents=True)
+(pdir / "topics/code-read.md").write_text("### C01 · failure paths · major · confirmed\n\n**Evidence.** `app.py:3`\n")
+ranges = w.scope_ranges(reps)
+for lines in (None, "pre-existing"):
+    ruling = dict({"file": "topics/code-read.md", "id": "C01", "ruling": "upheld", "outcome": "agenda"}, **({"lines": lines} if lines else {}))
+    rec = {"kind": "read", "heads": {"api": reps[0]["head"], "web": reps[1]["head"]}, "code_reader": {"files": ["topics/code-read.md"]}, "rulings": [ruling]}
+    got = w.check(rec, phase="P1", pdir=pdir, ranges=ranges, slices=[], required_gate=False, config={}, rules=("R1",))
+    assert len(got) == 1 and "app.py is a file of api and web and topics/code-read.md names no repo" in got[0], (lines, got)
+    rec["code_reader"] = {"files": [{"path": "topics/code-read.md", "repo": "web"}]}
+    got = w.check(rec, phase="P1", pdir=pdir, ranges=ranges, slices=[], required_gate=False, config={}, rules=("R1",))
+    assert len(got) == 1 and "web/app.py:3 (added hunk +3,1)" in got[0], (lines, got)
+PY
+
+echo "== Test 54: the guard holds an unread or unpassed PR (P125) -- in every session, a stamped, unpassed phase's recorded PR branch is not pushed (git push in every form: -u, HEAD:<b>, a bare push, -C, cd, --all, --mirror, a glob that matches it, -o -h) or opened (gh pr create, --head or the current branch, from /tmp too) until a read (kind read) or review record holds R0 and R1 at its tip, and while it is held every gh pr ready and merge in its workspace waits, whatever it names, but for the exact line close prints, as the whole command, for a passed or unstamped phase's own recorded PR URL; a delete, a dry run, another branch, a glob that misses it, --undo / --disable-auto (bare or =true), a phase with no product file, a legacy phase, a corrupt phase.json, no workspace and a missing validator pass; a multi-repo host reads the repo -C names =="
+newtmp GHW; GHW=$(cd "$GHW" && pwd -P)
+GHB="$GHW/bin"; mkdir -p "$GHB"; printf '#!/bin/sh\necho "stub: no gh here" >&2\nexit 1\n' > "$GHB/gh"; chmod +x "$GHB/gh"
+# hw <dir> <command...>: the engine in <dir> with the failing gh stub; gk <cwd> <command> [guard.py]: the guard's decision and
+# reason for that Bash call in the main session (no agent_type), "pass" when it prints nothing
+hw() { local _d=$1; shift; ( cd "$_d" && PATH="$GHB:$PATH" python3 "$ENG" "$@" 2>&1 ); }
+gk() { python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":sys.argv[1],"tool_input":{"command":sys.argv[2]}}))' "$1" "$2" \
+  | python3 "${3:-$PLUGIN/hooks/guard.py}" | python3 -c 'import json,sys; t=sys.stdin.read(); o=json.loads(t)["hookSpecificOutput"] if t.strip() else None; print(o["permissionDecision"] + " " + o["permissionDecisionReason"] if o else "pass")'; }
+gkd() { gk "$@" | cut -d" " -f1; }
+k_bad=""
+GHH="$GHW/h"; mkhost "$GHH" >/dev/null 2>&1 && printf 'a\nb\n' > "$GHH/app.py" && git -C "$GHH" add -A && git -C "$GHH" commit -qm "chore: base" \
+  && hw "$GHH" phase new --phase P1 --name toy --objective toy >/dev/null && hw "$GHH" gate P1 waive --note toy >/dev/null \
+  && hw "$GHH" slice status P1.DECOMP done >/dev/null && hw "$GHH" pr branch P1 --name feat/h >/dev/null || k_bad="$k_bad [setup]"
+# a recorded branch with no product file yet: the record does not apply
+[ "$(gkd "$GHH" 'git push -u origin feat/h')" = pass ] || k_bad="$k_bad [no product file]"
+printf 'c\n' >> "$GHH/app.py"; git -C "$GHH" commit -qam "feat: c"
+KDENY=('git push -u origin feat/h' 'git push' 'git push origin' 'git push origin HEAD' 'git push origin HEAD:feat/h' 'git push origin feat/h:refs/heads/feat/h'
+  'git push --all origin' 'echo ok; git push origin feat/h' 'gh pr create --draft --head feat/h' 'gh pr create --draft --title t --body b' 'gh pr create -H acme:feat/h'
+  'git push origin @' 'git push origin "refs/heads/*:refs/heads/*"' 'git push -oci.skip origin' 'git push --mirror origin' 'git push origin "refs/heads/feat/*"'
+  'git push -o -h origin feat/h' 'cd /tmp && gh pr create -R acme/toy --head feat/h')
+KPASS=('git push origin main' 'git push origin --delete feat/h' 'git push origin :feat/h' 'git push --dry-run origin feat/h' 'git push -n origin feat/h'
+  'git push origin feat/other' 'git push -h' 'gh pr create --draft --head feat/other' 'gh pr view' 'gh pr list' 'git status'
+  'git push origin "refs/heads/release/*:refs/heads/release/*"' 'git push origin "refs/tags/*:refs/tags/*"')
+for c in "${KDENY[@]}"; do [ "$(gkd "$GHH" "$c")" = deny ] || k_bad="$k_bad [deny unread? $c]"; done
+for c in "git -C $GHH push -u origin feat/h" "cd $GHH && git push"; do [ "$(gkd "$GHW" "$c")" = deny ] || k_bad="$k_bad [deny elsewhere? $c]"; done
+for c in "${KPASS[@]}"; do [ "$(gkd "$GHH" "$c")" = pass ] || k_bad="$k_bad [pass unread? $c]"; done
+# from main the head is only what -H names, attached too (gh's own reading of its options)
+git -C "$GHH" switch -q main; for c in 'gh pr create --draft -Hfeat/h' 'gh pr create -dH feat/h'; do [ "$(gkd "$GHH" "$c")" = deny ] || k_bad="$k_bad [deny from main? $c]"; done
+[ "$(gkd "$GHH" 'gh pr create --draft -Hfeat/other')" = pass ] || k_bad="$k_bad [pass from main? -Hfeat/other]"; git -C "$GHH" switch -q feat/h
+k_r0=$(gk "$GHH" 'git push -u origin feat/h')
+printf '%s\n' "$k_r0" | grep -q "^deny sikstack guard: git push of feat/h is P1's recorded PR branch and P1's review has not passed: no fresh-eyes read covers its tip $(git -C "$GHH" rev-parse --short=7 HEAD) (topics/review-record.json: R0: no topics/review-record.json" \
+  && printf '%s\n' "$k_r0" | grep -q 'Run read-code on the branch' && printf '%s\n' "$k_r0" | grep -qF "The operator's own \`!\` command is outside this hook." \
+  && [ "$(printf '%s\n' "$k_r0" | wc -l | tr -d ' ')" = 1 ] || k_bad="$k_bad [reason: $k_r0]"
+# a read with a finding unruled holds it (R1); every finding ruled at the tip lets it go; a commit after the read holds it again (R0)
+KT="$GHH/.sikstack/works/phases/active/P1/topics"; mkdir -p "$KT"
+printf '### C01 · failure paths · major · confirmed\n\n**Evidence.** `app.py:3`\n\n### C02 · tests · minor · suspected\n\n**Evidence.** `app.py:1`\n' > "$KT/code-read.md"
+KREJ='{"file": "topics/code-read.md", "id": "C0N", "ruling": "rejected", "why": "not reproduced"}'
+mkrec "$GHH" P1 --kind read --merge "{\"code_reader\": {\"files\": [\"topics/code-read.md\"]}, \"rulings\": [${KREJ/C0N/C01}]}"
+k_r1=$(gk "$GHH" 'gh pr create --draft --head feat/h')
+printf '%s\n' "$k_r1" | grep -q '^deny sikstack guard: gh pr create of feat/h .*(topics/review-record.json: R1: topics/code-read.md: C02 unruled' || k_bad="$k_bad [R1: $k_r1]"
+mkrec "$GHH" P1 --kind read --merge "{\"code_reader\": {\"files\": [\"topics/code-read.md\"]}, \"rulings\": [${KREJ/C0N/C01}, ${KREJ/C0N/C02}]}"
+for c in "${KDENY[@]}"; do [ "$(gkd "$GHH" "$c")" = pass ] || k_bad="$k_bad [pass after read? $c]"; done
+[ "$(gkd "$GHW" "git -C $GHH push -u origin feat/h")" = pass ] || k_bad="$k_bad [pass after read -C]"
+printf 'd\n' >> "$GHH/app.py"; git -C "$GHH" commit -qam "feat: d"
+gk "$GHH" 'git push -u origin feat/h' | grep -q "R0: heads.host is .*: the record is for an older commit" || k_bad="$k_bad [stale read: $(gk "$GHH" 'git push -u origin feat/h')]"
+mkrec "$GHH" P1 --kind read; [ "$(gkd "$GHH" 'git push -u origin feat/h')" = pass ] || k_bad="$k_bad [re-read]"
+# the PR, recorded on the read: while P1 is held every gh pr ready and merge in the workspace waits, whatever it names (only
+# --undo / --disable-auto as a flag, bare or =true, pass); after the pass everything passes
+hw "$GHH" pr record P1 --url https://github.com/acme/toy/pull/7 >/dev/null || k_bad="$k_bad [pr record]"
+KRDY=('gh pr ready https://github.com/acme/toy/pull/7' 'gh pr merge https://github.com/acme/toy/pull/7 --squash' 'gh pr ready 7' 'gh pr ready acme/toy/pull/7'
+  'gh pr merge' 'gh pr merge feat/h --auto' 'gh pr ready -R acme/toy 7' 'gh -R acme/toy pr merge 7 --squash' 'gh pr merge 7 -R git@github.com:acme/toy.git'
+  'gh pr ready 7 -R https://github.com/acme/toy' 'gh pr merge 7 -R acme/other --squash' 'gh pr merge 8' 'gh pr ready 7 --undo=false' 'gh pr merge --disable-auto=false'
+  'gh pr merge --disable-auto --disable-auto=false 7' 'gh pr merge 7 --subject --disable-auto' 'gh pr merge 7 -t --help' 'gh pr -R acme/toy merge 7' 'cd /tmp && gh pr merge 7')
+for c in "${KRDY[@]}"; do [ "$(gkd "$GHH" "$c")" = deny ] || k_bad="$k_bad [deny ready? $c]"; done
+for c in 'gh pr ready --undo https://github.com/acme/toy/pull/7' 'gh pr ready --undo=true 7' 'gh pr merge --disable-auto 7' 'gh pr merge --disable-auto' \
+    'gh pr view 7' 'gh pr ready --help' 'gh pr merge 7 --help'; do
+  [ "$(gkd "$GHH" "$c")" = pass ] || k_bad="$k_bad [pass ready? $c]"
+done
+# (F7, F10) beside held P1, P2 has passed (PR 8) and P3 is not stamped (PR 9): a whole command that is exactly the line
+# close prints passes (gh pr ready <url>, gh pr merge <url> with boolean flags; a trailing slash dropped); a number,
+# another form, an option's value, P1's own URL, or the URL inside a quoted value, beside a redirect, pipe, list, comment,
+# cd, -R or -- still waits
+KA="$GHH/.sikstack/works/phases/active"
+python3 -c 'import json,os,sys
+d=json.load(open(os.path.join(sys.argv[1], "P1", "phase.json")))
+for pid, n in (("P2", 8), ("P3", 9)):
+    e=dict(d, id=pid, pr={"branches": [{"branch": "feat/" + pid, "url": "https://github.com/acme/toy/pull/%d" % n}]})
+    e.pop("pass_record") if pid == "P3" else e.update(review={"status": "pass"})
+    os.makedirs(os.path.join(sys.argv[1], pid)); json.dump(e, open(os.path.join(sys.argv[1], pid, "phase.json"), "w"))' "$KA" || k_bad="$k_bad [P2 setup]"
+KU=https://github.com/acme/toy/pull
+for c in "gh pr ready $KU/8" "gh pr merge $KU/8 --squash" "gh pr merge --squash $KU/8/" "gh pr merge $KU/8" "gh pr merge '$KU/8' --rebase=true -d" "gh pr ready $KU/9"; do
+  [ "$(gkd "$GHH" "$c")" = pass ] || k_bad="$k_bad [pass passed PR? $c]"
+done
+for c in "${KRDY[@]}" "gh pr ready 8" "gh pr merge ${KU}/8x" "gh pr merge $KU/8//" "gh pr merge 7 --subject $KU/8" "gh pr merge $KU/8 7" "gh pr ready 9" \
+    "gh pr merge --squash --body=\"see $KU/8 (follow-up)\"" "gh pr merge --squash --subject=\"Land $KU/8|x\" 7" "gh pr merge --squash --body=\"x $KU/8;\" 7" \
+    "gh pr merge $KU/8 --squash > f" "gh pr merge $KU/8 --squash 2>&1" "gh pr merge $KU/8 | cat" "gh pr merge $KU/8;gh pr merge 7" "gh pr merge $KU/8 # x" \
+    "gh pr merge $KU/8"$'\n'"gh pr merge 7" "cd /tmp && gh pr merge $KU/8" "gh -R acme/toy pr merge $KU/8" "gh pr merge $KU/8 -R acme/toy" "gh pr merge -- $KU/8" \
+    "gh pr ready $KU/8 --squash" "gh pr merge $KU/8 --squash=false"; do
+  [ "$(gkd "$GHH" "$c")" = deny ] || k_bad="$k_bad [deny beside a passed PR? $c]"
+done
+rm -rf "$KA/P2" "$KA/P3"
+git -C "$GHH" switch -q main; for c in 'gh pr merge -m 7' 'gh pr merge -r https://github.com/acme/toy/pull/7' 'gh pr merge -m 8' 'cd /tmp && gh pr merge https://github.com/acme/toy/pull/7'; do
+  [ "$(gkd "$GHH" "$c")" = deny ] || k_bad="$k_bad [deny from main? $c]"
+done; git -C "$GHH" switch -q feat/h
+k_rd=$(gk "$GHH" 'gh pr ready https://github.com/acme/other/pull/3')
+printf '%s\n' "$k_rd" | grep -q "^deny sikstack guard: gh pr ready waits while a phase's review has not passed: P1's https://github.com/acme/toy/pull/7 (feat/h) stays a draft .*whatever PR it names -- run the review, then close P1 flips it Ready" \
+  && printf '%s\n' "$k_rd" | grep -qF "A passed phase's own close line still passes: exactly \`gh pr ready <url>\` or \`gh pr merge <url>\` with its method flag, as the whole command" \
+  && printf '%s\n' "$k_rd" | grep -qF "For an unrelated PR: The operator's own \`!\` command is outside this hook." || k_bad="$k_bad [ready reason: $k_rd]"
+# fail open: a corrupt phase.json, a legacy phase (no stamp), a missing validator, no workspace
+KPJ="$GHH/.sikstack/works/phases/active/P1/phase.json"; cp "$KPJ" "$GHW/phase.keep"; printf '{' > "$KPJ"
+[ "$(gkd "$GHH" 'gh pr ready 7')" = pass ] || k_bad="$k_bad [corrupt phase.json]"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d.pop("pass_record"); json.dump(d, open(sys.argv[2], "w"), indent=2)' "$GHW/phase.keep" "$KPJ"
+[ "$(gkd "$GHH" 'gh pr ready 7')" = pass ] || k_bad="$k_bad [legacy]"
+cp "$GHW/phase.keep" "$KPJ"; printf 'e\n' >> "$GHH/app.py"; git -C "$GHH" commit -qam "feat: e"
+mkdir -p "$GHW/lone/hooks"; cp "$PLUGIN/hooks/guard.py" "$GHW/lone/hooks/guard.py"
+[ "$(gkd "$GHH" 'git push -u origin feat/h')" = deny ] && [ "$(gkd "$GHH" 'git push -u origin feat/h' "$GHW/lone/hooks/guard.py")" = pass ] || k_bad="$k_bad [no validator]"
+git init -q "$GHW/plain" && git -C "$GHW/plain" commit -q --allow-empty -m x && git -C "$GHW/plain" switch -q -c feat/h
+[ "$(gkd "$GHW/plain" 'git push -u origin feat/h')" = pass ] && [ "$(gkd "$GHW/plain" 'gh pr merge 7')" = pass ] || k_bad="$k_bad [no workspace]"
+# (unchanged) the review writes its record (kind: review) at the tip: the push and the draft pass; after the pass so do Ready and merge
+mkrec "$GHH" P1; for c in 'git push -u origin feat/h' 'gh pr create --draft --head feat/h'; do [ "$(gkd "$GHH" "$c")" = pass ] || k_bad="$k_bad [review record? $c]"; done
+[ "$(gkd "$GHH" 'gh pr ready 7')" = deny ] || k_bad="$k_bad [ready before the pass]"
+k_pass=$(hw "$GHH" review P1 --verdict pass) || k_bad="$k_bad [pass: $k_pass]"
+for c in "${KRDY[@]}" "${KDENY[@]}"; do [ "$(gkd "$GHH" "$c")" = pass ] || k_bad="$k_bad [pass after the pass? $c]"; done
+# a multi-repo host: -C names the repo; the record's heads name it
+GHM="$GHW/m"; mkdir -p "$GHM/api"; { git -C "$GHM/api" init -q && printf 'x\n' > "$GHM/api/api.py" && git -C "$GHM/api" add -A && git -C "$GHM/api" commit -qm "feat: api" \
+  && mkhost "$GHM" && hw "$GHM" repo add api && hw "$GHM" init && hw "$GHM" phase new --phase P1 --name multi --objective toy && hw "$GHM" gate P1 waive --note toy \
+  && hw "$GHM" slice status P1.DECOMP done && hw "$GHM" pr branch P1 --repo api --name feat/api && printf 'y\n' >> "$GHM/api/api.py" && git -C "$GHM/api" commit -qam "feat: y"; } > "$GHW/m.txt" 2>&1 \
+  || k_bad="$k_bad [multi setup: $(tail -3 "$GHW/m.txt")]"
+for c in 'git -C api push -u origin feat/api' 'cd api && git push' 'cd api && gh pr create --draft'; do [ "$(gkd "$GHM" "$c")" = deny ] || k_bad="$k_bad [multi deny? $c]"; done
+[ "$(gkd "$GHM" 'git push -u origin feat/api')" = pass ] || k_bad="$k_bad [multi: the host's own push]"
+mkrec "$GHM" P1 --kind read; for c in 'git -C api push -u origin feat/api' 'cd api && gh pr create --draft'; do [ "$(gkd "$GHM" "$c")" = pass ] || k_bad="$k_bad [multi read? $c]"; done
+# (F2) after a rebase onto a newer main the guard takes the engine's base, as pr record does: main's own m.py:1 on the agenda
+# passes both; the phase's app.py:3 on the agenda is refused by both
+GHR="$GHW/r"; { mkhost "$GHR" && printf 'a\nb\n' > "$GHR/app.py" && git -C "$GHR" add -A && git -C "$GHR" commit -qm "chore: base" \
+  && hw "$GHR" phase new --phase P1 --name toy --objective toy && hw "$GHR" gate P1 waive --note toy && hw "$GHR" slice status P1.DECOMP done \
+  && hw "$GHR" pr branch P1 --name feat/h && printf 'c\n' >> "$GHR/app.py" && git -C "$GHR" commit -qam "feat: c" && git -C "$GHR" switch -q main \
+  && printf 'm\n' > "$GHR/m.py" && git -C "$GHR" add m.py && git -C "$GHR" commit -qm "feat: m" && git -C "$GHR" switch -q feat/h && git -C "$GHR" rebase -q main; } > "$GHW/r.txt" 2>&1 \
+  || k_bad="$k_bad [rebase setup: $(tail -3 "$GHW/r.txt")]"
+KRT="$GHR/.sikstack/works/phases/active/P1/topics"; mkdir -p "$KRT"
+for ev in m.py:1 app.py:3; do
+  printf '### C01 · failure paths · minor · confirmed\n\n**Evidence.** `%s`\n' "$ev" > "$KRT/code-read.md"
+  mkrec "$GHR" P1 --kind read --merge '{"code_reader": {"files": ["topics/code-read.md"]}, "rulings": [{"file": "topics/code-read.md", "id": "C01", "ruling": "upheld", "outcome": "agenda"}]}'
+  kg=$(gkd "$GHR" 'git push -u origin feat/h'); git -C "$GHR/.sikstack" add -A >/dev/null 2>&1; git -C "$GHR/.sikstack" commit -qm snap >/dev/null 2>&1
+  hw "$GHR" pr record P1 --url https://github.com/acme/toy/pull/9 >/dev/null; kr=$?; git -C "$GHR/.sikstack" reset -q --hard HEAD
+  case "$ev:$kg:$kr" in m.py:1:pass:0|app.py:3:deny:1) ;; *) k_bad="$k_bad [rebase $ev: guard $kg, pr record rc $kr]" ;; esac
+done
+[ -z "$k_bad" ] && ok "the guard holds a stamped, unpassed phase's recorded PR branch in the main session: every push form (-u, HEAD:<b>, bare, --all, --mirror, a matching glob, -o -h, -C, cd) and gh pr create (--head or current, from /tmp too) are denied until a read or review record holds R0 and R1 at the tip (no record, an unruled finding, an older head each named, one line, read-code and the operator's ! named), and every gh pr ready / merge in the workspace, whatever its selector, -R or cwd, until the pass (the held PR, close and the exact close line named), but for a whole command that is exactly the close line of a passed or unstamped phase beside it (a quoted value, a redirect, pipe, list, cd, -R or -- waits); a delete, a dry run, another branch, a glob that misses it, --undo / --disable-auto (bare or =true), help, no product file, a corrupt or legacy phase.json, no workspace and a missing validator pass; a multi-repo host reads the repo -C or cd names" \
+  || bad "the guard's pass-record hold --$k_bad"
 
 # ---------------------------------------------------------------------------
 # No bytecode beside anything the suite ran in its scratch folders: it all went to the suite's pycache prefix. Silent

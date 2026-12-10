@@ -7,6 +7,8 @@
 - Then each case runs green. Keep one tiny test per class when it guards core behaviour.
 - Change nothing beyond the class. A problem the base already had is one line in `result.md`, never work you take on.
 - A user-visible case is driven in `playwright-cli` in the runtime `## Operator Runtime` names.
+- The plan's `Unchanged:` case gives the same result on the base and your head; `result.md` shows both.
+- A plan's ban on real calls covers paid or quota calls only: a zero-cost probe of real behaviour is allowed, and expected when a claim rests on it.
 
 **What done proves.** Every case of the class, each with its result in `result.md` (red before, green after); a case still failing is not `done`.
 

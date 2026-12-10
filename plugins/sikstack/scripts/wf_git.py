@@ -29,6 +29,7 @@ from wf_store import (  # noqa: E402
     rebuild_index_and_state, REPO_ANCHOR_KEYS, require_phase, resolve_current, ROOT, shown, slugify,
     STATE_DIR, stamp_works_files, STAMP_WORKS_FILES, status_box, stream_phases, WORKFLOW_CMD, WORKS, WORKTREES_DIR, write_json,
 )
+import wf_record  # noqa: E402 -- the pass record's validator (pure)
 from wf_cold import (  # noqa: E402
     archived_phase_dir as cold_archived_phase_dir,
     archived_phase_files as cold_archived_phase_files, folder as cold_folder, hydrate as cold_hydrate,
@@ -2209,102 +2210,10 @@ def _repo_current_branch(path: Path):
     return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
 
 
-def _is_ancestor(path: Path, older: str, newer: str) -> bool:
-    return _git(["merge-base", "--is-ancestor", older, newer], cwd=path, check=False).returncode == 0
-
-
-def _repo_default_branch(path: Path, configured=None):
-    """D, the repo's integration branch NAME: the registry's `default_branch`, else `origin/HEAD`'s
-    target, else a local `main`/`master`, else None."""
-    if configured:
-        return configured
-    proc = _git(["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"], cwd=path, check=False)
-    target = proc.stdout.strip() if proc.returncode == 0 else ""
-    if target.startswith("origin/") and len(target) > len("origin/"):
-        return target[len("origin/"):]
-    for cand in ("main", "master"):
-        if _git(["rev-parse", "--verify", "--quiet", f"refs/heads/{cand}"], cwd=path, check=False).returncode == 0:
-            return cand
-    return None
-
-
-def _default_merge_base(path: Path, name: str, head: str):
-    """merge-base(D, HEAD), D read as `origin/<name>` and as the local `<name>` (whichever exist):
-    the newest of the two merge-bases, so a rebase onto a teammate's pushed commits and one onto a
-    local-only default both count. None when neither ref exists or the histories are unrelated."""
-    best = None
-    for ref in (f"refs/remotes/origin/{name}", f"refs/heads/{name}"):
-        if not _rev_parse(ref, cwd=path):
-            continue
-        proc = _git(["merge-base", ref, head], cwd=path, check=False)
-        mb = proc.stdout.strip() if proc.returncode == 0 else ""
-        if mb and (best is None or (mb != best and _is_ancestor(path, best, mb))):
-            best = mb
-    return best
-
-
-def _patch_ids(path: Path, *revs: str) -> list:
-    """`[(commit, patch-id)]`, newest first, for `git log -p <revs>` (merges skipped), via
-    `git patch-id --stable`. Bytes in and out: a binary or non-UTF-8 diff must not break the read."""
-    try:
-        log = subprocess.run(["git", "log", "-p", "--no-color", "--no-ext-diff", "--no-merges", "--format=commit %H", *revs],
-                             cwd=str(path), capture_output=True, timeout=120)
-        if log.returncode != 0 or not log.stdout:
-            return []
-        pid = subprocess.run(["git", "patch-id", "--stable"], cwd=str(path), input=log.stdout, capture_output=True, timeout=120)
-    except Exception:  # noqa: BLE001 - no patch-id means no recovered copy: the rule falls back to its note
-        return []
-    pairs = []
-    for line in pid.stdout.decode("utf-8", "replace").splitlines():
-        parts = line.split()
-        if len(parts) == 2:
-            pairs.append((parts[1], parts[0]))
-    return pairs
-
-
-def resolve_repo_base(path: Path, created, default_branch=None, label: str = "created", branch=None, hint: str = "--base <sha>") -> dict:
-    """The base rule (P40 S1 §7; answers D35): where a repo's phase range starts. Returns
-    `{"base", "rule", "kind", "note"}` -- `base` a commit sha, the empty tree, or None (unmeasurable);
-    `rule` 1-5 (which step fired); `kind` the text phase scope prints in `base=... (...)`; `note` a
-    caveat to print, or None. With D = `_repo_default_branch(path, default_branch)` and
-    mb = merge-base(D, HEAD):
-
-    1. `created` null -> the empty tree when the repo now has commits;
-    2. no D, or mb == HEAD (the work sits on the default branch) -> `created`;
-    3. mb an ancestor of `created` (the branch carried pre-phase commits) -> `created`;
-    4. `created` an ancestor of mb (the branch was rebased onto, or merged with, a newer default) -> mb;
-    5. neither (a rebase rewrote `created` itself) -> the commit in mb..HEAD whose `patch-id --stable`
-       equals `created`'s, else mb with a note. A `created` that is a merge commit (no patch-id) or no
-       longer exists (pruned) takes the note path. Never raises."""
-    head = _rev_parse("HEAD", cwd=path)
-    if not created:
-        if head:
-            return {"base": EMPTY_TREE, "rule": 1, "kind": f"the empty tree: {label} is null (no commit at phase new)", "note": None}
-        return {"base": None, "rule": 1, "kind": None, "note": "no commit at phase new, and still none"}
-    commit = _rev_parse(created, cwd=path)
-    name = _repo_default_branch(path, default_branch)
-    mb = _default_merge_base(path, name, head) if name and head else None
-    if commit:
-        if mb is None or mb == head:
-            who = "host" if label.startswith("host_anchors") else "repo"
-            return {"base": commit, "rule": 2, "kind": f"the {who} HEAD at phase new: {label}", "note": None}
-        if mb == commit:  # P40.S6: a set's branch cut at (or reused from) its anchor -- rule 3's base, said plainly
-            return {"base": commit, "rule": 3, "kind": f"{label}: where the branch leaves {name}", "note": None}
-        if _is_ancestor(path, mb, commit):
-            return {"base": commit, "rule": 3, "kind": f"{label}; the branch carried pre-phase commits", "note": None}
-        if _is_ancestor(path, commit, mb):
-            return {"base": mb, "rule": 4, "kind": f"merge-base with {name}: the branch moved past {label} {commit[:7]}, by a rebase onto or a merge of a newer {name}", "note": None}
-    elif mb is None:
-        return {"base": None, "rule": 5, "kind": None,
-                "note": f"{label} {created} is not a commit here (rewritten and pruned?) and there is no default branch to fall back to"}
-    if commit:
-        own = dict(_patch_ids(path, "-1", commit)).get(commit)
-        if own:
-            copies = [c for c, p in _patch_ids(path, f"{mb}..{head}") if p == own]
-            if copies:
-                return {"base": copies[-1], "rule": 5, "kind": f"the rebased copy of {label} {commit[:7]}, matched by patch-id", "note": None}
-    return {"base": mb, "rule": 5, "kind": f"merge-base with {name}: {label} {str(created)[:7]} was rewritten",
-            "note": f"the phase's base commit was rewritten; the range may include pre-phase commits on {branch or 'HEAD'} -- pass {hint}"}
+# The base rule and its git reads live in wf_record (the guard hook calls the same function); the old names stay here.
+_is_ancestor = wf_record.is_ancestor
+_repo_default_branch = wf_record.repo_default_branch
+resolve_repo_base = wf_record.resolve_base
 
 
 def _freeze_host_review_base(data: dict) -> None:
@@ -3393,10 +3302,21 @@ def cmd_pr_record(args: argparse.Namespace) -> None:
                          f"{'--repo and ' if repos else ''}--branch -- nothing was written")
     entry = hits[0]
     url = args.url.strip()
+    unpassed = (data.get("review") or {}).get("status") != "pass"
+    if unpassed:
+        # P125: a PR recorded before the pass (mid-phase, or the drafts the review opens) needs a fresh-eyes read of
+        # the tip with every finding ruled: R0's head check (a read or a review record) and R1.
+        refusals = pass_record_refusals(args.phase, data, "pr")
+        if refusals:
+            raise SystemExit(f"pr record {args.phase} --url: refused -- {_pr_label(entry)} is recorded before {args.phase}'s review "
+                             f"passed, and no read of its tip holds ({wf_record.RECORD_REL}): run read-code on the branch, fix "
+                             f"what it upholds, then record it:\n" + "\n".join(f"  {r}" for r in refusals) + "\nnothing was written")
     # The draft's state (v102), the one read close compares the PR against; re-run on the same URL after a fix
     # round's push re-records it. gh missing or failing records the URL alone, with advice.
-    out, why = _gh(["pr", "view", url, "--json", PR_DRAFT_FIELDS], cwd=_pr_entry_path(entry, data))
+    out, why = _gh(["pr", "view", url, "--json", PR_DRAFT_FIELDS + ",isDraft,state"], cwd=_pr_entry_path(entry, data))
     view = _json_or_none(out) if why is None else None
+    ready_early = (unpassed and data.get("pass_record") and isinstance(view, dict)
+                   and view.get("state") == "OPEN" and view.get("isDraft") is False)
     if entry.get("url") != url or not entry.get("opened_at"):
         entry["opened_at"] = now_iso()
     if entry.get("url") != url:  # P52: a new PR -- the old one's synced lifecycle no longer describes it
@@ -3417,6 +3337,9 @@ def cmd_pr_record(args: argparse.Namespace) -> None:
     else:
         print(f"advice: the draft's state was not read ({why or 'gh answered no PR head'}); close {args.phase} asks for a read by hand "
               f"until it is: re-run this once gh answers")
+    if ready_early:
+        print(f"warning: {_pr_label(entry)} is Ready on GitHub before {args.phase}'s review passed; a PR stays a draft until the "
+              f"pass (close {args.phase} flips it): gh pr ready --undo {url}")
     left = [e for e in entries if not e.get("url")]
     if left:
         print(f"pr record: {len(left)} recorded branch(es) still have no draft PR: {', '.join(_pr_label(e) for e in left)}")
@@ -3439,6 +3362,110 @@ def _phase_scope_product_files(phase_id: str):
         return None
     files = out.get("files") if isinstance(out, dict) else None
     return [f.get("path") for f in files if isinstance(f, dict)] if isinstance(files, list) else None
+
+
+# ---------------------------------------------------------------------------
+# P125: the pass record (`topics/review-record.json`, validated by wf_record). A phase `phase new` stamped
+# `pass_record` with product files in `phase scope` passes (`review --verdict pass`, so the close's pass step),
+# opens its gate and records a PR before its pass only on a record that holds; a legacy phase passes as before,
+# with one line; a phase with no product file is exempt.
+
+PASS_RECORD_LEGACY = "pass_record: legacy phase -- pass recorded without the record"
+
+
+def _pass_record_ranges(phase_id: str, data: dict):
+    """(ranges, None) for the repos `phase scope <P>` lists committed product files in (wf_record.scope_ranges:
+    name, cwd, base, head, files repo-relative, deleted, prefix, added, head_time), or (None, why)."""
+    import contextlib
+    import io
+    ns = argparse.Namespace(phase=phase_id, base=None, head=None, json=True, repo=None, pathspec=False)
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            phase_scope(ns)
+        out = json.loads(buf.getvalue())
+    except SystemExit as exc:
+        return None, f"phase scope {phase_id} refused: {_one_line(str(exc.code))}"
+    except Exception as exc:  # noqa: BLE001 - reported by the caller as a refusal, never a crash
+        return None, f"phase scope {phase_id} could not be read: {_one_line(str(exc))}"
+
+    def entry(name, cwd, block, prefix):
+        files = [f for f in (block.get("files") or []) if isinstance(f, dict) and f.get("path")]
+        if prefix:
+            files = [dict(f, path=f["path"][len(prefix):]) for f in files if f["path"].startswith(prefix)]
+        return {"name": name, "cwd": cwd, "base": block.get("base"), "head": block.get("head"), "prefix": prefix,
+                "files": [f["path"] for f in files], "deleted": [f["path"] for f in files if f.get("status") == "D"]}
+
+    entries = []
+    if isinstance(out.get("repos"), list):
+        regs = {r["name"]: r for r in nested_repos()}
+        for block in out["repos"]:
+            if not (block.get("files") and block.get("base") and block.get("head")) or block.get("name") not in regs:
+                continue
+            path, _why = _phase_repo_path(regs[block["name"]], data)
+            if path is not None:
+                entries.append(entry(block["name"], path, block, block["path"].rstrip("/") + "/"))
+        prefixes = tuple(r["path"].rstrip("/") + "/" for r in regs.values())
+        own = [f for f in (out.get("files") or []) if isinstance(f, dict) and not str(f.get("path")).startswith(prefixes)]
+        if own and out.get("base") and out.get("head"):
+            entries.append(entry("host", HOST_ROOT, dict(out, files=own), ""))
+    elif out.get("files") and out.get("base") and out.get("head"):
+        entries.append(entry("host", HOST_ROOT if NESTED is not None else ROOT, out, ""))
+    return wf_record.scope_ranges(entries), None
+
+
+def _pass_record_config():
+    """config.toml's [review] table (wf_record.read_review_config), or raises ValueError naming the problem."""
+    try:
+        text = (ROOT / "config.toml").read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    return wf_record.read_review_config(text)
+
+
+def pass_record_refusals(phase_id: str, data: dict, mode: str = "pass"):
+    """None when the record does not apply (a legacy phase, or no product file in phase scope); else the refusal
+    lines (empty: it holds). `mode` pass: R0-R4 on a kind-review record (review --verdict pass, gate open, the close's
+    pass step); `pr`: R0 with any kind, and R1 (pr record before the pass)."""
+    if not data.get("pass_record"):
+        return None
+    pdir = require_phase(phase_id)
+    ranges, why = _pass_record_ranges(phase_id, data)
+    if ranges is None:
+        return [f"R0: {why}"]
+    if not ranges:
+        return None
+    rules = ("R0", "R1", "R2", "R3", "R4") if mode == "pass" else ("R0", "R1")
+    try:
+        config = _pass_record_config() if "R2" in rules else {}  # only R2 reads [review]
+    except ValueError as exc:
+        return [f"R2: config.toml {exc}"]
+    rec, bad = wf_record.load(pdir / wf_record.RECORD_REL)
+    if bad:
+        return [f"R0: {wf_record.RECORD_REL} {bad}"]
+    acceptance = phase_acceptance(data)
+    return wf_record.check(rec, phase=phase_id, pdir=pdir, ranges=ranges, slices=wf_record.phase_slices(pdir),
+                           required_gate=bool(acceptance and acceptance.get("required") is True), config=config,
+                           rules=rules, any_kind=(mode == "pr"))
+
+
+def pass_record_shape_problems(pdir: Path) -> list:
+    """`check`'s read of a phase's record: one line per shape problem (none when it is absent)."""
+    rec, bad = wf_record.load(pdir / wf_record.RECORD_REL)
+    if bad:
+        return [bad]
+    return wf_record.shape_problems(rec) if rec is not None else []
+
+
+def require_pass_record(phase_id: str, data: dict, what: str, legacy_line: bool = False) -> None:
+    """Refuse `what` (nothing written yet) unless the pass record holds: one line per broken rule. `legacy_line`:
+    a legacy phase prints its one line (the pass)."""
+    if legacy_line and not data.get("pass_record"):
+        print(PASS_RECORD_LEGACY)
+    refusals = pass_record_refusals(phase_id, data, "pass")
+    if refusals:
+        raise SystemExit(f"{what}: refused -- the pass record ({wf_record.RECORD_REL}) does not hold:\n"
+                         + "\n".join(f"  {r}" for r in refusals) + "\nnothing was written")
 
 
 def _pr_draft_advice(phase_id: str, data: dict) -> None:
@@ -4001,8 +4028,11 @@ def cmd_close(args: argparse.Namespace) -> int:
             done("pass", "done", "; ".join(x for x in out if x.startswith(("advice:", "pr:", "acceptance:"))) or "recorded")
         entries = entries_of(data)
         drafts = [e for e in entries if e.get("state") == "draft"]
-        if drafts:
-            stop("ready", "; ".join(f"gh pr ready {e['url']}" for e in drafts) + f"; {rerun}")
+        if len(drafts) == 1:
+            stop("ready", f"gh pr ready {drafts[0]['url']}; {rerun}")
+        if drafts:  # one command per line, each run alone: the guard passes a close line only as the whole command
+            stop("ready", "run each line below alone, as its own command:\n"
+                          + "\n".join(f"gh pr ready {e['url']}" for e in drafts) + f"\n{rerun}")
         done("ready", "done" if entries else "skipped")
         live, before = [e for e in entries if e.get("state") != "merged"], mark(data)
         for e in live:
@@ -4822,7 +4852,34 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None) -> tuple:
         if team is not None and "review" not in [_pr_norm(h) for h in _pr_h2(text)]:
             lines.append("review_heading=missing -- ours fills the team template's gap: add ## Review after its first heading")
             mark("warn")
+    # Claims (P125): on a stamped phase's route, each behaviour claim the body makes is an R.claims entry quoting it,
+    # its proof a file the branch changed or a test at the tip. The by-hand route (no phase) has no record.
+    if text is not None and pdir is not None and data.get("pass_record"):
+        got, ok = _pr_claims_lines(pdir, data, entry, path, size, diff_full, body, text)
+        lines += got
+        if not ok:
+            mark("fail")
     return lines, status["v"]
+
+
+def _pr_claims_lines(pdir, data: dict, entry: dict, path, size, diff_full, body: Path, text: str) -> tuple:
+    """(lines, ok): `pr check`'s claims= for one body (wf_record.check_claims), read against the branch's tip. The
+    phase's other recorded bodies tell whose a claim naming no body is."""
+    rec, bad = wf_record.load(pdir / wf_record.RECORD_REL)
+    if bad:
+        return [f"claims=fail ({wf_record.RECORD_REL} {bad})"], False
+    tip = size["tip"] if size is not None else (_pr_branch_tip(path, entry.get("branch")) if path is not None else None)
+    changed = set()
+    if tip and diff_full:
+        names = _git(["diff", "--name-only", "--relative", "-M", f"{diff_full}...{tip}"], cwd=path, check=False)
+        changed = {n for n in names.stdout.splitlines() if n}
+    names = tuple(n for n in (_pr_where(body, pdir), body.name, entry.get("repo")) if n)
+    block = phase_pr(data) if "pr" in data else None
+    others = {pdir / "topics" / f"pr-body{'-' + e['repo'] if e.get('repo') else ''}.md" for e in (block or {}).get("branches") or []}
+    others = [p.read_text(encoding="utf-8", errors="replace") for p in sorted(others)
+              if p.is_file() and p.resolve() != body.resolve()]
+    return wf_record.check_claims(rec, body_names=names, body_text=text, changed=changed, other_bodies=tuple(others),
+                                  at_head=lambda p: bool(tip) and wf_record.git_has_path(path, tip, p))
 
 
 def cmd_pr_check(args: argparse.Namespace) -> int:

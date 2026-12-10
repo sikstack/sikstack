@@ -10,6 +10,71 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.32.0 — 2026-12-10
+
+- **A review pass needs its record.** A phase created on this version keeps one file its review writes,
+  `topics/review-record.json` (its fields and rules: `scripts/wf_record.py`'s docstring). `review --verdict pass`,
+  `gate open` and the close's pass step refuse until it holds, one line per broken rule, nothing written: R0 the
+  record is the review's and its `heads` is the branch tip; R1 every code-reader finding is ruled, and an upheld one
+  in lines the phase changed (the diff decides, not the ruling) is fixed by a done fix slice of the phase, or on a
+  required gate a walkthrough decision, never the agenda; R2 each changed user surface is walked, with
+  `playwright-cli` evidence newer than the head or the operator's words; R3 each implementation or fix slice's
+  unchanged case gave the same result on the base and the head, unless its plan says `Unchanged: none -- <why>`;
+  R4 each such slice's `result.md` has a `claims` field, with no external contract still `unread`; and a suggestion
+  that adds behaviour carries the run that exercised it. A phase with no product file passes as before; an older
+  phase passes as before, with one `pass_record: legacy phase` line.
+- **A PR before the pass.** `pr record --url` before the review passes needs a code read of the branch tip with
+  every finding ruled (a `kind: read` record from `read-code` serves), and warns with `gh pr ready --undo` when the
+  PR is already Ready. The guard holds the same line in every session: `git push` and `gh pr create` of an active
+  phase's recorded branch before such a read, and `gh pr ready` and `gh pr merge` of its PR before the pass, are
+  denied with the reason (your own `!` commands are outside the hook). Only phases created on this version are held;
+  a phase with no product file passes the push hold; a record that cannot be parsed denies. While a phase's PR is
+  held, every `gh pr ready` and `gh pr merge` in that workspace is denied, whatever PR or repository it names; only
+  its own verb's escape passes (`--undo` on ready, `--disable-auto` on merge, bare or `=true`). A ready or merge that
+  names exactly the recorded PR URL of a phase that has passed, or was created before this version, passes too, so
+  that phase's `close` finishes, but only as the whole command, the one `close` prints: `gh pr ready <url>`, or
+  `gh pr merge <url>` with boolean flags only, and no other option, operand, quote-joined value or shell operator,
+  and the hold's reason names that exact form. With several drafts, `close` prints each `gh pr ready <url>` on its
+  own line, to run alone. Any other PR waits for your own `!` command. `gh pr create` holds by its head branch
+  (`-Hfeat/h` included), also when run from outside the repo, and `git push` holds on `@`, `--all`, `--mirror` and a
+  glob refspec that matches the phase branch. A `-h` or `--help` that an option takes as its value no longer counts
+  as asking for help.
+- **A failed suggestion is the next round's fix.** When any suggestion fails the suggestion check, the check returns
+  `changes_requested`. A suggestion that fixed a code-reader finding in lines the phase changed is fixed forward,
+  never reverted: the next round's fix slice carries that finding's reproduction in its matrix, which the closing
+  run re-runs at the tip. Any other failed suggestion that slice may revert, its finding ruled `agenda` or `drop`;
+  every other ruling is `fix` by that slice. The orchestrator no longer reverts a suggestion or rewrites the record
+  itself.
+- **No phase run stops on its own spend.** The review's pre-dispatch spend check (compare `meter` with the
+  breakdown's `## Estimate`, stop past a margin) is gone, before the review and before each fix round; the estimate
+  stays time only. A usage or rate limit the harness reports still stops the run.
+- **Claims are backed.** On a phase, `pr check` prints `claims=`: each behaviour claim a body makes is a record entry
+  quoting it, its proof a file the branch changed or a test at the tip. `pr check --body <file>` by hand is unchanged.
+  `sikstack-adapter route` advises on a plan that names no unchanged case, and on an external contract with no
+  `run:` and no vendor page.
+- **`[review]` in `config.toml`.** `surfaces` replaces the built-in user-surface globs (`surfaces = []`: no browser
+  surface) and `not_surfaces` takes paths out. `check` validates the record's shape.
+- **The text follows the record.** The review writes the record as its last step, its rulings in place of
+  `result.md`'s `## Code reader` lines, and treats a test that copies UI logic instead of rendering it as a finding
+  (the code reader gets the same cue, and leads each finding's evidence with one `path:line`). A suggestion that
+  shrinks or clarifies is taken unasked; one that adds, only with a real run. An implementation or fix plan names its
+  `Unchanged:` case and each `External contract:` item's run or vendor page, and a plan's ban on real calls covers paid or
+  quota calls only. `read-code` gains an in-phase form for a PR asked for before the review: it writes
+  `topics/code-read-<sha7>.md` and the record (`kind: read`); its fixes and a re-read come before the push, and that
+  draft is updated at the review, never opened twice.
+- **The record's rules read one range and read meaning.** Each findings file is classified against its own repo and
+  the commit it read (`{path, repo, head}`, or named by `code-read-<repo>.md` / `code-read-<sha7>.md`), and the guard
+  takes its base from the engine's base rule, so a rebase no longer sets them against each other. The review's record
+  names each read `{path, repo, head}`. R1 refuses a read it cannot place, instead of trusting the ruling's own
+  `lines`: any repo the phase did not change, or a head that is no commit of that repo or lies outside the phase's
+  range. A head named only in the file name (`code-read-<sha7>.md`, upper case read as lower) is held to the same
+  rule, and when a repo has no range the refusal names both possible causes. A finding whose path is in more than one repo, in a file that names no repo, is
+  refused only where its `lines` decide the outcome (`agenda`, `drop`, or a decision on a gate that is not required).
+  A read taken before a rebase is classified against the base at its own head. A body that makes
+  no behaviour claim passes with `{body, none: "<why>"}`; L1 refuses only an `External contract` marked `unread`;
+  `Unchanged: none` counts only as the plan's own item under `## Claims and contracts`; `[review]` reads any TOML
+  list of strings; `pr record` prints no `R2:`; and the default surfaces take `*.html.j2`, not every `.j2`.
+
 ## 0.31.0 — 2026-12-10
 
 - **Executors get the writer from the route.** With a `[writer]` table, `sikstack-adapter route <slice>` adds

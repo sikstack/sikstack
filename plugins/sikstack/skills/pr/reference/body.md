@@ -27,6 +27,7 @@ A team template keeps its headings and order; map this content onto them and add
 
 - One idea per paragraph; terms defined at first use; shorter wins. The subject, never the records: no work log, no "not run" walls.
 - Percentiles in lower case (`p95`).
+- On a phase, each behaviour claim the body makes is an entry in `topics/review-record.json`'s `claims`: `body` (its file), `text` (the quote), `proof` (a file the branch changed or a test at the tip). `pr check`'s `claims=` fails a body without them.
 - Language: the team's rule, else that of the repo's recent PRs. A port PR says "port of <link>; review only these differences".
 
 ## The writer

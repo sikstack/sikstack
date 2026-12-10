@@ -68,3 +68,14 @@
 # timeout = 480                      # seconds; a hung agy is killed 60 s
 #                                    # later (a bound on agy, not on the
 #                                    # caller's wait)
+
+# [review]: which changed files are user surfaces, each walked in a real
+# browser (playwright-cli) before a phase's review passes. No table: the
+# built-in globs (*.tsx *.jsx *.vue *.svelte *.astro *.html *.htm *.css *.scss
+# *.sass *.less *.erb *.hbs *.html.j2 *.html.jinja* *.ejs *.twig *.liquid
+# *.mdx), less tests, specs, stories, fixtures and design folders. `surfaces`
+# replaces the globs (`surfaces = []`: this product has no browser surface);
+# `not_surfaces` takes more paths out. Each a TOML list of glob strings.
+# [review]
+# surfaces = ["*.tsx", "*.css"]
+# not_surfaces = ["promo/**"]

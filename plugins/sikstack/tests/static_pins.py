@@ -156,9 +156,25 @@ for required in ("It only reads.", "a placeholder is left", "is not a /_blob/ ur
 review = (root / "skills/review-phase/SKILL.md").read_text()
 for required in ("`## Operator Runtime`", "`## Regression Checklist`", "## Gate sections (written at merge)"):  # headings other files address
     assert required in review, required
-# an upheld, reproduced code-reader finding in the phase's own lines never ends as only an agenda note.
-assert "An upheld, reproduced code reader finding in lines the phase added is `fix now` or a walkthrough decision, never only a note" in review
-assert "an upheld code reader finding in the phase's own lines goes to the walkthrough as a decision, never only to an agenda" in (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
+# 0.32.0: where an upheld code-reader finding in the phase's own lines may end is the engine's R1 (wf_record), not prose;
+# the text names the record the pass reads, the lens for a test that copies UI logic, and L2's adding suggestion.
+_review_flat = " ".join(review.split())
+for required in ("**Write the record** `topics/review-record.json` whole each dispatch (fields: `${CLAUDE_PLUGIN_ROOT}/scripts/wf_record.py`'s docstring): `kind: review`;",
+                 "A test that copies UI logic instead of rendering it is a finding.",
+                 "A suggestion that shrinks or clarifies (`change: shrink`) is taken unasked; one that adds, only with a `run` that exercised the real behaviour.",
+                 "The pass refuses without it, naming the rule."):
+    assert required in _review_flat, required
+assert "the pass and `gate open` refuse until the review writes `topics/review-record.json` for the tip" in (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
+# 0.32.0 (L3, P125 walkthrough 23): a plan's ban on real calls covers paid or quota calls only, in the implementation
+# plan rule and the fix playbook, one line each.
+_L3 = "A plan's ban on real calls covers paid or quota calls only: a zero-cost probe of real behaviour is allowed, and expected when a claim rests on it."
+for _f in ("skills/do-whole-phase/SKILL.md", "skills/do-whole-phase/playbooks/fix.md"):
+    assert _L3 in " ".join((root / _f).read_text(encoding="utf-8").split()), (_f, "L3")
+# 0.32.0 (L1, R3): the plan rule names the unchanged case and a contract's run or vendor page; route's advice reads the same words.
+_dwp = " ".join((root / "skills/do-whole-phase/SKILL.md").read_text(encoding="utf-8").split())
+for required in ("`Unchanged:` a case the change must not affect, run on the base and the head", "`Unchanged: none — <why>`",
+                 "a run (`run: <command> -> <what it printed>`) or the vendor's own page, else `unread` (a tool description or a sibling file is `unread`)"):
+    assert required in _dwp, required
 # 0.30.0: the report keeps what must be fixed apart from what it only suggests; both become fix slices,
 # and up to 3 fix rounds run unasked (the engine's FIX_ROUNDS_UNASKED, its stop line in the smoke suite).
 for required in ("**fix now** (*Must fix*:", "**note** (*Suggested*,", "taken unasked in a fix slice, listed at the pass)", "`findings`: *Must fix*, then *Suggested*",
@@ -179,11 +195,27 @@ _wh = "".join(_re.findall(r'"((?:[^"\\]|\\.)*)"', _wh.group(1))) if _wh else ""
 assert "run it with timeout: 600000; if it moves to the background, read its output only after its finish notice, and use it " \
        "only on exit 0 with the usage= line" in _wh, "write --help no longer states the wait-for-finish rule"
 _orch_review = (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
-for required in ("Suggestions are taken unasked: in this round's fix slices, or on a pass in one fix slice that rewrites the PR body; then dispatch the `REVIEW` slice once more as the suggestion check, which returns `review_verdict: pass` and a `revert:` list (empty, or the suggestions whose check failed); the drafts carry its body; a revert is your commit, checked by the validation suite and `pr check`.", "with no stop and no word, after the suggestion check when the pass carries suggestions.", "**Up to 3 rounds unasked.**", "When `review` prints `fix_passes=4`, cut no fix"):
-    assert required in _orch_review, required
+for required in ("Suggestions are taken unasked: in this round's fix slices, or on a pass in one fix slice that rewrites the PR body; then dispatch the `REVIEW` slice once more as the suggestion check.", "with no stop and no word, after the suggestion check when the pass carries suggestions.", "**Up to 3 rounds unasked.**", "When `review` prints `fix_passes=4`, cut no fix",
+                 # 0.32.0 (P125 closing run 1, finding 1): any failed suggestion is the next round's fix. The orchestrator's
+                 # own revert left the reverted finding no ruling R1 accepts. Closing run 2 (C02): R1 reads any `fix` by
+                 # a done fix slice clean, so a reverted changed-line fix would pass with the bug at the tip; that one is
+                 # fixed forward, its reproduction in the fix's matrix, which the closing run re-runs at the tip.
+                 "Any failed suggestion makes it `changes_requested`, a round's verdict: the next round's fix slice fixes forward, never reverts, one that fixed a code reader finding in changed lines, its matrix that finding's reproduction, and may revert any other"):
+    assert required in " ".join(_orch_review.split()), required
 # 0.30.0 (C05): a pass's suggestion slice gets the closing run's checks once on its diff; not a fix round.
 for required in ("**The suggestion check** (the dispatch after a pass's suggestion slice;", "runs once on that slice's diff: the validation suite, step 2's code reader on it, and `pr check` on the rewritten body.",
-                 "It is not a fix round and records no verdict, so `fix_passes` does not count it.", "It returns `review_verdict: pass` and `revert:`, a list (empty, or each suggestion whose check failed, with its run) for the orchestrator to revert, never fixed in another round."):
+                 "Every suggestion held: `pass`, which is no fix round, so `fix_passes` does not count it.",
+                 "Any suggestion failed: `changes_requested`, each a *Must fix* with its run. One that fixed a code reader finding in changed lines is fixed forward, never reverted, its matrix that finding's reproduction; only another may be reverted, its finding ruled `agenda` or `drop`. The rest are `fix` by the next round's fix slice.",
+                 # 0.32.0 (P125 closing run 1, F2's gap): the record names each read with the head it read at.
+                 "`code_reader`, each read as `{path, repo, head}`: the repo it read and the head it read at"):
+    assert required in _review_flat, required
+for _gone in ("revert:", "for the orchestrator to revert", "honest outcome", "a revert is your commit", "After a revert, rewrite",
+              "reverts or fixes", "in changed lines or not"):  # closing run 2 (C02): no revert path for a changed-line fix
+    assert _gone not in _review_flat and _gone not in " ".join(_orch_review.split()), ("the orchestrator's revert is back", _gone)
+assert "as an `External contract:` item" in _dwp, "the plan rule no longer names the label L1 and route read"
+# 0.32.0 (C08, C09): a legacy phase still rules every finding by the text; the review never passes on reports alone.
+for required in ("on a phase created before 0.32.0, under `result.md`'s `## Code reader`, and fix each upheld one in changed lines",
+                 "Never pass on other slices' reports alone.", "Never stop what the operator or another project runs."):
     assert required in review, required
 assert "checked by `pr check` alone" not in _orch_review, "a revert is checked by `pr check` alone again"
 assert "with no stop and no word." not in _orch_review, "the drafts open before the suggestion check again"
@@ -661,6 +693,7 @@ RETIRED_TERMS = [
      ("in agy too", "here and in agy", "and agy running", "their parent folder", "get their parent folder")),  # real agy (Go) re-enables an inherited SIGINT ignore; a repeated context base name gets a number, never a folder name
     ("0.30.0", ["shipped", "adapters/", "tests/writer_test.py", "CHANGELOG.md"],
      ("stays ignored", "staying ignored", "stay ignored in")),  # write promises only that a signal ends the call with one reason= line, never that an inherited ignore survives
+    ("0.32.0", ["shipped"], ("1.5x", "compare the spend", "a go-on and its figure")),  # no phase run stops on its own spend (the operator, 2026-12-10)
 ]
 
 

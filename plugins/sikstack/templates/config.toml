@@ -56,3 +56,15 @@
 # [claude.explore]
 # model = "haiku"
 # effort = "xhigh"
+
+# [writer]: the default writer for important written prose: PR bodies,
+# documents and their translations, Korean copy such as web text. Chat
+# replies, commit messages and status lines stay with Claude. No table: Claude
+# writes everything, as before. `sikstack-adapter write --help` runs it;
+# callers always pass context (--context, --context-file).
+# [writer]
+# tool = "agy"                       # the Antigravity CLI, signed in
+# model = "gemini-4-hydrogen-high"   # the default; --model overrides per call
+# timeout = 480                      # seconds; a hung agy is killed 60 s
+#                                    # later (a bound on agy, not on the
+#                                    # caller's wait)

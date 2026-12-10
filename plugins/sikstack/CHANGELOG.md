@@ -10,6 +10,52 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.30.0 — 2026-12-10
+
+- **A default writer for important prose.** `sikstack-adapter write --instruction "<what>" <file>` (or
+  `--instruction-file`) hands a text pass to the tool a new `[writer]` table in `.sikstack/config.toml` names:
+  `tool = "agy"` (the Antigravity CLI), `model` (default `gemini-4-hydrogen-high`; `--model` overrides one call) and
+  an optional `timeout` in seconds (default 480). A call can take minutes. Every documented call names
+  `timeout: 600000`, which keeps it in the foreground in the main conversation only: a background subagent's call is
+  moved to the background at 180 s whatever it names. So the rule is to wait, not a timeout: a caller reads the
+  output only after the call has finished (after its finish notice, when it was moved), and uses it only on exit 0
+  with the `usage=` line, which prints after the text. Every call can carry context; the callers always pass it: `--context-file F` and `--context
+  "<text>"` (each repeatable, at most 64 KB together, else `reason=context-too-big` before any call) go under
+  `## Context`, before `## Instruction` and `## Text`, each body fenced under its file's base name (never its path,
+  and its own headings stay inside the fence; a repeated base name gets a number, never a folder name), as background the writer never outputs. The text prints on stdout
+  with one `usage=` line on stderr. agy runs in print mode from a temp folder that is removed afterwards, in
+  plan mode, the message sent on stdin as one stream-json line, so any size passes. Only a whole reply counts (exit
+  0, `SUCCESS`, no `finished_reason`, no `denied_actions`, some text), and its text is never searched. Anything else
+  exits 1 with one `reason=` line (`no-writer`, `tool-missing`, `model-refused`, `timeout`, `cut`, `denied`, `empty`,
+  `context-too-big`, `error`) and nothing on stdout, its reason taken from agy's own error channels in order
+  (`result.error` or `finished_reason`, an `AGY_ERROR` line, the exit code), and the line carries agy's own words
+  (`result.error`, as cut JSON text when it is an object, else the `AGY_ERROR` line, else stderr's last line), shown
+  and never classified; a cut stdout line is `error`, and only
+  agy's model-selection error in its first channel is `model-refused`, never retried on another model. agy stays in
+  the caller's process group: a caller stopped by SIGTERM, SIGHUP or SIGINT stops agy, removes the temp folder and
+  prints one `reason=error` line naming the signal (never a traceback); whichever
+  signal ends the call, it exits 1 with one `reason=` line. A hung agy is killed 60 s after `timeout`, 540 s
+  by default; a process agy itself starts is not tracked. No table
+  means no writer: Claude writes, as before.
+- **Its first callers.** With a `[writer]` table, the contract sends important written prose through the writer: PR
+  bodies, documents and their translations, Korean copy such as web text. Chat replies, commit messages and status
+  lines stay with Claude, and with no table nothing is sent. A failed call falls back to Claude, which says so. The
+  `pr` skill passes a drafted body through it with a short summary and the phase's intent and walkthrough (`pr
+  check` still judges it), and explain gets a translation's or a Korean document's body from it with the document's
+  summary, audience and glossary, or the brief (`reference/writer.md`), checking every id and fenced block after.
+  To use it, add `[writer]` with `tool = "agy"` to `.sikstack/config.toml` on a machine where `agy` is signed in;
+  the template `init` seeds documents the table.
+- **Review runs up to 3 fix rounds unasked, and keeps must-fix apart from suggestions.** A round is a
+  `changes_requested` verdict, its fix slices and a closing run. When a closing run finds a fix that did not hold or
+  a new finding, the next round starts without a stop, each reaching for a simpler rule or a smaller promise; the
+  stop for the operator's word moves to the round after the third (`review` prints it at `fix_passes=4`). A closing
+  run checks only that round's fixes and its diff, with the code reader on that round's fix diff only. The review
+  reports two groups: *Must fix* (`fix now` findings, each with its fix slice) and *Suggested* (notes and
+  improvements nobody asked for), which are taken unasked too, in that round's fix slices or, on a pass, one fix
+  slice before the gate, and listed in the report after the pass. That after-pass slice is checked once on its diff
+  (the validation suite, the code reader, `pr check` on the rewritten body); it is not a fix round, and a suggestion
+  whose check fails is reverted and listed, never fixed in another round.
+
 ## 0.29.0 — 2026-12-10
 
 - **explain writes to teach.** Learning is a document's default purpose: the reader finishes able to do or explain

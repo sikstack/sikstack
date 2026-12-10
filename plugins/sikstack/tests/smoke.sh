@@ -36,7 +36,8 @@
 #   divergence put back, worktree teardown --lost) and
 #   Test 50 (the lines that hold the cards' rules, 0.24.0: worktree hints, barrier advice, stop lines, route's playbook=
 #   and claims advice, a decomposition's end, pr check's commit scan) and
-#   Test 51 (the move notice, 0.25.0: the SessionStart hook of an installed copy on an old GitHub marketplace).
+#   Test 51 (the move notice, 0.25.0: the SessionStart hook of an installed copy on an old GitHub marketplace) and
+#   Test 52 (the default writer, 0.30.0: sikstack-adapter write against a fake agy, and [writer] beside the route rows).
 #
 # Usage:  bash plugins/sikstack/tests/smoke.sh        (alone in its shell call: never chained)
 #         bash plugins/sikstack/tests/smoke.sh <test id>...   (those tests, each with the tests it needs, in suite order)
@@ -2800,24 +2801,27 @@ q_w=$(grep -cvE '^(pr view https://github\.com/[^ ]+ --json [a-zA-Z,]+|api repos
   || bad "the stub gh saw a call that is not a read -- $(grep -vE '^(pr view |api repos/)' "$QG/gh.all" | head -3)"
 echo "pr lifecycle test runtime: $(( $(date +%s) - lc_t0 ))s"
 
-# The engine counts a review cycle's fix passes: the first changes_requested prints the fix-slice hint and no count,
-# a blocked verdict adds nothing, the second prints fix_passes=2 and the stop in place of the hint, and a pass
+# The engine counts a review cycle's fix rounds: the first three changes_requested print the fix-slice hint and no
+# stop (a blocked verdict adds nothing), the fourth prints fix_passes=4 and the stop in place of the hint, and a pass
 # ends the cycle (the next change request counts one again).
 newtmp QRW; QR="$QRW/ws"; mkhost "$QR" >/dev/null 2>&1; qr() { ( cd "$QR" && python3 "$ENG" "$@" ); }
 qr phase new --phase P9 --name count --objective count >/dev/null 2>&1
-fp1=$(qr review P9 --verdict changes_requested --note one 2>&1)
-fpb=$(qr review P9 --verdict blocked --note wait 2>&1)
-fp2=$(qr review P9 --verdict changes_requested --note two 2>&1)
 fpn() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["review"].get("fix_passes"))' "$QR/.sikstack/works/phases/active/P9/phase.json"; }
-fp2n=$(fpn); qr gate P9 waive --note probe >/dev/null 2>&1; fpp=$(qr review P9 --verdict pass 2>&1); fppn=$(fpn)
+fp_hint() { printf '%s\n' "$1" | grep -q '^create fix slices' && ! printf '%s\n' "$1" | grep -qE 'fix_passes=|stop-kind'; }
+fp1=$(qr review P9 --verdict changes_requested --note one 2>&1)
+fpb=$(qr review P9 --verdict blocked --note wait 2>&1); fpbn=$(fpn)
+fp2=$(qr review P9 --verdict changes_requested --note two 2>&1)
 fp3=$(qr review P9 --verdict changes_requested --note three 2>&1); fp3n=$(fpn)
-if ! printf '%s\n' "$fp1$fpb" | grep -q 'fix_passes=' && printf '%s\n' "$fp1" | grep -q '^create fix slices' \
-    && printf '%s\n' "$fp2" | grep -q "^fix_passes=2: the one fix pass already ran -- a further fix needs the operator's word" \
-    && printf '%s\n' "$fp2" | grep -q 'slice status P9.REVIEW pending --stop-kind decision' \
-    && ! printf '%s\n' "$fp2" | grep -q '^create fix slices' && [ "$fp2n" = 2 ] \
-    && ! printf '%s\n' "$fp3" | grep -q 'fix_passes=' && printf '%s\n' "$fp3" | grep -q '^create fix slices' && [ "$fp3n" = 1 ]; then
-  ok "review counts the cycle's fix passes: the hint and no count on the first changes_requested, fix_passes=2 with the stop in its place on the second, a blocked verdict adds none, a pass clears it"
-else bad "the fix-pass count is wrong ($fp2n/$fppn/$fp3n) -- $fp1 / $fpb / $fp2 / $fpp / $fp3"; fi
+fp4=$(qr review P9 --verdict changes_requested --note four 2>&1); fp4n=$(fpn)
+qr gate P9 waive --note probe >/dev/null 2>&1; fpp=$(qr review P9 --verdict pass 2>&1); fppn=$(fpn)
+fp5=$(qr review P9 --verdict changes_requested --note five 2>&1); fp5n=$(fpn)
+if fp_hint "$fp1" && ! printf '%s\n' "$fpb" | grep -q 'fix_passes=' && [ "$fpbn" = 1 ] && fp_hint "$fp2" && fp_hint "$fp3" && [ "$fp3n" = 3 ] \
+    && printf '%s\n' "$fp4" | grep -q "^fix_passes=4: 3 fix rounds already ran -- a further fix needs the operator's word" \
+    && printf '%s\n' "$fp4" | grep -q 'slice status P9.REVIEW pending --stop-kind decision' \
+    && ! printf '%s\n' "$fp4" | grep -q '^create fix slices' && [ "$fp4n" = 4 ] && [ "$fppn" = None ] \
+    && fp_hint "$fp5" && [ "$fp5n" = 1 ]; then
+  ok "review counts the cycle's fix rounds: the hint and no stop on the first three changes_requested, fix_passes=4 with the stop in its place on the fourth, a blocked verdict adds none, a pass clears it"
+else bad "the fix-round count is wrong ($fpbn/$fp3n/$fp4n/$fppn/$fp5n) -- $fp1 / $fpb / $fp2 / $fp3 / $fp4 / $fpp / $fp5"; fi
 
 # ---------------------------------------------------------------------------
 echo "== Test 21: cloud mode at the command boundary -- inert without a [cloud] link in config.toml (no socket opened, no .hi2vi written); with a link, against a local fake sikstack: one batch after a command (its own files origin command, an agent's result.md origin carried, the P9 records, both headers, the key only as a Bearer), equal content sends nothing, an archive goes as move ops and events.jsonl only as appends, a cloud-only change is pulled at the next command and the generated files rebuilt =="
@@ -9313,6 +9317,17 @@ mv_quiet=0; for o in "$mv_dev" "$mv_cmp" "$mv_home" "$mv_case" "$mv_ssh" "$mv_di
   && [ "$(printf '%s\n' "$mv_home" | grep -c '')" = 1 ] && [ "$(printf '%s\n' "$mv_dev" | grep -c '')" = 1 ] \
   && ok "the move notice: an installed copy on another GitHub marketplace (a github source, a github.com git URL; startup and resume) prints the four steps once after its line; sikstack/sikstack (github, any case, or its SSH URL), a local path, no known_marketplaces.json, a compaction and a dev checkout print nothing more" \
   || bad "the move notice -- old=[$mv_old] git=[$(mv_steps "$mv_git")] resume=[$(mv_steps "$mv_resume")] quiet-but-printed=$mv_quiet home=[$mv_home] dev=[$mv_dev]"
+
+echo "== Test 52: the default writer (0.30.0) -- sikstack-adapter write against a fake agy (tests/writer_test.py: success, no [writer], agy missing, empty, denied, cut, non-zero exit, a refused --model, the temp folder gone, a 200 KB input on stdin, a good reply that talks about models, agy's model-selection errors, a 503 beside a model note, a cut stdout line, context in order and an oversize one refused, a hung agy killed by the backstop, a SIGTERM'd caller leaving no agy); a workspace whose config.toml holds [writer] still routes with no warning and checks clean; init's config.toml documents the table =="
+python3 "$PLUGIN/tests/writer_test.py" "$PLUGIN" && ok "sikstack-adapter write: tests/writer_test.py (its lines above)" || bad "sikstack-adapter write: tests/writer_test.py failed (its FAIL lines above)"
+newtmp WRT
+mkhost "$WRT/repo" && printf '\n[writer]\ntool = "agy"\nmodel = "gemini-4-hydrogen-high"\ntimeout = 300\n' >> "$WRT/repo/.sikstack/config.toml"
+wr_route=$(cd "$WRT/repo" && python3 "$ADP" route 2>&1); wr_route_rc=$?
+wr_check=$(cd "$WRT/repo" && python3 "$ENG" check --no-rebuild 2>&1); wr_check_rc=$?
+[ "$wr_route_rc" = 0 ] && ! printf '%s\n' "$wr_route" | grep -q '^warning=' && [ "$wr_check_rc" = 0 ] \
+  && grep -q '^# \[writer\]' "$PLUGIN/templates/config.toml" \
+  && ok "a config.toml holding [writer]: route exits 0 with no warning= line, check --no-rebuild passes; the template documents [writer]" \
+  || bad "[writer] beside the route rows -- route rc=$wr_route_rc [$wr_route] check rc=$wr_check_rc [$wr_check]"
 
 # ---------------------------------------------------------------------------
 # No bytecode beside anything the suite ran in its scratch folders: it all went to the suite's pycache prefix. Silent

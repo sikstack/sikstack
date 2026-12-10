@@ -1009,7 +1009,51 @@ def slice_plan_lines(kind, sdir: Path) -> list:
         lines.append(f"playbook={PLAYBOOK_DIR}/writer.md")
     if kind in CLAIMS_KINDS and not CLAIMS_RE.search(plan):
         lines.append("advice: plan.md has no ## Claims and contracts" + ("" if plan else " (no plan.md yet)"))
+    elif kind in CLAIMS_KINDS:
+        lines += claims_advice(plan)
     return lines
+
+
+UNCHANGED_LINE_RE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?\**Unchanged\b", re.M | re.I)
+CONTRACT_ITEM_RE = re.compile(r"^([ \t]*)(?:[-*][ \t]+)?\**External contracts?\b\**[ \t]*:?\**[ \t]*(.*)$", re.I)
+CONTRACT_RUN_RE = re.compile(r"\brun:|https?://", re.I)
+CONTRACT_UNREAD_SOURCE_RE = re.compile(r"tool description|sibling file", re.I)
+
+
+def claims_advice(plan: str) -> list:
+    """P125: advice: for a `## Claims and contracts` with no `Unchanged:` line (the case the review runs on the base
+    and the head; `Unchanged: none -- <why>` when nothing can stay the same), and one per external contract that names
+    no run (`run: <command> -> <what it printed>`) and no vendor URL: read from a tool description or a sibling file,
+    it is `unread`."""
+    m = CLAIMS_RE.search(plan)
+    section = plan[m.end():]
+    nxt = re.search(r"^##[ \t]", section, re.M)
+    section = section[:nxt.start()] if nxt else section
+    out = []
+    if not UNCHANGED_LINE_RE.search(section):
+        out.append("advice: plan.md names no unchanged case: add `Unchanged:` under ## Claims and contracts (a case the "
+                   "change must not affect, run on the base and the head), or `Unchanged: none -- <why>`")
+    lines = section.splitlines()
+    for i, line in enumerate(lines):
+        cm = CONTRACT_ITEM_RE.match(line)
+        if not cm:
+            continue
+        indent = len(cm.group(1).expandtabs())
+        item = [line]
+        for nxt_line in lines[i + 1:]:
+            if nxt_line.strip() and (len(nxt_line) - len(nxt_line.lstrip(" \t")) <= indent):
+                break
+            item.append(nxt_line)
+        text = " ".join(" ".join(item).split())
+        what = " ".join(cm.group(2).replace("**", "").split())
+        if CONTRACT_RUN_RE.search(text) or re.match(r"none\b", what, re.I) or (not what and len(item) == 1):
+            continue  # it names its run or a vendor page; there is none; or a bare heading whose items follow as their own
+        what = what or " ".join(" ".join(item[1:]).split()).lstrip("-* ")
+        what = what if len(what) <= 80 else what[:79] + "…"
+        why = "its source is a tool description or a sibling file" if CONTRACT_UNREAD_SOURCE_RE.search(text) else "it names no run and no vendor URL"
+        out.append(f"advice: external contract unread: \"{what}\" -- {why}; name the run that shows it "
+                   f"(run: <command> -> <what it printed>) or the vendor's page")
+    return out
 
 
 def _dispatch_lines(row: str, routes: dict, proxy) -> tuple:

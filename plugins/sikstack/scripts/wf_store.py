@@ -22,7 +22,8 @@ SEAMS = {
     "wf_git": (
         '_find_phase_dir', '_freeze_host_review_base', '_freeze_repo_anchors', '_parallel_verdict_pair',
         '_phase_repo_path', '_pr_label', '_pr_next_lines', '_pr_open_entries', '_pr_registry_names',
-        '_repo_anchor_problems', '_repo_current_branch', '_pr_draft_advice', '_unstamped_set_warning',
+        '_repo_anchor_problems', '_repo_current_branch', '_pr_draft_advice', '_unstamped_set_warning', 'require_pass_record',
+        'pass_record_shape_problems',
         'merge_ready_line', 'nested_next_lines', 'nested_repo_checks', 'new_pr_block',
         'parallel_start_hint', 'pr_block_problems', 'pr_lines', 'pr_open_items', 'pr_open_lines', '_pr_open_hint',
         'pr_rules_validate', 'pr_stack_items', 'pr_stack_lines',
@@ -3649,6 +3650,10 @@ def validate() -> int:
         # P51: the PR block. Absent = a phase from before P51 = nothing to check, and no warning.
         if "pr" in p:
             errors.extend(f"phase {p['id']} {problem}" for problem in pr_block_problems(p["pr"], _pr_registry_names()))
+        # P125: the pass record. `pass_record` is phase new's stamp (1); the record, when one exists, must hold its shape.
+        if "pass_record" in p and p.get("pass_record") != 1:
+            errors.append(f"phase {p['id']} has invalid pass_record {p.get('pass_record')!r}; expected 1 (phase new's stamp)")
+        errors.extend(f"phase {p['id']} topics/review-record.json {problem}" for problem in pass_record_shape_problems(ACTIVE / p["id"]))
         if not (ACTIVE / p["id"] / "intent.md").exists():
             warnings.append(f"phase {p['id']} has no intent.md (expected {p['id']}/intent.md); capture operator intent via the create-phase skill")
         # Bounded notebook (v35). Warnings only: `validate` prints them and still exits 0.
@@ -3873,6 +3878,7 @@ def new_phase(args: argparse.Namespace) -> None:
         "review": {"status": "pending", "reviewed_at": None, "reviewer": None, "note": None},
         "acceptance": new_acceptance(),
         "pr": new_pr_block(),  # P51: the phase's PR branches (pr branch / pr record); the pass guard reads it
+        "pass_record": 1,  # P125: its pass, gate open and pre-pass pr record need topics/review-record.json (wf_record)
         "paths": {"phase_md": "phase.md", "intent_md": "intent.md", "slices_dir": "slices"},
         "archive": {"archived": False, "archived_at": None, "archive_path": None},
     }
@@ -4218,6 +4224,7 @@ def review_phase(args: argparse.Namespace) -> None:
     # Gate check first, before anything is written: a refused pass must leave no trace.
     if args.verdict == "pass":
         _require_acceptance_cleared(args.phase, data)
+        require_pass_record(args.phase, data, f"review {args.phase} --verdict pass", legacy_line=True)  # P125: R0-R4
         _pr_draft_advice(args.phase, data)  # advice only (v102): a pass with no draft PR prints advice: pr_draft=due
     if args.verdict == "changes_requested" and data.get("status") == "done" and _pr_open_entries(data):
         # P52: a done phase with an open PR reopens through phase reopen (any change request, the team's or the
@@ -4369,6 +4376,7 @@ def cmd_gate(args: argparse.Namespace) -> None:
                 f"  {WORKFLOW_CMD} gate {args.phase} require")
         if not (args.walkthrough or "").strip():
             raise SystemExit(f"gate {args.phase} open requires --walkthrough \"the concrete script: URLs to open, actions to try, in the operator runtime\"")
+        require_pass_record(args.phase, data, f"gate {args.phase} open")  # P125: the operator walks only what the record holds
         acceptance["walkthrough"] = args.walkthrough
         acceptance["requested_at"] = now_iso()
         acceptance["cleared_at"] = None

@@ -24,6 +24,7 @@ A phase that changes product files ships as **one branch per repo it changed, on
 
 ## Beyond the body
 
+- **A PR asked for mid-phase:** `read-code` first, its fixes, then the push; never Ready before the pass (`reference/close.md`).
 - A draft's names are plain text, never `@`.
 - **If GitHub refuses the draft** (a private repo on a free plan), never retry it as a plain PR, which notifies people: stop for the operator's `plain` or `waive` (`reference/open.md`).
 - **A phase stacked on an open PR:** `reference/stack.md`. **Changes after the phase is done**: `reference/reopen.md`.

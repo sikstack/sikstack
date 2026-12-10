@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 ## The loop, slice by slice
 
-1. **Plan** the slice into its own `plan.md`, free-form: the goal, what to read, the claims to prove, how to validate. Pull context through `section`; never pre-fill another slice's `plan.md`. An `implementation` or `fix` plan carries `## Claims and contracts`: each behaviour claim a check can fail, each external contract with its source (URL and date, or the file read), `unread` if nobody has read it, or `none — <why>`.
+1. **Plan** the slice into its own `plan.md`, free-form: the goal, what to read, the claims to prove, how to validate. Pull context through `section`; never pre-fill another slice's `plan.md`. An `implementation` or `fix` plan carries `## Claims and contracts`: each behaviour claim a check can fail; `Unchanged:` a case the change must not affect, run on the base and the head (a plan adding a blocking or required rule names one; else it may say `Unchanged: none — <why>`); each external contract as an `External contract:` item with its source, a run (`run: <command> -> <what it printed>`) or the vendor's own page, else `unread` (a tool description or a sibling file is `unread`); or `none — <why>`. A plan's ban on real calls covers paid or quota calls only: a zero-cost probe of real behaviour is allowed, and expected when a claim rests on it.
 2. **Dispatch** one executor in the background (`reference/dispatch.md`).
 3. **Read the verdict** and the head of `result.md`, then act on it (`reference/verdicts.md`).
 4. Then `section <P> Now` and only the sections the next plan needs.

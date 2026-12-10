@@ -16,7 +16,7 @@ The review would pass and every body passes `pr check`. With no stop and no word
 
 - capture each changed surface with `playwright-cli` (`screenshot --filename=<dir>/<surface>-after.png`, a before where it helps) outside every repo;
 - push them to the repo's orphan **`pr-assets`** branch, one folder per PR named by its head branch (`/` as `-`), from a throwaway worktree, so no image enters the product tree: `git fetch origin pr-assets`; then `git worktree add -B pr-assets <tmp> origin/pr-assets`, or `git worktree add --orphan -b pr-assets <tmp>` when the fetch found none; copy the images into `<tmp>/<folder>/`; `git -C <tmp> add <folder>`; `git -C <tmp> commit -m "docs: screenshots for <b>"`; `git -C <tmp> push origin pr-assets` (never `--force`); note `git -C <tmp> rev-parse HEAD` as `<sha>`; `git worktree remove <tmp>`;
-- link each as `![<surface>, after](../blob/<sha>/<folder>/<file>.png?raw=true)`: GitHub's form for a repo file in that repo's PR, pinned to the commit; it renders for viewers with read access, private repos included.
+- link each as `![<surface>, after](../blob/<sha>/<folder>/<file>.png?raw=true)`: pinned to the commit, it renders for anyone who can read the repo, a private one included.
 
 Then the walkthrough lines (each URL, what to read on GitHub, the CI state) open `gate <P> open`'s walkthrough, or are a waived gate's pass report.
 
@@ -31,17 +31,17 @@ Then the walkthrough lines (each URL, what to read on GitHub, the CI state) open
 Run `sikstack close <P>`, again after each stop, until `close=done`; do what each `stop=… do=` says, with these judgments:
 
 - **`reread`:** an edited title or body is the operator's version and the record: write it into the body file and run `pr check`; a problem stops (`--stop-kind decision`); never overwrite their words. Skip the workspace's own comments (`## Details for this PR`); judge the rest by content, never by author. A change request stops and is routed as above; a question does not stop the close.
-- **`land`:** a team repo: print, never run, `gh pr edit <n> --add-reviewer <login>` per `## Review` name. Never `--delete-branch`, `--admin` or a force-push. **When the head's CI was green, run no pre-push local smoke and no post-landing `gh run watch`:** the landing adds only the release stamp, which the repo's build check covers.
+- **`land`** (a solo repo): `pr base-in` first, where checked out (the base may have moved since the review); a `result=merged` is pushed, re-recorded (`pr record --url`), its CI read; `result=aborted`: merge by hand, then the same. A team repo's `land` reads `skipped` (the team merges): print, never run, `gh pr edit <n> --add-reviewer <login>` per `## Review` name. Never `--delete-branch`, `--admin` or a force-push. **When the head's CI was green, run no pre-push local smoke and no post-landing `gh run watch`:** the landing adds only the release stamp, which the repo's build check covers.
 - **`merge`** (a worktree phase): something staged, or an uncommitted file the merge touches: commit your own workflow state (`.sikstack/works/`) first, anything else STOP and ask, never unstage or discard. A conflict resolved by hand: in `phase.md` the `## Slices` block takes a side, every other section and `topics/*.md` merge entry by entry, keeping both sides.
 
 **A change asked for after Ready**: on the operator's word, `phase reopen <P> --note "operator-reported: <what>"` (or `"team-reported: <what>"`) by `reopen.md`; never `review`, never a second PR. A stack closes bottom-up; accepting a phase stacked on an unmerged base defers its close until that base merges (`stack.md`).
 
 ## Clean up before the commit
 
-Only what this phase started, identified by the names and ports its slices recorded in their results; never another project's, never the operator's.
+Only what this phase started (the names and ports its slices recorded); never another project's, never the operator's.
 
 - **Processes:** stop the session's own background tasks; for each recorded port, `lsof -ti tcp:<port>` and `kill <pid>` when the pid is the phase's server.
 - **Containers:** `docker rm -fv <name>` (with its anonymous volumes); a named volume the phase created, `docker volume rm <name>`. Never a prune.
 - **Merged head branches:** once the PR reads merged and `gh pr list --base <b> --state open` lists none, `git branch -d <b>` and `git push origin --delete <b>` (nested: `git -C <repo> …`); a checkout still on `<b>` switches to the default branch first. Never `-D`. `pr-assets` stays: the bodies' images live there.
 
-Each of these commands may ask once; a multi-repo host's `git -C <repo> branch -d` and `git -C <repo> push origin --delete` each ask once per repo. Report what was stopped and removed.
+Each of these commands may ask once (a multi-repo host: once per repo). Report what was stopped and removed.

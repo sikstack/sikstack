@@ -77,10 +77,10 @@ PATTERN_FIRST = ("grep", "egrep", "fgrep", "rg", "sed", "awk")  # their first op
 HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"]?)([A-Za-z_][\w.-]*)\2")
 GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")
 # Engine commands that record or move state, denied whole; the rest are named per verb in _state_command.
-STATE_COMMANDS = ("review", "gate", "close", "mark-committed", "task", "design-sign", "design-publish", "design-delete",
-                  "link", "sign-in", "unlink", "sync")
+STATE_COMMANDS = ("review", "gate", "close", "mark-committed", "task", "design-sign", "design-publish", "design-feedback",
+                  "design-delete", "link", "sign-in", "unlink", "sync")
 STATE_VERBS = {"slice": ("start", "finish", "status"), "phase": ("new", "status", "reopen", "archive", "rotate"),
-               "pr": ("branch", "record", "sync"), "worktree": ("start", "add-repo", "merge-finish", "teardown"),
+               "pr": ("branch", "base-in", "record", "sync"), "worktree": ("start", "add-repo", "merge-finish", "teardown"),
                "repo": ("add", "remove")}
 READ_AGENDA = ("agenda-show",)
 # The temp folders, and their macOS real paths written out: a path the session gives on a Mac (/private/tmp/...) is

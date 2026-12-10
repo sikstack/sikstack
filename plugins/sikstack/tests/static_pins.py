@@ -253,6 +253,21 @@ for _k, _v in LIVE.items():
         _seen[_v] = _k
 assert "../blob/<sha>/<folder>/<file>.png?raw=true" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"], "the screenshot link form"
 assert "`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/parallel-phase/SKILL.md"]
+# 0.33.0: a branch takes its base in through the engine, which settles a release-version clash; a review never raises it.
+# The base comes in before each review dispatch (the orchestrator's review.md), so the tip the pass rests on holds it
+# and the pass record's head stays the tip: the drafts' push is the push alone. The base can move again while the gate
+# waits, so `land` takes it in first; after the pass the guard holds no push (finding 19 case 3, C01). The engine
+# stops at `land` only for a solo repo (a team repo's reads skipped), and a hand merge is pushed and re-recorded too.
+assert "**Base in first**, before each dispatch (closing runs too), so the reviewed tip holds the base: `sikstack pr base-in <P> [--repo <name>] --branch <b>` where `<b>` is checked out" in (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
+assert "\n1. `git push -u origin <b>`, never `--force`.\n" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
+assert "- **`land`** (a solo repo): `pr base-in` first, where checked out (the base may have moved since the review); a `result=merged` is pushed, re-recorded (`pr record --url`), its CI read; `result=aborted`: merge by hand, then the same. A team repo's `land` reads `skipped` (the team merges):" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
+assert LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"].count("base-in") == 1, "close.md runs base-in only at land"
+assert "Before each review, `pr base-in` runs where its branch is checked out, and only there" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/stack.md"]
+assert "`base` and `head` (the range `phase scope` reads)" in review
+# A closing run's or suggestion check's read stops at its last fix commit: a base-in merge above it would bring the
+# base's own commits into "that diff" (S11, C02).
+assert "on that diff only (`base`: the last read's `head`, `head` its last fix commit, not a base-in merge; a new output path)" in review
+assert "or a version clash with it (`pr base-in` settles it), is an observation" in review
 assert "`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/worktree.md"]
 for _f in sorted((root / "agents").glob("*.md")):
     _fm = _f.read_text().split("---\n", 2)[1]
@@ -364,11 +379,13 @@ _ENGINE_GUARD_ALLOW = {
     "wf_design.py:design_publish",  # packs the build into a temporary file (outside the workspace)
     "wf_library_verbs.py:cmd_render",  # the render page and its frame list, in a temporary folder (no workspace)
     "adapter.py:writer_run_agy",  # the writer's own temporary folder, agy's cwd, removed after (no workspace)
+    "wf_release.py:merge_file",  # git merge-file's three inputs, in a temporary folder (no workspace)
 }
 _ENGINE_GIT_RUNNERS = {  # subprocess git with a variable subcommand
     "wf_store.py:_git",  # the workspace's runner: its mutations cross engine_mutation
     "wf_agenda.py:_git_lines_in", "wf_git.py:_pr_generated_paths",  # cat-file and check-attr queries
     "wf_git.py:_repo_git", "wf_design.py:_design_git",  # a product repo's reads (registry checks, design-sign)
+    "wf_release.py:_release_git",  # a product repo's release reads (show, ls-tree, merge-base, diff)
 }
 _ENGINE_GIT_MUTATING = {"add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "gc", "init", "merge", "mv", "notes",
                         "pull", "rebase", "reset", "restore", "revert", "rm", "stash", "switch", "tag", "update-ref", "worktree", "branch"}

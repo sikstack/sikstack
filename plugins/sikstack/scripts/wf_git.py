@@ -14,8 +14,10 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlparse
 
+import wf_release
+
 from wf_store import (  # noqa: E402
-    _branch_exists, _drive_review_slices, _ensure_worktrees_excluded, _git, _git_available,
+    _branch_exists, _drive_review_slices, engine_mutation, _ensure_worktrees_excluded, _git, _git_available,
     _git_operation_in_progress, _git_work_tree_root, _main_host_checkout, _one_line, _parallel_branch_merged,
     _json_at_ref, _parse_worktree_list, _phase_json_at_ref, _phases_at_ref, _repo_path_problem, _repo_prefix, _require_git_repo,
     _rev_parse, _slices_at_ref, _with_host_anchors, _with_repo_anchors, _worktree_entries, acceptance_gate_is_open,
@@ -3262,6 +3264,119 @@ def cmd_pr_branch(args: argparse.Namespace) -> None:
     print(f"pr branch: {branch} {how}" + (f" -- cut from {cut_from} with git switch --no-track -c" if created else "") + f" in {path}")
 
 
+def _base_in_abort(path: Path, repo, files: list, why: str, ref: str) -> int:
+    """Abort the merge `pr base-in` started (`git merge --abort`), list what stopped it, exit 1."""
+    _git(["merge", "--abort"], cwd=path, check=False)
+    for f in files:
+        print(f"conflict={f}")
+    print(f"result=aborted -- {why}; the merge was aborted ({'tree clean' if not _pr_tracked_changes(path, repo) else 'TREE NOT CLEAN'}, "
+          f"HEAD unmoved): resolve it by hand (git -C {shlex.quote(str(path))} merge {ref}), or stop for the operator")
+    return 1
+
+
+def cmd_pr_base_in(args: argparse.Namespace) -> int:
+    """Take a recorded PR branch's base in: fetch it, `git merge` it into the branch (never a rebase, never a push), and
+    settle a release-version clash with the base in one release folder (wf_release: its version file's `version` and its
+    changelog's entry order, no other file or line) before committing the merge. Every check runs before the first
+    write; more than one folder to settle, any other conflict, a release file it does not settle (not UTF-8 with LF
+    endings) and any error once the merge started abort the merge and list why (exit 1); uncommitted tracked changes
+    are refused before anything. Runs only where the branch is checked out: the orchestrator runs it before each review
+    dispatch (do-whole-phase reference/review.md)."""
+    pdir = require_phase(args.phase)
+    data = read_json(pdir / "phase.json")
+    target = _pr_target(data, args.repo, "pr base-in")
+    path = target["path"]
+    block = phase_pr(data)
+    entries = [e for e in (block["branches"] if block else []) if e.get("repo") == target["repo"]
+               and (args.branch is None or e.get("branch") == args.branch)]
+    current = _repo_current_branch(path)
+    if not entries:
+        raise SystemExit(f"pr base-in {args.phase}: no recorded PR branch{' ' + args.branch if args.branch else ''} in {target['label']} "
+                         f"({WORKFLOW_CMD} pr branch {args.phase} records one) -- nothing was changed")
+    entry = next((e for e in entries if e.get("branch") == current), entries[0] if len(entries) == 1 else None)
+    if entry is None:
+        raise SystemExit(f"pr base-in {args.phase}: several recorded branches ({', '.join(e['branch'] for e in entries)}); "
+                         f"pass --branch -- nothing was changed")
+    branch = entry["branch"]
+    if current != branch:
+        raise SystemExit(f"pr base-in: {branch} is not checked out in {path} (on {current or 'a detached HEAD'}); "
+                         f"git -C {shlex.quote(str(path))} switch {branch}, then re-run -- nothing was changed")
+    if _git_operation_in_progress(cwd=path):
+        raise SystemExit(f"pr base-in: {path} is mid-{_git_operation_in_progress(cwd=path)}; finish it first -- nothing was changed")
+    dirty = _pr_tracked_changes(path, target["repo"])
+    if dirty:
+        shown_files = ", ".join(dirty[:5]) + (f" (+{len(dirty) - 5} more)" if len(dirty) > 5 else "")
+        raise SystemExit(f"pr base-in: {path} has uncommitted tracked changes a merge would mix in: {shown_files}; "
+                         f"commit or stash them first -- nothing was changed")
+    declared = wf_release.declared(args.release)
+    base = _pr_read_base(path, entry["base"])
+    if not args.no_fetch and "origin" in _pr_remotes(path):
+        got = _git(["fetch", "origin", base], cwd=path, check=False)
+        if got.returncode != 0:
+            raise SystemExit(f"pr base-in: git fetch origin {base} failed: {(got.stderr or got.stdout).strip()} -- nothing was "
+                             f"changed (offline: --no-fetch merges the base as last fetched)")
+    full, ref = _pr_diff_ref(path, base)
+    if full is None:
+        raise SystemExit(f"pr base-in: base {base} is neither origin/{base} nor a local branch in {path} -- nothing was changed")
+    head, theirs = _rev_parse("HEAD", cwd=path), _rev_parse(full, cwd=path)
+    print(f"base_in={target['label']}:{branch} base={ref}")
+    if _is_ancestor(path, theirs, head):
+        print(f"result=up-to-date -- {branch} already holds {ref}")
+        return 0
+    if _is_ancestor(path, head, theirs):
+        _git(["merge", "--ff-only", "-q", ref], cwd=path)
+        print(f"result=fast-forward head={_rev_parse('HEAD', cwd=path)[:7]} -- {branch} had no commits of its own")
+        return 0
+    engine_mutation()  # the merge, the settled release files and the commit: an older engine than the stamp writes none
+    mb = _git(["merge-base", head, theirs], cwd=path).stdout.strip()
+    pairs, missed = (declared, {}) if declared else wf_release.survey(path, head)
+    plans = [p for p in (wf_release.plan(path, pair, mb, head, theirs) for pair in pairs) if p]
+    proc = _git(["merge", "--no-ff", "--no-commit", ref], cwd=path, check=False)
+    if _git_operation_in_progress(cwd=path) != "merge":
+        print(f"result=refused -- git merge {ref} did not start: {(proc.stderr or proc.stdout).strip()}")
+        return 1
+    try:  # from here any failure aborts the merge; every check runs before the first write, so the tree stays clean
+        settle = [p for p in plans if p["settle"]]
+        release_files = {f for p in settle for f in (p["version_file"], p["changelog"])}
+        unmerged = [f for f in _git(["diff", "--name-only", "-z", "--diff-filter=U"], cwd=path).stdout.split("\0") if f]
+        other = [f for f in unmerged if f not in release_files]
+        if len(settle) > 1:
+            return _base_in_abort(path, target["repo"], other, f"{len(settle)} release folders need settling "
+                                  f"({', '.join(p['folder'] for p in settle)}); pr base-in settles one", ref)
+        if other:
+            why = f"{len(other)} file(s) conflict outside the release files it settles"
+            unsettled = wf_release.missed_lines(missed, other)
+            if unsettled:
+                why += (f" ({'; '.join(unsettled)}; name a pair with --release <version file>:<changelog>, and only "
+                        f"UTF-8 release files with LF endings settle)")
+            return _base_in_abort(path, target["repo"], other, why, ref)
+        files = {rel: text.encode("utf-8") for p in settle for rel, text in wf_release.resolve(path, p, mb, head, theirs).items()}
+        notes = []
+        for p in plans:
+            moved = f"{p['old']}->{p['new']}" if p["new"] != p["old"] else f"{p['old']} (kept)"
+            notes.append(f"release={p['folder']} version_file={p['version_file']}"
+                         + (f" base_version={p['base']}" if p["settle"] else "") + f" version={moved}")
+        for rel, data in files.items():  # the first write: one folder's two files
+            (path / rel).write_bytes(data)
+        if files:
+            _git(["add", "--", *files], cwd=path)
+        left = [f for f in _git(["diff", "--name-only", "-z", "--diff-filter=U"], cwd=path).stdout.split("\0") if f]
+        if left:
+            return _base_in_abort(path, target["repo"], left, "conflicts left after the release files settled", ref)
+        # git's merge line alone: --cleanup=strip drops the `# Conflicts:` comment lines --no-edit would keep
+        done = _git(["commit", "--no-edit", "--cleanup=strip", "-q"], cwd=path, check=False)
+    except wf_release.ReleaseConflict as exc:
+        return _base_in_abort(path, target["repo"], [exc.file], exc.why, ref)
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - an engine fault mid-merge still leaves the repo as it was
+        return _base_in_abort(path, target["repo"], [], f"an error mid-merge: {type(exc).__name__}: {exc}", ref)
+    if done.returncode != 0:
+        return _base_in_abort(path, target["repo"], [], f"git commit failed: {(done.stderr or done.stdout).strip()}", ref)
+    for line in notes:
+        print(line)
+    print(f"result=merged head={_rev_parse('HEAD', cwd=path)[:7]} -- {ref} merged into {branch}; never pushed")
+    return 0
+
+
 def cmd_pr_record(args: argparse.Namespace) -> None:
     """Record the draft PR opened when the review passed (`--url`, on the matching branch entry), or
     waive the phase's PR (`--waive --note`): a phase with no product change worth a PR."""
@@ -4795,6 +4910,14 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None) -> tuple:
             lines.append(f"size_over={n - limit} changed lines over the team's limit of {limit} -- split it into a stack "
                          "(pr branch --base) or a series, or name the exception in ## Review")
             mark("warn")
+    # A release-version clash with the base (0.33.0) is information: `pr base-in` settles it, so it never warns.
+    if size is not None and diff_full is not None:
+        for pair in wf_release.detect(path, size["tip"]):
+            got = wf_release.clash(path, pair, diff_full, size["tip"])
+            if got:
+                lines.append(f"release_clash={pair['version_file']} branch={got[0]} base={got[1]} status=info -- "
+                             f"{WORKFLOW_CMD} pr base-in {data.get('id') or '<P>'}"
+                             f"{' --repo ' + repo if repo else ''} settles it (the next minor above the base)")
     # The branch's own commits (0.24.0): their messages leak like a body, and the tree never holds the workspace
     commit_failed = False
     if size is not None and diff_full is not None:

@@ -72,8 +72,13 @@ The design API (S1's, P77): POST /api/design/<project>/builds (the raw tar.gz of
 manifest.json at its root, else 400; a recording under design/data/local/ is private) -> 201 {build, viewer, url}
 (viewer: the build's viewer on this server, http://<Host>/projects/<project>/design/<id>; url: its own host);
 GET .../builds -> {builds}, newest first; DELETE .../builds/<id> -> {deleted}, an unknown id 404; a wrong key 401,
-another project 404. Each request is logged (route "design": method, bytes, Content-Type, the tar's names, the
-status, and the uploaded manifest's round, "absent" without one; never the key). control design_answer: {status, detail, method?} answers the next design request (of that
+another project 404. A POST's `?revises=<id>` (0.33.0) must name one of the builds, else 422 (the server's line),
+nothing stored; the build keeps it as `revises` (null without one, and once that build is deleted). GET
+.../builds/<id>/notes -> {build, notes} (the server's read: each note {id, author, guest, at, text, pins: [{n, entry,
+state, anchor: {css, text?}}]}), an unknown id 404; test-only POST /_fake/design_notes {build, notes} sets a build's
+notes. Each request is logged (route "design": method, bytes, Content-Type, the tar's names, the
+status, the uploaded manifest's round, "absent" without one, and the query's revises, null without one; never the
+key). control design_answer: {status, detail, method?} answers the next design request (of that
 method) with that one line (a 403, a 413, ...); one-shot. control design_wait: {seconds, method?} holds the next
 design request (of that method) silent that long after its body is read, then answers it (on the test-only clock);
 one-shot. control design_stall: {after, seconds, method?} reads only the first `after` bytes of the next design
@@ -187,6 +192,7 @@ class Store:
         self.reports = []   # POST /api/installs/feedback bodies that landed
         self.inbox = []     # the web's agenda changes: {id, created_at, kind, items, fields, minted_id, state, ...}
         self.builds = []    # the design API's builds, newest first: {id, url, commit, branch, private, size, files, ...}
+        self.design_notes = {}  # build id -> its notes, as the notes read answers them (POST /_fake/design_notes)
         self.feedback = []  # the project's feedback, newest first: {id, at, product, channel, value, message, ...}
         self.triage = {}    # feedback id -> its latest mark {state, agenda, reason, by, at}
         self.project_name = "app"  # the project's name, as the triage list names it
@@ -687,16 +693,19 @@ def make_handler(store: Store, key: str, log_path: str):
             store.reports.append(dict(body))
             return 202, {"request_id": f"r{len(store.reports)}", "accepted_at": "now", "status": "accepted"}
 
-        def _design(self, method: str, parts: list) -> tuple:
-            """The design API (S1's): POST/GET /api/design/<project>/builds, DELETE .../builds/<id>."""
+        def _design(self, method: str, parts: list, query: str = "") -> tuple:
+            """The design API (S1's): POST/GET /api/design/<project>/builds, DELETE .../builds/<id>, GET
+            .../builds/<id>/notes."""
             import io
             import secrets
             import tarfile
             auth = self.headers.get("Authorization") or ""
             bearer = auth[7:] if auth.startswith("Bearer ") else None
+            revises = (parse_qs(query).get("revises") or [None])[0]
             entry = {"method": method, "path": "/" + "/".join(parts), "route": "design",
                      "checkout": self.headers.get("X-Sikstack-Checkout"), "content_type": self.headers.get("Content-Type"),
-                     "auth": "none" if bearer is None else ("ok" if hmac.compare_digest(bearer, key) else "bad")}
+                     "auth": "none" if bearer is None else ("ok" if hmac.compare_digest(bearer, key) else "bad"),
+                     "revises": revises}
             answer = store.control.get("design_answer")
             if isinstance(answer, dict) and answer.get("method") in (None, method):
                 store.control["design_answer"] = None
@@ -724,6 +733,13 @@ def make_handler(store: Store, key: str, log_path: str):
                 status, payload = int(answer.get("status", 400)), {"detail": answer.get("detail")}
             elif entry["auth"] != "ok":
                 status, payload = 401, {"detail": "a workspace key is required"}
+            elif len(parts) == 6 and parts[3] == "builds" and parts[5] == "notes" and parts[2] == store.project_id:
+                if method != "GET":
+                    status, payload = 405, {"detail": "Method Not Allowed"}
+                elif not any(b["id"] == parts[4] for b in store.builds):
+                    status, payload = 404, {"detail": "build not found"}
+                else:
+                    status, payload = 200, {"build": parts[4], "notes": list(store.design_notes.get(parts[4], []))}
             elif len(parts) not in (4, 5) or parts[3] != "builds" or parts[2] != store.project_id:
                 status, payload = 404, {"detail": "Not Found"}
             elif len(parts) == 4 and method == "GET":
@@ -742,6 +758,9 @@ def make_handler(store: Store, key: str, log_path: str):
                 entry["round"] = manifest.get("round", "absent") if isinstance(manifest, dict) else None
                 if not isinstance(manifest, dict) or manifest.get("$design") != "sikstack-design-build":
                     status, payload = 400, {"detail": "the build has no marked manifest.json at its root"}
+                elif revises and not any(b["id"] == revises for b in store.builds):
+                    status, payload = 422, {"detail": f"revises={revises} is no build of this project: a build revises "
+                                                      "only a build of its own project"}
                 else:
                     bid = "b" + "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz234567") for _ in range(25))
                     source = manifest.get("source") if isinstance(manifest.get("source"), dict) else {}
@@ -753,7 +772,7 @@ def make_handler(store: Store, key: str, log_path: str):
                              "recording": rec.get("file"), "private": str(rec.get("file") or "").startswith("design/data/local/"),
                              "size": sum(m.size for m in members if m.isreg()), "files": sum(1 for m in members if m.isreg()),
                              "published_at": f"2026-11-23T00:00:{len(store.builds):02d}Z",
-                             "published_from": entry["checkout"], "share": {"on": False}}
+                             "published_from": entry["checkout"], "revises": revises or None, "share": {"on": False}}
                     store.builds.insert(0, build)
                     status, payload = 201, {"build": build, "viewer": build["viewer"], "url": build["url"]}
             elif len(parts) == 5 and method == "DELETE":
@@ -762,6 +781,10 @@ def make_handler(store: Store, key: str, log_path: str):
                     status, payload = 404, {"detail": "build not found"}
                 else:
                     store.builds[:] = kept
+                    for b in kept:  # ON DELETE SET NULL
+                        if b.get("revises") == parts[4]:
+                            b["revises"] = None
+                    store.design_notes.pop(parts[4], None)
                     status, payload = 200, {"deleted": parts[4]}
             else:
                 status, payload = 405, {"detail": "Method Not Allowed"}
@@ -895,7 +918,7 @@ def make_handler(store: Store, key: str, log_path: str):
                 return
             if parts[:2] == ["api", "design"]:
                 with store.lock:
-                    self.reply = self._design(method, parts)
+                    self.reply = self._design(method, parts, url.query)
                 return
             if parts[:2] == ["api", "feedback"] and len(parts) in (4, 5) and parts[3] == "triage":
                 with store.lock:
@@ -965,6 +988,10 @@ def make_handler(store: Store, key: str, log_path: str):
                         return self._send(200, {"state": found["state"]})
                     if parts[1:] == ["feedback"] and method == "POST":
                         return self._send(200, store.feedback_add(self._body()))
+                    if parts[1:] == ["design_notes"] and method == "POST":
+                        body = self._body()
+                        store.design_notes[str(body.get("build"))] = list(body.get("notes") or [])
+                        return self._send(200, {"build": body.get("build"), "notes": len(body.get("notes") or [])})
                     if parts[1:] == ["source"] and method == "POST":
                         return self._send(200, store.source_set(self._body()))
                     if parts[1:] == ["triage"] and method == "POST":

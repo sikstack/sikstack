@@ -36,7 +36,8 @@
 // and what it covers can be moved off it, for text and controls alike:
 //   - an opened layer (a dialog or popover open, an aria-modal box, or the out-of-flow popup of an
 //     aria-expanded="true" trigger: the one its aria-controls names, else the box right after it or a menu, listbox
-//     or dialog beside it) and the full-window backdrop that goes with it: the reader closes it. A box lifted by
+//     or dialog beside it) and the full-window backdrop that goes with it: the reader closes it, with all it draws
+//     (a sheet's sticky head, stuck once the sheet scrolls, is the sheet's, never a bar of the page). A box lifted by
 //     z-index over its own background is the page unless it is opened, and so is a scrim beside nothing opened.
 //   - a fixed box (a header, a foot bar), or a sticky one stuck off its place at rest: fine only where some scroll
 //     position shows what it covers whole, in the window and clear of it. A header over the page's first line, a foot
@@ -359,7 +360,8 @@ const RUN = String.raw`async sessionPage => {
       //           aria-expanded="true" trigger names by aria-controls (failing that, the box right after the trigger,
       //           or a visible menu, listbox or dialog beside it), when that popup lies out of flow; and a fixed box
       //           over the whole window that is the backdrop of an opened layer (it holds one, or its parent does).
-      //           The reader closes it, so it is never compared with what lies outside it.
+      //           The reader closes it, so it is never compared with what lies outside it, and neither is a pinned or
+      //           stuck box inside it (overOf).
       //   pinned  any other fixed box (a header, a foot bar, a stray scrim), and a sticky box stuck off its place at
       //           rest: what it covers is fine only if some scroll position shows that thing whole, inside the window
       //           and clear of the painted box covering it (seenClear). A header over the page's first line, or a
@@ -407,6 +409,8 @@ const RUN = String.raw`async sessionPage => {
         layerMemo.set(el, v);
         return v;
       };
+      // the opened layer an element is drawn in (the nearest), else null: a nearer pinned or stuck box inside it is its
+      const overOf = (el) => { for (let l = layerOf(el); l; l = layerOf(l.el.parentElement)) if (l.kind === "over") return l.el; return null; };
       // whether a span [b0, b1] of the page (page px) can be scrolled, by s in [0, max], into [a, z] of the window:
       // whole, or, when it is longer than [a, z], filling it (2 px of slack)
       const into = (b0, b1, a, z, max) => {
@@ -433,6 +437,7 @@ const RUN = String.raw`async sessionPage => {
       const apart = (a, ra, b, rb) => {
         const la = layerOf(a), lb = layerOf(b);
         if ((la && la.el) === (lb && lb.el)) return pass === "end";
+        if (overOf(a) !== overOf(b)) return true;
         if ((la && la.kind === "over") || (lb && lb.kind === "over")) return true;
         if ((la && la.kind === "stuck") || (lb && lb.kind === "stuck")) return true;
         if (la && lb) return pass === "end";

@@ -6,6 +6,7 @@ The engine is flat modules beside this file, each importing only the ones listed
 - wf_store.py: where the state is (the finder), paths, ids, events, phases, slices, the notebook, next, review,
   the acceptance gate, check and archive;
 - wf_cold.py: the reads of what a linked checkout keeps only in sikstack (through .sikstack/cache/), and `cold`;
+- wf_release.py: where a repo releases and how a version clash with a PR's base settles (it imports none of these);
 - wf_git.py: pull requests, the parallel worktrees, the repo registry and phase scope;
 - wf_design.py (design-sign), wf_agenda.py (the agenda, its items and agenda-fold), wf_feedback.py
   (agenda-feedback: the linked project's feedback onto the agenda), wf_task.py (task: standalone work, one file per
@@ -196,7 +197,7 @@ from wf_store import (  # noqa: E402
     WORKFLOW_CMD,
 )
 from wf_git import (  # noqa: E402
-    cmd_close, cmd_nested_convention, cmd_nested_repos, cmd_pr_branch, cmd_pr_check, cmd_pr_record, cmd_pr_rules_decide,
+    cmd_close, cmd_nested_convention, cmd_nested_repos, cmd_pr_base_in, cmd_pr_branch, cmd_pr_check, cmd_pr_record, cmd_pr_rules_decide,
     cmd_pr_sync, cmd_pr_team, cmd_reopen_phase, parallel_add_repo, parallel_gate, parallel_merge_finish,
     parallel_start, parallel_status, parallel_teardown, phase_scope, PR_OWNERSHIP_MODES, PR_RULE_CHOICES,
 )
@@ -207,7 +208,7 @@ from wf_cold import (  # noqa: E402
     add_cold_parsers,
 )
 from wf_design import (  # noqa: E402
-    DESIGN_API_COMMANDS, add_design_parsers,
+    add_design_parsers, design_api_only,
 )
 from wf_feedback import (  # noqa: E402
     FEEDBACK_API_COMMANDS, add_feedback_parsers,
@@ -423,13 +424,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_nested_convention)
 
 
-    pr = verbs("pr", "Branch, record and track a phase's pull requests: branch, record, sync, team, check, rules")
+    pr = verbs("pr", "Branch, record and track a phase's pull requests: branch, base-in, record, sync, team, check, rules")
     p = pr("branch", help="Cut or record the phase's PR branch in one repo's checkout (the host for a single-repo host or a root install; the registered repo's for a multi-repo host) and record it in phase.json's pr block (added to a phase from before P51): the branch already checked out there is only recorded; --base on an already-recorded branch re-records its base with no switch, checked out or not (a stacked PR retargeted after its lower PR merged); an unrecorded existing branch that is not checked out is refused (git switch to it, then re-run); otherwise git switch --no-track -c <branch> <base>, refused while tracked changes would ride along. Prints pr_branch=<repo|host|root>:<branch> base=<base>. Never pushes. Orchestrator command -- executors never run it")
     p.add_argument("phase", help=PHASE_ARG_HELP)
     p.add_argument("--repo", default=None, metavar="NAME", help="multi-repo host only, and required there: the registered repo whose checkout holds the branch")
     p.add_argument("--name", required=True, help="the branch, named by the host's convention for branches (repo convention), with no workspace IDs; never the base or default branch itself")
     p.add_argument("--base", default=None, help="the PR's base branch: recorded as the branch NAME gh pr create --base takes (a remote-tracking ref such as origin/main records main; a sha or a tag is refused); default: the repo's default branch -- the registry's default_branch, else origin/HEAD's target, else main. The branch is cut from it, and pr check diffs against origin/<base> when that exists, else the local <base> (diff_base=); never fetched")
     p.set_defaults(func=cmd_pr_branch)
+
+    p = pr("base-in", help="Take a recorded PR branch's base in, in the checkout holding it (checked out there): git fetch origin <base> (unless --no-fetch), then git merge --no-ff of origin/<base> (else the local <base>) into the branch -- never a rebase, never a push; refused before anything with uncommitted tracked changes or mid-operation. One release folder (a UTF-8 CHANGELOG.md of ## <semver> entries paired with the one JSON file in its folder or one below with a top-level semver version, lock files never: detected, or named with --release) whose version the branch moved and the base also published settles itself when its files are UTF-8 with LF endings: the version file's top-level version becomes the next minor above the base's when the branch's is not above it, the branch's changelog entries move above the base's newest, a renamed one in its heading alone (## <old> becomes ## <new>), every other line of both sides is kept by git's three-way merge; no other file or line is rewritten (a version mention elsewhere, a lock file's or the entry's own text included, is the author's); then the merge is committed with git's own merge line. Every check runs before the first write. Two or more folders to settle (named), any other conflict (one in the changelog's older entries, a release file that is not UTF-8 with LF endings, a changelog detection paired with nothing, said why) or any error once the merge started: git merge --abort with the tree as it was, one conflict=<file> line each, result=aborted, exit 1. Prints base_in=<repo|host|root>:<branch> base=<ref>, a release= line per release the branch moved, then result=merged|up-to-date|fast-forward. Orchestrator command -- executors never run it")
+    p.add_argument("phase", help=PHASE_ARG_HELP)
+    p.add_argument("--repo", default=None, metavar="NAME", help="multi-repo host only, and required there: the registered repo whose checkout holds the branch")
+    p.add_argument("--branch", default=None, help="the recorded branch (default: the recorded one checked out there)")
+    p.add_argument("--no-fetch", action="store_true", dest="no_fetch", help="merge the base as last fetched (offline)")
+    p.add_argument("--release", action="append", default=[], metavar="VERSION_FILE:CHANGELOG", help="repeatable: name the repo's release pairs (repo-relative) instead of detecting them")
+    p.set_defaults(func=cmd_pr_base_in)
 
     p = pr("record", help="Record the draft PR opened when the review passed (pr skill: Open the drafts) on a recorded PR branch (--url: sets url and opened_at, and reads the draft's state -- head, updated_at, the comment count -- with gh pr view, read-only; re-run on the same URL after a fix round's push re-records it), or waive the phase's PR (--waive --note: a phase with no product change worth a PR); refuses an unrecorded branch. review --verdict pass prints advice: pr_draft=due until one of the two. Orchestrator command -- executors never run it")
     p.add_argument("phase", help=PHASE_ARG_HELP)
@@ -491,7 +500,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--page", type=int, metavar="N", help=f"with a section or topic block name: print page N of it ({PAGE_BYTES // 1024} KB pages that break only between entries, each opening with a `<!-- page i of n ... -->` header); a plain read over {PAGE_BYTES // 1024} KB prints page 1; refused with any write flag, --list or --entry")
     p.set_defaults(func=phase_section)
 
-    add_design_parsers(sub)  # design-sign, design-publish, design-builds, design-delete
+    add_design_parsers(sub)  # design-sign, design-publish, design-feedback, design-builds, design-delete
 
     add_agenda_parsers(sub)  # agenda, agenda-*
 
@@ -541,7 +550,7 @@ def run(args: argparse.Namespace, tokens: list) -> int:
         # Never fall back to at-root mode on a broken marker: refuse, and let check list it all.
         raise SystemExit(f"{shown(ROOT / NESTED_MARKER)} is malformed, so this nested install cannot run {args.cmd}: "
                          f"{'; '.join(NESTED_PROBLEMS)} -- fix the file (run: {WORKFLOW_CMD} check --no-rebuild)")
-    if not cloud_linked() or args.cmd in CLOUD_OWN or args.cmd in DESIGN_API_COMMANDS or args.cmd in FEEDBACK_API_COMMANDS:
+    if not cloud_linked() or args.cmd in CLOUD_OWN or design_api_only(args) or args.cmd in FEEDBACK_API_COMMANDS:
         # local mode: no link, so the command runs exactly as before; link, unlink and sync each take the lock
         # themselves and never run the begin step; the design API verbs and agenda-feedback list and dismiss touch no
         # workspace truth, so they need neither (agenda-feedback file writes an item: it crosses). Every typed phase / agenda / slice argument becomes its

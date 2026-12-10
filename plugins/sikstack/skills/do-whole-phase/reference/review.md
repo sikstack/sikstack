@@ -1,6 +1,6 @@
 # The review: the orchestrator's side
 
-The executor runs the `review-phase` skill; this is your side.
+**Base in first**, before each dispatch (closing runs too), so the reviewed tip holds the base: `sikstack pr base-in <P> [--repo <name>] --branch <b>` where `<b>` is checked out; `result=aborted`: merge by hand.
 
 **Plan it** (`sikstack-adapter route <P>.REVIEW`, the high row) naming: `phase scope <P>`'s output, `topics/walkthrough.md` to run line by line, `next`'s `pr_branch=` lines and the `pathspec=` line(s), and the code reader: dispatched by the review executor, or `code reader: n/a (0 product files)`, or `code reader: skipped (operator: "<their words>")` (only the operator's words skip it, for this round).
 

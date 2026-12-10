@@ -89,7 +89,7 @@ assert _ex.startswith("---\nname: explain\n") and '\ndescription: "' in _ex_fron
 assert "disable-model-invocation" not in _ex_front and "user-invocable" not in _ex_front
 _ex_named = set(_re.findall(r"`reference/([\w.-]+\.md)`", _ex))
 _ex_shipped = {k.rsplit("/", 1)[1] for k in LIVE if k.startswith("${CLAUDE_PLUGIN_ROOT}/skills/explain/reference/")}
-assert _ex_named == _ex_shipped == {"book.md", "blocks.md", "publish.md", "fresh-eyes.md"}, sorted(_ex_named ^ _ex_shipped)
+assert _ex_named == _ex_shipped == {"book.md", "blocks.md", "publish.md", "fresh-eyes.md", "writer.md"}, sorted(_ex_named ^ _ex_shipped)
 assert "explain" in skills, skills  # 0.10.0: /sikstack:explain
 _dwp_all = skill_dir_text("do-whole-phase")
 for required in ("`sikstack:design-drafter`", "`sikstack:design-critic`",
@@ -159,6 +159,35 @@ for required in ("`## Operator Runtime`", "`## Regression Checklist`", "## Gate 
 # an upheld, reproduced code-reader finding in the phase's own lines never ends as only an agenda note.
 assert "An upheld, reproduced code reader finding in lines the phase added is `fix now` or a walkthrough decision, never only a note" in review
 assert "an upheld code reader finding in the phase's own lines goes to the walkthrough as a decision, never only to an agenda" in (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
+# 0.30.0: the report keeps what must be fixed apart from what it only suggests; both become fix slices,
+# and up to 3 fix rounds run unasked (the engine's FIX_ROUNDS_UNASKED, its stop line in the smoke suite).
+for required in ("**fix now** (*Must fix*:", "**note** (*Suggested*,", "taken unasked in a fix slice, listed at the pass)", "`findings`: *Must fix*, then *Suggested*",
+                 "**The closing run** (the review's dispatch after a fix round;", "and that round's fix diff for regressions (step 2's code reader)",
+                 "once per closing run, and once per suggestion check, on that diff only"):  # both closing runs' reads found real defects
+    assert required in review, required
+assert "no second code read" not in review, "the closing run's code reader is back to none"
+# 0.30.0: a writer call can take minutes, and no timeout keeps every caller in the foreground (a background subagent's
+# call is moved to the background at 180 s whatever it names). So each documented call states the wait rule: read the
+# output only after the call has finished (its finish notice, when moved), and use it only on exit 0 with `usage=`.
+for _wf in ("skills/pr/reference/body.md", "skills/explain/reference/writer.md"):
+    _wt = " ".join((root / _wf).read_text(encoding="utf-8").split())
+    for required in ("with `timeout: 600000`; if it moves to the background, read its output only after its finish notice",
+                     "only on exit 0 with"):
+        assert required in _wt, (_wf, required)
+_wh = _re.search(r"^WRITE_HELP = \((.*?)\)\n\n", (root / "adapters/claude_code/adapter.py").read_text(encoding="utf-8"), _re.S | _re.M)
+_wh = "".join(_re.findall(r'"((?:[^"\\]|\\.)*)"', _wh.group(1))) if _wh else ""
+assert "run it with timeout: 600000; if it moves to the background, read its output only after its finish notice, and use it " \
+       "only on exit 0 with the usage= line" in _wh, "write --help no longer states the wait-for-finish rule"
+_orch_review = (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
+for required in ("Suggestions are taken unasked: in this round's fix slices, or on a pass in one fix slice that rewrites the PR body; then dispatch the `REVIEW` slice once more as the suggestion check, which returns `review_verdict: pass` and a `revert:` list (empty, or the suggestions whose check failed); the drafts carry its body; a revert is your commit, checked by the validation suite and `pr check`.", "with no stop and no word, after the suggestion check when the pass carries suggestions.", "**Up to 3 rounds unasked.**", "When `review` prints `fix_passes=4`, cut no fix"):
+    assert required in _orch_review, required
+# 0.30.0 (C05): a pass's suggestion slice gets the closing run's checks once on its diff; not a fix round.
+for required in ("**The suggestion check** (the dispatch after a pass's suggestion slice;", "runs once on that slice's diff: the validation suite, step 2's code reader on it, and `pr check` on the rewritten body.",
+                 "It is not a fix round and records no verdict, so `fix_passes` does not count it.", "It returns `review_verdict: pass` and `revert:`, a list (empty, or each suggestion whose check failed, with its run) for the orchestrator to revert, never fixed in another round."):
+    assert required in review, required
+assert "checked by `pr check` alone" not in _orch_review, "a revert is checked by `pr check` alone again"
+assert "with no stop and no word." not in _orch_review, "the drafts open before the suggestion check again"
+assert "FIX_ROUNDS_UNASKED = 3" in (root / "scripts/wf_store.py").read_text(encoding="utf-8")
 ops = (root / "templates/docs/operations.md").read_text()
 assert "## Operator Runtime" in ops and "UNFILLED" in ops
 assert "- Browser instrument for the agent: playwright-cli (`@playwright/cli`" in ops
@@ -220,6 +249,13 @@ assert not (root / "scripts/wf_adapter.py").exists() and not (root / "adapters/c
 assert (root / "adapters/claude_code/adapter.py").is_file() and (root / "templates/config.toml").is_file()  # the routes ship as init's config.toml
 assert len((root / "contract.md").read_bytes()) <= 4096, "the contract is over its 4,096 B cap"
 assert len(claude.splitlines()) <= 60, "the contract is over 60 lines"
+# 0.30.0: the writer line is scoped. No [writer] table means no call; with one, only important written prose goes
+# through it, never chat, commits or status lines (each Korean reply would be a ~10k-token agy call). What to do on a
+# failure is said by the failure's own reason= line (tests/writer_test.py), not by the card.
+_wl = [ln for ln in claude.splitlines() if "sikstack-adapter write" in ln]
+assert len(_wl) == 1 and _wl[0].startswith("- Only with `[writer]`:"), _wl
+assert all(w in _wl[0] for w in ("PR bodies", "docs", "Korean copy", "not chat, commits or status")), _wl
+assert "anything in Korean" not in claude, "the contract's writer line is unscoped again"
 _rows = [ln for ln in claude.splitlines() if ln.startswith("| ") and not ln.startswith("| Rule")]
 assert len(_rows) >= 9 and all(ln.count(" | ") == 1 and ln.split(" | ")[1].strip(" |") for ln in _rows), _rows
 # 0.22.0: agenda-feedback list prints no value sikstack sent as is: a name, id, time, channel, value or URL goes through
@@ -295,6 +331,7 @@ _ENGINE_GUARD_ALLOW = {
     "wf_git.py:_parallel_start_nested",  # copies the host's CLAUDE.local.md into the host worktree (outside the workspace)
     "wf_design.py:design_publish",  # packs the build into a temporary file (outside the workspace)
     "wf_library_verbs.py:cmd_render",  # the render page and its frame list, in a temporary folder (no workspace)
+    "adapter.py:writer_run_agy",  # the writer's own temporary folder, agy's cwd, removed after (no workspace)
 }
 _ENGINE_GIT_RUNNERS = {  # subprocess git with a variable subcommand
     "wf_store.py:_git",  # the workspace's runner: its mutations cross engine_mutation
@@ -613,6 +650,17 @@ RETIRED_TERMS = [
     ("2.0.0", ["agents/design-critic.md", "agents/design-drafter.md"], ("design_preview", "design_root", "```python")),  # was a smoke grep
     ("0.24.0", ["shipped", "scripts/", "adapters/", "hooks/", "bin/", "-scripts/migrate_v102.json"],
      ("do-next-slice", "pr-reader", "split.md", "feature.md")),
+    ("0.30.0", ["shipped", "scripts/"], ("The fix pass runs once", "the one fix pass already ran", "your second dispatch after a fix pass",
+                                         "Stop instead of another round")),  # up to 3 fix rounds run unasked
+    ("0.30.0", ["shipped", "adapters/", "tests/writer_test.py"], ("the Bash tool's foreground maximum", "the caller's tool never has to",
+                                                                  "fits the Bash tool's maximum", "inside the Bash tool's 600 s")),  # the Bash tool moves a long call to the background, never stops it
+    ("0.30.0", ["shipped", "adapters/", "tests/writer_test.py", "CHANGELOG.md"],
+     ("inside the 600 s Bash call", "the 600 s a caller gives", "every documented call runs it in a Bash call", "room for start-up inside a Bash call",
+      "since at its 120 s default the tool moves the call", "a Bash call with `timeout: 600000`", "gives every caller 600 s", "inside a Bash call run with")),  # no timeout keeps every caller in the foreground: the wait rule replaced it
+    ("0.30.0", ["shipped", "adapters/", "tests/writer_test.py", "CHANGELOG.md"],
+     ("in agy too", "here and in agy", "and agy running", "their parent folder", "get their parent folder")),  # real agy (Go) re-enables an inherited SIGINT ignore; a repeated context base name gets a number, never a folder name
+    ("0.30.0", ["shipped", "adapters/", "tests/writer_test.py", "CHANGELOG.md"],
+     ("stays ignored", "staying ignored", "stay ignored in")),  # write promises only that a signal ends the call with one reason= line, never that an inherited ignore survives
 ]
 
 

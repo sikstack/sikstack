@@ -610,7 +610,7 @@ def _reopen_apply(pdir: Path, data: dict, note: str) -> dict:
     note survive). A waived gate stays waived. `completed_at`, the `pr` block and the anchors are kept. Writes the slice files and their events; the caller writes phase.json."""
     old_status = data.get("status")
     data["review"] = {"status": "changes_requested", "reviewed_at": now_iso(), "reviewer": None, "note": note,
-                      "fix_passes": 1}  # the reopen is the change request that opens this cycle's one fix pass
+                      "fix_passes": 1}  # the reopen is the change request that opens this cycle's first fix round
     acceptance = phase_acceptance(data)
     gate = "none"
     if acceptance is not None:

@@ -14,6 +14,7 @@ Read a reference only when the run needs it:
 - `reference/blocks.md`: the native Markdown the server accepts (callouts, diagrams, code titles, ids).
 - `reference/publish.md`: explain's own publishing rules (`sikstack library guide` holds the rest).
 - `reference/fresh-eyes.md`: the brief for the fresh-eyes reader.
+- `reference/writer.md`: a translation or a Korean document.
 
 ## Where it runs, and what it reads
 
@@ -39,7 +40,7 @@ Read a reference only when the run needs it:
 | A book | Ask once with its plan, then write it: `reference/book.md`. |
 | A chapter added to a book | Write it to fit the book's plan and chapters: `reference/book.md`. |
 | A refresh of a document | Read the document and the commit it names under Sources; `git diff <that>..HEAD` over its files; rewrite only the sections whose code moved; publish as a new version (`reference/publish.md`). |
-| A translation | One pass over the published body, ids and blocks kept byte for byte, Korean written as Korean; no fresh-eyes read. |
+| A translation | One pass over the published body: `reference/writer.md`. |
 | A tiny question ("what does this flag do?") | Answer in chat. No document. |
 
 ## Asking

@@ -446,6 +446,7 @@ AGENDA_KEYS = ("id", "title", "note", "status", "order", "created_at", "changed_
 AGENDA_TITLE_MAX = 200
 AGENDA_TITLE_REFUSAL = "Enter a title of 1–200 characters."  # the signed design's field error, word for word
 REVIEW_VERDICTS = {"pass", "changes_requested", "blocked"}
+FIX_ROUNDS_UNASKED = 3  # fix rounds a review cycle runs without the operator's word; the next one stops for it
 # Ids (readable ids, after v83): an id the operator can say. New phase ids are the next
 # NUMBER plus a two-symbol random tail -- `P46-k2`, `D92-x4`, slices `P46-k2.S1` -- the number one more than the highest
 # numbered id of that kind the workspace can see (old `P45` and tailed `P45-m9` alike, archived included),
@@ -4227,7 +4228,7 @@ def review_phase(args: argparse.Namespace) -> None:
                          f"({open_prs}); a change request (the team's or the operator's) reopens it on the PR branch: "
                          f"{WORKFLOW_CMD} phase reopen {args.phase} --note \"team-reported: <what>\" (or \"operator-reported: <what>\"; "
                          f"pr sync {args.phase} first) -- nothing was written")
-    # The fix passes this review cycle has asked for: one per `changes_requested`. A pass ends the cycle and
+    # The fix rounds this review cycle has asked for: one per `changes_requested`. A pass ends the cycle and
     # clears the count; a reopen is itself a change request, so `_reopen_apply` starts its cycle at one.
     earlier = (data.get("review") or {}).get("fix_passes")
     fix_passes = 0 if args.verdict == "pass" else (
@@ -4262,10 +4263,10 @@ def review_phase(args: argparse.Namespace) -> None:
     rebuild_index_and_state()
     print(f"phase {args.phase} review: {args.verdict} (status -> {new_status})")
     if args.verdict == "changes_requested":
-        if fix_passes <= 1:
+        if fix_passes <= FIX_ROUNDS_UNASKED:
             print(f"create fix slices, e.g.: {WORKFLOW_CMD} slice new --phase {args.phase} --slice {args.phase}.F1 --name \"...\" --kind fix")
         else:
-            print(f"fix_passes={fix_passes}: the one fix pass already ran -- a further fix needs the operator's word (this verdict, when it "
+            print(f"fix_passes={fix_passes}: {FIX_ROUNDS_UNASKED} fix rounds already ran -- a further fix needs the operator's word (this verdict, when it "
                   f"records their own report); without it cut no fix slice and stop: {WORKFLOW_CMD} slice status "
                   f"{args.phase}.REVIEW pending --stop-kind decision --on-words \"...\"")
     elif args.verdict == "pass":

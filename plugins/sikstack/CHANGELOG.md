@@ -10,6 +10,15 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.29.0 — 2026-12-10
+
+- **explain writes to teach.** Learning is a document's default purpose: the reader finishes able to do or explain
+  something. The *Writing* rules add one reader kept throughout (people named by role, never the operator in the
+  third person), the example before the rule, the why beside the what, no release status, change log or incident
+  history in the lesson body (Sources only; a refresh rewrites, never appends), nothing said twice, and Korean (or a
+  translation into Korean) written as Korean rather than word for word from English. The fresh-eyes reader checks
+  each rule and reports a broken one with its place. English stays the default language; the flow is unchanged.
+
 ## 0.28.0 — 2026-12-09
 
 - **A reproduced reader finding in new lines is fixed or walked, never only noted.** When review upholds a code

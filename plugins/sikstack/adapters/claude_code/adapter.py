@@ -237,7 +237,8 @@ def cmd_usage(args: argparse.Namespace) -> int:
     return 0
 
 
-# --- write: the default writer. Important prose (a PR body, a translation, Korean copy) goes to the tool the
+# --- write: the default writer. Important prose (a PR body, a document, any Korean text for others;
+# English mail only on request) goes to the tool the
 # workspace's `.sikstack/config.toml` names in its [writer] table; no table is no writer, and the caller writes with
 # Claude. Like usage it needs no engine import (and no cloud sync): it finds config.toml itself, the way the engine
 # does (SIKSTACK_ROOT, else the nearest `.sikstack/` from the current folder up). Stdlib only.
@@ -974,6 +975,17 @@ PLAYBOOKS = {"implementation": None, "docs": None, "fix": "fix.md", "research": 
 CLAIMS_KINDS = ("implementation", "fix")  # a plan of these kinds carries `## Claims and contracts`
 CLAIMS_RE = re.compile(r"^##[ \t]+Claims and contracts[ \t]*$", re.M | re.I)
 WAVE_RE = re.compile(r"^##[ \t]+Wave[ \t]*$", re.M)
+# With a [writer] table, a slice of these kinds also gets writer.md, so prose it writes for a reader (a runbook,
+# Korean copy) reaches the writer whether or not its plan says so.
+WRITER_KINDS = ("implementation", "fix", "docs")
+
+
+def _writer_configured() -> bool:
+    """True when the workspace's config.toml has a [writer] table; an unreadable one counts as none here."""
+    try:
+        return writer_read_table(writer_config_file()) is not None
+    except WriterFail:
+        return False
 
 
 def slice_plan_lines(kind, sdir: Path) -> list:
@@ -993,6 +1005,8 @@ def slice_plan_lines(kind, sdir: Path) -> list:
         lines = [f"playbook=none (unknown kind {kind if kind not in (None, '') else 'unset'})"]
     if WAVE_RE.search(plan):
         lines.append(f"playbook={PLAYBOOK_DIR}/wave.md")
+    if kind in WRITER_KINDS and _writer_configured():
+        lines.append(f"playbook={PLAYBOOK_DIR}/writer.md")
     if kind in CLAIMS_KINDS and not CLAIMS_RE.search(plan):
         lines.append("advice: plan.md has no ## Claims and contracts" + ("" if plan else " (no plan.md yet)"))
     return lines

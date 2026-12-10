@@ -9236,11 +9236,11 @@ kinds = set(re.findall(r'"([a-z-]+)"', re.search(r"^SLICE_KINDS = \{(.*)\}$", (r
 src = (root / "adapters/claude_code/adapter.py").read_text()
 table = re.search(r"^PLAYBOOKS = \{(.*?)\}$", src, re.M | re.S).group(1)
 assert kinds == set(re.findall(r'"([a-z-]+)":', table)), (kinds, table)
-for name in set(re.findall(r'"([a-z]+\.md)"', table)) | {"wave.md"}:
+for name in set(re.findall(r'"([a-z]+\.md)"', table)) | {"wave.md", "writer.md"}:
     assert (root / "skills/do-whole-phase/playbooks" / name).is_file(), name
-assert sorted(p.name for p in (root / "skills/do-whole-phase/playbooks").glob("*.md")) == sorted(set(re.findall(r'"([a-z]+\.md)"', table)) | {"wave.md"})
+assert sorted(p.name for p in (root / "skills/do-whole-phase/playbooks").glob("*.md")) == sorted(set(re.findall(r'"([a-z]+\.md)"', table)) | {"wave.md", "writer.md"})
 PY
-[ -z "$ec_bad" ] && ok "route prints playbook= for every kind (the absolute path of a file this plugin ships, so a plain Bash or Read opens it; co-work, implementation and docs none; every playbook named once), wave.md beside it when plan.md has ## Wave, and advice on an implementation plan without ## Claims and contracts (none on fix with it, research or qa)" \
+[ -z "$ec_bad" ] && ok "route prints playbook= for every kind (the absolute path of a file this plugin ships, so a plain Bash or Read opens it; co-work, implementation and docs none; every playbook named once), wave.md beside it when plan.md has ## Wave (writer.md with a [writer] table), and advice on an implementation plan without ## Claims and contracts (none on fix with it, research or qa)" \
   || bad "route's playbook or claims lines are wrong --$ec_bad"
 # (d) NC-5: a pending slice, then an open acceptance gate: next's stop lines say stop, and how the gate clears.
 ec a slice start P1.S1 >/dev/null; ec a slice status P1.S1 pending --stop-kind decision --on-words "pick one" >/dev/null

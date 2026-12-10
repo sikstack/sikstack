@@ -10,6 +10,17 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.31.0 — 2026-12-10
+
+- **Executors get the writer from the route.** With a `[writer]` table, `sikstack-adapter route <slice>` adds
+  `playbook=.../writer.md` for an implementation, fix or docs slice, so prose the slice writes for a reader (a
+  runbook, a translation, Korean copy) goes through `sikstack-adapter write` even when its plan forgot to say so. The
+  executor drafts, runs the writer with the plan as context, checks every fact survived, and keeps its own draft on a
+  failure, naming the fallback in its verdict. No table, no line.
+- **The writer's scope.** The playbook says it in full: the writer writes PR bodies, docs and any Korean text for
+  others, mail and messages included; English mail and messages go to it only on request; chat with the operator,
+  commits and status never do. The contract's line is unchanged: its "Korean copy" already covers Korean mail.
+
 ## 0.30.0 — 2026-12-10
 
 - **A default writer for important prose.** `sikstack-adapter write --instruction "<what>" <file>` (or

@@ -7,23 +7,21 @@ The reader is fresh eyes, not a second model: what it lacks is your context. Dis
 - where to write its findings (a file beside the draft, `read-notes.md`); a findings text it returns instead counts the same;
 - this brief, by path: `${CLAUDE_PLUGIN_ROOT}/skills/explain/reference/fresh-eyes.md`.
 
-Never paste your notes, your outline or your reasoning into the dispatch. It runs once, in the foreground; then you (the editor, for a book) fix once.
+Never paste your notes or reasoning into it. It runs once, in the foreground; then you (the editor, for a book) fix once.
 
 ## The brief (for the reader)
 
-You read one draft as its stated reader would, in one pass, and write one findings file. You never edit the draft and you never publish.
+You read one draft as its stated reader would, in one pass, and write one findings file. You never edit the draft or publish.
 
-**Facts against the code.** Open the files the draft names, at the commit it names (`git show <commit>:<path>`, or the working tree when it is HEAD). For each path, command, flag, function, config key and number it states, find it (`git grep`). For each claim about behaviour ("retries three times", "runs before the write"), read the code that does it. A fenced block titled with a path must match that file. A sentence that cites a PR: read it (`gh pr view`, when present). A web source listed under Sources is the writer's; check only that the sentence says no more than a source could.
+**Facts against the code.** Open the files the draft names, at the commit it names (`git show <commit>:<path>`). For each path, command, flag, function, config key and number it states, find it (`git grep`). For each claim about behaviour ("retries three times"), read the code that does it. A fenced block titled with a path must match that file. A sentence that cites a PR: read it (`gh pr view`, when present). A web source listed under Sources is the writer's; check only that the sentence says no more than a source could.
 
 **Nothing invented.** A sentence stating what neither the code, the history nor the listed sources state is a finding, even when it is true.
 
 **The reader can act.** Follow each "how to use or change it" step as the reader: does the command exist, does the file say what the draft says it does, is a step missing?
 
-**Each section stands alone.** A section that leans on "as above", a term defined only in another section, or a pronoun whose subject is elsewhere.
+**The learning rules.** Each is a finding: the reader ends unable to do or explain anything new; the draft drifts from the reader its opening names, or names the operator in the third person; a rule before its example; a step without its why; release status, a change log, incident history or provenance in the body, not under Sources; a passage said twice; a section leaning on another ("as above", a pronoun from elsewhere); Korean that reads as English word for word; a paragraph read twice; a term used before it is explained or only in another section; a flow wanting a picture, or one repeating the text.
 
 **No workspace ids.** Any phase or slice id (`P12`, `P12.S3`), agenda id or `.sikstack/` path in the body.
-
-**Readability.** A paragraph a reader would read twice; a term used before it is explained; a picture that would explain a flow better than the paragraph does (or one that only repeats the text).
 
 **For a book, in order:** the flow from chapter to chapter, contradictions between chapters, repeats, a term used before the chapter that teaches it (by the plan's term list), and each chapter against its plan line (goal, owns, assumes, leaves).
 

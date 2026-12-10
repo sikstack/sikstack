@@ -1,7 +1,7 @@
 # design-cowork — publishing a build to sikstack web
 
-Every stop publishes (`SKILL.md`, **Show**), for every user: `design-publish` prints `url=`, the build's list page on
-sikstack, and each refusal says what to fix.
+Every stop publishes (`SKILL.md`, **Show**): `design-publish` prints `url=`, the build's list page on sikstack, and
+each refusal says what to fix.
 
 **The workflow commit comes first.** Every stop commits its own workflow state after the draft commit and before the
 build, by path, never `-A`: `git -C .sikstack add -- works/phases/active/<P> works/events.jsonl works/state.json
@@ -20,7 +20,10 @@ operator rather than linking unasked.
 
 **The local URL is only the fallback.** Report a local URL only when the operator has no account or declines one.
 Serve the build on loopback (or give a Tailscale address when one exists), leave the server running, and stop it when
-their words come back. In the report it is named as the fallback, never as the design's home.
+their words come back. The report names it the fallback, never the design's home.
 
 **Sharing.** Report the `url=`: sharing is turned on in that viewer, by a member, and the share link copied there is
 what a teammate with no account opens. The engine never turns it on.
+
+**Versions.** `--slice <S>` records each publish; the slice's next one is that build's next version.
+`--revises <build>|none` overrides.

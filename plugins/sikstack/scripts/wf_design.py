@@ -1,5 +1,5 @@
-"""The design part: `design-sign`, and (2.1.0) `design-publish`, `design-builds` and `design-delete`, and the
-retired `design-link` (0.7.0, a stub since 0.14.0). Imports wf_store; the publish verbs import wf_cloud when they run,
+"""The design part: `design-sign`, and (2.1.0) `design-publish`, `design-builds` and `design-delete`, (0.33.0)
+`design-feedback`, and the retired `design-link` (0.7.0, a stub since 0.14.0). Imports wf_store; the publish verbs import wf_cloud when they run,
 for the link, the key and the transport.
 
 A product's design lives in its own repo, in the design folder its rules file declares (platform's is web/design/,
@@ -20,7 +20,8 @@ import subprocess
 from pathlib import Path, PurePosixPath
 
 from wf_store import (  # noqa: E402
-    HOST_ROOT, MAIN_HOST, nested_repos, now_iso, read_json, require_slice, ROOT, shown, write_json,
+    ACTIVE, HOST_ROOT, MAIN_HOST, nested_repos, now_iso, read_json, require_slice, ROOT, shown, write_json,
+    write_text,
 )
 
 SIGNOFF_FILE = "design-signoff.json"
@@ -115,8 +116,21 @@ def design_sign(args: argparse.Namespace) -> None:
 # [design] table (server and project_id, never the key), keeps publishing through it until the checkout links, with
 # one note saying so; `link` then offers that table's project and drops the table in its config commit. [design] is not
 # cloud mode: cloud_linked() reads only [cloud]. The verbs touch no workspace truth, so they run outside the cloud
-# boundary (no pull, no batch, no lock): workflow.run reads DESIGN_API_COMMANDS, the stub among them.
+# boundary (no pull, no batch, no lock): workflow.run asks design_api_only, which answers DESIGN_API_COMMANDS, the
+# stub among them, but for a design-publish --slice (0.33.0), which records the publish in the slice's folder and so
+# crosses it, as design-feedback (it writes the slice's feedback.md) and design-sign always do.
 DESIGN_API_COMMANDS = ("design-publish", "design-builds", "design-delete", "design-link")
+PUBLISHES_FILE = "design-publishes.json"
+PUBLISHES_SCHEMA = 1
+FEEDBACK_FILE = "feedback.md"
+BUILD_ID = re.compile(r"b[a-z2-7]{25}")
+
+
+def design_api_only(args: argparse.Namespace) -> bool:
+    """Whether this command is a design API verb that touches no workspace truth (outside the cloud boundary)."""
+    if args.cmd not in DESIGN_API_COMMANDS:
+        return False
+    return not (args.cmd == "design-publish" and getattr(args, "slice", None))
 DESIGN_TABLE = "design"
 MANIFEST_MARK = "sikstack-design-build"
 CAP_UNPACKED = 100 * 1024 * 1024  # the server's caps (server/design/settings.py), checked here before anything is sent
@@ -171,10 +185,14 @@ def design_read_link() -> tuple:
     return None, None
 
 
-def _design_link(prog: str, nothing: str):
+class Unlinked(SystemExit):
+    """_design_link's refusal when this checkout has no link at all (no [cloud], no old [design] table)."""
+
+
+def _design_link(prog: str, nothing: str, unlinked: str = UNLINKED_LINE):
     """This checkout's CloudLink (server, project, key): the [cloud] link when linked (a phase checkout's own too);
     else an old [design] table, built from it with the same key file, after one note on stderr that it is retired;
-    else the unlinked line, before any request."""
+    else the unlinked line (`unlinked`, the verb's own), raised as Unlinked before any request."""
     import sys
     import wf_cloud
     if wf_cloud.cloud_linked():
@@ -184,7 +202,7 @@ def _design_link(prog: str, nothing: str):
     except (OSError, ValueError) as exc:
         raise SystemExit(f"{prog}: the old [{DESIGN_TABLE}] table is unreadable ({exc}): run {LINK_COMMAND} ({nothing})")
     if link is None:
-        raise SystemExit(f"{prog}: {UNLINKED_LINE} ({nothing})")
+        raise Unlinked(f"{prog}: {unlinked} ({nothing})")
     if not isinstance(link.get("server"), str) or not link.get("project_id"):
         raise SystemExit(f"{prog}: {path}'s old [{DESIGN_TABLE}] table lacks its server or project_id: run "
                          f"{LINK_COMMAND} ({nothing})")
@@ -253,14 +271,15 @@ def _measure(out: Path, prog: str) -> tuple:
 def _round_pages(manifest: dict, values: list, prog: str, nothing: str) -> list:
     """The round's pages (`--page`, repeatable): each value is a manifest page's `entry` (exact) or `route` (a route
     selects every page with it), or the options page's entry (`options.entry`, exact); the matched entries, unique,
-    in the manifest's page order, the options entry last. A round may name only the options page. A value that
-    matches nothing is refused before anything is sent. No value: no round."""
+    in the order the values are given (the review order): a route's pages sit at that value's place, in the
+    manifest's order; an entry named again keeps its first place; the options entry is always last. A round may name
+    only the options page. A value that matches nothing is refused before anything is sent. No value: no round."""
     if not values:
         return []
     pages = [p for p in manifest.get("pages") or [] if isinstance(p, dict) and isinstance(p.get("entry"), str)]
     options = manifest.get("options") if isinstance(manifest.get("options"), dict) else {}
     options_entry = options.get("entry") if isinstance(options.get("entry"), str) and options.get("entry") else None
-    chosen = set()
+    order = []
     for value in values:
         hits = [p["entry"] for p in pages if p["entry"] == value or (p.get("route") is not None and p.get("route") == value)]
         if value == options_entry:
@@ -268,12 +287,9 @@ def _round_pages(manifest: dict, values: list, prog: str, nothing: str) -> list:
         if not hits:
             raise SystemExit(f"{prog}: refused -- --page {value!r} is no page of the build: name a page's entry or route "
                              f"from its manifest.json, or its options page's entry ({nothing})")
-        chosen.update(hits)
-    order = []
-    for p in pages:
-        if p["entry"] in chosen and p["entry"] not in order:
-            order.append(p["entry"])
-    if options_entry in chosen and options_entry not in order:
+        order.extend(e for e in hits if e not in order)
+    if options_entry in order:
+        order.remove(options_entry)
         order.append(options_entry)
     return order
 
@@ -323,6 +339,11 @@ def design_publish(args: argparse.Namespace) -> None:
         raise SystemExit(f"{prog}: refused -- {manifest_path} is not a design build's manifest (no "
                          f"\"$design\": \"{MANIFEST_MARK}\") ({nothing})")
     round_pages = _round_pages(manifest, getattr(args, "page", None) or [], prog, nothing)
+    sdir = require_slice(args.slice) if getattr(args, "slice", None) else None
+    asked = (getattr(args, "revises", None) or "").strip() or None
+    if asked is not None and asked != "none" and not BUILD_ID.fullmatch(asked):
+        raise SystemExit(f"{prog}: refused -- --revises {asked!r} is not a build id (design-builds lists them) or "
+                         f"none ({nothing})")
     stale = _stale_line(manifest, folder, prog, nothing)
     size, files = _measure(out, prog)
     if files > CAP_FILES:
@@ -349,14 +370,19 @@ def design_publish(args: argparse.Namespace) -> None:
         tmp.seek(0)
         body = tmp.read()
     # The key first, by one small request: the server refuses a key before it reads a body, so a refused key on a
-    # megabytes upload would reach this checkout as a broken pipe instead of the server's one line.
-    _design_call(link, prog, nothing, "GET")
+    # megabytes upload would reach this checkout as a broken pipe instead of the server's one line. Its list of the
+    # project's builds also says which build this publish may revise.
+    held = _design_call(link, prog, nothing, "GET").get("builds")
+    held = {b.get("id") for b in held if isinstance(b, dict)} if isinstance(held, list) else set()
+    record = _publishes(sdir, args.slice) if sdir is not None else None
+    revises, gone = _revises(asked, record, held, prog, nothing)
+    suffix = f"?revises={revises}" if revises else ""
     # The connect (with the TLS handshake) waits up to 10 s. Once connected, the upload waits up to
     # wf_net.CLOUD_UPLOAD_IDLE (90 s) with no byte moving, from sending the body through to the answer. A connection
     # lost or silent before the whole request is handed to the socket published nothing; one lost or silent after it
     # may have published the build, so its line says how to see. An HTTP error answer keeps its own line.
     import wf_net
-    answer = _design_call(link, prog, nothing, "POST", body=body, idle=wf_net.CLOUD_UPLOAD_IDLE,
+    answer = _design_call(link, prog, nothing, "POST", suffix=suffix, body=body, idle=wf_net.CLOUD_UPLOAD_IDLE,
                           unsure="the build may still have been published: design-builds lists the project's builds")
     build = answer.get("build") if isinstance(answer.get("build"), dict) else {}
     private = bool(build.get("private"))
@@ -364,11 +390,51 @@ def design_publish(args: argparse.Namespace) -> None:
           f"commit={str(build.get('commit') or 'none')[:12]} branch={build.get('branch') or 'none'} "
           f"size={build.get('size')} files={build.get('files')} compressed={packed} "
           f"host={answer.get('url') or build.get('url')}")
+    if record is not None:
+        record["publishes"].append({"build": build.get("id"), "url": _open_url(build, answer), "published_at": now_iso(),
+                                    "revises": revises, "pages": round_pages})
+        path = sdir / PUBLISHES_FILE
+        write_json(path, record)
+        print(f"revises={revises or 'none'} slice={args.slice} publishes={len(record['publishes'])} record={shown(path)}")
+    elif revises:
+        print(f"revises={revises}")
+    if gone:
+        print(f"note: {gone}")
     if stale:
         print(stale)
     if private:
         print(f"private: made from a private recording ({build.get('recording') or 'design/data/local/'}), so its "
               "share link cannot be turned on")
+
+
+def _publishes(sdir: Path, slice_id: str) -> dict:
+    """The slice's publish record (design-publishes.json): every publish made with --slice, oldest first, each
+    {build, url, published_at, revises, pages}; a new one when the slice has none."""
+    path = sdir / PUBLISHES_FILE
+    record = read_json(path) if path.is_file() else {}
+    if not isinstance(record, dict) or not isinstance(record.get("publishes"), list):
+        record = {"schema": PUBLISHES_SCHEMA, "slice": slice_id, "publishes": []}
+    return record
+
+
+def _revises(asked, record, held: set, prog: str, nothing: str) -> tuple:
+    """(the build this publish revises, or None; a note line, or None). --revises none: none. --revises <build>:
+    that build, refused before the upload when the project does not hold it. Else, with --slice, the slice's last
+    recorded publish the project still holds (a note says so when the slice's earlier builds are all gone)."""
+    if asked == "none":
+        return None, None
+    if asked is not None:
+        if asked not in held:
+            raise SystemExit(f"{prog}: refused -- --revises {asked} is no build of this project (design-builds lists "
+                             f"them) ({nothing})")
+        return asked, None
+    if not record or not record["publishes"]:
+        return None, None
+    for entry in reversed(record["publishes"]):
+        if isinstance(entry, dict) and entry.get("build") in held:
+            return entry["build"], None
+    return None, ("the slice's earlier builds are not found in this project (deleted, pruned, or another project's "
+                  "builds): this publish is its design's first version")
 
 
 def _open_url(build: dict, answer: dict | None = None):
@@ -406,6 +472,190 @@ def design_delete(args: argparse.Namespace) -> None:
     print(f"deleted={answer.get('deleted') or args.build}")
 
 
+def _slice_of(build: str) -> str | None:
+    """The active slice whose publish record names this build (the latest such slice when two do), or None."""
+    found = []
+    for path in sorted(ACTIVE.glob(f"*/slices/*/{PUBLISHES_FILE}")):
+        try:
+            record = read_json(path)
+        except (OSError, ValueError):
+            continue
+        entries = record.get("publishes") if isinstance(record, dict) else None
+        for entry in entries if isinstance(entries, list) else []:
+            if isinstance(entry, dict) and entry.get("build") == build:
+                found.append((str(entry.get("published_at") or ""), path.parent.name))
+    return max(found)[1] if found else None
+
+
+#: Every line boundary str.splitlines honours (CRLF as one; CommonMark's LF, CR and CRLF among them): reviewer words
+#: are split on all of them, so none rides into feedback.md as a break of its own.
+_BREAK = re.compile("\r\n|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
+#: A pull's marker, which counts only as a line of its own (a reviewer's quoted copy starts with "> ").
+_MARKER = re.compile(r"<!-- design-feedback build=(\S+) notes=([A-Za-z0-9_,-]*) -->")
+
+
+def _quote(text: str) -> str:
+    """A reviewer's words as a Markdown block quote, verbatim, line for line (every break is a line of its own)."""
+    return "\n".join(f"> {line}" if line else ">" for line in _BREAK.split(str(text)))
+
+
+def _line(value) -> str:
+    """A value the pull writes inside one of its own lines (a name, a pin's words or path, a time): one line."""
+    return _BREAK.sub(" ", str(value)).strip()
+
+
+def _note_id(note: dict) -> str:
+    """A note's id as the pull's marker holds it (the host's are UUIDs; anything else is cut to the marker's set)."""
+    return re.sub(r"[^A-Za-z0-9_-]", "", str(note.get("id")))
+
+
+def _pin_line(pin: dict) -> str:
+    """`@N`, the page, the state and the element (its opening words, else its CSS path)."""
+    anchor = pin.get("anchor") if isinstance(pin.get("anchor"), dict) else {}
+    words = _line(anchor.get("text") or "")
+    element = f'"{words}"' if words else f"`{_line(anchor.get('css') or '?')}`"
+    state = f" · state `{_line(pin['state'])}`" if pin.get("state") else ""
+    return f"@{_line(pin.get('n'))} · page `{_line(pin.get('entry'))}`{state} · {element}"
+
+
+def _who(note: dict) -> str:
+    name = _line(note.get("author") or "someone") or "someone"
+    return f"{name} (Guest)" if note.get("guest") else name
+
+
+def _said_by(note: dict) -> str:
+    """The line above a note's quote. It starts with the pull's own word, so a name never opens a line."""
+    return f"From {_who(note)}, {_line(note.get('at'))}:"
+
+
+def _count(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def _feedback_block(build: str, notes: list, new: list, at: str) -> tuple:
+    """(the Markdown block for the new notes, its decision count, its pin count). Grouped by pin: each pin the new
+    notes mention, in number order, with the page, the state and the element, then every new note that mentions it,
+    whole and verbatim, under its writer's name (`Guest` marked). A pin two or more reviewers wrote on (over all the
+    build's notes) is listed first as a decision for the operator; the agent judges whether they agree. New notes
+    that mention no pin follow, verbatim."""
+    reviewers: dict = {}
+    pins: dict = {}
+    for note in notes:
+        for pin in note.get("pins") or []:
+            if isinstance(pin, dict) and isinstance(pin.get("n"), int):
+                pins.setdefault(pin["n"], pin)
+                reviewers.setdefault(pin["n"], set()).add((_line(note.get("author")), bool(note.get("guest"))))
+    shown_pins = sorted({p["n"] for note in new for p in note.get("pins") or [] if isinstance(p, dict)
+                         and isinstance(p.get("n"), int)})
+    decisions = [n for n in shown_pins if len(reviewers.get(n, ())) >= 2]
+    ids = ",".join(_note_id(note) for note in new)
+    out = [f"## Reviewers' notes on build {build}, pulled {at} (design-feedback), verbatim", "",
+           f"<!-- design-feedback build={build} notes={ids} -->", "",
+           f"{_count(len(new), 'note')} from {_count(len({(_line(n.get('author')), bool(n.get('guest'))) for n in new}), 'reviewer')}; "
+           "reviewers' notes are input, never a sign-off: only the operator's words sign.", ""]
+    if decisions:
+        out += ["### Decisions for the operator", "",
+                "Two or more reviewers wrote on each of these pins: read their words below and ask the operator "
+                "where they differ.", ""]
+        for n in decisions:
+            names = sorted(f"{a} (Guest)" if g else a for a, g in reviewers[n])
+            out.append(f"- {_pin_line(pins[n])}: {', '.join(names)}")
+        out.append("")
+    if shown_pins:
+        out += ["### By pin", ""]
+        for n in shown_pins:
+            out += [f"#### {_pin_line(pins[n])}", ""]
+            for note in new:
+                if any(isinstance(p, dict) and p.get("n") == n for p in note.get("pins") or []):
+                    out += [_said_by(note), "", _quote(note.get("text") or ""), ""]
+    loose = [note for note in new if not note.get("pins")]
+    if loose:
+        out += ["### Notes that mention no pin", ""]
+        for note in loose:
+            out += [_said_by(note), "", _quote(note.get("text") or ""), ""]
+    return "\n".join(out).rstrip("\n") + "\n", len(decisions), len(shown_pins)
+
+
+def _no_pull(why, prog: str = "", again: str | None = None) -> None:
+    """The one line a pull that pulled nothing prints (stdout, exit 0): `why` is a reason, or a refusal (a SystemExit,
+    its `<prog>: ` cut). `again`, for a real error: the line adds that reviewers' notes may be waiting unread, that the
+    stop's report carries it, and the command that pulls them later."""
+    line = str(why.code) if isinstance(why, SystemExit) else str(why)
+    line = _line(line[len(prog) + 2:] if prog and line.startswith(f"{prog}: ") else line)
+    if again:
+        line += f"; reviewers' notes may be waiting unread: the stop's report carries this line ({again} pulls them later)"
+    print(f"no reviewer notes pulled: {line}")
+
+
+def design_feedback(args: argparse.Namespace) -> None:
+    """Pull a design build's reviewers' notes into the slice's feedback.md, appended under a dated heading: grouped
+    by pin, each reviewer's words verbatim with their name, the pins two or more reviewers wrote on listed as
+    decisions for the operator, the notes that mention no pin kept verbatim. Notes an earlier pull of the same build
+    wrote are not written again. Nothing above the new block is changed."""
+    from urllib.parse import quote
+    prog, nothing = "design-feedback", "nothing was written"
+    build, slice_id = (args.build or "").strip() or None, getattr(args, "slice", None)
+    if build is None and slice_id is None:
+        raise SystemExit(f"{prog}: name the build (design-builds lists them) or --slice <id> (its last publish) ({nothing})")
+    if build is not None and not BUILD_ID.fullmatch(build):
+        raise SystemExit(f"{prog}: {build!r} is not a build id (design-builds lists them) ({nothing})")
+    if slice_id is None:
+        slice_id = _slice_of(build)
+        if slice_id is None:
+            raise SystemExit(f"{prog}: no active slice recorded a publish of {build}: name the slice with --slice <id> "
+                             f"({nothing})")
+    sdir = require_slice(slice_id)
+    # From here on nothing the pull cannot reach fails the call (a design stop runs it, and must go on): one
+    # `no reviewer notes pulled:` line, exit 0, feedback.md untouched. Nothing to pull (unlinked, no publish
+    # recorded) says why and the step that pulls; a build not found in this project and a real error (the server's
+    # own error, a refused key, sikstack unreachable) carry their line and say the stop's report carries it.
+    kept = "feedback.md unchanged"
+    again = f"design-feedback {build + ' ' if args.build else ''}--slice {slice_id}"
+    try:
+        link = _design_link(prog, kept, unlinked=f"this checkout is not linked to sikstack (no [cloud] table in "
+                            f"config.toml): run {LINK_COMMAND} to pull reviewers' notes")
+    except Unlinked as exc:
+        return _no_pull(exc, prog)
+    except SystemExit as exc:
+        return _no_pull(exc, prog, again)
+    if build is None:
+        record = _publishes(sdir, slice_id)
+        build = next((e.get("build") for e in reversed(record["publishes"]) if isinstance(e, dict) and e.get("build")),
+                     None)
+        if build is None:
+            return _no_pull(f"{slice_id} has no publish recorded (a build published without --slice, or before "
+                            f"0.33.0): pull a build's notes by its id, design-feedback <build> --slice {slice_id} "
+                            f"(design-builds lists them) ({kept})")
+    try:
+        answer = _design_call(link, prog, kept, "GET", suffix=f"/{quote(build, safe='')}/notes")
+    except SystemExit as exc:
+        if str(exc.code).startswith(f"{prog}: sikstack refused (HTTP 404): build not found"):  # the server's own 404
+            # The same answer for a build deleted or pruned, another project's (a relinked checkout) and an id that
+            # never was: the stop named it, so its notes may be waiting elsewhere.
+            return _no_pull(f"build {build} is not found in this project (deleted, pruned, or another project's "
+                            f"build): design-builds lists the builds it holds; pull one by its id, design-feedback "
+                            f"<build> --slice {slice_id} ({kept})", again=again)
+        return _no_pull(exc, prog, again)
+    notes = [n for n in answer.get("notes") or [] if isinstance(n, dict)]
+    path = sdir / FEEDBACK_FILE
+    old = path.read_text(encoding="utf-8") if path.is_file() else ""
+    pulled = set()
+    for line in old.split("\n"):
+        marker = _MARKER.fullmatch(line)
+        if marker and marker.group(1) == build:
+            pulled.update(x for x in marker.group(2).split(",") if x)
+    new = [n for n in notes if _note_id(n) not in pulled]
+    if not new:
+        print(f"pulled={build} slice={slice_id} notes=0 of={len(notes)} pins=0 decisions=0 feedback=unchanged "
+              f"({'no note on the build' if not notes else 'every note was pulled before'})")
+        return
+    block, decisions, pins = _feedback_block(build, notes, new, now_iso())
+    head = old if old else f"# Feedback — {slice_id}\n"
+    write_text(path, head.rstrip("\n") + "\n\n" + block)
+    print(f"pulled={build} slice={slice_id} notes={len(new)} of={len(notes)} pins={pins} decisions={decisions} "
+          f"feedback={shown(path)}")
+
+
 def add_design_parsers(sub) -> None:
     """design-sign and the publish verbs: registered by the entry's build_parser in its place."""
     p = sub.add_parser("design-sign", help="Record the operator's literal sign-off of a slice's design: the words, the time, the product "
@@ -439,14 +689,39 @@ def add_design_parsers(sub) -> None:
     p.add_argument("--folder", required=True, help="the design folder: its path inside the product repo (e.g. web/design) or an absolute path")
     p.add_argument("--repo", default=None, help="the product repo's registered name (a multi-repo host with more than one repo)")
     p.add_argument("--page", action="append", default=None, metavar="ENTRY_OR_ROUTE",
-                   help="a page the round made (repeatable): a manifest page's entry (exact) or route (a route selects "
-                   "every page with it), or the options page's entry (options.entry, exact) when the round made the "
-                   "options; quote each value (a bracketed route is a shell glob). The packed manifest.json (never out/ "
-                   "on disk) gains round: {pages: [entries]}, the options entry last, and the build's viewer and its share "
-                   "list (/_pages) show only those pages, the options only when named; a round may name only the "
+                   help="a page the round made (repeatable, in the order given: the review order): a manifest page's "
+                   "entry (exact) or route (a route selects every page with it), or the options page's entry "
+                   "(options.entry, exact) when the round made the options; quote each value (a bracketed route is a "
+                   "shell glob). The packed manifest.json (never out/ on disk) gains round: {pages: [entries]} in the "
+                   "order given (a route's pages at its place, in manifest order; a repeat keeps its first place), the "
+                   "options entry last, and the build's viewer and its share list (/_pages) show only those pages in "
+                   "that order, the options only when named; a round may name only the "
                    "options page. A value no page has is refused before anything is sent. No --page: no round, every "
                    "page and the options listed")
+    p.add_argument("--slice", default=None, help="the slice this publish is a stop of: the publish is recorded in its "
+                   f"folder's {PUBLISHES_FILE} (build, url, when, revises, pages), and it revises that slice's last "
+                   "recorded build the project still holds (the next version of the same design); the command then "
+                   "crosses the cloud boundary, as design-sign does")
+    p.add_argument("--revises", default=None, metavar="BUILD|none", help="the build this publish is the next version "
+                   "of (one design-builds lists; refused unsent when the project does not hold it), or none (a first "
+                   "version); overrides --slice's")
     p.set_defaults(func=design_publish)
+    p = sub.add_parser("design-feedback", help="Pull a design build's reviewers' notes into the slice's feedback.md "
+                       "(appended under a dated heading): grouped by pin (page, state, element), each reviewer's words "
+                       "verbatim with their name (Guest marked), pins two or more reviewers wrote on listed as decisions "
+                       "for the operator, notes with no pin kept verbatim; a note pulled before is not written again",
+                       description="Run at a design stop before a revise pass, so one pass answers every reviewer at "
+                       "once. Reviewers' notes are input: only the operator's words sign. With a build and no --slice, "
+                       f"the slice is the active one whose {PUBLISHES_FILE} records it; with --slice and no build, the "
+                       "build is that slice's last recorded publish. Pulling nothing never fails it: unlinked, no publish "
+                       "recorded, a build not found in this project (deleted, pruned or another project's), or a real "
+                       "error (the server's, a refused key, sikstack unreachable) is one line, no reviewer notes pulled: "
+                       "<why>, exit 0, feedback.md unchanged; a not-found build's and a real error's line say notes may "
+                       "be waiting unread and that the stop's report carries it. A malformed call (no build or slice, a bad build id, an "
+                       "unknown slice) still exits 1.")
+    p.add_argument("build", nargs="?", default=None, help="the build's id (design-builds lists them)")
+    p.add_argument("--slice", default=None, help="the slice whose feedback.md takes the notes")
+    p.set_defaults(func=design_feedback)
     p = sub.add_parser("design-builds", help="List the linked project's design builds, newest first: id, the URL to "
                        "open (its viewer on sikstack), when, commit, branch, size, files, private, share and its host")
     p.set_defaults(func=design_builds)

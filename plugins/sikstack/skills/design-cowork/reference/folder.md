@@ -32,7 +32,8 @@ Every page lists only its own states in the design-only state widget (platform: 
 file and line), never invented. A state opens as `?state=<key>`, so it can be linked and checked. A state the API
 answers is recorded; one no API answers is made, and says so. The widget carries `data-design-states` (the layout
 check never measures it), each listed state `data-design-state="<key>"` with `aria-pressed`, and the state on screen
-`data-design-current="<key>"`; the page with no `state` shows the first listed state.
+`data-design-current="<key>"`; the page with no `state` shows the first listed state. On sikstack web the review
+frame's bar holds the states: it hides the widget inside the frame, so the widget is the layout check's hook only.
 
 ## Changing a production component
 

@@ -10,6 +10,54 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.33.0 — 2026-12-10
+
+- **A design round's pages keep their review order.** `design-publish --page` records the round's pages in the order
+  the values are given (a route's pages at its place, in the manifest's order; a page named twice keeps its first
+  place; the options page still last), and the build's viewer and its share list (`/_pages`) list them in that order
+  instead of the manifest's. `design-cowork`'s Show step passes the pages in the brief's review order. A build
+  published before keeps its old order.
+- **A design's versions.** `design-publish --slice <S>` records each publish in the slice folder
+  (`design-publishes.json`: build, url, when, revises, pages) and sends the next publish from that slice as the next
+  version of its last build the project still holds (`revises=`); `--revises <build>|none` overrides, and a build the
+  project does not hold is refused before the upload. With `--slice` the publish crosses the cloud boundary (it writes
+  workspace state); without it nothing changes. The review frame lists a design's versions and steps between them,
+  and an earlier version's notes are read only.
+- **`design-feedback <build>` (or `--slice <S>`)** pulls every reviewer's notes on a design build into the slice's
+  `feedback.md`, appended under a dated heading: grouped by pin (page, state, the element's words), each reviewer's
+  words verbatim with their name (`Guest` marked), a pin two or more reviewers wrote on listed as a decision for the
+  operator, notes that mention no pin kept; a note pulled before is not written again, and nothing above the new block
+  changes. `design-cowork`'s stop runs it before a revise pass, one revise pass answers the batch, and reviewers' notes
+  never sign. The guard keeps it to the orchestrator, as `design-sign`. Pulling nothing never fails the stop: unlinked,
+  no publish recorded, a build not found in this project or a real error (the server's, a refused key) is one `no
+  reviewer notes pulled:` line, exit 0, `feedback.md` unchanged, and the stop's report carries it. A build the project
+  does not hold reads as not found in this project (deleted, pruned, or another project's build, as for a relinked
+  checkout), never as deleted alone, and its line says reviewers' notes may be waiting unread; a publish whose slice's
+  earlier builds are all missing says the same of them.
+- **Reviewers' words stay quoted.** `design-feedback` quotes a note line by line on every line break Python's
+  `splitlines()` honours (CR and NEL among them), writes a name, a pin's words and a time as one line, opens each
+  note's line with `From` so a name never starts one, and counts a pull's marker only on a line of its own.
+- **The layout check reads an opened layer's own sticky parts as that layer.** `templates/design/check.mjs` treats a
+  sticky head or fixed box inside an opened dialog, popover or menu as part of that layer, so a modal sheet scrolled
+  to its open item no longer fails as a bar over the page; a fixed panel nothing opened still fails.
+- **`pr base-in <P> [--repo <name>]` takes a PR branch's base in and settles a release-version clash itself.** It
+  fetches the base and `git merge`s it into the branch where the branch is checked out (never a rebase or a push;
+  uncommitted tracked changes refused). It settles one release folder (a UTF-8 `CHANGELOG.md` of `## <semver>`
+  entries beside the one JSON file with a top-level `version`, a lock file such as `package-lock.json` never;
+  detected, or named with `--release <version file>:<changelog>`) whose version both sides moved, and only two
+  things in it: the version file's `version` becomes the next minor above the base's when the branch's is not above
+  it, and the branch's changelog entry moves above the base's newest, its heading alone renamed (`## <old> — `
+  becomes `## <new> — `); every other line of both sides is git's merge. No other file or line is rewritten: a
+  version mention elsewhere, a lock file's or the entry's own text included (a dependency's `foo@1.1.0` stays as
+  written), is its author's. Then the merge is committed with git's merge line alone. Only release files that are
+  UTF-8 with LF endings settle. Every check runs before the first write: two folders to settle, any other conflict,
+  or any error once the merge started is aborted with the tree as it was and listed (exit 1), saying why a changelog
+  there paired with nothing. The orchestrator runs it before each review dispatch, so the reviewed tip holds the
+  base, and again at a solo repo's landing (a team repo's PR is the team's to merge), where a base that moved while
+  the gate waited is merged (by hand when it aborts), pushed and re-recorded; `pr check` shows a clash it settles as
+  an info `release_clash=` line and never fails on a file it cannot read, and a review no longer raises one. A
+  closing run's code reader reads to its last fix commit, never a base-in merge.
+
 ## 0.32.0 — 2026-12-10
 
 - **A review pass needs its record.** A phase created on this version keeps one file its review writes,

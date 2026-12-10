@@ -15,6 +15,8 @@
 //     straywithopen FAIL overlap: the stray scrim beside an unrelated aria-expanded="true" (an open disclosure)
 //     zerowrap      FAIL overlap: text in a 0 x 0 wrapper drawn over an h2
 //     disabledpair  FAIL overlap: two disabled buttons whose labels overlap
+//     sheet-unopened FAIL overlap: a fixed sheet that nothing opened, its list scrolled so its sticky head is stuck,
+//                   over a bar on a window that does not scroll
 //     skip          ok: a skip link inside an opacity: 0 band (pointer-events: none) over the wordmark
 //     bar           ok: a fixed foot bar over text the page scrolls out from under it, its room kept at the end
 //     head-kept     ok: a fixed header over a scrolling page that keeps the header's room at its top
@@ -23,6 +25,8 @@
 //                   background) over the page's text and a link, with a transparent scrim over the whole window
 //                   behind it (the menu's dismiss layer), as the app's org menu is drawn
 //     menu-controls ok: an open role=menu its trigger names by aria-controls, drawn elsewhere in the page
+//     sheet-scrolled ok: the same sheet as a modal dialog (showModal) over the bar: its stuck sticky head is the
+//                   dialog's, so it is never compared with the bar (the review frame's pages sheet on a long list)
 //     tiles-*       ok: both stat strips fit in Chrome
 //     notfound      FAIL page, not measured: the page answers 404 with a not-found page that keeps fetching, so the
 //                   network never settles (as a Next export's 404.html does under a path whose folder exists); the
@@ -75,6 +79,16 @@ const FOOT = `.bar{position:fixed;bottom:0;left:0;right:0;margin:0;line-height:1
 const BADGE = `.card{position:relative;padding:16px;border:1px solid #ccc} .badge{position:absolute;top:16px;left:16px;z-index:1;background:#fde;padding:0 4px}`;
 const H1 = `<h1 style="margin:0;padding:8px 16px;font-size:20px;line-height:24px">Usage this month</h1>`;
 const SCRIM = `.scrim{position:fixed;inset:0;z-index:2}`;
+// the review frame's pages sheet: a bar on a window that does not scroll, and a sheet at the start of the window
+// that scrolls its list under a sticky head
+const SHEET = `body{padding:0;height:100vh;overflow:hidden} .bar{display:flex;align-items:center;height:44px;padding:0 8px;border-bottom:1px solid #999}
+  .bar button{height:44px;font:inherit;font-weight:600;background:none;border:0}
+  .sheet{position:fixed;inset:0 auto 0 0;width:min(320px,calc(100vw - 44px));height:100vh;max-height:none;margin:0;padding:0;overflow-y:auto;border:0;background:#fff}
+  .sheet-head{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;min-height:56px;padding:0 8px 0 16px;background:#fff;border-bottom:1px solid #ccc}
+  .sheet-head h2{margin:0;font-size:18px} .sheet-head button{height:44px;font:inherit;background:none;border:0}
+  .sheet ol{margin:0;padding:8px 4px} .sheet a{display:block;height:44px;line-height:44px;padding:0 12px}`;
+const SHEET_BODY = `<div class="bar"><button aria-haspopup="dialog" aria-expanded="true">Pages: System, 30 of 30</button></div><main>${lines(4)}</main>`;
+const SHEET_LIST = `<div class="sheet-head"><h2>Pages <span>30 pages</span></h2><button>Close</button></div><ol>${Array.from({ length: 30 }, (_, i) => `<li><a href="/p${i + 1}/">${i + 1} Page ${i + 1}</a></li>`).join("")}</ol>`;
 const PAGES = {
   labels: page(`dl{margin:0} .cell{display:grid} .cell>*{grid-area:1/1;margin:0}`, `<dl class="cell"><dt>Documents created</dt><dd>Searches</dd></dl>`),
   link: page(``, `<p><a href="/link/">P1-d4 <span style="margin-left:-3em">Retry uploads</span></a></p>`),
@@ -104,6 +118,10 @@ const PAGES = {
   "menu-controls": page(`.pop{position:absolute;top:60px;left:16px;z-index:5;width:16em;padding:4px;background:#fff;border:1px solid #ccc}
     .pop button{display:block;width:100%;height:44px;font:inherit;text-align:left;background:none;border:0} main a{display:inline-block;min-height:44px}`,
     `<header><button aria-expanded="true" aria-controls="acts" style="height:44px">Actions</button></header><main><p style="margin:0"><a href="/menu/">Open Members</a></p>${lines(6)}</main><div id="acts" class="pop" role="menu"><button role="menuitem">Rename</button><button role="menuitem">Delete</button></div>`),
+  // a modal sheet over a bar, scrolled to its open page (its sticky head stuck): the head is the sheet's, never the bar's
+  "sheet-scrolled": page(SHEET, `${SHEET_BODY}<dialog class="sheet">${SHEET_LIST}</dialog><script>const d = document.querySelector("dialog"); d.showModal(); d.scrollTop = d.scrollHeight;</script>`),
+  // the same sheet drawn as a plain fixed box, opened by nothing: its stuck head covers the bar for good
+  "sheet-unopened": page(SHEET, `${SHEET_BODY}<div class="sheet">${SHEET_LIST}</div><script>const d = document.querySelector(".sheet"); d.scrollTop = d.scrollHeight;</script>`),
   "tiles-broken": page(`.stats{container-type:inline-size} ${TILE}`, STRIP),
   "tiles-fixed": page(`.usage{container-type:inline-size} ${TILE}`, STRIP),
 };
@@ -118,11 +136,11 @@ const HINT = {
   "notfound-bare": "/notfound-bare.html or /notfound-bare/index.html",
   "nf%24slug": "/nf$slug/index.html",
 };
-const CASES = ["headtop-link", "headtop-text", "sticky-text", "footcover", "bar-end", "badge-link", "badge-text", "straywithopen", "zerowrap", "disabledpair"];
+const CASES = ["headtop-link", "headtop-text", "sticky-text", "footcover", "bar-end", "badge-link", "badge-text", "straywithopen", "zerowrap", "disabledpair", "sheet-unopened"];
 const ALL = {
   chromium: {
     labels: "fail", link: "fail", barstuck: "fail", stray: "fail", ...Object.fromEntries(CASES.map((c) => [c, "fail"])),
-    skip: "ok", bar: "ok", "head-kept": "ok", "sticky-head": "ok", menu: "ok", "menu-controls": "ok", "tiles-broken": "ok", "tiles-fixed": "ok",
+    skip: "ok", bar: "ok", "head-kept": "ok", "sticky-head": "ok", menu: "ok", "menu-controls": "ok", "sheet-scrolled": "ok", "tiles-broken": "ok", "tiles-fixed": "ok",
     notfound: "page", "notfound-bare": "page", "nf%24slug": "page",
   },
   webkit: { "tiles-broken": "webkit-only", "tiles-fixed": "ok", "headtop-link": "webkit-too" },

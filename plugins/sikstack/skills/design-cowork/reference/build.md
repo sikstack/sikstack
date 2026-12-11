@@ -37,11 +37,13 @@ agent's session runs; use a named session (`-s=<name>`) and close what you open.
 paid account you cannot have is `needs_operator`.
 
 **The hand-off**, for a step only a person can do (a sign-in, a code sent to them), is the orchestrator's. Make the
-sign-in file outside every repo, mode 600, before the first save (`touch <file>`, `chmod 600 <file>`: `state-save`
-writes 644 otherwise). Open `playwright-cli -s=<name> open --headed <url>`, the one window that is not headless; set
-the stop (`--stop-kind operator-action`) and tell the operator what to do in it. On their word: `state-save <file>`,
-`close`, the path into `## Operator Runtime`'s `Saved sign-in:`, re-dispatch. Later runs: `open`, `state-load <file>`,
-then `goto`. Never type the operator's password; never print the file.
+sign-in file outside every repo, mode 600 (`touch`, `chmod` first: `state-save` writes 644). Open
+`playwright-cli -s=<name> open --headed <url>`; set the stop (`--stop-kind operator-action`, `--on-words` naming the
+session and the file) and tell the operator what to do. On their word: `-s=<name> state-save <file>`,
+`-s=<name> close` (a bare `close` leaves the window open), the path into `## Operator Runtime`'s `Saved sign-in:`
+(a worktree phase: by the review's pass), re-dispatch. **Executors reuse it** from `Saved sign-in:`, each step on
+`-s=<name>`: `open`, `state-load <file>`, `goto <url>`, `close`. Never type their password or print the file. `state-save` keeps cookies and localStorage: a sign-in in IndexedDB or sessionStorage needs
+`open --profile <dir>`.
 
 **How to call it.** Plainly, `playwright-cli <command>`: no leading environment variable, no `cd … &&` chain, no
 pipe into another tool, so the allow rule matches (an allow rule matches no command past an unknown leading

@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 It links this repo's workspace to a sikstack project through the connect page, where the user confirms with their account. What the user gave: $ARGUMENTS
 
-1. **Run the engine's link** with the plugin's data folder, exactly, with the Bash tool's timeout at its maximum (600000 ms):
+1. **Run the engine's link** with the plugin's data folder, exactly, with the Bash tool's timeout at its maximum (600000 ms). From a background agent the call moves to the background at 180 s whatever its timeout: relay the code from its output file, and its end only after the finish notice.
 
    ```
    sikstack link [<address>] [--release] --data-dir "${CLAUDE_PLUGIN_DATA}"

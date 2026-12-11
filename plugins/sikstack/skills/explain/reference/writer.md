@@ -1,6 +1,6 @@
 # Translations and Korean documents
 
-A translation is one pass over the published body: every `{#id}`, every fenced block and the front matter kept byte for byte, the Korean written as Korean, and no fresh-eyes read. With a `[writer]` table in `.sikstack/config.toml`, that pass, and the body of a document asked for in Korean, comes from `sikstack-adapter write`; you still gather the facts, draft and check. With no table, write it yourself.
+A translation is one pass over the published body: every `{#id}`, every fenced block and the front matter kept byte for byte, the Korean written as Korean, and no fresh-eyes read. When the operator asks for the writer (`[writer]` in `.sikstack/config.toml`), that pass, or the body of a Korean document, comes from `sikstack-adapter write`; you still gather the facts, draft and check. Otherwise write it yourself.
 
 ## The writer pass
 

@@ -186,13 +186,15 @@ printf '%s\n' "$ec_rv" | grep -qx 'advice: P1.S8 is a barrier: it runs alone, in
   && ok "slice new --depends-on on a review slice prints the barrier advice; on an implementation slice none" \
   || bad "the barrier advice is wrong -- review: $ec_rv / implementation: $ec_im"
 # (c) NC-6 and NC-9: route prints the kind's playbook (the absolute path of a file that ships), wave.md beside it when plan.md has ## Wave,
-# and advice on an implementation or fix plan that lacks ## Claims and contracts (never on a research plan).
+# writer.md when it has ## Writer (the operator asked; a [writer] table alone adds nothing), and advice on an implementation or fix plan that lacks ## Claims and contracts (never on a research plan).
 ec_bad=""
 for k in 2:fix 3:research 4:qa 5:docs 6:co-work; do ec a slice new --phase P1 --slice "S${k%%:*}" --name "${k#*:}" --kind "${k#*:}" --order 20 >/dev/null || ec_bad="$ec_bad [new $k]"; done
 EP="$ECW/a/.sikstack/works/phases/active/P1/slices"
 printf '# plan\n\n## Goal\n\nx\n' > "$EP/P1.S1/plan.md"
 printf '# plan\n\n## Claims and contracts\n\n- x\n- Unchanged: none -- a toy\n\n## Wave\n\n- set\n' > "$EP/P1.S2/plan.md"
 printf '# plan\n\n## Goal\n\nx\n' > "$EP/P1.S3/plan.md"
+printf '# plan\n\n## Goal\n\nx\n\n## Writer\n\n- the runbook\n' > "$EP/P1.S5/plan.md"
+printf '\n[writer]\ntool = "agy"\n' >> "$ECW/a/.sikstack/config.toml"
 for pair in P1.S2:fix P1.S3:investigation P1.S8:review P1.S4:verify P1.DECOMP:decompose; do
   sid=${pair%%:*}; pb=${pair#*:}; out=$(ec a route "$sid")
   ec_pb=$(printf '%s\n' "$out" | sed -n 's/^playbook=//p' | head -1)
@@ -204,7 +206,9 @@ printf '%s\n' "$ec_cw" | grep -qx 'playbook=none (co-work runs inline on the orc
 for k in S1:implementation S5:docs; do o=$(ec a route "P1.${k%%:*}"); printf '%s\n' "$o" | grep -qx "playbook=none (${k#*:}: the plan is the whole brief)" || ec_bad="$ec_bad [${k#*:}: $o]"; done
 ec_wv=$(printf '%s\n' "$ec_fix" | sed -n 's/^playbook=//p' | tail -1)
 [ "$(printf '%s\n' "$ec_fix" | grep -c '^playbook=')" = 2 ] && case $ec_wv in /*/skills/do-whole-phase/playbooks/wave.md) test -f "$ec_wv" ;; *) false ;; esac || ec_bad="$ec_bad [wave: $ec_fix]"
-[ "$(printf '%s\n' "$ec_s1" | grep -c '^playbook=')" = 1 ] || ec_bad="$ec_bad [no wave: $ec_s1]"
+[ "$(printf '%s\n' "$ec_s1" | grep -c '^playbook=')" = 1 ] || ec_bad="$ec_bad [no wave, no writer: $ec_s1]"
+ec_s5=$(ec a route P1.S5); ec_wr=$(printf '%s\n' "$ec_s5" | sed -n 's/^playbook=//p' | tail -1)
+[ "$(printf '%s\n' "$ec_s5" | grep -c '^playbook=')" = 2 ] && case $ec_wr in /*/skills/do-whole-phase/playbooks/writer.md) test -f "$ec_wr" ;; *) false ;; esac || ec_bad="$ec_bad [writer: $ec_s5]"
 printf '%s\n' "$ec_s1" | grep -qx 'advice: plan.md has no ## Claims and contracts' || ec_bad="$ec_bad [no claims: $ec_s1]"
 for o in "$ec_fix" "$ec_rs" "$ec_qa"; do printf '%s\n' "$o" | grep -q '^advice:' && ec_bad="$ec_bad [advice where none: $o]"; done
 python3 - "$PLUGIN" <<'PY' || ec_bad="$ec_bad [the map misses a kind]"
@@ -219,7 +223,7 @@ for name in set(re.findall(r'"([a-z]+\.md)"', table)) | {"wave.md", "writer.md"}
     assert (root / "skills/do-whole-phase/playbooks" / name).is_file(), name
 assert sorted(p.name for p in (root / "skills/do-whole-phase/playbooks").glob("*.md")) == sorted(set(re.findall(r'"([a-z]+\.md)"', table)) | {"wave.md", "writer.md"})
 PY
-[ -z "$ec_bad" ] && ok "route prints playbook= for every kind (the absolute path of a file this plugin ships, so a plain Bash or Read opens it; co-work, implementation and docs none; every playbook named once), wave.md beside it when plan.md has ## Wave (writer.md with a [writer] table), and advice on an implementation plan without ## Claims and contracts (none on fix with it, research or qa)" \
+[ -z "$ec_bad" ] && ok "route prints playbook= for every kind (the absolute path of a file this plugin ships, so a plain Bash or Read opens it; co-work, implementation and docs none; every playbook named once), wave.md beside it when plan.md has ## Wave (writer.md when plan.md has ## Writer, never from a [writer] table alone), and advice on an implementation plan without ## Claims and contracts (none on fix with it, research or qa)" \
   || bad "route's playbook or claims lines are wrong --$ec_bad"
 # (d) NC-5: a pending slice, then an open acceptance gate: next's stop lines say stop, and how the gate clears.
 ec a slice start P1.S1 >/dev/null; ec a slice status P1.S1 pending --stop-kind decision --on-words "pick one" >/dev/null
@@ -297,7 +301,7 @@ mv_quiet=0; for o in "$mv_dev" "$mv_cmp" "$mv_home" "$mv_case" "$mv_ssh" "$mv_di
   && ok "the move notice: an installed copy on another GitHub marketplace (a github source, a github.com git URL; startup and resume) prints the four steps once after its line; sikstack/sikstack (github, any case, or its SSH URL), a local path, no known_marketplaces.json, a compaction and a dev checkout print nothing more" \
   || bad "the move notice -- old=[$mv_old] git=[$(mv_steps "$mv_git")] resume=[$(mv_steps "$mv_resume")] quiet-but-printed=$mv_quiet home=[$mv_home] dev=[$mv_dev]"
 
-echo "== Test 52: the default writer (0.30.0) -- sikstack-adapter write against a fake agy (tests/writer_test.py: success, no [writer], agy missing, empty, denied, cut, non-zero exit, a refused --model, the temp folder gone, a 200 KB input on stdin, a good reply that talks about models, agy's model-selection errors, a 503 beside a model note, a cut stdout line, context in order and an oversize one refused, a hung agy killed by the backstop, a SIGTERM'd caller leaving no agy); a workspace whose config.toml holds [writer] still routes with no warning and checks clean; init's config.toml documents the table =="
+echo "== Test 52: the writer (0.30.0, on request since 0.35.0) -- sikstack-adapter write against a fake agy (tests/writer_test.py: success, no [writer], agy missing, empty, denied, cut, non-zero exit, a refused --model, the temp folder gone, a 200 KB input on stdin, a good reply that talks about models, agy's model-selection errors, a 503 beside a model note, a cut stdout line, context in order and an oversize one refused, a hung agy killed by the backstop, a SIGTERM'd caller leaving no agy); a workspace whose config.toml holds [writer] still routes with no warning and checks clean; init's config.toml documents the table =="
 python3 "$PLUGIN/tests/writer_test.py" "$PLUGIN" && ok "sikstack-adapter write: tests/writer_test.py (its lines above)" || bad "sikstack-adapter write: tests/writer_test.py failed (its FAIL lines above)"
 newtmp WRT
 mkhost "$WRT/repo" && printf '\n[writer]\ntool = "agy"\nmodel = "gemini-4-hydrogen-high"\ntimeout = 300\n' >> "$WRT/repo/.sikstack/config.toml"

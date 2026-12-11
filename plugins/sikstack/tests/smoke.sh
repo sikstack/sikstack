@@ -37,7 +37,7 @@
 #   Test 50 (the lines that hold the cards' rules, 0.24.0: worktree hints, barrier advice, stop lines, route's playbook=
 #   and claims advice, a decomposition's end, pr check's commit scan) and
 #   Test 51 (the move notice, 0.25.0: the SessionStart hook of an installed copy on an old GitHub marketplace) and
-#   Test 52 (the default writer, 0.30.0: sikstack-adapter write against a fake agy, and [writer] beside the route rows) and
+#   Test 52 (the writer, 0.30.0: sikstack-adapter write against a fake agy, and [writer] beside the route rows) and
 #   Test 53 (the pass record, P125: topics/review-record.json refuses the pass, gate open, the close's pass and a pre-pass
 #   pr record; pr check's claims=; route's unchanged and unread-contract advice; the findings parser on P124's findings) and
 #   Test 54 (the guard's pass-record hold, P125: no push or draft of an unread PR branch, no Ready or merge before the pass).

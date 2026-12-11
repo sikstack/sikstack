@@ -274,7 +274,7 @@ def _run(base: Path) -> int:
     set_writer('tool = "agy"')
     p, rec = run()
     argv = rec["argv"] if rec else []
-    src = ADP.read_text(encoding="utf-8")
+    src = ADP.with_name("adapter_writer.py").read_text(encoding="utf-8")
     t_m, g_m = re.search(r"^WRITER_TIMEOUT = (\d+)", src, re.M), re.search(r"^WRITER_GRACE = (\d+)", src, re.M)
     t_def, grace = (int(t_m.group(1)) if t_m else None), (int(g_m.group(1)) if g_m else None)
     check("tool = \"agy\" alone: model gemini-4-hydrogen-high, --print-timeout the default 480s, and the backstop "

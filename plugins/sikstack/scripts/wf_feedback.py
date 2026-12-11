@@ -1,8 +1,8 @@
 """The feedback part (0.6.0): `agenda-feedback list | file | dismiss`, the linked project's users' feedback brought onto
 the agenda, with its feedback sources' (0.22.0: the other projects of the org whose feedback the org's owner lets this
 workspace read, added on the project's settings page; sikstack names each piece's project and marks a sikstack install's
-own report). Imports wf_store and wf_agenda; the verbs import wf_cloud when they run, for the link, the key and the
-transport (wf_cloud.api_link and api_call, the link the design verbs use too).
+own report). Imports the store's modules and wf_agenda; the verbs import wf_cloud_lease when they run, for the link, the key and the
+transport (wf_cloud_lease.api_link and api_call, the link the design verbs use too).
 
 sikstack keeps what became of each piece of feedback (the triage routes, /api/feedback/<project>/triage, under the
 checkout's workspace key): untriaged, filed on an agenda, or dismissed. A piece an agenda item names by its source
@@ -20,12 +20,32 @@ import json
 import re
 import shlex
 
-from wf_store import (  # noqa: E402
-    _one_line_usage_errors, AGENDA, append_event, engine_mutation, rebuild_index_and_state,
+from wf_model import (  # noqa: E402
+    AGENDA,
+)
+from wf_stamp import (  # noqa: E402
+    engine_mutation,
+)
+from wf_ids import (  # noqa: E402
+    append_event,
+)
+from wf_section import (  # noqa: E402
+    rebuild_index_and_state,
+)
+from wf_card import (  # noqa: E402
+    _one_line_usage_errors,
 )
 from wf_agenda import (  # noqa: E402
-    _entry_value, agenda_create, agenda_delete, agenda_entries, agenda_items, agenda_require_item, agenda_title,
-    AGENDA_ID_HELP, entry_ref, ENTRY_AUTHOR_FORM, ENTRY_AUTHOR_RE, item_add,
+    _entry_value, agenda_entries, agenda_items, entry_ref, ENTRY_AUTHOR_FORM, ENTRY_AUTHOR_RE,
+)
+from wf_agenda_links import (  # noqa: E402
+    agenda_delete,
+)
+from wf_agenda_cmds import (  # noqa: E402
+    agenda_create, agenda_require_item, agenda_title, AGENDA_ID_HELP,
+)
+from wf_agenda_items import (  # noqa: E402
+    item_add,
 )
 
 FEEDBACK_API_COMMANDS = ("agenda-feedback list", "agenda-feedback dismiss")
@@ -91,13 +111,13 @@ def feedback_list(args: argparse.Namespace) -> None:
     """The untriaged feedback of the linked project and of its feedback sources, newest first: one line per project
     read, then one line per piece led by its id, naming its project and marking a sikstack install's report. Writes
     nothing."""
-    import wf_cloud
+    import wf_cloud_lease
     prog, nothing = "agenda-feedback list", "nothing was read"
     low, high, _default = FEEDBACK_LIMIT
     if not low <= args.limit <= high:
         raise SystemExit(f"{prog}: --limit must be between {low} and {high}, got {args.limit} ({nothing})")
-    link = wf_cloud.api_link(prog, nothing)
-    answer = wf_cloud.api_call(link, prog, nothing, "GET", _feedback_route(link) + f"?limit={args.limit}")
+    link = wf_cloud_lease.api_link(prog, nothing)
+    answer = wf_cloud_lease.api_call(link, prog, nothing, "GET", _feedback_route(link) + f"?limit={args.limit}")
     rows = answer.get("feedback")
     rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
     more = bool(answer.get("more"))
@@ -153,7 +173,7 @@ def feedback_file(args: argparse.Namespace) -> None:
     """File one piece of feedback on an agenda: a `feedback` item (source `feedback:<id>`) on --agenda, or on a new
     agenda (--new --title, by agenda-add's rule), then the mark `filed` on sikstack. An item that already holds it
     is not written again: only the mark is recorded (the way a failed record is finished)."""
-    import wf_cloud
+    import wf_cloud_lease
     prog, nothing = "agenda-feedback file", "nothing was filed"
     fid = _feedback_id(args.feedback, prog, nothing)
     if args.new and args.title is None:
@@ -164,8 +184,8 @@ def feedback_file(args: argparse.Namespace) -> None:
     author = _entry_value(args.author, ENTRY_AUTHOR_RE, ENTRY_AUTHOR_FORM, "--author")
     if not args.new:
         agenda_require_item(args.agenda_ids[0])
-    link = wf_cloud.api_link(prog, nothing)
-    feedback = wf_cloud.api_call(link, prog, nothing, "GET", _feedback_route(link, fid)).get("feedback")
+    link = wf_cloud_lease.api_link(prog, nothing)
+    feedback = wf_cloud_lease.api_call(link, prog, nothing, "GET", _feedback_route(link, fid)).get("feedback")
     if not isinstance(feedback, dict):
         raise SystemExit(f"{prog}: sikstack answered no feedback for {fid} ({nothing})")
     held_by = _feedback_held_elsewhere(feedback.get("triage"), link)
@@ -187,8 +207,8 @@ def feedback_file(args: argparse.Namespace) -> None:
     else:
         written = item_add(aid, "feedback", author, source, _feedback_body(feedback))
     try:  # the server's record last: the item stays whatever happens here, except on a 409 (filed elsewhere)
-        wf_cloud.api_call(link, prog, "not recorded", "POST", _feedback_route(link, fid),
-                          body={"state": "filed", "agenda": aid, "by": author})
+        wf_cloud_lease.api_call(link, prog, "not recorded", "POST", _feedback_route(link, fid),
+                                body={"state": "filed", "agenda": aid, "by": author})
     except SystemExit as stop:
         if FEEDBACK_HELD_REFUSAL not in str(stop.code):
             raise SystemExit(f"{stop.code}; the item stays on {aid}: run sikstack agenda-feedback file {fid} --agenda "
@@ -208,7 +228,7 @@ def feedback_file(args: argparse.Namespace) -> None:
     print(f"filed={fid} agenda={aid}")
 
 
-FEEDBACK_HELD_REFUSAL = "sikstack refused (HTTP 409)"  # wf_cloud.api_call's line for the mark's 409
+FEEDBACK_HELD_REFUSAL = "sikstack refused (HTTP 409)"  # wf_cloud_lease.api_call's line for the mark's 409
 
 
 def _feedback_held_elsewhere(triage, link) -> str:
@@ -252,16 +272,16 @@ def _feedback_take_back_agenda(aid: str) -> None:
 
 def feedback_dismiss(args: argparse.Namespace) -> None:
     """Dismiss one piece of feedback on sikstack, with an optional one-line reason. Writes nothing here."""
-    import wf_cloud
+    import wf_cloud_lease
     prog, nothing = "agenda-feedback dismiss", "nothing was dismissed"
     fid = _feedback_id(args.feedback, prog, nothing)
     author = _entry_value(args.author, ENTRY_AUTHOR_RE, ENTRY_AUTHOR_FORM, "--author")
     reason = args.reason.strip() if isinstance(args.reason, str) else ""
     if "\n" in reason or "\r" in reason:
         raise SystemExit(f"{prog}: --reason must be one line ({nothing})")
-    link = wf_cloud.api_link(prog, nothing)
-    wf_cloud.api_call(link, prog, nothing, "POST", _feedback_route(link, fid),
-                      body={"state": "dismissed", "reason": reason or None, "by": author})
+    link = wf_cloud_lease.api_link(prog, nothing)
+    wf_cloud_lease.api_call(link, prog, nothing, "POST", _feedback_route(link, fid),
+                            body={"state": "dismissed", "reason": reason or None, "by": author})
     print(f"dismissed={fid}" + (f" reason={reason}" if reason else ""))
 
 

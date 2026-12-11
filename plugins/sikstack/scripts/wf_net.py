@@ -18,7 +18,7 @@ def _json_file(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-read_json = _json_file  # wf_store.read_json's twin (this module may not import wf_store); bound, so no def is defined twice
+read_json = _json_file  # wf_model.read_json's twin (this module may not import wf_store); bound, so no def is defined twice
 
 
 # A request fails when it stalls, never while its bytes still move: no byte for CLOUD_TIMEOUT seconds, or fewer than

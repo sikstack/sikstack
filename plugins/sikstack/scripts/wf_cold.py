@@ -1,5 +1,5 @@
 """Cold state: the engine's one way to read what a linked checkout keeps only in sikstack, and `sikstack cold`.
-Imports only wf_store; the wire (the link, the session, the lock) is wf_cloud's, reached through SEAMS.
+Imports only the store's modules (wf_store and its parts); the wire (the link, the session, the lock) is wf_cloud's, reached through SEAMS.
 
 Local mode (no [cloud] link): every function here answers from the disk exactly as before and opens no socket.
 In a linked checkout the cold set (wf_cloud.cloud_cold: archived phases, doc versions, docs/reference,
@@ -22,10 +22,19 @@ import shutil
 import tempfile
 from pathlib import Path
 
-import wf_store  # noqa: E402 -- its _CLOUD_UNDO (the inbox applier's undo notes) is read at call time
+import wf_stamp  # noqa: E402 -- its _CLOUD_UNDO (the inbox applier's undo notes) is read at call time
+import wf_ids  # noqa: E402
 from wf_store import (  # noqa: E402
-    ACTIVE, ARCHIVE_FOLDER_ID_RE, ARCHIVED, brief_id, HELD_MARKER, id_number, lookup_id_number, read_json, ROOT,
-    shown, visible_ids, WORKS,
+    ROOT, shown,
+)
+from wf_model import (  # noqa: E402
+    ACTIVE, ARCHIVE_FOLDER_ID_RE, ARCHIVED, HELD_MARKER, read_json, WORKS,
+)
+from wf_ids import (  # noqa: E402
+    id_number, visible_ids,
+)
+from wf_select import (  # noqa: E402
+    brief_id, lookup_id_number,
 )
 
 # The names this module calls in a module above it. It never imports that module: the entry (workflow.py) binds
@@ -33,7 +42,12 @@ from wf_store import (  # noqa: E402
 SEAMS = {
     "wf_cloud": (
         '_cloud_ignored_dir', 'CLOUD_COLD_FILES', 'CLOUD_COLD_PREFIXES', 'CLOUD_DIR', 'cloud_cold', 'cloud_cold_top',
-        'cloud_exclude', 'cloud_kind', 'cloud_linked', 'cloud_stop_line', 'cloud_truth_rel', 'CloudError', 'CloudLock',
+        'cloud_kind', 'cloud_linked', 'cloud_stop_line', 'cloud_truth_rel', 'CloudError', 'CloudLock',
+    ),
+    "wf_cloud_boundary": (
+        'cloud_exclude',
+    ),
+    "wf_cloud_session": (
         'CloudSession',
     ),
 }
@@ -46,7 +60,7 @@ SEARCH_MIN, SEARCH_MAX = 2, 200  # the query's length after trimming, as sikstac
 SEARCH_LIMIT, SEARCH_LIMIT_MAX = 50, 200
 SEARCH_SNIPPET = 240
 SEARCH_PROBE = 8192  # a NUL in the first 8 KB: binary, never searched
-# The session hook's way past a cloud stop (wf_cloud.cloud_fail_open) sets this: an evicted file whose cached copy
+# The session hook's way past a cloud stop (wf_cloud_boundary.cloud_fail_open) sets this: an evicted file whose cached copy
 # is not valid is then read as absent, and nothing is fetched (the hook never waits on the network twice).
 LENIENT = False
 _BASE_MEMO: dict = {}
@@ -226,14 +240,14 @@ def hydrate(path: Path) -> bool:
     if _bytes_sha(data) != files[rel]["sha256"]:  # the copy changed under us: never write unchecked bytes
         raise SystemExit(f"{rel}: its cached copy changed while it was read: run the command again")
     target = ROOT / rel
-    wf_store._cloud_undo_note(target)  # the inbox applier's undo: an entry that crashes removes it again
+    wf_stamp._cloud_undo_note(target)  # the inbox applier's undo: an entry that crashes removes it again
     _write_file(target, data)
     return True
 
 
 def _write_file(target: Path, data: bytes) -> None:
     """Write `data` to its own path whole (a temp file beside it, then a rename), as a plain writable file."""
-    wf_store.engine_mutation(target)
+    wf_stamp.engine_mutation(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".tmp_", suffix=target.name)
     try:
@@ -428,10 +442,10 @@ def event_log() -> bytes:
 
 
 def logged_events(counts=None) -> list:
-    """`wf_store.all_events` through the layer: the whole log in file order (sikstack's first, in a linked
+    """`wf_ids.all_events` through the layer: the whole log in file order (sikstack's first, in a linked
     checkout). `counts["skipped"]` gets the number of unreadable lines."""
     if not linked():
-        return wf_store.all_events(counts)
+        return wf_ids.all_events(counts)
     events, skipped = [], 0
     for line in event_log().decode("utf-8", errors="replace").splitlines():
         if not line.strip():

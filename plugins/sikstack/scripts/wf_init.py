@@ -120,7 +120,7 @@ def init_main(argv: list) -> int:
     for rel in WORKS_DIRS:
         (state / rel).mkdir(parents=True, exist_ok=True)
     version = _plugin_version()
-    if fresh and version is not None:  # the engine stamp (wf_store ENGINE_STAMP_REL), committed with the rest below
+    if fresh and version is not None:  # the engine stamp (wf_stamp ENGINE_STAMP_REL), committed with the rest below
         _write_new(state / "works" / "engine.json", json.dumps({"version": version}, indent=2) + "\n", made)
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     _write_new(state / "works" / "events.jsonl",

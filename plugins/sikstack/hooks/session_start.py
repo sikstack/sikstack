@@ -124,8 +124,8 @@ def notes(state: Path) -> str:
         os.environ["SIKSTACK_ROOT"] = str(state)
         sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))
         sys.dont_write_bytecode = sys.dont_write_bytecode or getattr(sys, "pycache_prefix", None) is None  # as workflow.py
-        import wf_store
-        block = wf_store.engine_session_notes(state)
+        import wf_stamp
+        block = wf_stamp.engine_session_notes(state)
         return block if isinstance(block, str) else ""
     except BaseException:  # noqa: BLE001 - a SystemExit from the store's import too: the card still prints
         return ""

@@ -1,0 +1,437 @@
+"""`close <P>` (v102: the close's fixed order, step by step) and the stacked PRs."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shlex
+from pathlib import Path
+
+from wf_store import ROOT, shown, STATE_DIR, WORKFLOW_CMD
+from wf_model import nested_repos, now_iso, read_json
+from wf_stamp import stamp_works_files, write_json
+from wf_ids import append_event, phase_execution
+from wf_gitio import _git, _git_available, _phase_json_at_ref, _rev_parse
+from wf_select import git_current_branch, phase_acceptance
+from wf_section import rebuild_index_and_state
+from wf_validate import validate
+from wf_phases import require_phase
+from wf_review import review_phase
+from wf_card import _parallel_branch_merged
+from wf_cold import archived_phase_files as cold_archived_phase_files, linked as cold_linked
+
+from wf_repo_base import _is_ancestor, _repo_default_branch
+from wf_pr import phase_pr, _pr_branch_tip, _pr_entry_path, _pr_label, _pr_one_repo, _pr_read_base, _pr_shown_base
+from wf_pr_rules import pr_team_mode
+from wf_pr_sync import _gh, _json_or_none, _pr_apply_view, _pr_since_draft, _pr_view
+from wf_merge import _close_merge_precheck, _close_mid_merge, _close_new_commits, parallel_merge_finish, _pr_checkout_of
+from wf_teardown import TEARDOWN_DISCARD_ADVICE
+from wf_reopen import parallel_teardown
+
+
+# The names this module calls in a module above it. It never imports that module: the entry (workflow.py) binds
+# each name here before any command runs.
+SEAMS = {
+    "wf_cloud": (
+        'cloud_linked',
+    ),
+}
+
+
+# --- close <P> (v102): the close's fixed order, step by step ----------------------------------------
+#
+# Each run computes every step's state from disk, git and gh (read-only: `gh pr view`, `gh pr checks`), records what
+# it read on the PR entries, runs the engine's own steps (the pass, merge-finish, teardown, check) and stops at the
+# first step that needs the agent or the operator. It never pushes, merges, flips a PR Ready or writes to GitHub.
+
+CLOSE_STEPS = ("gate", "reread", "pass", "ready", "ci", "land", "sync", "merge", "teardown", "check", "commit")
+# A worktree phase's close adds `commit-pass` before `merge`: `worktree gate` reads the branch's committed record, so the
+# pass (and what the close recorded with it) must be on the branch before the gate is asked.
+CLOSE_STEPS_WORKTREE = (*CLOSE_STEPS[:CLOSE_STEPS.index("merge")], "commit-pass", *CLOSE_STEPS[CLOSE_STEPS.index("merge"):])
+
+
+class _CloseStop(Exception):
+    pass
+
+
+def _close_commit_pass(P: str, pdir: Path, branch: str, dry: bool) -> tuple:
+    """`(state, note)` for a worktree phase's `commit-pass`, run in its worktree on `branch`: one commit, like the stamp's,
+    `git add` then `git commit --only -- <the phase folder> <the generated works/ files>`, so nothing else dirty or staged
+    (the operator's files, product files) goes in or leaves the index. Nothing changed there: no commit. A git refusal
+    is `("stop", why)`."""
+    paths = [p for p in (str(pdir.relative_to(ROOT)), *stamp_works_files()) if (ROOT / p).exists()]
+    status = _git(["status", "--porcelain", "--untracked-files=all", "--", *paths], check=False)
+    if status.returncode != 0:
+        return "stop", f"git status failed: {(status.stderr or status.stdout).strip()}"
+    if not status.stdout.strip():
+        return "done", f"nothing to commit: {branch} already holds the phase's record"
+    if dry:
+        return "due", f"would commit {shown(pdir)}/ plus the generated works/ files on {branch}"
+    subject = f"chore(works): record {P}'s pass on its branch"
+    for cmd in (["add", "--", *paths], ["commit", "--only", "-m", subject, "--", *paths]):
+        proc = _git(cmd, check=False)
+        if proc.returncode != 0:
+            q = shlex.quote
+            return "stop", (f"git {cmd[0]} failed: {(proc.stderr or proc.stdout).strip() or proc.returncode}; fix it, then commit by hand: "
+                            f"git -C {q(str(ROOT))} add -- {' '.join(map(q, paths))} && git -C {q(str(ROOT))} commit --only -m {q(subject)} -- "
+                            f"{' '.join(map(q, paths))}")
+    return "done", (f"committed {(_rev_parse('HEAD') or 'HEAD')[:7]} {subject} -- only {shown(pdir)}/ plus the generated works/ files; "
+                    f"everything else dirty or staged stayed uncommitted")
+
+
+def _pr_ci(entry: dict, data: dict) -> tuple:
+    """`(ci, detail)` from one read-only `gh pr checks <url> --json name,bucket` (exit 8: pending): green, red (the
+    failed or cancelled checks), pending, none (no checks reported) or unknown (gh could not answer: the why)."""
+    out, why = _gh(["pr", "checks", entry["url"], "--json", "name,bucket"], cwd=_pr_entry_path(entry, data), ok=(0, 8))
+    if why is not None:
+        return ("none", "") if "no checks reported" in why.lower() else ("unknown", why)
+    checks = _json_or_none(out)
+    if not isinstance(checks, list):
+        return "unknown", "gh pr checks answered no list"
+    named = lambda buckets: [str(c.get("name")) for c in checks if isinstance(c, dict) and c.get("bucket") in buckets]
+    if named(("fail", "cancel")):
+        return "red", ", ".join(named(("fail", "cancel")))
+    if named(("pending",)):
+        return "pending", ", ".join(named(("pending",)))
+    return ("green" if checks else "none"), ""
+
+
+def _captured(fn, *args) -> tuple:
+    """`(exit code, printed lines)` of an engine step run in-process: a refusal is its message, never raised."""
+    import contextlib
+    import io
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            code = fn(*args)
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 1
+        if not isinstance(exc.code, int) and exc.code:
+            buf.write(str(exc.code))
+    return int(code or 0), [line for line in buf.getvalue().splitlines() if line.strip()]
+
+
+def cmd_close(args: argparse.Namespace) -> int:
+    """`close <P> [--dry-run]`: walk CLOSE_STEPS (a worktree phase: CLOSE_STEPS_WORKTREE) for an accepted phase; one
+    `step=<name> state=done|due|skipped|stop` line each, then `stop=<name> do=<what>` or `close=done`. Refused (exit 1,
+    nothing written): a required gate not cleared with the operator's words, or a waived or legacy gate's phase whose
+    review has not passed. --dry-run reads and prints, and writes nothing (the engine's own steps print due)."""
+    P, dry = args.phase, args.dry_run
+    pdir = require_phase(P)
+    path = pdir / "phase.json"
+    # P105: mid-merge with a hand conflict, the phase's own phase.json may hold conflict markers: stop before reading it.
+    early = _close_merge_precheck(P, f"then {WORKFLOW_CMD} close {P}")
+    if early is not None:
+        committed = _phase_json_at_ref("HEAD", P)
+        for name in CLOSE_STEPS_WORKTREE if isinstance(committed, dict) and phase_execution(committed) else CLOSE_STEPS:
+            print(f"step={name} state={'stop' if name == 'merge' else 'due'}")
+        print(f"stop=merge do={early}")
+        return 0
+    data = read_json(path)
+    steps = CLOSE_STEPS_WORKTREE if phase_execution(data) else CLOSE_STEPS
+    acceptance = phase_acceptance(data)
+    passed = (data.get("review") or {}).get("status") == "pass" and data.get("status") == "done"
+    words = ((acceptance or {}).get("words") or "").strip()
+    if acceptance is not None and acceptance.get("required") is None:
+        raise SystemExit(f"close {P}: refused -- the acceptance gate is undeclared ({WORKFLOW_CMD} gate {P} require | waive --note \"why\") -- nothing was written")
+    required = bool(acceptance and acceptance.get("required") is True)
+    if required and not (acceptance.get("cleared_at") and (words or passed)):
+        raise SystemExit(f"close {P}: refused -- the acceptance gate is required and not cleared with the operator's words; once they "
+                         f"accept: {WORKFLOW_CMD} gate {P} clear --words \"<their literal words>\" -- nothing was written")
+    if not required and not passed:
+        raise SystemExit(f"close {P}: refused -- with the gate {'waived' if acceptance else 'absent (a legacy phase)'} the close needs the "
+                         f"review's pass first: {WORKFLOW_CMD} review {P} --verdict pass -- nothing was written")
+    states = []
+
+    def done(name, state="done", note=""):
+        states.append((name, state, note))
+
+    def stop(name, do):
+        states.append((name, "stop", ""))
+        raise _CloseStop(f"stop={name} do={do}")
+
+    def entries_of(d):
+        block = phase_pr(d)
+        return [] if block is None or isinstance(block.get("waived"), dict) else list(block["branches"])
+
+    def mark(d):  # the entries as recorded, synced_at aside: a read that moved nothing writes nothing
+        return json.dumps([{k: v for k, v in e.items() if k != "synced_at"} for e in entries_of(d)], sort_keys=True)
+
+    def save(d, before):
+        if not dry and mark(d) != before:
+            write_json(path, d)
+            append_event("pr_synced", phase=P, entries=[{"repo": e.get("repo"), "branch": e.get("branch"), "state": e.get("state")}
+                                                        for e in entries_of(d)])
+
+    rerun = f"then {WORKFLOW_CMD} close {P}"
+    try:
+        done("gate", "done" if required else "skipped",
+             (f"cleared with the words {words!r}" if words else "cleared before v102, with no words recorded") if required
+             else ("waived" if acceptance else "no gate (legacy)"))
+        entries = entries_of(data)
+        unopened = [e for e in entries if not e.get("url")]
+        if unopened:
+            stop("reread", f"{', '.join(map(_pr_label, unopened))} has no draft PR: open it (pr skill: Open the drafts), or "
+                           f"{WORKFLOW_CMD} pr record {P} --waive --note \"why\"; {rerun}")
+        views, now, before = {}, now_iso(), mark(data)
+        for e in entries:
+            view, why = _pr_view(e, data)
+            if why is not None:
+                stop("reread", f"{_pr_label(e)} could not be read ({why}); fix gh, {rerun}")
+            views[(e.get("repo"), e.get("branch"))] = view
+            _pr_apply_view(e, view, now)
+        save(data, before)
+        closed = [e for e in entries if e.get("state") == "closed"]
+        if closed:
+            stop("reread", f"{', '.join(map(_pr_label, closed))} was closed without merging: report it to the operator (reopen it on "
+                           f"GitHub, {rerun}; or phase archive {P}, which archives it with advice)")
+        changed = [e for e in entries if e.get("state") != "merged"
+                   and _pr_since_draft(e, views[(e.get("repo"), e.get("branch"))], e.get("state") == "draft") != "yes"]
+        if changed:
+            stop("reread", "; ".join(f"{_pr_label(e)} {'has no recorded draft state' if not e.get('head') else 'changed since its draft'}: "
+                                     f"read it (gh pr view {e['url']} --json title,body,commits,reviews,comments) by the pr skill's "
+                                     f"close.md; {_close_new_commits(P, e, data)}; "
+                                     f"when nothing there stops the close, re-record it: {WORKFLOW_CMD} pr record {P}"
+                                     f"{' --repo ' + e['repo'] if e.get('repo') else ''} --branch {e.get('branch')} --url {e['url']}"
+                                     for e in changed) + f"; {rerun}")
+        done("reread", "done" if entries else "skipped", "unchanged since the draft" if entries else "no PR")
+        if passed:
+            done("pass")
+        elif dry:
+            done("pass", "due", f"would record: {WORKFLOW_CMD} review {P} --verdict pass")
+        else:
+            code, out = _captured(review_phase, argparse.Namespace(phase=P, verdict="pass", reviewer="close", note=None))
+            if code:
+                stop("pass", f"the pass was refused: {' '.join(out)}")
+            data = read_json(path)
+            done("pass", "done", "; ".join(x for x in out if x.startswith(("advice:", "pr:", "acceptance:"))) or "recorded")
+        entries = entries_of(data)
+        drafts = [e for e in entries if e.get("state") == "draft"]
+        if len(drafts) == 1:
+            stop("ready", f"gh pr ready {drafts[0]['url']}; {rerun}")
+        if drafts:  # one command per line, each run alone: the guard passes a close line only as the whole command
+            stop("ready", "run each line below alone, as its own command:\n"
+                          + "\n".join(f"gh pr ready {e['url']}" for e in drafts) + f"\n{rerun}")
+        done("ready", "done" if entries else "skipped")
+        live, before = [e for e in entries if e.get("state") != "merged"], mark(data)
+        for e in live:
+            e["ci"], _detail = _pr_ci(e, data)
+        save(data, before)
+        red = [e for e in live if e["ci"] == "red"]
+        if red:
+            stop("ci", f"CI is red on {', '.join(map(_pr_label, red))}: the phase is done, so on the operator's word: {WORKFLOW_CMD} "
+                       f"phase reopen {P} --note \"operator-reported: CI red: <checks>\" (gh pr checks <url> names them)")
+        waiting = [e for e in live if e["ci"] in ("pending", "unknown")]
+        if waiting:
+            stop("ci", "; ".join(f"gh pr checks {e['url']} --watch --fail-fast" for e in waiting) + f" (pending or unread); {rerun}")
+        done("ci", "done" if live else "skipped", ", ".join(f"{_pr_label(e)} {e['ci']}" for e in live))
+        modes = {id(e): pr_team_mode(e.get("repo")) for e in live}
+        unknown = [e for e in live if modes[id(e)] is None]
+        if unknown:
+            stop("land", "; ".join(f"record whether {e.get('repo') or _pr_one_repo()} is solo or team: {WORKFLOW_CMD} pr team"
+                                   f"{' --repo ' + e['repo'] if e.get('repo') else ''}, then --record solo|team --evidence \"...\" "
+                                   f"as the walkthrough's accepted detection line says (nothing signed: ask)" for e in unknown))
+        solo = [e for e in live if modes[id(e)] == "solo"]
+        if solo:
+            stop("land", "; ".join(f"land {_pr_label(e)} by its repo's custom (its CLAUDE.md, AGENTS.md or CONTRIBUTING; none stated: "
+                                   f"gh pr merge {e['url']} with the repo's one allowed method)" for e in solo) + f"; {rerun}")
+        done("land", "done" if entries and not live else "skipped", "the team merges" if live else ("" if entries else "no PR"))
+        done("sync", "done" if entries else "skipped", "recorded what gh read" if entries else "")
+        execution = phase_execution(data)
+        if not execution:
+            done("merge", "skipped")
+            done("teardown", "skipped")
+        elif cold_linked():  # 0.14.0: a leased phase's record is sikstack's, so nothing is committed on its branch or merged
+            done("commit-pass", "skipped", "a linked checkout: sikstack holds the record")
+            done("merge", "skipped", "nothing to merge in cloud mode")
+            if git_current_branch() == execution.get("branch"):  # the phase's own checkout: it cannot remove itself
+                if dry:
+                    done("teardown", "due", f"from the default checkout: {WORKFLOW_CMD} close {P} there")
+                else:
+                    stop("teardown", f"this phase checkout cannot remove itself: ExitWorktree (keep); then in the default checkout "
+                                     f"{WORKFLOW_CMD} close {P}, whose teardown step releases the lease")
+            elif not (execution.get("worktree") or execution.get("host_worktree")):
+                done("teardown")
+            elif dry:
+                done("teardown", "due")
+            else:
+                code, out = _captured(parallel_teardown, argparse.Namespace(phase=P, discard_ignored=False))
+                if code:
+                    stop("teardown", f"{' '.join(out)[:600]} -- {TEARDOWN_DISCARD_ADVICE.format(cmd=WORKFLOW_CMD, P=P)}; {rerun}")
+                done("teardown", "done", next((x for x in out if x.startswith("lease released")), ""))
+        else:
+            branch = execution.get("branch")
+            on_branch = git_current_branch() == branch
+            if on_branch:
+                state, note = _close_commit_pass(P, pdir, branch, dry)
+                if state == "stop":
+                    stop("commit-pass", f"{note}; {rerun}")
+                done("commit-pass", state, note)
+            else:
+                done("commit-pass", "skipped", "the main checkout: the close in the phase's worktree commits it")
+            message = f"merge({P}): {data.get('name')}"
+            merge_it = (f"worktree gate {P} (GATE CLOSED: stop, never merge past it); ExitWorktree (keep); in the main checkout: "
+                        f"git -C {STATE_DIR} pull --ff-only when its branch has an upstream, then "
+                        f"git -C {STATE_DIR} merge --no-ff {branch} -m \"{message}\"; {rerun} there (a conflict only in the "
+                        f"generated works/ files: close takes a side, regenerates them and commits the merge; any other conflict it names)")
+            if on_branch:
+                stop("merge", f"the pass is committed on {branch}; from this worktree: {WORKFLOW_CMD} {merge_it}")
+            state, note = _close_mid_merge(P, branch, message, dry, rerun)  # P105: re-run mid-merge in the main checkout
+            if state == "stop":
+                stop("merge", note)
+            if state != "due" and not _parallel_branch_merged(execution):
+                stop("merge", f"in this phase's worktree: {rerun} there (it commits the pass on {branch}); then from the worktree: "
+                              f"{WORKFLOW_CMD} {merge_it}")
+            if dry:
+                done("merge", "due", note)
+            else:
+                code, out = _captured(parallel_merge_finish, argparse.Namespace())
+                if code:
+                    stop("merge", " ".join(out))
+                done("merge", "done", note)
+            if not (execution.get("worktree") or execution.get("host_worktree")):
+                done("teardown")
+            elif dry:
+                done("teardown", "due")
+            else:
+                code, out = _captured(parallel_teardown, argparse.Namespace(phase=P, discard_ignored=False))
+                if code:
+                    stop("teardown", f"{' '.join(out)[:600]} -- {TEARDOWN_DISCARD_ADVICE.format(cmd=WORKFLOW_CMD, P=P)}; {rerun}")
+                done("teardown", "done", next((x for x in out if x.startswith("discarded ")), ""))
+        if dry:
+            done("check", "due")
+        else:
+            rebuild_index_and_state()
+            code, out = _captured(validate)
+            if code:
+                stop("check", f"fix what check names: {' '.join(out)[:600]}; {rerun}")
+            done("check")
+        dirty = None if cloud_linked() or not _git_available() else \
+            _git(["status", "--porcelain", "--", "works"], check=False).stdout.strip()
+        if dirty:
+            stop("commit", "stop what the phase started (pr skill close.md: Clean up), then one workflow commit holding the close's "
+                           "records (the commit skill)")
+        done("commit", "done" if dirty == "" else "skipped")
+        last = "close=done"
+    except _CloseStop as exc:
+        last = str(exc)
+    for name in steps[len(states):]:
+        states.append((name, "due", ""))
+    for name, state, note in states:
+        print(f"step={name} state={state}" + (f" -- {note}" if note else ""))
+    print(last)
+    return 0
+
+
+# --- stacked PRs (P52): a phase's PR based on another open PR's branch ---------------------------
+
+def _pr_archived_phase_data() -> list:
+    """Every archived phase.json, read cheaply (an evicted one through its cache copy); an unreadable one is
+    skipped, never fatal."""
+    out = []
+    for _name, readable in cold_archived_phase_files():
+        try:
+            data = read_json(readable) if readable is not None else None
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            out.append(data)
+    return out
+
+
+def _pr_lower_merged_record(phases: list, repo, branch: str) -> bool:
+    """True when some phase's `pr` block (active or archived) records `(repo, branch)` with state=merged."""
+    for data in phases:
+        block = phase_pr(data)
+        if block and any(e.get("repo") == repo and e.get("branch") == branch and e.get("state") == "merged"
+                         for e in block["branches"]):
+            return True
+    return False
+
+
+def _pr_stack_check(phase_id: str, phase: dict, entry: dict, lower_phases) -> tuple:
+    """`(lower, steps)` for one stacked entry needing action, else None: `merged` (a phase records the base
+    branch merged, or its tip -- not the default tip itself -- is an ancestor of the default's tip), `gone`
+    (no local or origin ref of the base), `moved` (the base's tip is not in the dependent branch). Local refs
+    only, never the network. `lower_phases` is a zero-argument callable giving active + archived phase data."""
+    branch = entry.get("branch")
+    if not branch or entry.get("state") == "merged":
+        return None
+    path = _pr_entry_path(entry, phase)
+    if path is None or not Path(path).is_dir() or not _git_available(cwd=path):
+        return None
+    repo = entry.get("repo")
+    reg = next((r for r in nested_repos() if r.get("name") == repo), None) if repo else None
+    default = _repo_default_branch(path, reg.get("default_branch") if reg else None)
+    base = _pr_read_base(path, entry.get("base"))
+    if not default or not isinstance(base, str) or not base or base == default:
+        return None
+    default_tip = next((r for r in (f"origin/{default}", default)
+                        if _rev_parse(f"refs/{'remotes/' if r.startswith('origin/') else 'heads/'}{r}", cwd=path)), None)
+    base_tip = _pr_branch_tip(path, base)
+    merged = _pr_lower_merged_record(lower_phases(), repo, base)
+    if not merged and base_tip and default_tip:
+        merged = (_rev_parse(base_tip, cwd=path) != _rev_parse(default_tip, cwd=path)
+                  and _is_ancestor(path, base_tip, default_tip))
+    where = _pr_checkout_of(path, branch)
+    git = f"git -C {where or path}"
+    switch = "" if where else f"{git} switch {branch}; "
+    repo_flag = f" --repo {repo}" if repo else ""
+    if merged or base_tip is None:
+        url = entry.get("url")
+        steps = [f"git -C {where or path} fetch origin", f"{switch}{git} merge --no-ff origin/{default}", f"{git} push"]
+        if url:
+            m = re.search(r"/pull/(\d+)", url)
+            steps.append(f"gh pr edit {m.group(1) if m else url} --base {default}")
+        steps.append(f"{WORKFLOW_CMD} pr branch {phase_id}{repo_flag} --name {branch} --base {default}")
+        return ("merged" if merged else "gone"), "; ".join(steps)
+    dep_tip = _pr_branch_tip(path, branch)
+    if dep_tip is None:
+        return None
+    # moved: the base's origin copy or its local branch holds commits the dependent lacks; merge the origin
+    # copy when it is the one ahead (a teammate's push), else the local branch (an unpushed lower fix)
+    ahead = [ref for full, ref in ((f"refs/remotes/origin/{base}", f"origin/{base}"), (f"refs/heads/{base}", base))
+             if _rev_parse(full, cwd=path) and not _is_ancestor(path, ref, dep_tip)]
+    if not ahead:
+        return None
+    return "moved", f"{switch}{git} merge --no-ff {ahead[0]}; {git} push"
+
+
+def pr_stack_items(phases: list) -> list:
+    """`[(phase_id, entry, base, lower, steps)]` for every stacked PR entry (a URL or a branch, base not the
+    repo's default) of every active phase given (done or not) whose lower PR merged, vanished or moved.
+    A missing checkout, a git error or an unreadable phase skips that entry silently."""
+    cache = {}
+
+    def lower_phases():
+        if "all" not in cache:
+            cache["all"] = [p for p in phases if isinstance(p, dict)] + _pr_archived_phase_data()
+        return cache["all"]
+
+    items = []
+    for phase in phases:
+        block = phase_pr(phase)
+        if block is None or isinstance(block.get("waived"), dict):
+            continue
+        for entry in block["branches"]:
+            if not (entry.get("url") or entry.get("branch")):
+                continue
+            try:
+                hit = _pr_stack_check(phase.get("id"), phase, entry, lower_phases)
+            except Exception:  # noqa: BLE001 - one entry's git trouble never stops `next`
+                hit = None
+            if hit:
+                items.append((phase.get("id"), entry, _pr_shown_base(entry, phase), hit[0], hit[1]))
+    return items
+
+
+def pr_stack_lines(index: dict) -> list:
+    """`next`'s `pr_stack=<P> <label> base=<lower> lower=merged|gone|moved -- <steps>` lines, for every active
+    phase in index.json (done or not). Merge, never rebase; never a force-push; never the network."""
+    phases = []
+    for p in index.get("active_phases", []):
+        try:
+            phases.append(read_json(ROOT / p["path"] / "phase.json"))
+        except (OSError, ValueError, KeyError):
+            continue
+    return [f"pr_stack={pid} {_pr_label(e)} base={base} lower={lower} -- {steps}" for pid, e, base, lower, steps in pr_stack_items(phases)]

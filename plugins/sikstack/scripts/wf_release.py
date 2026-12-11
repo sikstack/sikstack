@@ -16,7 +16,7 @@ merge-file`), whose conflict is a real one. That is all it settles: the version 
 changelog's entry order and the renamed entry's heading, in one release folder. No other file or line is rewritten: a
 version mention elsewhere (a lock file, a docs line, the entry's own text) is its author's. Only release files
 that are UTF-8 with LF endings on all three sides are settled; any other is a ReleaseConflict, never rewritten.
-Read-only here: git reads and `git merge-file -p` on temp files; the caller (wf_git's `pr base-in`) writes, stages
+Read-only here: git reads and `git merge-file -p` on temp files; the caller (wf_pr_record's `pr base-in`) writes, stages
 and commits."""
 from __future__ import annotations
 

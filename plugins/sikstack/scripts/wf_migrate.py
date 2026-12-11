@@ -51,7 +51,7 @@ MANIFEST = json.loads((Path(__file__).resolve().parent / "migrate_v102.json").re
 LAST_RELEASE = MANIFEST["version"]
 OLD_DIR, STATE_DIR, MARKER = "workflow", ".sikstack", ".agentic-nested.json"
 VERSION_FILE = "works/.workspace-version.json"
-STAMP_FILE = "works/engine.json"  # the plugin's engine stamp (wf_store ENGINE_STAMP_REL), never VERSION_FILE
+STAMP_FILE = "works/engine.json"  # the plugin's engine stamp (wf_stamp ENGINE_STAMP_REL), never VERSION_FILE
 UPSTREAM = "the installer that made this install"
 LOCAL_BEGIN, LOCAL_END = "<!-- BEGIN agentic-workspace (nested) -->", "<!-- END agentic-workspace (nested) -->"
 EXCLUDE_BEGIN, EXCLUDE_END = "# BEGIN agentic-workspace (nested)", "# END agentic-workspace (nested)"
@@ -557,7 +557,7 @@ def _write(path: Path, text: str) -> None:
 
 
 def _stamp(state: Path) -> None:
-    """The engine stamp (wf_store ENGINE_STAMP_REL) at this plugin's version: the moved state is now this engine's."""
+    """The engine stamp (wf_stamp ENGINE_STAMP_REL) at this plugin's version: the moved state is now this engine's."""
     try:
         version = json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")).get("version")
     except (OSError, ValueError, AttributeError):

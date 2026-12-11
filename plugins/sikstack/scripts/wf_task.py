@@ -2,7 +2,7 @@
 changes no code and lands with no pull request), recorded like a phase but lighter: `task new`, `task done`,
 `task drop`, one file per task, `works/tasks/<T>.json` (the file name is the id), holding the operator's words byte
 for byte. No slices, no review, no gate. `next` prints one `open_task=` line per
-open task (and the resume card one line), `check` validates every file. Imports wf_store, wf_git and wf_agenda."""
+open task (and the resume card one line), `check` validates every file. Imports the store's modules, wf_pr_sync and wf_agenda."""
 from __future__ import annotations
 
 import argparse
@@ -10,11 +10,21 @@ import re
 import sys
 
 from wf_store import (  # noqa: E402
-    _card_cut, _one_line, _one_line_usage_errors, AGENDA_TITLE_MAX, append_event, HOST_ROOT, id_sort_key, mint_id,
-    nested_repo_path, nested_repos, now_iso, read_json, ROOT, shown, TASK_ID_RE, TASKS, visible_phase_ids,
+    HOST_ROOT, ROOT, shown,
+)
+from wf_model import (  # noqa: E402
+    _one_line, AGENDA_TITLE_MAX, nested_repo_path, nested_repos, now_iso, read_json, TASK_ID_RE, TASKS,
+)
+from wf_stamp import (  # noqa: E402
     write_json,
 )
-from wf_git import (  # noqa: E402
+from wf_ids import (  # noqa: E402
+    append_event, id_sort_key, mint_id, visible_phase_ids,
+)
+from wf_card import (  # noqa: E402
+    _card_cut, _one_line_usage_errors,
+)
+from wf_pr_sync import (  # noqa: E402
     _pr_origin_repo,
 )
 from wf_agenda import (  # noqa: E402

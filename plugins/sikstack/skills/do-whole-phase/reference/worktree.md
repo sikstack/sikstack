@@ -1,8 +1,8 @@
 # A phase in its own worktree
 
-**Only the operator's word starts a worktree.**
+**Every phase runs in its own worktree by default.** It stays on this checkout only on the operator's word for it (`here`, `no worktree`), or when it already started here.
 
-**Start.** On the operator's word (`worktree`, `in a worktree`, `in parallel`, `on its own branch`) and with the phase still `planned`: `sikstack worktree start <P>` (nested: `--host-branch <name>`, the name proposed from `repo convention` and confirmed), `EnterWorktree` into the printed path (nested: the host worktree), re-run `next` there and run the whole loop in that session. The same when the operator ran `worktree start` themselves. `worktree teardown <P> --lost` runs only on the operator's word.
+**Start**, while the phase is `planned`, before its first `slice start`: `sikstack worktree start <P>` (nested: `--host-branch <name>`, multi-repo also `--repo <name>=<branch>`, from `intent.md`'s `Branches:` line, else proposed from `repo convention` and taken; `git fetch` first when the custom says so), `EnterWorktree` into the printed path (nested: the host worktree), re-run `next` there and run the whole loop in that session. A stamped phase is entered without starting again. `worktree teardown <P> --lost` runs only on the operator's word.
 
 **Integrate after a `pass`** by `${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`.
 

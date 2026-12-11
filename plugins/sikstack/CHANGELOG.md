@@ -12,6 +12,19 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.36.0 — 2026-12-11
+
+- **Every phase runs in its own worktree by default.** `do-whole-phase` starts a `planned` phase's worktree
+  (`worktree start`, with the branches from `intent.md`'s `Branches:` line) before its first slice, without asking,
+  so the default checkout stays free for the next phase. A phase stays on the current checkout only when the
+  operator says so for it (`here`, `no worktree`) or when it already started there. v42 had this default and v43
+  made worktrees opt-in because a branch per phase was extra; every phase now has its own branch and PR anyway.
+- **`next` says it.** On the default stream a planned, unstamped current phase prints
+  `hint: <P> starts in its own worktree: sikstack worktree start <P> [--host-branch <name>] -- the default: ...`.
+  The worktree hints (`next` with a planned phase behind a running one, `phase new` beside a running phase) end
+  with the same tail in place of "the operator's word starts it".
+- **Migration notes.** None. A phase already started on its checkout stays there.
+
 ## 0.35.0 — 2026-12-11
 
 - **The writer runs only when the operator asks.** A `[writer]` table now sets up the tool and calls nothing on its

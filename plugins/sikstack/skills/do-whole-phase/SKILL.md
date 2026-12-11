@@ -13,6 +13,8 @@ disable-model-invocation: true
 
 ## The loop, slice by slice
 
+**First, a `planned` phase starts in its own worktree** (`reference/worktree.md`), unless the operator kept it on this checkout.
+
 1. **Plan** the slice into its own `plan.md`, free-form: the goal, what to read, the claims to prove, how to validate. Pull context through `section`; never pre-fill another slice's `plan.md`. An `implementation` or `fix` plan carries `## Claims and contracts`: each behaviour claim a check can fail; `Unchanged:` a case the change must not affect, run on the base and the head (a plan adding a blocking or required rule names one; else it may say `Unchanged: none — <why>`); each external contract as an `External contract:` item with its source, a run (`run: <command> -> <what it printed>`) or the vendor's own page, else `unread` (a tool description or a sibling file is `unread`); or `none — <why>`. A plan's ban on real calls covers paid or quota calls only: a zero-cost probe of real behaviour is allowed, and expected when a claim rests on it.
 2. **Dispatch** one executor in the background (`reference/dispatch.md`).
 3. **Read the verdict** and the head of `result.md`, then act on it (`reference/verdicts.md`).
@@ -33,6 +35,6 @@ While an executor runs you may prepare the **next** slice only, read-only (a `si
 ## Special slices
 
 - decomposition → `reference/decomposition.md` (the gate, the PR branches); the review → `reference/review.md` and the `review-phase` skill (its executor reads it by path); co-work → `reference/co-work.md`.
-- a worktree: only on the operator's word, or when the phase already runs in one or `next` prints `merge_ready=`: `reference/worktree.md`.
+- a worktree's start, and `next` printing `merge_ready=`: `reference/worktree.md`.
 
 Do not continue into the next phase: **one session per phase.** Report and end; the next phase starts fresh from disk.

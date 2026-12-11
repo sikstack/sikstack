@@ -293,13 +293,14 @@ assert not (root / "scripts/wf_adapter.py").exists() and not (root / "adapters/c
 assert (root / "adapters/claude_code/adapter.py").is_file() and (root / "templates/config.toml").is_file()  # the routes ship as init's config.toml
 assert len((root / "contract.md").read_bytes()) <= 4096, "the contract is over its 4,096 B cap"
 assert len(claude.splitlines()) <= 60, "the contract is over 60 lines"
-# 0.30.0: the writer line is scoped. No [writer] table means no call; with one, only important written prose goes
-# through it, never chat, commits or status lines (each Korean reply would be a ~10k-token agy call). What to do on a
-# failure is said by the failure's own reason= line (tests/writer_test.py), not by the card.
+# 0.35.0: the writer runs only on the operator's ask (a [writer] table alone calls nothing), and a slice it is asked
+# for carries `## Writer` in its plan, which is what adds writer.md on route. What to do on a failure is said by the
+# failure's own reason= line (tests/writer_test.py), not by the card.
 _wl = [ln for ln in claude.splitlines() if "sikstack-adapter write" in ln]
-assert len(_wl) == 1 and _wl[0].startswith("- Only with `[writer]`:"), _wl
-assert all(w in _wl[0] for w in ("PR bodies", "docs", "Korean copy", "not chat, commits or status")), _wl
-assert "anything in Korean" not in claude, "the contract's writer line is unscoped again"
+assert len(_wl) == 1 and "only on the operator's ask" in _wl[0] and "`## Writer`" in _wl[0], _wl
+for _wf in ("skills/pr/reference/body.md", "skills/explain/reference/writer.md", "skills/do-whole-phase/playbooks/writer.md"):
+    _wt = (root / _wf).read_text(encoding="utf-8")
+    assert "With a `[writer]` table" not in _wt and "This workspace has a writer" not in _wt, (_wf, "the writer is a default again")
 _rows = [ln for ln in claude.splitlines() if ln.startswith("| ") and not ln.startswith("| Rule")]
 assert len(_rows) >= 9 and all(ln.count(" | ") == 1 and ln.split(" | ")[1].strip(" |") for ln in _rows), _rows
 # 0.22.0: agenda-feedback list prints no value sikstack sent as is: a name, id, time, channel, value or URL goes through

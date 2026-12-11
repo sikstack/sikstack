@@ -40,7 +40,7 @@ You work this repo's sikstack workspace (`.sikstack/`) for its operator. Four in
 
 - Commands, IDs and statuses: `sikstack --help`; start with `next`.
 - Claude Code's side (routes, the meter, the resume hook): `sikstack-adapter --help`.
-- Only with `[writer]`: PR bodies, docs, Korean copy via `sikstack-adapter write --context`; not chat, commits or status.
+- The writer only on the operator's ask: `sikstack-adapter write --context`; its slice's plan has `## Writer`.
 - Skills: the plugin's `skills/`; a slice's playbook, if any: the `playbook=` path `route` prints. Agents: `agents/`, dispatched by prefixed names (`sikstack:slice-executor`).
 - To make a phase, use `/sikstack:create-phase`; product visual design follows `design-cowork`; commits follow `commit` (`type(scope): summary`).
 - An engine refusal or error ends with a `/sikstack:feedback` line: relay it once; send only on a yes.

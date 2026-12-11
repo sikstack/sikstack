@@ -12,6 +12,14 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.35.0 — 2026-12-11
+
+- **The writer runs only when the operator asks.** A `[writer]` table now sets up the tool and calls nothing on its
+  own: the contract, the PR body, explain's translations and Korean documents use `sikstack-adapter write` only on
+  the operator's ask, and Claude writes everything else. `route` no longer adds `writer.md` to every implementation,
+  fix or docs slice when the table exists; it adds it when the slice's `plan.md` carries `## Writer`, naming the
+  texts the operator asked the writer for. `sikstack-adapter write` itself is unchanged.
+
 ## 0.34.0 — 2026-12-11
 
 - **Every plugin file fits an agent's read: at most 40,960 B and 1,000 lines.** `tests/text_budget.py` (smoke Test

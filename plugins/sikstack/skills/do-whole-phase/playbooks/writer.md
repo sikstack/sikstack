@@ -1,6 +1,6 @@
 # The writer
 
-This workspace has a writer (`[writer]` in `.sikstack/config.toml`). It writes the prose this slice makes for a reader: documents, runbooks, translations and any Korean text, such as web copy, mail or a message for someone else. English mail and messages go to it only when the plan asks. Code, comments, commit messages and your verdict stay yours.
+The operator asked for the writer (`[writer]` in `.sikstack/config.toml`) on the texts your plan's `## Writer` names; it writes those and nothing else. Code, comments, commit messages, your verdict and every other text stay yours.
 
 1. Gather the facts and draft the text in a file yourself.
 2. Run, with `timeout: 600000`:

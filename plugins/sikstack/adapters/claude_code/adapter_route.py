@@ -12,7 +12,6 @@ from wf_model import ACTIVE, ARCHIVED, read_json
 from wf_phases import require_phase, require_slice
 import wf_cold
 
-from adapter_writer import writer_config_file, writer_read_table, WriterFail
 
 
 ADAPTER = Path(__file__).resolve()  # a file of the adapter folder, as in adapter.py: parents[2] is the plugin
@@ -356,22 +355,14 @@ PLAYBOOKS = {"implementation": None, "docs": None, "fix": "fix.md", "research": 
 CLAIMS_KINDS = ("implementation", "fix")  # a plan of these kinds carries `## Claims and contracts`
 CLAIMS_RE = re.compile(r"^##[ \t]+Claims and contracts[ \t]*$", re.M | re.I)
 WAVE_RE = re.compile(r"^##[ \t]+Wave[ \t]*$", re.M)
-# With a [writer] table, a slice of these kinds also gets writer.md, so prose it writes for a reader (a runbook,
-# Korean copy) reaches the writer whether or not its plan says so.
-WRITER_KINDS = ("implementation", "fix", "docs")
-
-
-def _writer_configured() -> bool:
-    """True when the workspace's config.toml has a [writer] table; an unreadable one counts as none here."""
-    try:
-        return writer_read_table(writer_config_file()) is not None
-    except WriterFail:
-        return False
+# The writer runs only on the operator's ask: a plan.md carrying `## Writer` (the texts the operator asked it for)
+# adds writer.md beside the kind's playbook.
+WRITER_RE = re.compile(r"^##[ \t]+Writer[ \t]*$", re.M)
 
 
 def slice_plan_lines(kind, sdir: Path) -> list:
     """`route <slice>`'s playbook= line(s) and its plan advice: the kind's playbook, wave.md when plan.md carries
-    `## Wave`, and one advice: line for an implementation or fix plan without `## Claims and contracts`."""
+    `## Wave`, writer.md when it carries `## Writer`, and one advice: line for an implementation or fix plan without `## Claims and contracts`."""
     try:
         plan = (sdir / "plan.md").read_text(encoding="utf-8")
     except OSError:
@@ -386,7 +377,7 @@ def slice_plan_lines(kind, sdir: Path) -> list:
         lines = [f"playbook=none (unknown kind {kind if kind not in (None, '') else 'unset'})"]
     if WAVE_RE.search(plan):
         lines.append(f"playbook={PLAYBOOK_DIR}/wave.md")
-    if kind in WRITER_KINDS and _writer_configured():
+    if WRITER_RE.search(plan):
         lines.append(f"playbook={PLAYBOOK_DIR}/writer.md")
     if kind in CLAIMS_KINDS and not CLAIMS_RE.search(plan):
         lines.append("advice: plan.md has no ## Claims and contracts" + ("" if plan else " (no plan.md yet)"))

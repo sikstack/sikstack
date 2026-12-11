@@ -23,7 +23,7 @@ Read a reference only when the run needs it:
 **Sources, in this order:**
 
 1. **The code at HEAD.** Read the files themselves, never your memory of them. Note the short commit (`git rev-parse --short HEAD`) you read at.
-2. **The records, when there are any, for the why.** With a `.sikstack/` workspace, read through the engine, never by walking its folders: `sikstack next` (what is active), `sikstack section <P> [<section>]` (one phase's notebook), `sikstack cold search <text>` and `sikstack cold fetch <phase|doc|path>` (archived phases and durable docs). Records add reasons; the code says what is true now. Where they disagree, the code wins and you say so.
+2. **The records, when there are any, for the why.** With a `.sikstack/` workspace, read through the engine, not its folders: `sikstack next` (what is active), `sikstack section <P> [<section>]` (one phase's notebook), `sikstack find <words>` (past work), `sikstack cold search <text>` and `sikstack cold fetch <phase|doc|path>` (archived phases, docs). Records add reasons; the code says what is true now. Where they disagree, the code wins and you say so.
 3. **No records:** `git log` (and `git log -L` or `--follow` on the files that matter) and PR bodies (`gh pr view`, when `gh` is signed in). A why you cannot find is said in one line ("the history does not say why"), never invented.
 4. **The web, only for a subject the code does not hold** (a protocol, a library's own behaviour, a topic with no code): a short lookup, every page you used listed under Sources. When a subject is too big for a short lookup, say so and suggest a research phase; do not start one.
 

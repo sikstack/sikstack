@@ -28,7 +28,9 @@ from wf_scope import product_pathspec, REPO_PATHSPEC
 #                          # optional, read from GitHub (gh pr view) by pr sync and close; absent on a P51-era entry:
 #                          "state": null | "draft|ready|merged|closed", "synced_at", "ready_at", "merged_at": null | "<iso>",
 #                          # the draft's state, read by pr record --url (v102): what close compares the PR against
-#                          "head": "<sha>", "updated_at": "<iso>", "comments": <n>, "ci": "green|red|pending|none|unknown"}],
+#                          "head": "<sha>", "updated_at": "<iso>", "comments": <n>, "ci": "green|red|pending|none|unknown",
+#                          # the merge commit, read by pr sync and close from a merged PR's mergeCommit (0.40.0)
+#                          "merge_sha": "<40 hex>"}],
 #            "waived": null | {"note": "<why>", "at": "<iso>"}}
 #
 # `repo` is null on a single-repo host and at root; on a multi-repo host it names a `repos` entry. A phase created
@@ -43,7 +45,7 @@ PR_BRANCH_KEYS = ("repo", "branch", "base", "url", "recorded_at", "opened_at")
 # P52: the PR's lifecycle after the draft opened, read from GitHub by `pr sync` (the engine's only network
 # read) and by nothing else: an entry without them (P51-era, or never synced) reads `unsynced`. `state=merged`
 # alone releases the archive hold (`_phase_blocker_kinds`' kind "pr"); `ready_at` is stamped once, never cleared.
-PR_BRANCH_OPTIONAL_KEYS = ("state", "synced_at", "ready_at", "merged_at", "head", "updated_at", "comments", "ci")
+PR_BRANCH_OPTIONAL_KEYS = ("state", "synced_at", "ready_at", "merged_at", "head", "updated_at", "comments", "ci", "merge_sha")
 PR_STATES = ("draft", "ready", "merged", "closed")
 PR_CI_STATES = ("green", "red", "pending", "none", "unknown")
 PR_WAIVED_KEYS = ("note", "at")
@@ -137,6 +139,8 @@ def pr_block_problems(block, repo_names=None) -> list:
                 problems.append(f"{label}.{key} must be null or a non-empty string")
         if entry.get("comments") is not None and not (type(entry["comments"]) is int and entry["comments"] >= 0):
             problems.append(f"{label}.comments must be null or a whole number (the draft's comment count)")
+        if "merge_sha" in entry and not (isinstance(entry["merge_sha"], str) and re.fullmatch(r"[0-9a-f]{40}", entry["merge_sha"])):
+            problems.append(f"{label}.merge_sha must be a merge commit's full sha (40 lowercase hex digits; only pr sync writes it)")
         if entry.get("ci") is not None and entry["ci"] not in PR_CI_STATES:
             problems.append(f"{label}.ci {entry['ci']!r} must be null or one of {', '.join(PR_CI_STATES)}")
         if state is not None and not entry.get("url"):

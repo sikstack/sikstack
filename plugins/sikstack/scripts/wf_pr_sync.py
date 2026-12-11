@@ -29,7 +29,8 @@ from wf_pr_rules import pr_rules_problems, _pr_rules_source, _pr_rules_write, pr
 # resume card and the archive hold read only what pr sync last recorded on each branch entry.
 
 PR_GH_TIMEOUT = 30  # seconds per gh call
-PR_SYNC_FIELDS = "state,isDraft,mergedAt,baseRefName,headRefOid,reviewDecision,updatedAt,comments"
+PR_SYNC_FIELDS = "state,isDraft,mergedAt,mergeCommit,baseRefName,headRefOid,reviewDecision,updatedAt,comments"
+MERGE_SHA_RE = re.compile(r"[0-9a-f]{40}")  # a merge commit's full sha, as GitHub gives mergeCommit.oid
 PR_DRAFT_FIELDS = "headRefOid,updatedAt,comments"
 PR_DRAFT_KEYS = ("head", "updated_at", "comments")
 PR_TEAM_SHOWN_LOGINS = 5
@@ -103,10 +104,18 @@ def _pr_view(entry: dict, data: dict):
 
 
 def _pr_apply_view(entry: dict, view: dict, now: str) -> str:
-    """Record one read on its entry: state, synced_at, merged_at, and ready_at the first time it reads ready or merged."""
+    """Record one read on its entry: state, synced_at, merged_at, ready_at the first time it reads ready or merged,
+    and (0.40.0) merge_sha, the merge commit, when it reads merged with a mergeCommit.oid of 40 hex digits (any other
+    value is never written; an entry read not merged keeps no merge_sha key)."""
     state = _pr_gh_state(view)
     merged_at = view.get("mergedAt") if isinstance(view.get("mergedAt"), str) and view.get("mergedAt").strip() else None
     entry.update({"state": state, "synced_at": now, "merged_at": merged_at})
+    commit = view.get("mergeCommit")
+    oid = commit.get("oid") if isinstance(commit, dict) else None
+    if state == "merged" and isinstance(oid, str) and MERGE_SHA_RE.fullmatch(oid):
+        entry["merge_sha"] = oid
+    elif state != "merged":
+        entry.pop("merge_sha", None)
     if not entry.get("ready_at"):
         entry["ready_at"] = now if state in ("ready", "merged") else None
     return state

@@ -15,7 +15,8 @@ FORCE_FLAGS = ("--force", "--force-with-lease", "--force-if-includes")
 SEPARATORS = re.compile(r"\|\||&&|[;|&\n()`]|\$\(")
 WRAPPERS = ("sudo", "command", "exec", "nohup", "time", "xargs")
 # The agents that never change workflow state or history (their cards say so; this holds it): the slice executor, the
-# blind code reader and the design pair. Explore has no Bash; the main session has no agent_type.
+# blind code reader and the design pair. sikstack:Explore's Bash is guard.py's decide_explore; the main session has no
+# agent_type.
 EXECUTOR_CLASS = ("slice-executor", "code-reader", "design-drafter", "design-critic")
 BLIND = ("code-reader",)  # reads one change cold: never the workspace's records
 STATE_GIT = ("commit", "push", "stash", "merge", "rebase", "cherry-pick", "revert", "am", "pull")

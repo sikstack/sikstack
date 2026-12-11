@@ -13,7 +13,8 @@ The engine is flat modules beside this file, each importing only the ones listed
   registry and phase scope;
 - wf_design.py (design-sign), wf_agenda.py and its siblings (the agenda, its items and agenda-fold), wf_feedback.py
   (agenda-feedback: the linked project's feedback onto the agenda), wf_task.py (task: standalone work, one file per
-  task), wf_cloud.py and its siblings (cloud mode): the named parts, each its own file.
+  task), wf_find.py (find: past work as record cards), wf_cloud.py and its siblings (cloud mode): the named parts,
+  each its own file.
 - wf_net.py: the transport (the stall-bounded wire) and the connect page's device sign-in, which need no workspace:
   wf_cloud imports them back, and wf_library.py (`library`, run before the finder like `setup`) rides them.
 The store's modules import none of the others: they call them through their SEAMS, bound at the end of this file. The Claude
@@ -222,6 +223,7 @@ import wf_agenda_items  # noqa: E402
 import wf_agenda_parsers  # noqa: E402
 import wf_feedback  # noqa: E402
 import wf_task  # noqa: E402
+import wf_find  # noqa: E402
 import wf_cloud  # noqa: E402
 import wf_cloud_lease  # noqa: E402
 import wf_cloud_inbox  # noqa: E402
@@ -264,6 +266,9 @@ from wf_feedback import (  # noqa: E402
 from wf_task import (  # noqa: E402
     add_task_parsers,
 )
+from wf_find import (  # noqa: E402
+    add_find_parsers,
+)
 from wf_cloud import (  # noqa: E402
     cloud_linked,
 )
@@ -296,6 +301,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_cloud_parsers(sub)  # link, sign-in, unlink, sync
 
     add_cold_parsers(sub)  # cold fetch | search | status | clear
+
+    add_find_parsers(sub)  # find: past work as record cards
     return parser
 
 
@@ -364,7 +371,7 @@ for _module in (
         wf_phases, wf_review, wf_card, wf_next, wf_cold, wf_repo_base, wf_repos, wf_scope, wf_pr, wf_pr_rules,
         wf_pr_sync, wf_pr_record, wf_pr_check, wf_merge, wf_teardown, wf_worktree_nested, wf_git, wf_reopen, wf_close,
         wf_design, wf_design_feedback, wf_agenda, wf_agenda_links, wf_agenda_cmds, wf_agenda_items, wf_agenda_parsers,
-        wf_feedback, wf_task, wf_cloud, wf_cloud_lease, wf_cloud_inbox, wf_cloud_push, wf_cloud_session,
+        wf_feedback, wf_task, wf_find, wf_cloud, wf_cloud_lease, wf_cloud_inbox, wf_cloud_push, wf_cloud_session,
         wf_cloud_checkout, wf_cloud_boundary, wf_cloud_link, wf_cloud_unlink, wf_cloud_sync, wf_cli_core, wf_cli_git,
 ):
     for _owner, _names in getattr(_module, "SEAMS", {}).items():

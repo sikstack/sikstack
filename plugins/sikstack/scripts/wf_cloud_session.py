@@ -303,6 +303,8 @@ class CloudSession(CloudPush):
                 same[rel] = change  # cold: recorded, never fetched (an evicted path, or a fresh join's)
             elif here is not None and here == change.get("sha256"):
                 same[rel] = change
+            elif b is not None and not change.get("deleted") and change.get("sha256") == b.get("sha256"):
+                same[rel] = change  # sikstack holds the base's bytes (this checkout's own upload): only here changed
             elif (b is None and here is None) or (b is not None and here == b.get("sha256")):
                 fetch[rel] = change
             else:

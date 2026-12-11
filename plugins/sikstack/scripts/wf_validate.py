@@ -138,9 +138,10 @@ def validate() -> int:
         # P51: the PR block. Absent = a phase from before P51 = nothing to check, and no warning.
         if "pr" in p:
             errors.extend(f"phase {p['id']} {problem}" for problem in pr_block_problems(p["pr"], _pr_registry_names()))
-        # P125: the pass record. `pass_record` is phase new's stamp (1); the record, when one exists, must hold its shape.
-        if "pass_record" in p and p.get("pass_record") != 1:
-            errors.append(f"phase {p['id']} has invalid pass_record {p.get('pass_record')!r}; expected 1 (phase new's stamp)")
+        # P125: the pass record. `pass_record` is phase new's stamp (1; 2 from 0.38.0, wf_record.RULES_STAMP); the
+        # record, when one exists, must hold its shape.
+        if "pass_record" in p and p.get("pass_record") not in (1, 2):
+            errors.append(f"phase {p['id']} has invalid pass_record {p.get('pass_record')!r}; expected 1 or 2 (phase new's stamp)")
         errors.extend(f"phase {p['id']} topics/review-record.json {problem}" for problem in pass_record_shape_problems(ACTIVE / p["id"]))
         if not (ACTIVE / p["id"] / "intent.md").exists():
             warnings.append(f"phase {p['id']} has no intent.md (expected {p['id']}/intent.md); capture operator intent via the create-phase skill")

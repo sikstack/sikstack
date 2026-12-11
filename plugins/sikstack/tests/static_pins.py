@@ -173,7 +173,7 @@ for required in ("`Unchanged:` a case the change must not affect, run on the bas
                  "a run (`run: <command> -> <what it printed>`) or the vendor's own page, else `unread` (a tool description or a sibling file is `unread`)"):
     assert required in _dwp, required
 # 0.30.0: the report keeps what must be fixed apart from what it only suggests; both become fix slices,
-# and up to 3 fix rounds run unasked (the engine's FIX_ROUNDS_UNASKED, its stop line in the smoke suite).
+# and fix rounds run unasked with no count (0.38.0: the engine prints the fix-slice hint on every changes_requested).
 for required in ("**fix now** (*Must fix*:", "**note** (*Suggested*,", "taken unasked in a fix slice, listed at the pass)", "`findings`: *Must fix*, then *Suggested*",
                  "**The closing run** (the review's dispatch after a fix round;", "and that round's fix diff for regressions (step 2's code reader)",
                  "once per closing run, and once per suggestion check, on that diff only"):  # both closing runs' reads found real defects
@@ -192,7 +192,7 @@ _wh = "".join(_re.findall(r'"((?:[^"\\]|\\.)*)"', _wh.group(1))) if _wh else ""
 assert "run it with timeout: 600000; if it moves to the background, read its output only after its finish notice, and use it " \
        "only on exit 0 with the usage= line" in _wh, "write --help no longer states the wait-for-finish rule"
 _orch_review = (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
-for required in ("Suggestions are taken unasked: in this round's fix slices, or on a pass in one fix slice that rewrites the PR body; then dispatch the `REVIEW` slice once more as the suggestion check.", "with no stop and no word, after the suggestion check when the pass carries suggestions.", "**Up to 3 rounds unasked.**", "When `review` prints `fix_passes=4`, cut no fix",
+for required in ("Suggestions are taken unasked: in this round's fix slices, or on a pass in one fix slice that rewrites the PR body; then dispatch the `REVIEW` slice once more as the suggestion check.", "with no stop and no word, after the suggestion check when the pass carries suggestions.", "**Rounds run unasked, with no count.**", "Stop only when the shrink a class needs would cut what `intent.md` asks",
                  # 0.32.0 (P125 closing run 1, finding 1): any failed suggestion is the next round's fix. The orchestrator's
                  # own revert left the reverted finding no ruling R1 accepts. Closing run 2 (C02): R1 reads any `fix` by
                  # a done fix slice clean, so a reverted changed-line fix would pass with the bug at the tip; that one is
@@ -210,13 +210,24 @@ for _gone in ("revert:", "for the orchestrator to revert", "honest outcome", "a 
               "reverts or fixes", "in changed lines or not"):  # closing run 2 (C02): no revert path for a changed-line fix
     assert _gone not in _review_flat and _gone not in " ".join(_orch_review.split()), ("the orchestrator's revert is back", _gone)
 assert "as an `External contract:` item" in _dwp, "the plan rule no longer names the label L1 and route read"
+# 0.38.0 (P127): the words wf_record's R5-R7 read -- a plan's `Threat model:` line, a ruling's class and out-of-model,
+# a mid-review feature's `full` read -- and a class back in any line added since its repo's previous read (R6's span,
+# a `full` read's included) shrinks, in each text that teaches it; a pass refusal goes to the review or a fix slice.
+for _f, required in (("skills/do-whole-phase/SKILL.md", "`Threat model: <surface>: <agent, operator, team, visitor or main>; out: <inputs>`"),
+                     ("skills/review-phase/SKILL.md", "Name each upheld one's `class`, the same in every read."),
+                     ("skills/review-phase/SKILL.md", "is `out-of-model` (`model`: that line), listed, never Suggested; never on a `visitor` surface."),
+                     ("skills/review-phase/SKILL.md", "gets one first-review read of its whole diff, listed with `full: <its id>`."),
+                     ("skills/review-phase/SKILL.md", "A class an earlier read upheld, back in any line added since its repo's previous read (a `full` read's too), is fixed by a smaller promise (`change: shrink`"),
+                     ("skills/do-whole-phase/reference/review.md", "a class back in any line added since its repo's previous read only by a smaller promise (`change: shrink`), never another guard."),
+                     ("skills/do-whole-phase/reference/review.md", "for the tip; a refusal goes to the review or a fix slice."),
+                     ("skills/do-whole-phase/playbooks/fix.md", "A class back a second time is fixed by a smaller promise")):
+    assert required in " ".join((root / _f).read_text(encoding="utf-8").split()), (_f, required)
 # 0.32.0 (C08, C09): a legacy phase still rules every finding by the text; the review never passes on reports alone.
 for required in ("on a phase created before 0.32.0, under `result.md`'s `## Code reader`, and fix each upheld one in changed lines",
                  "Never pass on other slices' reports alone.", "Never stop what the operator or another project runs."):
     assert required in review, required
 assert "checked by `pr check` alone" not in _orch_review, "a revert is checked by `pr check` alone again"
 assert "with no stop and no word." not in _orch_review, "the drafts open before the suggestion check again"
-assert "FIX_ROUNDS_UNASKED = 3" in (root / "scripts/wf_model.py").read_text(encoding="utf-8")
 ops = (root / "templates/docs/operations.md").read_text()
 assert "## Operator Runtime" in ops and "UNFILLED" in ops
 assert "- Browser instrument for the agent: playwright-cli (`@playwright/cli`" in ops

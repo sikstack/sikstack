@@ -10,9 +10,12 @@ The record (each review dispatch, or an in-phase read-code, overwrites it whole)
     kind         review | read
     heads        {repo: sha}: the product tip each read covered (`host` for a single-repo install)
     code_reader  {"files": [<file>, ...]} or {"skipped": "operator: "<words>""}; a <file> is its path
-                 ("topics/code-read.md") or {path, repo, head}: the repo it read and the commit it read (its `head`)
-    rulings      [{file, id, ruling: upheld|rejected, why, lines: changed|pre-existing, outcome: fix|agenda|drop|decision,
-                   by: <fix slice id>, change: shrink|add, run: <the acceptance command that exercised it>}]
+                 ("topics/code-read.md") or {path, repo, head, full}: the repo it read, the commit it read (its `head`)
+                 and, on a mid-review feature's first-review read of its whole diff, that slice's id (`full`)
+    rulings      [{file, id, ruling: upheld|rejected, why, lines: changed|pre-existing,
+                   outcome: fix|agenda|drop|decision|out-of-model, by: <fix slice id>, change: shrink|add,
+                   run: <the acceptance command that exercised it>, class: <the problem class's short name, the same
+                   in every read that finds it>, model: <the plan's `Threat model:` line it falls outside, quoted>}]
     surfaces     [{name, files: [...], evidence: [paths]} | {name, files: [...], not_walked: "operator: "<words>""}]
     unchanged    [{slice, case, run, base, head}]
     claims       [{body, text, proof} | {body, none: "<why the body makes no behaviour claim>"}]
@@ -39,6 +42,25 @@ The rules (each refusal is one line naming its rule and the offending item):
         `Unchanged: none -- <why>` has an unchanged entry, its base and head results non-empty and equal
     R4  every done implementation or fix slice's result.md has a `claims` field
     L1  ... and no `External contract` item in those claims is marked `unread` with no run and no vendor URL
+
+R5 and R6 run with R1, R7 with R3. Rules marked (2) hold only on a phase `phase new` stamped `pass_record: 2` (0.38.0):
+
+    R5  an `out-of-model` ruling is upheld and its `model` quotes a `Threat model: <surface>: <actors>; out: <inputs>`
+        line of a done implementation or fix plan's `## Claims and contracts`, actors from agent | operator | team |
+        visitor | main, never `visitor` (an anonymous visitor's bypass is always fixed); its surface, a file or folder
+        (host-relative on a multi-repo host: `platform/src/`), holds the finding's evidence path (R1's, so a finding
+        with none is refused), and no done plan's line whose surface holds that path, host- or repo-relative (fail
+        closed: a `src/` line blocks every repo's `src/`), names `visitor`
+    R6  a second return -- an upheld ruling whose `class` (case and spacing aside) an earlier read upheld, its finding
+        in the lines added since its repo's previous read, a `full` read's too (unplaceable: inside) -- ruled `fix`
+        says `change: shrink`; reads are placed by their heads, never list order (in a repo by ancestry, across repos
+        by commit time). R6 compares reads on one line of history; a history rewrite during a review resets it (reads
+        before it stop counting): on a record of more than one read (stamp 2, or one naming a class) a read naming no
+        head, or two reads of one repo at heads not on one line of history (the refusal names any read off the tip's
+        line), are refused; two reads at one head are one read (no order, no return between them); (2) on a record of
+        more than one read, every upheld ruling names its class
+    R7  (2) each implementation slice created after the review slice started has a read marked `full: <its id>` (the
+        mark is trusted; no read at all: the operator's skip words)
 """
 from __future__ import annotations
 
@@ -47,7 +69,8 @@ import os
 import re
 from pathlib import Path
 
-from wf_record_git import classify, file_scope, findings_files, _head_matches
+from wf_record_git import (classify, file_scope, findings_files, git_added_spans, git_commit_time, _head_matches,
+                           is_ancestor, resolve_path)
 from wf_record_config import is_surface
 
 
@@ -55,14 +78,16 @@ RECORD_REL = "topics/review-record.json"
 KINDS = ("review", "read")
 RULINGS = ("upheld", "rejected")
 LINES = ("changed", "pre-existing")
-OUTCOMES = ("fix", "agenda", "drop", "decision")
+OUTCOMES = ("fix", "agenda", "drop", "decision", "out-of-model")
 CHANGES = ("shrink", "add")
 TOP_KEYS = ("kind", "heads", "code_reader", "rulings", "surfaces", "unchanged", "claims")
-RULING_KEYS = ("file", "id", "ruling", "why", "lines", "outcome", "by", "change", "run")
+RULING_KEYS = ("file", "id", "ruling", "why", "lines", "outcome", "by", "change", "run", "class", "model")
 SURFACE_KEYS = ("name", "files", "evidence", "not_walked")
 UNCHANGED_KEYS = ("slice", "case", "run", "base", "head")
 CLAIM_KEYS = ("body", "text", "proof", "none")
-FILE_KEYS = ("path", "repo", "head")
+FILE_KEYS = ("path", "repo", "head", "full")
+RULES_STAMP = 2  # phase new's `pass_record` from 0.38.0: R6's class and R7 hold only on a phase stamped this or later
+ACTORS = ("agent", "operator", "team", "visitor", "main")
 EVIDENCE_EXTS = (".png", ".jpg", ".jpeg", ".yml", ".yaml")
 CLAIMS_KINDS = ("implementation", "fix")
 OPERATOR_WORDS_RE = re.compile(r'operator:\s*".*\S.*"', re.S)
@@ -77,6 +102,7 @@ UNCHANGED_NONE_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]+|\d+[.)][ \t]+)?\**Unchang
 CLAIMS_FIELD_RE = re.compile(r"^([ \t]*)(?:[-*][ \t]+)?\**claims\**[ \t]*:", re.I | re.M)
 CONTRACT_ITEM_RE = re.compile(r"^([ \t]*)(?:[-*+][ \t]+|\d+[.)][ \t]+)?\**External contracts?\b\**[ \t]*:?\**[ \t]*(.*)$", re.I)
 CONTRACT_READ_RE = re.compile(r"\brun:|https?://", re.I)  # the adapter's CONTRACT_RUN_RE
+THREAT_ITEM_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]+|\d+[.)][ \t]+)?\**Threat model\**[ \t]*:.*$", re.I | re.M)
 LIST_ITEM_RE = re.compile(r"^([ \t]*)(?:[-*+]|\d+[.)])[ \t]+")
 UNREAD_RE = re.compile(r"\bunread\b", re.I)
 TEST_PATH_RE = re.compile(r"(^|/)(tests?|specs?|__tests__|e2e)/|(^|/)test_[^/]*$|_test\.[^/]+$|\.(test|spec)\.[^/]+$")
@@ -137,6 +163,8 @@ def shape_problems(rec) -> list:
                     out.append(f"code_reader.files[{i}]: repo: expected the name of the repo it read")
                 if "head" in f and not (isinstance(f["head"], str) and SHA_RE.fullmatch(f["head"])):
                     out.append(f"code_reader.files[{i}]: head {f['head']!r} is not a commit sha")
+                if "full" in f and not _str(f["full"]):
+                    out.append(f"code_reader.files[{i}]: full: expected the id of the slice whose whole diff it read")
             elif not _str(f):
                 out.append(f"code_reader.files[{i}]: expected a findings file path, or {{path, repo, head}}")
     elif "skipped" in cr and not operator_words(cr["skipped"]):
@@ -167,7 +195,7 @@ def _ruling_problems(r: dict) -> list:
     for key, allowed in (("lines", LINES), ("outcome", OUTCOMES), ("change", CHANGES)):
         if key in r and r[key] not in allowed:
             out.append(f"{key} {r[key]!r}: expected one of {', '.join(allowed)}")
-    for key in ("by", "run", "why"):
+    for key in ("by", "run", "why", "class", "model"):
         if key in r and r[key] is not None and not isinstance(r[key], str):
             out.append(f"{key}: expected a string")
     return out
@@ -235,7 +263,8 @@ def parse_findings(text: str) -> list:
 
 
 def phase_slices(pdir: Path) -> list:
-    """[{id, kind, status, plan, result}] for the phase's slices (plan/result text, '' when absent)."""
+    """[{id, kind, status, created_at, started_at, completed_at, plan, result}] for the phase's slices (plan/result
+    text, '' when absent)."""
     out = []
     sroot = Path(pdir) / "slices"
     for sdir in sorted(sroot.iterdir()) if sroot.is_dir() else []:
@@ -249,7 +278,8 @@ def phase_slices(pdir: Path) -> list:
                 texts[name] = (sdir / f"{name}.md").read_text(encoding="utf-8")
             except OSError:
                 texts[name] = ""
-        out.append({"id": data.get("id"), "kind": data.get("kind"), "status": data.get("status"), **texts})
+        out.append({"id": data.get("id"), "kind": data.get("kind"), "status": data.get("status"),
+                    **{k: data.get(k) for k in ("created_at", "started_at", "completed_at")}, **texts})
     return out
 
 
@@ -298,14 +328,18 @@ def check(rec, *, phase: str, pdir: Path, ranges: list, slices: list, required_g
                 out.append(f"R0: heads names no {r['name']}: the record covers {', '.join(sorted(heads)) or 'no repo'}, the phase changed {r['name']} at {r['head'][:12]}")
             elif not _head_matches(got, r["head"]):
                 out.append(f"R0: heads.{r['name']} is {got[:12]}, the phase's tip is {r['head'][:12]}: the record is for an older commit; re-read the tip and rewrite it")
+    stamp = phase_stamp(pdir)
     if "R1" in rules:
         out += _r1(rec, phase=phase, pdir=pdir, ranges=ranges, slices=slices, required_gate=required_gate)
+        out += _r5(rec, slices, pdir=pdir, ranges=ranges)
+        out += _r6(rec, pdir=pdir, ranges=ranges, stamp=stamp, required_gate=required_gate)
     if "R2" in rules:
         out += _r2(rec, pdir=pdir, ranges=ranges, config=config)
     if "R3" in rules or "R4" in rules:
         done = [s for s in slices if s.get("kind") in CLAIMS_KINDS and s.get("status") == "done"]
         if "R3" in rules:
             out += _r3(rec, done)
+            out += _r7(rec, slices=slices, stamp=stamp)
         if "R4" in rules:
             out += _r4(done)
     return out
@@ -468,15 +502,270 @@ def _r4(done: list) -> list:
     return out
 
 
+def phase_stamp(pdir) -> int:
+    """phase.json's `pass_record` (phase new's stamp), 0 when absent or unreadable."""
+    try:
+        v = json.loads((Path(pdir) / "phase.json").read_text(encoding="utf-8")).get("pass_record")
+    except (OSError, ValueError, AttributeError):
+        return 0
+    return v if isinstance(v, int) and not isinstance(v, bool) else 0
+
+
+def _claims_section(plan: str) -> str:
+    m = CLAIMS_SECTION_RE.search(plan or "")
+    if not m:
+        return ""
+    section = plan[m.end():]
+    nxt = re.search(r"^##[ \t]", section, re.M)
+    return section[:nxt.start()] if nxt else section
+
+
+def _model_line(text: str) -> str:
+    return _norm(LIST_ITEM_RE.sub("", str(text).strip(), count=1))
+
+
+def threat_models(slices: list) -> set:
+    """The `Threat model:` lines of every done implementation or fix plan's own `## Claims and contracts`, normalized."""
+    return {_model_line(m.group(0)) for s in slices if s.get("kind") in CLAIMS_KINDS and s.get("status") == "done"
+            for m in THREAT_ITEM_RE.finditer(_claims_section(s.get("plan") or ""))}
+
+
+def _model_parts(line: str) -> tuple:
+    """(surface, actors text) of a normalized `threat model: <surface>: <actors>; out: <inputs>` line."""
+    head = line.split(":", 1)[1] if ":" in line else ""
+    head = re.split(r";\s*out\s*:", head, maxsplit=1)[0]
+    return tuple(p.strip() for p in head.rsplit(":", 1)) if ":" in head else ("", "")
+
+
+def model_actors(line: str) -> list:
+    """The actors a normalized `threat model: <surface>: <actors>; out: <inputs>` line names (its words before `; out:`,
+    after the surface's colon)."""
+    return [w for w in re.findall(r"[a-z]+", _model_parts(line)[1]) if w not in ("and", "or")]
+
+
+def model_surface(line: str) -> str:
+    """A normalized model line's surface: a repo path, a file or a folder (`./` and a trailing `/` dropped)."""
+    s = _model_parts(line)[0]
+    return (s[2:] if s.startswith("./") else s).rstrip("/")
+
+
+def covers(surface: str, paths) -> bool:
+    """The surface is one of `paths` (a finding's path forms, lower-cased) or a folder holding it."""
+    return bool(surface) and any(p == surface or p.startswith(surface + "/") for p in paths)
+
+
+def evidence_paths(rec, *, pdir, ranges) -> dict:
+    """{(file, id): (host-relative path, {it, repo-relative path})}, lower-cased, for each finding R1 places by its
+    evidence path (`resolve_path` in its file's repo; `<repo>/<path>` on a multi-repo host, where the two forms differ);
+    a finding missing here has no placeable evidence path. The excuse binds the first, the visitor scan either."""
+    out = {}
+    for entry in findings_files(rec.get("code_reader") or {}):
+        rel = entry["path"]
+        try:
+            text = (Path(rel) if os.path.isabs(rel) else Path(pdir) / rel).read_text(encoding="utf-8")
+        except (OSError, TypeError):
+            continue
+        scope, _named, why = file_scope(entry, ranges)
+        if why:
+            continue
+        for f in parse_findings(text):
+            hit = resolve_path(f["path"], scope) if f["path"] else None
+            if hit is not None and hit[0] != "ambiguous":
+                host = (hit[0]["prefix"] + hit[1]).lower()
+                out[(rel, f["id"])] = (host, {host, hit[1].lower()})
+    return out
+
+
+def _r5(rec, slices: list, *, pdir, ranges) -> list:
+    out, models, placed = [], None, None
+    for r in rec.get("rulings") or []:
+        if r.get("outcome") != "out-of-model":
+            continue
+        name = f"{r['id']} ({r['file']})"
+        if r.get("ruling") != "upheld":
+            out.append(f"R5: {name} is ruled out-of-model but not upheld: only a reproduced (upheld) finding falls outside a model")
+            continue
+        if not _str(r.get("model")):
+            out.append(f"R5: {name} is ruled out-of-model with no model: quote the plan's `Threat model:` line it falls outside")
+            continue
+        models = threat_models(slices) if models is None else models
+        line = _model_line(r["model"])
+        actors = model_actors(line)
+        if line not in models:
+            out.append(f"R5: {name} is ruled out-of-model on {_short(r['model'], 80)!r}, a line no done implementation or fix "
+                       f"plan's ## Claims and contracts holds: quote its `Threat model: <surface>: <actors>; out: <inputs>` line")
+        elif "visitor" in actors or "visitors" in actors:
+            out.append(f"R5: {name} is ruled out-of-model on a surface whose model names visitor: an anonymous visitor's "
+                       f"bypass is always fixed (outcome fix)")
+        elif not actors or any(a not in ACTORS for a in actors):
+            out.append(f"R5: {name}: the model {_short(r['model'], 80)!r} names actors outside {' | '.join(ACTORS)}")
+        else:
+            placed = evidence_paths(rec, pdir=pdir, ranges=ranges) if placed is None else placed
+            path, forms = placed.get((r["file"], r["id"])) or (None, ())
+            surface = model_surface(line)
+            visitor = next((m for m in sorted(models) if covers(model_surface(m), forms)
+                            and {"visitor", "visitors"} & set(model_actors(m))), None)
+            if not path:
+                out.append(f"R5: {name} is ruled out-of-model with no placeable evidence path: only a finding at a "
+                           f"`path:line` of the phase's repos can sit on a model's surface (outcome fix)")
+            elif not covers(surface, (path,)):
+                out.append(f"R5: {name} is ruled out-of-model on {_short(r['model'], 80)!r}, whose surface {surface or '(none)'} "
+                           f"does not hold {path}: quote the line of the file or folder the finding sits on")
+            elif visitor:
+                out.append(f"R5: {name} is ruled out-of-model on {_short(r['model'], 80)!r}, but the done plan line "
+                           f"{visitor!r} covers {path} and names visitor: an anonymous visitor's bypass "
+                           f"is always fixed (outcome fix)")
+    return out
+
+
+def read_order(rec, *, ranges) -> tuple:
+    """R6's placement of `code_reader.files` by their heads, never their list order: (reads, problems).
+
+    reads: one {path, rng, time, earlier, prev} per file, in list order. `rng` is its one range at its head, or None
+    (unplaced: R1 cannot place it in one repo, or it names no head on a record of more than one read, so it is never
+    taken for the tip). `earlier`: the reads before it -- in its repo, those at a strict ancestor of its head; across
+    repos, those whose head was committed before its own. `prev`: its repo's previous read (the latest of those), or None.
+    problems: one R6 line for each read naming no head on a record of more than one read, and for each two reads of one
+    repo whose heads are not on one line of history (neither an ancestor of the other), naming the read(s) off the
+    tip's line."""
+    cr = rec.get("code_reader") or {}
+    entries = findings_files(cr) if "files" in cr else []
+    reads, problems = [], []
+    for entry in entries:
+        scope, named, why = file_scope(entry, ranges)
+        rng = scope[0] if len(scope) == 1 and not why else None
+        if not named and len(entries) > 1:
+            problems.append(f"R6: {entry['path']} names no head on a record of more than one read, so R6 cannot place it "
+                            f"among them: write it as {{\"path\": ..., \"repo\": ..., \"head\": \"<the commit it read>\"}}")
+            rng = None
+        reads.append({"path": entry["path"], "rng": rng, "time": git_commit_time(rng["cwd"], rng["head"]) if rng else None})
+    before = {i: set() for i in range(len(reads))}  # same repo: i -> the reads at a strict ancestor of its head
+    for i, a in enumerate(reads):
+        for j in range(i + 1, len(reads)):
+            b = reads[j]
+            if not (a["rng"] and b["rng"] and a["rng"]["name"] == b["rng"]["name"]) or a["rng"]["head"] == b["rng"]["head"]:
+                continue
+            cwd, ha, hb = a["rng"]["cwd"], a["rng"]["head"], b["rng"]["head"]
+            if is_ancestor(cwd, ha, hb):
+                before[j].add(i)
+            elif is_ancestor(cwd, hb, ha):
+                before[i].add(j)
+            else:
+                tip = next((r["head"] for r in ranges if r["name"] == a["rng"]["name"]), None)
+                off = [rd["path"] for rd, h in ((a, ha), (b, hb)) if not (tip and (h == tip or is_ancestor(cwd, h, tip)))]
+                tail = (f"; {off[0] + ' is' if len(off) == 1 else 'both are'} off the tip's line: R6 compares reads on one "
+                       f"line of history; a history rewrite during a review resets it (reads before it stop counting)"
+                        if off else ": R6 compares reads on one line of history")
+                problems.append(f"R6: {a['path']} (head {ha[:7]}) and {b['path']} (head {hb[:7]}) read {a['rng']['name']} at "
+                                f"heads not on one line of history{tail}")
+    for j, rd in enumerate(reads):
+        rd["prev"] = max(before[j], key=lambda i: len(before[i]), default=None)
+        rd["earlier"] = before[j] | {i for i, o in enumerate(reads) if rd["rng"] and o["rng"] and o["rng"]["name"] != rd["rng"]["name"]
+                                     and None not in (o["time"], rd["time"]) and o["time"] < rd["time"]}
+    return reads, problems
+
+
+def second_returns(rec, *, pdir, ranges, order=None) -> list:
+    """Rule 2's second returns: [(ruling, class, earlier file, where)] for each upheld ruling whose `class` (case and
+    spacing aside) a read before it upheld (`read_order`: by heads) and whose finding sits in the lines added between
+    its repo's previous read's head and its own, a `full` read's too (`where` says how it was placed; a finding that
+    cannot be placed counts as inside, and so does each of an unplaced read's whose class another read upheld). A repo's
+    first read has no returns."""
+    reads, _problems = order or read_order(rec, ranges=ranges)
+    upheld = {}
+    for r in rec.get("rulings") or []:
+        if r.get("ruling") == "upheld" and _str(r.get("class")):
+            upheld.setdefault(r["file"], []).append(r)
+    out = []
+    for j, rd in enumerate(reads):
+        rel, rng = rd["path"], rd["rng"]
+        prior = rd["earlier"] if rng else {i for i in range(len(reads)) if i != j}
+        seen = {}
+        for i in sorted(prior, key=lambda i: (reads[i]["time"] or 0, i)):
+            for r in upheld.get(reads[i]["path"], []):
+                seen.setdefault(_norm(r["class"]), reads[i]["path"])
+        returns = [r for r in upheld.get(rel, []) if _norm(r["class"]) in seen]
+        if not returns or (rng is not None and rd["prev"] is None):
+            continue
+        span, findings = None, {}
+        if rng is not None:
+            base = reads[rd["prev"]]["rng"]["head"]
+            added = git_added_spans(rng["cwd"], base, rng["head"])
+            if added is not None:
+                span = dict(rng, base=base, added=added, files=sorted(added), deleted=[], at=rng["head"][:7])
+        try:
+            text = (Path(rel) if os.path.isabs(rel) else Path(pdir) / rel).read_text(encoding="utf-8")
+            findings = {f["id"]: f for f in parse_findings(text)}
+        except OSError:
+            pass
+        for r in returns:
+            f = findings.get(r["id"])
+            lines, where = (classify(f, [span]) if span is not None and f is not None
+                            else (None, "its read cannot be placed" if span is None else "no such finding"))
+            if lines == "pre-existing":
+                continue
+            if lines != "changed":
+                where = f"{where}, so inside"
+            out.append((r, r["class"].strip(), seen[_norm(r["class"])], where))
+    return out
+
+
+def _r6(rec, *, pdir, ranges, stamp, required_gate=False) -> list:
+    out = []
+    cr = rec.get("code_reader") or {}
+    rulings = rec.get("rulings") or []
+    many = len(cr.get("files") or []) > 1
+    if stamp >= RULES_STAMP and many:
+        out += [f"R6: {r['id']} ({r['file']}) is upheld with no class: name its problem class, the same name in every "
+                f"read that finds it again" for r in rulings if r.get("ruling") == "upheld" and not _str(r.get("class"))]
+    order = read_order(rec, ranges=ranges)
+    if many and (stamp >= RULES_STAMP or any(_str(r.get("class")) for r in rulings)):
+        out += order[1]  # a legacy record naming no class leaves R6 nothing to order
+    alt = ", or rule it decision for the walkthrough" if required_gate else ""
+    for r, cls, first, where in second_returns(rec, pdir=pdir, ranges=ranges, order=order):
+        if r.get("outcome") == "fix" and r.get("change") != "shrink":
+            out.append(f"R6: {r['id']} ({r['file']}) is a second return of class {cls!r} (upheld in {first}) in the lines added since "
+                       f"its repo's previous read, {where}, ruled "
+                       f"fix with change: {r.get('change') or 'none'}: a class back a second time is fixed by a smaller "
+                       f"promise (change: shrink: delete the allowance or guard, narrow the claim), never another guard{alt}")
+    return out
+
+
+def _when(iso):
+    """An ISO time as epoch seconds, or None."""
+    try:
+        from datetime import datetime  # noqa: PLC0415
+        t = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+        return t.timestamp() if t.tzinfo is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def mid_review_features(slices: list) -> list:
+    """Rule 3: the implementation slices created after the phase's review slice started (never a fix slice)."""
+    review = next((s for s in slices if s.get("kind") == "review" and _when(s.get("started_at")) is not None), None)
+    if review is None:
+        return []
+    t0 = _when(review["started_at"])
+    return [s for s in slices if s.get("kind") == "implementation" and (_when(s.get("created_at")) or 0) > t0]
+
+
+def _r7(rec, *, slices, stamp) -> list:
+    """The `full` mark is what R7 reads: the read's head holds the slice as the record states (no commit time is read,
+    so a slice set done again, or one that changed no product file, still passes with its read)."""
+    cr = rec.get("code_reader") or {}
+    if stamp < RULES_STAMP or "files" not in cr:
+        return []
+    return [f"R7: {s['id']} is an implementation slice created after the review started: give its whole diff one "
+            f"first-review read and list it as {{\"path\": ..., \"repo\": ..., \"head\": ..., \"full\": \"{s['id']}\"}}"
+            for s in mid_review_features(slices)
+            if not any(isinstance(f, dict) and f.get("full") == s["id"] for f in cr["files"])]
+
+
 def unchanged_none(plan: str) -> bool:
     """True when the plan's own `## Claims and contracts` holds the item `Unchanged: none -- <why>` (a quotation of
     it elsewhere, or mid-line, does not count)."""
-    m = CLAIMS_SECTION_RE.search(plan or "")
-    if not m:
-        return False
-    section = plan[m.end():]
-    nxt = re.search(r"^##[ \t]", section, re.M)
-    return bool(UNCHANGED_NONE_RE.search(section[:nxt.start()] if nxt else section))
+    return bool(UNCHANGED_NONE_RE.search(_claims_section(plan)))
 
 
 def _item(lines: list, i: int, indent: int) -> list:

@@ -342,6 +342,9 @@ RETIRED_TERMS = [
     ("0.30.0", ["shipped", "adapters/", "tests/writer_test.py", "CHANGELOG.md", "changelog/"],
      ("stays ignored", "staying ignored", "stay ignored in")),  # write promises only that a signal ends the call with one reason= line, never that an inherited ignore survives
     ("0.32.0", ["shipped"], ("1.5x", "compare the spend", "a go-on and its figure")),  # no phase run stops on its own spend (the operator, 2026-12-10)
+    ("0.38.0", ["shipped", "scripts/"], ("Up to 3 rounds unasked", "fix_passes=4", "FIX_ROUNDS_UNASKED", "fix rounds already ran",
+                                         "a third time, it is a scope question", "only on the tip's history", "a new read of the tip")),  # rounds are not limited, only never endless (the operator, 2026-12-11); R6 says what it does
+    ("0.38.0", ["shipped", "scripts/", "CHANGELOG.md", "changelog/"], ("no class returns forever", "do not run forever")),  # R6 bounds returns over the reads the record lists, no unconditional promise
 ]
 
 

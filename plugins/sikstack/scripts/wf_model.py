@@ -60,7 +60,6 @@ AGENDA_KEYS = ("id", "title", "note", "status", "order", "created_at", "changed_
 AGENDA_TITLE_MAX = 200
 AGENDA_TITLE_REFUSAL = "Enter a title of 1–200 characters."  # the signed design's field error, word for word
 REVIEW_VERDICTS = {"pass", "changes_requested", "blocked"}
-FIX_ROUNDS_UNASKED = 3  # fix rounds a review cycle runs without the operator's word; the next one stops for it
 # Ids (readable ids, after v83): an id the operator can say. New phase ids are the next
 # NUMBER plus a two-symbol random tail -- `P46-k2`, `D92-x4`, slices `P46-k2.S1` -- the number one more than the highest
 # numbered id of that kind the workspace can see (old `P45` and tailed `P45-m9` alike, archived included),

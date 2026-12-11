@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 from wf_store import NESTED, WORKFLOW_CMD
-from wf_model import FIX_ROUNDS_UNASKED, nested_repos, now_iso, PHASE_STATUSES, read_json, REVIEW_VERDICTS
+from wf_model import nested_repos, now_iso, PHASE_STATUSES, read_json, REVIEW_VERDICTS
 from wf_stamp import write_json
 from wf_ids import append_event, head_commit, slice_dirs
 from wf_select import new_acceptance, phase_acceptance
@@ -126,12 +126,7 @@ def review_phase(args: argparse.Namespace) -> None:
     rebuild_index_and_state()
     print(f"phase {args.phase} review: {args.verdict} (status -> {new_status})")
     if args.verdict == "changes_requested":
-        if fix_passes <= FIX_ROUNDS_UNASKED:
-            print(f"create fix slices, e.g.: {WORKFLOW_CMD} slice new --phase {args.phase} --slice {args.phase}.F1 --name \"...\" --kind fix")
-        else:
-            print(f"fix_passes={fix_passes}: {FIX_ROUNDS_UNASKED} fix rounds already ran -- a further fix needs the operator's word (this verdict, when it "
-                  f"records their own report); without it cut no fix slice and stop: {WORKFLOW_CMD} slice status "
-                  f"{args.phase}.REVIEW pending --stop-kind decision --on-words \"...\"")
+        print(f"create fix slices, e.g.: {WORKFLOW_CMD} slice new --phase {args.phase} --slice {args.phase}.F1 --name \"...\" --kind fix")
     elif args.verdict == "pass":
         print(f"phase {args.phase} is done and stays in active/. Do NOT archive a single phase now.")
         print("Archive done phases later, whole phases only: `phase rotate` (archives every done phase), or `phase archive --all` once every active phase is done.")

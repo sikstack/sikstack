@@ -12,6 +12,23 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.37.0 — 2026-12-11
+
+- **The sign-in hand-off names its session at every step.** In `design-cowork`'s `reference/build.md`, every step
+  after `open --headed` spells `-s=<name>`: a bare `close` exits 0 and leaves the signed-in window open. The stop's
+  `--on-words` names the session and the sign-in file, so both outlive a compaction across the stop.
+- **Reuse is the executors'.** An executor that drives the product signed in reads the path from
+  `## Operator Runtime`'s `Saved sign-in:` and runs `open`, `state-load`, `goto` and `close` on its own session; the
+  `verify` playbook points there. In a worktree phase the path reaches `Saved sign-in:` through the review's pass,
+  as an Operator Runtime change, so it outlives the branch. A product whose sign-in lives in IndexedDB or
+  sessionStorage uses `open --profile <dir>` in place of the `state-save` file, which keeps cookies and
+  localStorage only.
+- **`/sikstack:link` run by a background agent** waits for the finish notice: such a call moves to the background
+  at 180 s whatever its timeout, so the code is relayed from its output file and the outcome read only after it ends.
+- **Migration notes.** An install whose operations doc still has the unfilled pre-0.15.0 `Saved sign-in:`
+  placeholder (the one that reads "a file the operator makes once") replaces that line with the current
+  seed's (`templates/docs/operations.md`) through `section`; a filled line stays as it is.
+
 ## 0.36.0 — 2026-12-11
 
 - **Every phase runs in its own worktree by default.** `do-whole-phase` starts a `planned` phase's worktree

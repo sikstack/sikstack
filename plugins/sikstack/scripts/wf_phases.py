@@ -184,7 +184,7 @@ def new_phase(args: argparse.Namespace) -> None:
         "review": {"status": "pending", "reviewed_at": None, "reviewer": None, "note": None},
         "acceptance": new_acceptance(),
         "pr": new_pr_block(),  # P51: the phase's PR branches (pr branch / pr record); the pass guard reads it
-        "pass_record": 1,  # P125: its pass, gate open and pre-pass pr record need topics/review-record.json (wf_record)
+        "pass_record": 2,  # P125: its pass, gate open and pre-pass pr record need topics/review-record.json (wf_record); 2: R6's class, R7
         "paths": {"phase_md": "phase.md", "intent_md": "intent.md", "slices_dir": "slices"},
         "archive": {"archived": False, "archived_at": None, "archive_path": None},
     }

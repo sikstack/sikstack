@@ -241,9 +241,9 @@ q_w=$(grep -cvE '^(pr view https://github\.com/[^ ]+ --json [a-zA-Z,]+|api repos
   || bad "the stub gh saw a call that is not a read -- $(grep -vE '^(pr view |api repos/)' "$QG/gh.all" | head -3)"
 echo "pr lifecycle test runtime: $(( $(date +%s) - lc_t0 ))s"
 
-# The engine counts a review cycle's fix rounds: the first three changes_requested print the fix-slice hint and no
-# stop (a blocked verdict adds nothing), the fourth prints fix_passes=4 and the stop in place of the hint, and a pass
-# ends the cycle (the next change request counts one again).
+# The engine counts a review cycle's fix rounds but never caps them: every changes_requested, the fourth too, prints
+# the fix-slice hint and no stop (a blocked verdict adds nothing), and a pass ends the cycle (the next change request
+# counts one again).
 newtmp QRW; QR="$QRW/ws"; mkhost "$QR" >/dev/null 2>&1; qr() { ( cd "$QR" && python3 "$ENG" "$@" ); }
 qr phase new --phase P9 --name count --objective count >/dev/null 2>&1
 fpn() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["review"].get("fix_passes"))' "$QR/.sikstack/works/phases/active/P9/phase.json"; }
@@ -256,9 +256,7 @@ fp4=$(qr review P9 --verdict changes_requested --note four 2>&1); fp4n=$(fpn)
 qr gate P9 waive --note probe >/dev/null 2>&1; fpp=$(qr review P9 --verdict pass 2>&1); fppn=$(fpn)
 fp5=$(qr review P9 --verdict changes_requested --note five 2>&1); fp5n=$(fpn)
 if fp_hint "$fp1" && ! printf '%s\n' "$fpb" | grep -q 'fix_passes=' && [ "$fpbn" = 1 ] && fp_hint "$fp2" && fp_hint "$fp3" && [ "$fp3n" = 3 ] \
-    && printf '%s\n' "$fp4" | grep -q "^fix_passes=4: 3 fix rounds already ran -- a further fix needs the operator's word" \
-    && printf '%s\n' "$fp4" | grep -q 'slice status P9.REVIEW pending --stop-kind decision' \
-    && ! printf '%s\n' "$fp4" | grep -q '^create fix slices' && [ "$fp4n" = 4 ] && [ "$fppn" = None ] \
+    && fp_hint "$fp4" && [ "$fp4n" = 4 ] && [ "$fppn" = None ] \
     && fp_hint "$fp5" && [ "$fp5n" = 1 ]; then
-  ok "review counts the cycle's fix rounds: the hint and no stop on the first three changes_requested, fix_passes=4 with the stop in its place on the fourth, a blocked verdict adds none, a pass clears it"
+  ok "review counts the cycle's fix rounds and never caps them: the hint and no stop on every changes_requested, the fourth too (fix_passes 4 recorded), a blocked verdict adds none, a pass clears it"
 else bad "the fix-round count is wrong ($fpbn/$fp3n/$fp4n/$fppn/$fp5n) -- $fp1 / $fpb / $fp2 / $fp3 / $fp4 / $fpp / $fp5"; fi

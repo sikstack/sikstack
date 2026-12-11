@@ -13,14 +13,13 @@ file), descriptions 16 B and 64 B (16 to 79 B over; a 200 B description growth m
 The check fails when a file or description passes its cap, when a shipped file or description has no cap, and when
 a cap names one that no longer exists. Lower a cap whenever the text shrinks; raise one only on purpose.
 
-The file cap: every file of the plugin holds at most 40,960 B and 1,000 lines, so an agent reads any file whole.
+The file cap, in bytes only (so a file stays about the size an agent reads at once): a plugin file above
+40,960 B prints one warning line (the exit is unaffected: split it when a seam shows, never a cohesive unit at the
+edge), and a file above 61,440 B fails. CHANGELOG.md's warning and failure lines carry the roll rule (move its oldest releases).
 The files are `git ls-files --cached --others --exclude-standard` in the plugin folder (tracked plus new, unignored);
 outside git (a copied or installed plugin), or when git lists none there, a walk that skips what the repo's
-.gitignore and git skip (.git, __pycache__, *.pyc, .DS_Store, .venv, .env, keys). Symlinks are skipped. No binary is
-skipped: a file holding a NUL byte is held to the byte cap only (its lines mean nothing); the plugin ships none today.
-A file over the cap is red unless the budget's "oversized" map lists it as {path: [bytes, lines]}, today's ceiling.
-The map only shrinks: a listed file past its row is red, a listed file now under the cap is red until its row is
-deleted (each split deletes its rows), and a row naming no file is red. --write keeps the map as it is.
+.gitignore and git skip (.git, __pycache__, *.pyc, .DS_Store, .venv, .env, keys). Symlinks are skipped; a binary is
+held to the same byte cap (the plugin ships none today). There is no exception list: a file past the fail line splits.
 """
 from __future__ import annotations
 
@@ -33,7 +32,7 @@ from pathlib import Path
 BUDGET = Path(__file__).resolve().parent / "text_budget.json"
 ROUND = {"files": 256, "descriptions": 64}
 SLACK = {"files": 64, "descriptions": 16}
-CAP_BYTES, CAP_LINES = 40960, 1000
+WARN_BYTES, CAP_BYTES = 40960, 61440
 WALK_SKIP_NAMES = {".git", ".DS_Store", ".cache", ".assets", ".venv", ".env", "__pycache__", "site"}
 WALK_SKIP_SUFFIXES = (".pyc", ".pyo", ".pem", ".key")
 # The changelog's roll rule (its preamble), added to CHANGELOG.md's over-the-cap problem.
@@ -120,33 +119,21 @@ def plugin_files(root: Path) -> list:
 
 
 def file_sizes(root: Path) -> dict:
-    """{path: (bytes, lines)}; a binary (a NUL byte) counts 0 lines."""
-    out = {}
-    for rel in plugin_files(root):
-        data = (root / rel).read_bytes()
-        lines = 0 if b"\0" in data else data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
-        out[rel] = (len(data), lines)
-    return out
+    """{path: bytes}."""
+    return {rel: (root / rel).stat().st_size for rel in plugin_files(root)}
 
 
-def check_cap(root: Path, budget: dict) -> list:
-    sizes, rows, problems = file_sizes(root), budget.get("oversized", {}), []
-    cap = f"{CAP_BYTES} B and {CAP_LINES} lines"
-    for rel, (n, lines) in sorted(sizes.items()):
-        over = n > CAP_BYTES or lines > CAP_LINES
-        row = rows.get(rel)
-        if row is None:
-            if over:
-                problems.append(f"over the file cap: {rel} is {n} B and {lines} lines, the cap is {cap}"
-                                + (ROLL if rel == "CHANGELOG.md" else ""))
-        elif not over:
-            problems.append(f"oversized row to delete: {rel} is {n} B and {lines} lines, under the cap of {cap}; "
-                            f"delete its row in tests/text_budget.json (oversized)")
-        elif n > row[0] or lines > row[1]:
-            problems.append(f"oversized file grew: {rel} is {n} B and {lines} lines, its row is {row[0]} B and {row[1]} lines")
-    for rel in sorted(set(rows) - set(sizes)):
-        problems.append(f"stale oversized row: {rel} ({rows[rel][0]} B, {rows[rel][1]} lines) names no file")
-    return problems
+def check_cap(root: Path) -> tuple:
+    """(warnings, problems): a file above WARN_BYTES warns, one above CAP_BYTES fails."""
+    warnings, problems = [], []
+    for rel, n in sorted(file_sizes(root).items()):
+        roll = ROLL if rel == "CHANGELOG.md" else ""
+        if n > CAP_BYTES:
+            problems.append(f"over the file cap: {rel} is {n} B, the cap is {CAP_BYTES} B{roll}")
+        elif n > WARN_BYTES:
+            warnings.append(f"warning: {rel} is {n} B, above the {WARN_BYTES} B warning line "
+                            f"(the cap is {CAP_BYTES} B){roll}")
+    return warnings, problems
 
 
 def check(root: Path, budget: dict) -> list:
@@ -171,14 +158,9 @@ def main(argv: list) -> int:
     budget_path = root / "tests" / "text_budget.json" if args else BUDGET
     if write:
         files, descs = measure(root)
-        try:
-            oversized = json.loads(budget_path.read_text(encoding="utf-8")).get("oversized", {})
-        except (OSError, ValueError):
-            oversized = {}
         budget = {"round": ROUND,
                   "files": {k: cap(v, ROUND["files"], SLACK["files"]) for k, v in sorted(files.items())},
-                  "descriptions": {k: cap(v, ROUND["descriptions"], SLACK["descriptions"]) for k, v in sorted(descs.items())},
-                  "oversized": oversized}
+                  "descriptions": {k: cap(v, ROUND["descriptions"], SLACK["descriptions"]) for k, v in sorted(descs.items())}}
         budget_path.write_text(json.dumps(budget, indent=1) + "\n", encoding="utf-8")
         print(f"wrote {budget_path}: {len(files)} files, {len(descs)} descriptions")
         return 0
@@ -188,12 +170,11 @@ def main(argv: list) -> int:
         print(f"text budget: cannot read {budget_path}: {e}")
         return 1
     problems = check(root, budget)
-    cap_problems = check_cap(root, budget)
-    for p in problems + cap_problems:
+    warnings, cap_problems = check_cap(root)
+    for p in problems + cap_problems + warnings:
         print(p)
-    sizes = file_sizes(root)
-    print(f"file cap: {CAP_BYTES} B and {CAP_LINES} lines; files={len(sizes)} "
-          f"oversized={len(budget.get('oversized', {}))} problems={len(cap_problems)}")
+    print(f"file cap: warn above {WARN_BYTES} B, fail above {CAP_BYTES} B; files={len(file_sizes(root))} "
+          f"warnings={len(warnings)} problems={len(cap_problems)}")
     problems += cap_problems
     files, descs = measure(root)
     print(f"text budget: files={len(files)} bytes={sum(files.values())} descriptions={len(descs)} "

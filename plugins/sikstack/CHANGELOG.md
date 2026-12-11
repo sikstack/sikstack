@@ -4,13 +4,53 @@ The sikstack plugin's releases, newest first. A version is semver, in `.claude-p
 `plugins/sikstack/**` bumps it in the same pull request (CI checks it), and a user pulls an update only when it moves.
 Each entry says what changed and, when an install needs a manual step, a **Migration notes** line.
 
-Older releases are in `changelog/NN.md` (a higher number holds newer releases); the engine reads this file and then those in descending `NN` as one changelog. When an entry would push this file over the 40,960 B / 1,000-line file cap, move its oldest releases, whole and in order, byte for byte, to the next `changelog/NN.md`.
+Older releases are in `changelog/NN.md` (a higher number holds newer releases); the engine reads this file and then those in descending `NN` as one changelog. When an entry would push this file over the file cap's 40,960 B warning line, move its oldest releases, whole and in order, byte for byte, to the next `changelog/NN.md`.
 
 Before 1.0.0 the same engine shipped as the agentic workspace's installer (`bootstrap_agentic_workspace.sh`), one
 integer version per release, `## v<N>` below; that history continues here.
 
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
+
+## 0.38.0 — 2026-12-11
+
+A review's fix rounds converge instead of looping: three new rules in the pass record
+(`topics/review-record.json`, checked by `review --verdict pass`, `gate open` and a pre-pass `pr record`), and no
+round count.
+
+- **Out of model.** An implementation or fix plan states, per changed surface that takes input,
+  `Threat model: <surface>: <actors>; out: <inputs ruled out>`, the actors from `agent | operator | team | visitor |
+  main`. The review may rule a reproduced bypass whose actor that line leaves out `outcome: "out-of-model"`, quoting
+  the line in `model`: it is listed, never a suggestion, and no fix slice takes it. The pass refuses one that no done
+  plan's `## Claims and contracts` holds, one whose line names `visitor` (an anonymous visitor's bypass is always
+  fixed), one on a finding that was not upheld, one whose line's surface (a file or folder; on a multi-repo host
+  host-relative, `platform/src/`) does not hold the finding's evidence path or that has none, and one on a path
+  another done plan's line marks `visitor`, that line's surface matched host- or repo-relative (fails closed: a
+  `src/: visitor` line blocks every repo's `src/`) (R5).
+- **A second return shrinks.** Each upheld ruling names its problem `class`, the same name in every read (case and
+  spacing aside). A finding of a class an earlier read upheld, in any line added since its repo's previous read (a
+  mid-review feature's `full` read included), that is ruled `fix` must say `change: shrink` (delete the allowance or
+  guard, narrow the claim); another guard is refused (R6). Reads are placed by the commits they read, never by their
+  order in the list. R6 compares reads on one line of history; a history rewrite during a review resets it (reads
+  before it stop counting): on a record of more than one read, a read naming no head, or two reads of one repo at
+  heads not on one line of history, are refused, the refusal naming any read off the tip's line. Two reads at one
+  head count as one read. The fix playbook and the review reference move the smaller promise from the third return
+  to the second.
+- **Fix rounds have no cap; R6 is their bound.** `review --verdict changes_requested` prints the
+  fix-slice hint every time; the `fix_passes=4` stop is gone (`fix_passes` is still recorded, and a pass clears it).
+  R6 bounds a class's returns over the reads the record lists (the review lists every read); the run stops
+  for the operator only when the shrink a class needs would cut what `intent.md` asks. The orchestrator cuts a
+  round's fix slices as it judges (one for several classes or one per class), each class with its own matrix.
+- **A feature added mid-review gets one full read.** An `implementation` slice created after the review slice started
+  needs one first-review read of its whole diff, listed in `code_reader.files` with `full: "<its id>"` (R7); the mark
+  is trusted, so a slice with no product commit after it finished still passes. Fix slices are never named.
+- **The plugin file cap counts bytes only: a warning above 40,960 B, a failure above 61,440 B.** `tests/text_budget.py`
+  (smoke Test 0b) drops 0.34.0's 1,000-line limit and its hard fail at 40,960 B: a hard fail at the edge split cohesive
+  code, and the cap only keeps a file about the size an agent reads at once. A file above 40,960 B prints one
+  warning line (the exit is unaffected); above 61,440 B it fails, naming the file, its size and the cap. The empty `oversized` exception map
+  is gone. CHANGELOG.md still rolls its oldest releases at the 40,960 B line.
+- A phase made by `phase new` from this version is stamped `pass_record: 2`. On it a record of more than one read
+  needs `class` on every upheld ruling, and R7 applies; a phase stamped before passes exactly as it did.
 
 ## 0.37.0 — 2026-12-11
 

@@ -36,7 +36,7 @@ if [ "$t0_rc" = 0 ]; then ok "the plugin's text pins hold ($(printf '%s\n' "$t0_
 else printf '%s\n' "$t0_out"; bad "a shipped text pin failed (lines above)"; fi
 
 # ---------------------------------------------------------------------------
-echo "== Test 0b: the shipped text budget -- tests/text_budget.py: every shipped text file and description under its cap and every plugin file under the 40,960 B / 1,000-line file cap (or its shrink-only oversized row) at head; a copy red on growth, a new uncapped file, a stale cap, a file grown past the file cap, a listed file grown past its row and a row left under the cap, each naming file, size and cap, and green again when reverted =="
+echo "== Test 0b: the shipped text budget -- tests/text_budget.py: every shipped text file and description under its cap and every plugin file under the 61,440 B file cap (bytes only; above 40,960 B a warning line, still green) at head; a copy red on growth, a new uncapped file, a stale cap and a file grown past 61,440 B, each naming file, size and cap, and green again when reverted; green with a warning at 41,000 B and silent on a 1,500-line file under 40,960 B =="
 tb_out=$(python3 "$PLUGIN/tests/text_budget.py" "$PLUGIN" 2>&1); tb_rc=$?
 [ "$tb_rc" = 0 ] && ok "the text budget holds at head ($(printf '%s\n' "$tb_out" | tail -1))" \
   || { printf '%s\n' "$tb_out"; bad "the text budget fails at head (lines above)"; }
@@ -81,19 +81,41 @@ tb_case "an uncapped new file" '(p / "skills/new-skill").mkdir(); (p / "skills/n
   "uncapped file skills/new-skill/notes.md: 4 B, no cap in tests/text_budget.json (files)"
 tb_case "a stale cap" 'b = json.loads((p / "tests/text_budget.json").read_text()); b["files"]["skills/gone/SKILL.md"] = 512; (p / "tests/text_budget.json").write_text(json.dumps(b))' \
   "stale cap: files skills/gone/SKILL.md (cap 512 B) names no shipped file"
-# The file cap, over the copy's walk (it is outside git): 1,000 lines of 41 B grow tests/run_smoke.py past both limits.
-tb_rs="tests/run_smoke.py"; tb_rsn=$(wc -c < "$TB/orig/$tb_rs"); tb_rsl=$(wc -l < "$TB/orig/$tb_rs")
-tb_grow='f = p / "tests/run_smoke.py"; f.write_text(f.read_text() + ("#" * 40 + "\n") * 1000)'
-tb_case "a file grown past the file cap" "$tb_grow" \
-  "over the file cap: $tb_rs is $((tb_rsn + 41000)) B and $((tb_rsl + 1000)) lines, the cap is 40960 B and 1000 lines"
-# CHANGELOG.md's red line says the roll rule: its oldest releases move to the next changelog/NN.md.
-tb_cl="CHANGELOG.md"; tb_cln=$(wc -c < "$TB/orig/$tb_cl"); tb_cll=$(wc -l < "$TB/orig/$tb_cl")
-tb_case "CHANGELOG.md grown past the file cap" 'f = p / "CHANGELOG.md"; f.write_text(f.read_text(encoding="utf-8") + ("#" * 40 + "\n") * 1000, encoding="utf-8")' \
-  "over the file cap: $tb_cl is $((tb_cln + 41000)) B and $((tb_cll + 1000)) lines, the cap is 40960 B and 1000 lines; move its oldest releases, whole and in order, to the next changelog/NN.md"
-tb_case "an oversized file grown past its row" "$tb_grow"'; d = f.read_bytes(); bud = json.loads((p / "tests/text_budget.json").read_text()); bud["oversized"]["tests/run_smoke.py"] = [len(d) - 41, d.count(b"\n") - 1]; (p / "tests/text_budget.json").write_text(json.dumps(bud))' \
-  "oversized file grew: $tb_rs is $((tb_rsn + 41000)) B and $((tb_rsl + 1000)) lines, its row is $((tb_rsn + 40959)) B and $((tb_rsl + 999)) lines"
-tb_case "an oversized row left under the cap" 'bud = json.loads((p / "tests/text_budget.json").read_text()); bud["oversized"]["tests/run_smoke.py"] = [99999, 9999]; (p / "tests/text_budget.json").write_text(json.dumps(bud))' \
-  "oversized row to delete: $tb_rs is $((tb_rsn)) B and $((tb_rsl)) lines, under the cap of 40960 B and 1000 lines; delete its row in tests/text_budget.json (oversized)"
+# The file cap, bytes only, over the copy's walk (it is outside git): above 40,960 B a warning line and still green,
+# above 61,440 B red; no line cap. tb_pad <file> <size>: python that pads the copy's file with '#' to <size> B.
+tb_pad() { echo "f = p / '$1'; d = f.read_bytes(); f.write_bytes(d + b'#' * ($2 - len(d) - 1) + b'\n')"; }
+tb_roll="; move its oldest releases, whole and in order, to the next changelog/NN.md"
+tb_warn() {  # tb_warn <label> <python that changes the copy p> <expected warning line|''>: green, the line printed or (empty) no line naming tests/run_smoke.py
+  python3 - "$TB/p" <<PY
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+$2
+PY
+  local out rc; out=$(python3 "$TB/p/tests/text_budget.py" "$TB/p" 2>&1); rc=$?
+  if [ "$rc" = 0 ] && { if [ -n "$3" ]; then printf '%s\n' "$out" | grep -qxF "$3"; else ! printf '%s\n' "$out" | grep -qF "tests/run_smoke.py"; fi; }
+  then ok "budget green on $1${3:+, warning: $3}"
+  else bad "budget not green as wanted on $1 (want: ${3:-no line}): rc=$rc $out"; fi
+  python3 -c 'import shutil, sys; shutil.rmtree(sys.argv[1]); shutil.copytree(sys.argv[2], sys.argv[1], symlinks=True)' "$TB/p" "$TB/orig"
+}
+tb_warn "a file grown to 41,000 B" "$(tb_pad tests/run_smoke.py 41000)" \
+  "warning: tests/run_smoke.py is 41000 B, above the 40960 B warning line (the cap is 61440 B)"
+tb_case "a file grown past 61,440 B" "$(tb_pad tests/run_smoke.py 62000)" \
+  "over the file cap: tests/run_smoke.py is 62000 B, the cap is 61440 B"
+tb_warn "a 1,500-line file under 40,960 B (no line cap)" "f = p / 'tests/run_smoke.py'; f.write_bytes(f.read_bytes() + b'#\n' * 1500)" ""
+# CHANGELOG.md's warning and red lines say the roll rule: its oldest releases move to the next changelog/NN.md.
+tb_warn "CHANGELOG.md grown to 41,000 B" "$(tb_pad CHANGELOG.md 41000)" \
+  "warning: CHANGELOG.md is 41000 B, above the 40960 B warning line (the cap is 61440 B)$tb_roll"
+tb_case "CHANGELOG.md grown past 61,440 B" "$(tb_pad CHANGELOG.md 62000)" \
+  "over the file cap: CHANGELOG.md is 62000 B, the cap is 61440 B$tb_roll"
+# scripts/wf_record.py at its size: green at head, with its warning line while it is above 40,960 B.
+tb_wr=$(wc -c < "$PLUGIN/scripts/wf_record.py" | tr -d ' ')
+if [ "$tb_wr" -gt 40960 ]; then
+  [ "$tb_rc" = 0 ] && printf '%s\n' "$tb_out" | grep -qxF "warning: scripts/wf_record.py is $tb_wr B, above the 40960 B warning line (the cap is 61440 B)" \
+    && ok "scripts/wf_record.py at $tb_wr B passes with its warning line" || bad "scripts/wf_record.py at $tb_wr B: no green head with its warning line: $tb_out"
+else
+  [ "$tb_rc" = 0 ] && ! printf '%s\n' "$tb_out" | grep -qF "scripts/wf_record.py" \
+    && ok "scripts/wf_record.py at $tb_wr B passes, silent" || bad "scripts/wf_record.py at $tb_wr B is not silent: $tb_out"
+fi
 
 # ---------------------------------------------------------------------------
 echo "== Test 0u: sikstack-adapter usage -- a fixture install's transcripts (a main session and its subagent, a repeated tool_use id, a slash command, a Skill call, Agent and Task dispatches, installed and development reads, a never-opened file) give exact counts and the never-opened list, outside any workspace, writing nothing =="

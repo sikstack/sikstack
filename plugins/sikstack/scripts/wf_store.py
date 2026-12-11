@@ -349,8 +349,9 @@ NESTED_HOST_BRANCH_ARG = " --host-branch <name>" if NESTED is not None else ""
 # history), and mark-committed records a slice's product commit in place of the workflow repo's.
 WORKFLOW_COMMITS_NONE = ("workflow_commits=none -- sikstack's revisions are the workflow's history; product commits are "
                          "unchanged; after a slice's product commit run mark-committed <slice>")
-# Ends every printed `worktree start <P>` hint (0.24.0): a worktree phase runs only on the operator's word.
-WORKTREE_HINT_TAIL = " -- the operator's word starts it: relay this, never run it"
+# Ends every printed `worktree start <P>` hint (0.36.0): a phase runs in its own worktree by default, started before
+# its first slice; the operator's word keeps one on this checkout (0.24.0's tail said only their word started one).
+WORKTREE_HINT_TAIL = " -- the default: run it before the phase's first slice start, unless the operator keeps the phase on this checkout"
 
 
 def shown(path: Path) -> str:

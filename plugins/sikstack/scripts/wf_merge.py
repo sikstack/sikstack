@@ -524,15 +524,15 @@ def merge_ready_line(stream, phases: list):
 
 
 def parallel_start_hint(state: dict, index: dict) -> str:
-    """The proactive opt-in suggestion for `next`, or None (restored in v43).
+    """The worktree line for `next`, or None.
 
-    A worktree is opt-in again, so the hint fires only where one actually buys something: on
-    the default stream, when the current phase is in_progress and a LATER default-stream phase
-    is still `planned` -- exactly the moment a second phase would otherwise queue behind a live
-    one. Suggestion only, never a default: the ordinary one-phase-at-a-time run stays silent,
-    and so does a worktree checkout. v42's trigger (every planned phase, because the worktree
-    was the default) is gone with the default that justified it. In a nested install (P35) the
-    printed command also carries `--host-branch <name>`, which the operator names.
+    A phase runs in its own worktree by default (0.36.0; v42 had the same default, v43 made it
+    opt-in). On the default stream: a current phase still `planned` and unstamped gets the
+    `worktree start` it is due before its first slice start; an in_progress current phase with
+    a LATER planned, unstamped one behind it names that one, which can start beside it. A phase
+    the operator kept on this checkout simply starts its slices here, after which neither line
+    fires for it. A worktree checkout stays silent. In a nested install (P35) the printed
+    command also carries `--host-branch <name>`, the phase's confirmed branch.
     """
     if state.get("stream"):
         return None
@@ -542,6 +542,9 @@ def parallel_start_hint(state: dict, index: dict) -> str:
     if current not in ids:
         return None
     cur = phases[ids.index(current)]
+    if cur.get("status") == "planned" and not cur.get("execution"):
+        return (f"hint: {current} starts in its own worktree: "
+                f"{WORKFLOW_CMD} worktree start {current}{NESTED_HOST_BRANCH_ARG}{WORKTREE_HINT_TAIL}")
     if cur.get("status") != "in_progress":
         return None
     waiting = next((p for p in phases[ids.index(current) + 1:] if p.get("status") == "planned" and not p.get("execution")), None)

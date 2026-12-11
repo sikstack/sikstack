@@ -133,11 +133,11 @@ SECTION_REMEDIES = {"operator questions": "collapse answered entries with --reso
 # only. Bytes are at least characters, so a page plus its header stays under the Bash tool's
 # 30,000-character output limit and is never printed cut off.
 PAGE_BYTES = 24 * 1024
-# Execution streams (workspace v24; opt-in again since v43). A phase.json MAY carry an
+# Execution streams (workspace v24; the default again since 0.36.0). A phase.json MAY carry an
 # optional `execution` block. `mode: "parallel"` = the phase runs on its own branch +
-# worktree, stamped by `worktree start` -- which a phase gets ONLY when the operator asks
-# for it. No block = the phase runs on the default stream, which is where every phase runs
-# unless asked otherwise; that is the v43 default and it needs no marker.
+# worktree, stamped by `worktree start` -- which do-whole-phase runs before a phase's first
+# slice unless the operator keeps the phase on this checkout. No block = the phase runs on the
+# default stream (a planned phase not yet started, or one the operator kept here).
 # `mode: "default"` = a LEGACY pin written by v42's (since retired) skip command and `phase new --on-main`,
 # when the worktree was the default and staying on main needed saying. Nothing new is ever stamped with it -- but `phase_execution` still returns
 # None for it, so a pinned phase IS a default-stream phase everywhere, and `worktree start`

@@ -32,8 +32,8 @@ ps2=$( { pst slice start P1.S1 && pst slice start P1.S1; } 2>&1 ); ps2_rc=$?
 ps3_sha=$(pst_sha); ps3=$(pst worktree start P1 --host-branch feat/p1); ps3_rc=$?
 ps4=$(pst phase new --phase P2 --name "Beside" --objective "waits behind P1"); ps5=$(pst next)
 [ "$ps3_rc" != 0 ] && printf '%s\n' "$ps3" | grep -q "phase P1 is 'in_progress'; a phase enters its worktree before it starts" && [ "$(pst_sha)" = "$ps3_sha" ] \
-  && printf '%s\n' "$ps4" | grep -qx "hint: P1 is in progress -- this phase can run in parallel on its own branch: sikstack worktree start P2 --host-branch <name> -- the operator's word starts it: relay this, never run it" \
-  && printf '%s\n' "$ps5" | grep -qx "hint: P2 is waiting behind P1 -- it can run in parallel on its own branch: sikstack worktree start P2 --host-branch <name> -- the operator's word starts it: relay this, never run it" \
+  && printf '%s\n' "$ps4" | grep -qx "hint: P1 is in progress -- this phase can run in parallel on its own branch: sikstack worktree start P2 --host-branch <name> -- the default: run it before the phase's first slice start, unless the operator keeps the phase on this checkout" \
+  && printf '%s\n' "$ps5" | grep -qx "hint: P2 is waiting behind P1 -- it can run in parallel on its own branch: sikstack worktree start P2 --host-branch <name> -- the default: run it before the phase's first slice start, unless the operator keeps the phase on this checkout" \
   && ok "a started phase is refused by worktree start with phase.json unchanged, and phase new and next hint that the next phase can run beside it" \
   || bad "the readers of a started phase are wrong (worktree start rc $ps3_rc) -- $ps3 / $ps4 / $(printf '%s\n' "$ps5" | grep '^hint' )"
 # Never backward: a phase in review, pending, blocked or done keeps its phase.json byte for byte through a slice start.
@@ -166,17 +166,22 @@ if grep -rqF "$TMK" "$TMW"/*.txt "$TMW/fake" "$TMA/.sikstack" "$TMB/.sikstack" 2
 kill "$TM_PID" 2>/dev/null; wait "$TM_PID" 2>/dev/null
 echo "two machines test runtime: $(( $(date +%s) - tm_t0 ))s"
 
-echo "== Test 50: the lines that hold the cards' rules (0.24.0) -- a worktree hint says the operator's word starts it; a barrier's --depends-on is advice; next's stop lines say stop and how an open gate clears; route names each kind's playbook (wave.md beside it when plan.md carries ## Wave) and advises an implementation or fix plan without ## Claims and contracts; a decomposition's finish names an undeclared gate and an unrecorded Branches: line =="
+echo "== Test 50: the lines that hold the cards' rules (0.24.0) -- a worktree hint says starting it is the default (0.36.0); a barrier's --depends-on is advice; next's stop lines say stop and how an open gate clears; route names each kind's playbook (wave.md beside it when plan.md carries ## Wave) and advises an implementation or fix plan without ## Claims and contracts; a decomposition's finish names an undeclared gate and an unrecorded Branches: line =="
 newtmp ECW
 ec_ws() { mkhost "$ECW/$1" > "$ECW/$1.install.txt" 2>&1 || bad "check lines: the install of $1 failed -- $(tail -2 "$ECW/$1.install.txt")"; }
 ec() { _h=$1; shift; ( cd "$ECW/$_h" && python3 "$(wf_entry "$1")" "$@" 2>&1 ); }
-EC_TAIL=" -- the operator's word starts it: relay this, never run it"
+EC_TAIL=" -- the default: run it before the phase's first slice start, unless the operator keeps the phase on this checkout"
 # (a) NC-3: phase new beside an in-progress phase, and next with a planned phase behind the current one.
-ec_ws a; ec a phase new --phase P1 --name One --objective o >/dev/null; ec a slice start P1.DECOMP >/dev/null
+ec_ws a; ec a phase new --phase P1 --name One --objective o >/dev/null; ec_planned=$(ec a next); ec a slice start P1.DECOMP >/dev/null
 ec_new=$(ec a phase new --phase P2 --name Two --objective o); ec_next=$(ec a next)
+# 0.36.0: a planned current phase is due its own worktree; once started here, next names it no more.
+printf '%s\n' "$ec_planned" | grep -qx "hint: P1 starts in its own worktree: sikstack worktree start P1 --host-branch <name>$EC_TAIL" \
+  && ! printf '%s\n' "$ec_next" | grep -q "P1 starts in its own worktree" \
+  && ok "next names a planned phase's worktree start as the default, and drops it once the phase started on this checkout" \
+  || bad "the default worktree line is wrong -- $(printf '%s\n' "$ec_planned" "$ec_next" | grep '^hint:')"
 printf '%s\n' "$ec_new" | grep -qx "hint: P1 is in progress -- this phase can run in parallel on its own branch: sikstack worktree start P2 --host-branch <name>$EC_TAIL" \
   && printf '%s\n' "$ec_next" | grep -qx "hint: P2 is waiting behind P1 -- it can run in parallel on its own branch: sikstack worktree start P2 --host-branch <name>$EC_TAIL" \
-  && ok "the worktree hints (phase new beside an in-progress phase, next with a planned phase behind) end saying the operator's word starts it: relay, never run" \
+  && ok "the worktree hints (phase new beside an in-progress phase, next with a planned phase behind) end saying it is the default unless the operator keeps the phase here" \
   || bad "a worktree hint lacks whose call it is -- $(printf '%s\n' "$ec_new" "$ec_next" | grep '^hint:')"
 # (b) NC-4: a barrier kind with --depends-on gets one advice line (its dependencies gate nothing); another kind none.
 ec_rv=$(ec a slice new --phase P1 --slice S8 --name late --kind review --order 50 --depends-on P1.DECOMP)

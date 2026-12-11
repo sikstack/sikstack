@@ -36,10 +36,10 @@ def parallel_start(args: argparse.Namespace) -> None:
     commit-pass), each deliberate and each `--only` its own paths. The stamp must
     exist on BOTH the default branch (so this stream's pointer skips the phase) and the phase
     branch (so the worktree session claims the stream), and the branch has to be cut from a commit
-    that already contains it. Since v43 running here is the default and this command is the
-    opt-in: it runs when the operator asks for a worktree (the do-* skills run it on the
-    `worktree` mode word, never on their own), or straight from the operator's hand. It does not
-    demand a clean tree -- the operator asks for a worktree mid-stride, not at a quiet point:
+    that already contains it. Since 0.36.0 a phase runs in its own worktree by default:
+    do-whole-phase runs this before the phase's first slice start unless the operator keeps
+    the phase on this checkout, and the operator may run it by hand. It does not
+    demand a clean tree -- a phase starts mid-stride, not at a quiet point:
     `git add -- <paths>` then `git commit --only -- <paths>` makes the one fixed-message commit
     exact whatever else is dirty or staged -- only the phase folder plus the regenerated works/
     files go in, everything else stays behind in this checkout, and the worktree is cut from that

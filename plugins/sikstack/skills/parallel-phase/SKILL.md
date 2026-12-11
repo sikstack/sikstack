@@ -1,6 +1,6 @@
 ---
 name: parallel-phase
-description: "Run a phase in its own git worktree when the operator asks for one: start it, add a repo, see every stream; it integrates back by the pr skill's close."
+description: "Run a phase in its own git worktree, the default for every phase: start it, add a repo, see every stream; it integrates back by the pr skill's close."
 allowed-tools: Bash(sikstack:*), Read, Edit, Write, Glob, Grep, Bash
 user-invocable: false
 ---
@@ -9,23 +9,22 @@ user-invocable: false
 
 A phase can run on its own branch in its own git worktree, driven from the session that started it, while the default stream keeps `main` free for another phase. The unit is the **phase**; slices inside it run one at a time, or together as `do-whole-phase`'s wave in the phase's own checkout.
 
-## When — only when asked
+## When — every phase, by default
 
-A phase runs on the current checkout unless the operator asks, by one of:
+A phase starts in its own worktree at its first run, before its first `slice start`, without asking. It stays on the current checkout only:
 
-- the **`worktree` mode word** on `/do-whole-phase` (or "in a worktree", "in parallel", "on its own branch"), on a phase still `planned`;
-- **`worktree start <P>` run by the operator's own hand**; execution then enters the stamped worktree without asking again;
-- an explicit instruction to run two phases at once.
+- on the operator's word for that phase (`here`, `on this checkout`, `no worktree`);
+- when it was already started on the current checkout.
 
-`worktree teardown <P> --lost`, which frees a lost checkout's lease, runs only on the operator's word too.
+A phase the operator stamped with `worktree start <P>` by hand is entered without starting again. `worktree teardown <P> --lost`, which frees a lost checkout's lease, runs only on the operator's word.
 
 ## Start
 
 Run `sikstack worktree start <P>` from the default stream, before the phase's first `slice start`; then `EnterWorktree` with the printed path (nested: the host worktree), re-run `next` there, and work there.
 
-**Nested:** read `repo convention`; propose a host branch name in that custom with no phase or slice IDs (the `Branches:` line `create-phase` confirmed, when there is one); the operator confirms it; it is the phase's PR branch. `git fetch` first when the custom says fresh main (the engine never fetches). Then `worktree start <P> --host-branch <name> [--host-base <ref>]`.
+**Nested:** the host branch is the `Branches:` line `create-phase` confirmed; with none, propose a name from `repo convention` with no phase or slice IDs and take it as recommended; it is the phase's PR branch. `git fetch` first when the custom says fresh main (the engine never fetches). Then `worktree start <P> --host-branch <name> [--host-base <ref>]`.
 
-**A multi-repo host** starts a set: per repo, read `repo convention --repo <name>`, propose a branch name (no IDs), the operator confirms; fetch first if the custom says so; then `worktree start <P> --host-branch <name> --repo <name>=<branch> ...`. A repo needed later is added from inside the set with `worktree add-repo`, never a second `worktree start`.
+**A multi-repo host** starts a set: per repo, the `Branches:` line's name, else one proposed from `repo convention --repo <name>` (no IDs) and taken as recommended; fetch first if the custom says so; then `worktree start <P> --host-branch <name> --repo <name>=<branch> ...`. A repo needed later is added from inside the set with `worktree add-repo`, never a second `worktree start`.
 
 ## Work
 

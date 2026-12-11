@@ -225,13 +225,12 @@ def new_phase(args: argparse.Namespace) -> None:
         print(f"linked {phase_id} to {agenda}")
     for line in repo_stamp_lines:
         print(line)
-    # v43: a phase runs on this stream unless the operator asks for a worktree, so creation
-    # stamps nothing and says nothing -- except where a worktree would actually buy something.
+    # Creation stamps nothing: a phase starts its worktree at its first run (the default since
+    # 0.36.0), and `next` names that `worktree start` while the phase is planned.
     if getattr(args, "on_main", False):
         print(f"note: --on-main is a no-op since v43 -- the default stream IS the default, so {phase_id} already runs here; nothing was stamped")
-    # Proactive opt-in suggestion: a phase created while another one is mid-flight is the
-    # first of the two moments a worktree becomes relevant. Suggestion only, never a default.
-    # In a nested install (P35) the command also names the host branch the operator must choose.
+    # A phase created while another one is mid-flight can start beside it at once.
+    # In a nested install (P35) the command also names the phase's host branch.
     busy = next((p for p in all_active_phases() if p["id"] != phase_id and p.get("status") == "in_progress" and phase_execution(p) is None), None)
     if busy:
         print(f"hint: {busy['id']} is in progress -- this phase can run in parallel on its own branch: {WORKFLOW_CMD} worktree start {phase_id}{NESTED_HOST_BRANCH_ARG}{WORKTREE_HINT_TAIL}")

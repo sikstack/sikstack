@@ -92,7 +92,19 @@ else bad "pr team wrong (noev rc $q_t4, validate rc $q_t7, ownership '$q_own') -
   || bad "lifecycle probe: P2 failed -- $(tail -3 "$QW/p2.txt")"
 qpass P2; P2J="$QH/.sikstack/works/phases/active/P2/phase.json"
 qpr 2 MERGED false '"2026-11-05T08:00:00Z"'; s0=$(cat "$P2J" "$QEV" | sha_stdin); q_h1=$(qw pr sync P2 2>&1); q_h1rc=$?; s1=$(cat "$P2J" "$QEV" | sha_stdin)
-qpr 3 MERGED false '"2026-11-05T09:00:00Z"' feat/two; qw pr sync P2 >/dev/null 2>&1; q_h3=$(qw phase archive P2 2>&1); q_h3rc=$?
+qpr 3 MERGED false '"2026-11-05T09:00:00Z"' feat/two
+# (4m, 0.40.0) the merge commit: gh's mergeCommit.oid is recorded as merge_sha on the merged entry that has one; a merged
+# answer without it and P1's open PR (synced above) keep no merge_sha key; check accepts the key and refuses a malformed one.
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["mergeCommit"]={"oid":"89abcdef0123456789abcdef0123456789abcdef"}; json.dump(d,open(sys.argv[1],"w"))' "$QG/pr-3.json"
+qw pr sync P2 >/dev/null 2>&1; q_ms="$(phase_field "$QH" P2 pr.branches.1.merge_sha) $(phase_field "$QH" P2 pr.branches.0.merge_sha)"
+q_mk=$(python3 -c 'import json,sys; print(sum("merge_sha" in b for b in json.load(open(sys.argv[1]))["pr"]["branches"]))' "$P1J")
+qw check --no-rebuild > "$QW/ms-ok.txt" 2>&1; q_mrc=$?; cp "$P2J" "$QW/p2.bak"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["pr"]["branches"][1]["merge_sha"]="89abcdef"; json.dump(d,open(sys.argv[1],"w"),indent=2)' "$P2J"
+qw check --no-rebuild > "$QW/ms-bad.txt" 2>&1; q_mrc2=$?; cp "$QW/p2.bak" "$P2J"
+[ "$q_ms" = '"89abcdef0123456789abcdef0123456789abcdef" null' ] && [ "$q_mk" = 0 ] && [ "$q_mrc" = 0 ] && [ "$q_mrc2" -ne 0 ] && grep -q 'merge_sha must be a merge commit' "$QW/ms-bad.txt" \
+  && ok "pr sync records a merged PR's mergeCommit.oid as merge_sha on its entry; a merged answer without one and an open PR's entry keep no merge_sha key; check accepts the key and refuses a value that is not 40 hex digits" \
+  || bad "merge_sha wrong -- [$q_ms] p1 keys=$q_mk check rc=$q_mrc/$q_mrc2 $(tail -2 "$QW/ms-ok.txt") / $(grep merge_sha "$QW/ms-bad.txt" | head -2)"
+q_h3=$(qw phase archive P2 2>&1); q_h3rc=$?
 { qnew P3 && qg switch -q main && qw pr branch P3 --name feat/four && echo four > "$QH/four.txt" && qg add four.txt && qg commit -qm "feat: four" && qg push -q -u origin feat/four \
   && mkrec "$QH" P3 && qw pr record P3 --url https://github.com/acme/toy/pull/4; } > "$QW/p3.txt" 2>&1 || bad "lifecycle probe: P3 failed -- $(tail -3 "$QW/p3.txt")"
 qpass P3; qpr 4 CLOSED false null; qw pr sync P3 >/dev/null 2>&1
@@ -226,7 +238,7 @@ q_mst=$(qm next 2>&1 | grep '^pr_stack=')
 q_mr0=$(qm phase reopen P1 --note "team-reported: x" 2>&1); q_mr0rc=$?
 q_mr=$(qm phase reopen P1 --note "team-reported: x" --host-branch hostfix 2>&1); q_mrrc=$?
 if [ "$q_msrc" -eq 0 ] && printf '%s\n' "$q_ms" | grep -qx 'pr_sync=api:feat/api state=ready base=main head=0123456 review=none merged_at=none' && ! printf '%s\n' "$q_ms" | grep -q 'web:' \
-    && [ "$q_mslog" = "pr view https://github.com/acme/api/pull/11 --json state,isDraft,mergedAt,baseRefName,headRefOid,reviewDecision,updatedAt,comments" ] \
+    && [ "$q_mslog" = "pr view https://github.com/acme/api/pull/11 --json state,isDraft,mergedAt,mergeCommit,baseRefName,headRefOid,reviewDecision,updatedAt,comments" ] \
     && [ "$q_mt0rc" -ne 0 ] && printf '%s\n' "$q_mt0" | grep -q 'needs --repo <name> (registered: api, web)' && printf '%s\n' "$q_mt" | grep -q '^pr_team=api recorded=none detected=solo ' \
     && printf '%s\n' "$q_mtr" | grep -q '^pr team: recorded -- api is solo' && printf '%s\n' "$q_mo" | grep -q "the close's merge is due" \
     && [ "$q_mst" = "pr_stack=P2 api:feat/api2 base=feat/api lower=merged -- git -C $QM/api fetch origin; git -C $QM/api switch feat/api2; git -C $QM/api merge --no-ff origin/main; git -C $QM/api push; gh pr edit 12 --base main; sikstack pr branch P2 --repo api --name feat/api2 --base main" ] \

@@ -282,7 +282,7 @@ for _f in sorted((root / "agents").glob("*.md")):
     assert "mcp__claude-in-chrome" not in _fm, _f.name
 explore = (root / "agents/Explore.md").read_text()
 explore_fm = explore.split("---\n", 2)[1]
-assert "tools: Read, Grep, Glob\n" in explore_fm and "omitClaudeMd: true\n" in explore_fm
+assert "tools: Read, Grep, Glob, Bash\n" in explore_fm and "omitClaudeMd: true\n" in explore_fm
 assert "Agent" not in [ln for ln in explore_fm.splitlines() if ln.startswith("tools:")][0]
 claude = (root / "contract.md").read_text()
 for required in (

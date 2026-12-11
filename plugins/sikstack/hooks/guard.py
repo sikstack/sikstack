@@ -44,6 +44,8 @@ stamp), a branch no phase recorded and, for a push or a create, a phase with no 
 
 Out of scope, by decision (a backstop against honest mistakes, not a sandbox; the contract subagent_start.py injects covers these deliberate workarounds): `bash -c`/`sh -c` bodies, `eval`, a variable exported in one call and used in a later one, `env -u`, `python3 -I` on workflow.py; and, for the hold, `git push origin :` and `+:` (matching branches), a bare push under `push.default=matching`, and `gh pr new` (gh's alias of create).
 
+sikstack:Explore's Bash (0.40.0) runs only a whole `sikstack find` or `sikstack cold fetch` call (decide_explore).
+
 Everything else passes through untouched (no output, exit 0). Reads the hook's JSON on stdin; prints at most one JSON
 object. Never fails: a bad input passes through. The command's reading is guard_shell.py's and the hold is
 guard_hold.py's, both beside this file."""
@@ -109,6 +111,21 @@ def decide_agent(agent: str, command: str, cwd: str, session: str):
                                 "the orchestrator's -- return it in your verdict (fixture work runs in a scratch "
                                 "workspace under a temp folder)")
     return None
+
+
+# sikstack:Explore (0.40.0) has Bash for two read commands only: the whole call is one `sikstack find` or `sikstack cold
+# fetch` with plain words (no separator, redirect, substitution or variable), else it is denied. The bare `Explore`
+# (Claude Code's own agent) is not this one and is not judged here.
+EXPLORE = "sikstack:Explore"
+EXPLORE_ALLOWED = re.compile(r"sikstack (?:find|cold fetch)(?: +[^;&|<>`$()\\\n]+)?")
+
+
+def decide_explore(command: str):
+    """("deny", reason) unless sikstack:Explore's Bash call is, whole, one `sikstack find` or `sikstack cold fetch`."""
+    if EXPLORE_ALLOWED.fullmatch(command.strip()):
+        return None
+    return "deny", ("sikstack guard: sikstack:Explore runs only `sikstack find <words>` and `sikstack cold fetch <target>` "
+                    "in Bash, each as the whole call; read files with Read, Grep and Glob")
 
 
 def decide_blind(agent: str, tool_input: dict, tool: str = "Read"):
@@ -208,6 +225,12 @@ def main() -> int:
             return 0
         else:
             command = tool_input["command"]
+            if hook.get("agent_type") == EXPLORE:
+                verdict = decide_explore(command)
+                if verdict is not None:
+                    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                             "permissionDecisionReason": verdict[1]}}))
+                    return 0
             given = hook.get("cwd") if isinstance(hook.get("cwd"), str) and os.path.isabs(hook.get("cwd")) else None
             verdict = decide(command, given)
             if verdict is None or verdict[0] != "deny":

@@ -12,6 +12,26 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.40.0 — 2026-12-11
+
+Past work in one call: `sikstack find <word>...` prints ranked record cards.
+
+- **`find`.** It looks through every phase (active, and archived through the cache copies a linked checkout already
+  keeps), task and agenda item. Every word must hold, and each must start a word (a prefix counts: `voice` finds
+  "voices"). Records with the words adjacent as typed come first, then those with more of the words in the title,
+  then the newest by date. Each card shows the id, kind, status, date (the record's close stamp when readable, an
+  ISO stamp with an offset as the engine writes it, which a reopened phase keeps; else `opened <created date>`) and title, the PRs (`repo#N merged <sha7>`, or `head <sha7>`; a
+  phase is found by that label, and by its sha through a word of the sha's first 7 or more hex characters), a
+  phase's agenda or an agenda item's phases, a one-line objective
+  or note, and how to open the record. `--versions` adds the `docs/versions/` copies that hold every word; without
+  it none is read. `--limit` defaults to 10. `find` adds no record of its own; in a linked checkout it runs the same
+  sync step as every command, which may send this checkout's pending edits. `cold search` is unchanged.
+- **The merge commit.** `pr sync` (and `close`'s read) also asks GitHub for `mergeCommit` and records a merged PR's
+  merge commit as `merge_sha` on its branch entry (40 hex digits; `check` refuses any other value). Older entries
+  are not backfilled; their cards show the last head.
+- **`sikstack:Explore` uses it.** The agent gets Bash, and the guard lets that Bash run only a whole
+  `sikstack find` or `sikstack cold fetch` call. The explain skill's records step names `find`.
+
 ## 0.38.0 — 2026-12-11
 
 A review's fix rounds converge instead of looping: three new rules in the pass record

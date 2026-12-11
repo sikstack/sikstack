@@ -384,7 +384,25 @@ def cmd_check(args: argparse.Namespace) -> None:
         rebuild_index_and_state()
         if not engine_stale():  # an older engine than the stamp rebuilt nothing (its warning line says so)
             print("rebuilt workflow")
-    sys.exit(validate())
+    code = validate()
+    if getattr(args, "record", None):
+        code = _check_record(args.record) or code
+    sys.exit(code)
+
+
+def _check_record(phase: str) -> int:
+    """`check --record <P>`: the pass-record rules a pass and `gate open` run, read here without moving anything."""
+    from wf_pr_record import pass_record_refusals  # late: wf_pr_record reaches back into the card's modules
+    pdir = require_phase(phase)
+    refusals = pass_record_refusals(read_json(pdir / "phase.json")["id"], read_json(pdir / "phase.json"), "pass")
+    if refusals is None:
+        print(f"record: not applicable to {phase} (a legacy phase, or no product file in phase scope)")
+        return 0
+    if not refusals:
+        print(f"record: holds for {phase} (R0-R4)")
+        return 0
+    print(f"record: {len(refusals)} rule(s) broken for {phase}:\n" + "\n".join(f"  {r}" for r in refusals))
+    return 1
 
 
 def _rotate_sweep() -> None:

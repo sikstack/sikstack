@@ -219,6 +219,19 @@ sf_t1=$(sf_tree); sf next > "$SFW/e2.txt"; sf_rc=$?; sf_t2=$(sf_tree)
 sf_put "$sf_p" "$SF/.sikstack/$sf_p"
 sf_m=$(fake_mark "$SFW"); sf next >/dev/null; sf_rc=$?; sf_r=$(sf_check "$sf_m" synced)
 [ "$sf_rc" = 0 ] && [ "$sf_r" = ok ] || bad "equal content on both sides did not clear the mismatch -- rc=$sf_rc $sf_r"
+# (e2) base.json's head lags its own upload: sikstack's manifest since that head lists this checkout's own revision of
+# a file (sikstack's bytes = the base's). A later edit here is only a change here: the next command sends it, never
+# a mismatch refusal.
+printf 'own upload\n' >> "$SF/.sikstack/$sf_p"; sf next >/dev/null
+python3 - "$SF/.sikstack/.hi2vi/base.json" <<'PY'
+import json, sys
+p = sys.argv[1]; b = json.load(open(p)); b["head"] = b["head"] - 1; open(p, "w").write(json.dumps(b))
+PY
+printf 'edited again here\n' >> "$SF/.sikstack/$sf_p"
+sf_m=$(fake_mark "$SFW"); sf next > "$SFW/e3.txt"; sf_rc=$?; sf_r=$(sf_check "$sf_m" synced)
+[ "$sf_rc" = 0 ] && [ "$sf_r" = ok ] && ! grep -q 'files differ' "$SFW/e3.txt" \
+  && ok "a head that lags this checkout's own upload: a later edit here is sent by the next command, not refused as a mismatch" \
+  || bad "a lagging head refused this checkout's own change -- rc=$sf_rc $sf_r / $(head -2 "$SFW/e3.txt")"
 # (f) two engine processes in one checkout at once. The fake holds the first two head requests until both arrive (or
 # 3 s pass), so without the lock both would begin at the same head and base and race (a double push of the event
 # lines, a lost base). The lock serializes them: each batch lands once and base.json, sikstack and the disk agree.

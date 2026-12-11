@@ -12,6 +12,19 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.43.0 — 2026-12-11
+
+A review checks its own record before it hands back, and a linked checkout no longer refuses its own upload.
+
+- **`check --record <P>`.** It runs the pass-record rules (R0-R4) that `review --verdict pass` and `gate open` run,
+  and prints `record: holds` or each broken rule (exit 1). With `--no-rebuild` it writes nothing, so a review can run
+  it: the review-phase skill now hands back only once it holds. Before, a broken rule surfaced only at `gate open`,
+  after the review had reported done.
+- **A lagging head no longer blocks this checkout's own change.** When `.hi2vi/base.json`'s head lagged behind this
+  checkout's own upload, sikstack's manifest listed that upload as a change; a later edit of the same file here was
+  then refused as "files differ … run sync", which an executor may not run. A listed change holding the base's own
+  bytes is now read as no change in sikstack, and the edit is sent.
+
 ## 0.40.0 — 2026-12-11
 
 Past work in one call: `sikstack find <word>...` prints ranked record cards.

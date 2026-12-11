@@ -156,8 +156,14 @@ mkrec "$RS" P1 --merge '{"unchanged": []}'; o=$(rtry "$RS")
 printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R3: P1.S1 has no unchanged entry' || p_bad="$p_bad [8 none: $o]"
 mkrec "$RS" P1 --merge '{"unchanged": [{"slice": "P1.S1", "case": "age set", "run": "python3 app.py", "base": "age=7", "head": "age="}]}'; o=$(rtry "$RS")
 printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF "R3: P1.S1's unchanged case 'age set' differs: base='age=7' head='age='" || p_bad="$p_bad [8 differs: $o]"
+# check --record reads the same rules with nothing moved: a review runs it before it hands back.
+s0=$(rsig "$RS"); o=$(r "$RS" check --no-rebuild --record P1); rc=$?; s1=$(rsig "$RS")
+[ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -qx 'record: 1 rule(s) broken for P1:' \
+  && printf '%s\n' "$o" | grep -qF "  R3: P1.S1's unchanged case 'age set' differs: base='age=7' head='age='" || p_bad="$p_bad [8 check --record broken: rc $rc $o]"
 mkrec "$RS" P1 --merge '{"unchanged": [{"slice": "P1.S1", "case": "age set", "run": "python3 app.py", "base": "age=7", "head": "age=7"}]}'; o=$(rtry "$RS")
 printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [8 equal: $o]"
+o=$(r "$RS" check --no-rebuild --record P1); rc=$?
+[ "$rc" = 0 ] && printf '%s\n' "$o" | grep -qx 'record: holds for P1 (R0-R4)' || p_bad="$p_bad [8 check --record holds: rc $rc $o]"
 printf '# plan\n\n## Steps\n\n- the rule: name a case, or write `Unchanged: none -- <why>`\n\n## Claims and contracts\n\n- Unchanged: a user with an age set sees it\n' > "$SP/plan.md"
 mkrec "$RS" P1 --merge '{"unchanged": []}'; o=$(rtry "$RS")
 printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R3: P1.S1 has no unchanged entry' || p_bad="$p_bad [F2 quoted none: $o]"

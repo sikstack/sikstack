@@ -44,6 +44,9 @@
 #   Test 55 (pr base-in, 0.33.0: a branch takes its base in and a release-version clash settles itself).
 #   Test 57 (find, 0.40.0: past work as ranked record cards, local and linked; tests/find_test.py).
 #   Test 62 (words or code, 0.47.0: phase scope --base/--head prints diff=words or diff=code; tests/diff_kind_test.py).
+#   Test 63 (the engine's origin, P131: in a linked checkout an engine Claude Code did not install writes nothing over a
+#   stamp of another version; the installed one, or SIKSTACK_ENGINE_RAISE=1, raises it; local workspaces unchanged).
+#   Test 69 (mirror, P131: a local, unlinked copy of every record, local and linked; tests/mirror_test.py).
 #   Tests 5b, 22b and 33b are the second halves of 5, 22 and 33, cut off when the suite was split into
 #   area files (P126).
 #

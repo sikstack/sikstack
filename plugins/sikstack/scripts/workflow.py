@@ -14,7 +14,7 @@ The engine is flat modules beside this file, each importing only the ones listed
 - wf_design.py (design-sign), wf_agenda.py and its siblings (the agenda, its items and agenda-fold), wf_feedback.py
   (agenda-feedback: the linked project's feedback onto the agenda), wf_task.py (task: standalone work, one file per
   task), wf_find.py (find: past work as record cards), wf_cloud.py and its siblings (cloud mode): the named parts,
-  each its own file.
+  each its own file; wf_mirror.py (mirror: a local, unlinked copy of every record) sits above cloud mode.
 - wf_net.py: the transport (the stall-bounded wire) and the connect page's device sign-in, which need no workspace:
   wf_cloud imports them back, and wf_library.py (`library`, run before the finder like `setup`) rides them.
 The store's modules import none of the others: they call them through their SEAMS, bound at the end of this file. The Claude
@@ -236,6 +236,7 @@ import wf_cloud_boundary  # noqa: E402
 import wf_cloud_link  # noqa: E402
 import wf_cloud_unlink  # noqa: E402
 import wf_cloud_sync  # noqa: E402
+import wf_mirror  # noqa: E402
 import wf_cli_core  # noqa: E402
 import wf_cli_git  # noqa: E402
 from wf_store import (  # noqa: E402
@@ -280,6 +281,9 @@ from wf_cloud_boundary import (  # noqa: E402
 from wf_cloud_sync import (  # noqa: E402
     add_cloud_parsers,
 )
+from wf_mirror import (  # noqa: E402
+    add_mirror_parsers,
+)
 from wf_retire import retire_handoff  # noqa: E402
 from wf_cli_core import add_core_parsers  # noqa: E402
 from wf_cli_git import add_git_parsers  # noqa: E402
@@ -306,6 +310,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_cold_parsers(sub)  # cold fetch | search | status | clear
 
     add_find_parsers(sub)  # find: past work as record cards
+
+    add_mirror_parsers(sub)  # mirror: a local, unlinked copy of every record
     return parser
 
 
@@ -349,7 +355,7 @@ def run(args: argparse.Namespace, tokens: list) -> int:
     if handed is not None:
         return handed
     if not cloud_linked() or args.cmd in CLOUD_OWN or design_api_only(args) or args.cmd in FEEDBACK_API_COMMANDS:
-        # local mode: no link, so the command runs exactly as before; link, unlink and sync each take the lock
+        # local mode: no link, so the command runs exactly as before; link, unlink, sync and mirror each take the lock
         # themselves and never run the begin step; the design API verbs and agenda-feedback list and dismiss touch no
         # workspace truth, so they need neither (agenda-feedback file writes an item: it crosses). Every typed phase / agenda / slice argument becomes its
         # stored id here, once. The engine stamp's verdict is taken here, before the command (sync and an online
@@ -378,7 +384,7 @@ for _module in (
         wf_pr_sync, wf_pr_record, wf_pr_check, wf_merge, wf_teardown, wf_worktree_nested, wf_git, wf_reopen, wf_retire, wf_restore, wf_close,
         wf_design, wf_design_feedback, wf_agenda, wf_agenda_links, wf_agenda_cmds, wf_agenda_items, wf_agenda_parsers,
         wf_feedback, wf_task, wf_find, wf_cloud, wf_cloud_lease, wf_cloud_inbox, wf_cloud_push, wf_cloud_session,
-        wf_cloud_checkout, wf_cloud_boundary, wf_cloud_link, wf_cloud_unlink, wf_cloud_sync, wf_cli_core, wf_cli_git,
+        wf_cloud_checkout, wf_cloud_boundary, wf_cloud_link, wf_cloud_unlink, wf_cloud_sync, wf_mirror, wf_cli_core, wf_cli_git,
 ):
     for _owner, _names in getattr(_module, "SEAMS", {}).items():
         for _name in _names:

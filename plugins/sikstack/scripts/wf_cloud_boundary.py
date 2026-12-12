@@ -150,10 +150,11 @@ def cloud_commit_step(session: CloudSession):
     return None
 
 
-# The link, the way back, and sync. These three run outside the boundary (main() calls them directly): each
+# The link, the way back, sync, and mirror. These run outside the boundary (main() calls them directly): each
 # takes the checkout's lock itself, and none goes through the begin step's journal recovery, because sync is
-# how an interrupted state is resolved and unlink --from-disk is the one command that runs offline.
-CLOUD_OWN = ("link", "unlink", "sync", "sign-in")  # sign-in: link's old name, kept for 0.13.x
+# how an interrupted state is resolved and unlink --from-disk is the one command that runs offline. mirror reads
+# sikstack's head itself and sends nothing: no pull into the source, no commit step, no eviction (wf_mirror).
+CLOUD_OWN = ("link", "unlink", "sync", "sign-in", "mirror")  # sign-in: link's old name, kept for 0.13.x
 CLOUD_KEY_PROMPT = "Paste a workspace key for this project (make one under Keys on the project's page): "
 # Answered in cloud mode with one line each, before anything is read or written (exit 0): a worktree phase's workflow
 # state lives in sikstack, never on its branch, so there is nothing to merge; teardown releases its lease. (worktree

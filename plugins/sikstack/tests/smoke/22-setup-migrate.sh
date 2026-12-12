@@ -83,6 +83,16 @@ grep -q '^terminal command: `sikstack` written to ~/.local/bin/sikstack; ' "$SUW
   && [ -f "$SUW/data/terminal.json" ] \
   && ok "setup writes the terminal command into ~/.local/bin (kept on a re-run), which runs the installed plugin's engine or says how to install it, and leaves a file it did not write alone" \
   || bad "the terminal command -- run=[$su_run] none=[$su_none] $(grep '^terminal' "$SUW/a1.txt" "$SUW/a2.txt" "$SUW/e1.txt")"
+# (e2) the terminal command reads installed_plugins.json where the engine does: at the top of $CLAUDE_CODE_PLUGIN_CACHE_DIR
+# (Claude Code's plugins root) when it is set, else under ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins.
+su_c1=$( cd "$SUW" && CLAUDE_CONFIG_DIR="$SUW/cfg2" CLAUDE_CODE_PLUGIN_CACHE_DIR="$SUW/cfg/plugins" "$su_term" setup --help 2>&1; echo "rc=$?" )
+su_c2=$( cd "$SUW" && CLAUDE_CONFIG_DIR="$SUW/cfg" CLAUDE_CODE_PLUGIN_CACHE_DIR="$SUW/cfg2/plugins" "$su_term" setup --help 2>&1; echo "rc=$?" )
+su_c3=$( cd "$SUW" && env -u CLAUDE_CONFIG_DIR HOME="$SUW/hc" CLAUDE_CODE_PLUGIN_CACHE_DIR="$SUW/cfg/plugins" "$su_term" setup --help 2>&1; echo "rc=$?" )
+printf '%s\n' "$su_c1" | grep -q '^usage: sikstack setup' && printf '%s\n' "$su_c1" | grep -q '^rc=0$' \
+  && printf '%s\n' "$su_c2" | grep -qF "($SUW/cfg2/plugins/installed_plugins.json lists none)" && printf '%s\n' "$su_c2" | grep -q '^rc=127$' \
+  && printf '%s\n' "$su_c3" | grep -q '^rc=0$' \
+  && ok "the terminal command finds the installed plugin through CLAUDE_CODE_PLUGIN_CACHE_DIR (with or without CLAUDE_CONFIG_DIR set), and that root wins over CLAUDE_CONFIG_DIR's" \
+  || bad "the terminal command's plugins root -- cache=[$su_c1] both=[$su_c2] cache-only=[$su_c3]"
 # (f) a machine set up before setup wrote the terminal command: the next SessionStart hook writes it once; once the
 # user removes it, later hook runs leave it removed; a data folder with no install gets nothing.
 mkdir -p "$SUW/data5" "$SUW/data6" && cp "$SUW/data/install.json" "$SUW/data5/install.json"

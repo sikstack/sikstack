@@ -26,6 +26,7 @@ _ENGINE_GUARD_ALLOW = {
     "wf_library_verbs.py:cmd_render",  # the render page and its frame list, in a temporary folder (no workspace)
     "adapter_writer.py:writer_run_agy",  # the writer's own temporary folder, agy's cwd, removed after (no workspace)
     "wf_release.py:merge_file",  # git merge-file's three inputs, in a temporary folder (no workspace)
+    "wf_mirror.py:_write_copy",  # mirror's copy, in a folder outside the workspace and its host (_target refuses one inside)
 }
 _ENGINE_GIT_RUNNERS = {  # subprocess git with a variable subcommand
     "wf_gitio.py:_git",  # the workspace's runner: its mutations cross engine_mutation
@@ -104,13 +105,13 @@ assert (root / "scripts/wf_section.py").read_text(encoding="utf-8").split("def r
 # table, the key file, a sign-in, the inbox's answers), so every one of its effect calls (_ENGINE_EFFECTS) must be gated
 # by a check that blocks a stale process, never by a verdict whose answer is ignored. An effect is gated when, walking
 # the function's statements in source order, a stop came since the last pull or held-stamp judgement (begin, _pull,
-# engine_judge_held: each may bring a later stamp, so the verdict must be taken again after it), or when it sits in the
+# engine_judge_held, engine_judge_linking: each may make the process stale, so the verdict must be taken again after it), or when it sits in the
 # branch an `if` on the verdict's `stale` takes for a process that is not stale. A stop is engine_refuse_stale() as a
 # statement, or an `if` on the verdict's `stale` (engine_verdict()["stale"], or a name assigned from it since the last
 # pull) whose stale branch ends in a return, a raise or engine_refuse_stale(). A bare engine_verdict() gates nothing.
 # CloudSession.commit is on the list, so a call to it needs no verdict of its own.
 _ENGINE_STOP = "engine_refuse_stale"
-_ENGINE_RESETS = {"begin", "_pull", "engine_judge_held"}
+_ENGINE_RESETS = {"begin", "_pull", "engine_judge_held", "engine_judge_linking"}
 _ENGINE_EFFECTS = {"send", "_push", "evict", "settle_appends", "cloud_restore_cold", "rmtree", "cloud_drop_link",
                    "cloud_write_link", "config_write_table", "cloud_save_key", "cloud_exclude", "write_back", "keep_held",
                    "cloud_inbox_apply", "cloud_keep", "cloud_device_sign_in", "cloud_link_with", "_link_drop_design",

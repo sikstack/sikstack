@@ -203,6 +203,7 @@ class CloudLock:
 
 CLOUD_TABLE = "cloud"  # config.toml's [cloud] table is the link
 CLOUD_TABLE_NOTE = "# This checkout's link (sikstack link and unlink write it; it holds no key)."
+MIRROR_MARKER = "mirror.json"  # the file that marks a copy `sikstack mirror` wrote: link refuses it on its existence
 
 
 def cloud_config_file() -> Path:

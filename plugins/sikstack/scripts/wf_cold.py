@@ -416,9 +416,10 @@ def archived_glob(pattern: str, siblings=()) -> list:
 
 
 # The event log -----------------------------------------------------------------------------------------------
-def event_log() -> bytes:
+def event_log(cache: bool = True) -> bytes:
     """The whole event log: the disk's file in local mode; linked, sikstack's record (fetched into the cache every
-    time: it grows with every command) and then this disk's lines not yet sent (past the base's offset)."""
+    time: it grows with every command; not kept with `cache` False, mirror's read) and then this disk's lines not yet
+    sent (past the base's offset)."""
     path = ROOT / EVENTS_REL
     try:
         local = path.read_bytes()
@@ -433,7 +434,7 @@ def event_log() -> bytes:
         cloud = cached.read_bytes() if LENIENT and cached.is_file() else b""
         if not cloud:
             return local
-    else:
+    elif cache:
         keep(EVENTS_REL, cloud)
     offset = entry.get("offset") if isinstance(entry, dict) else None
     if not (isinstance(offset, int) and 0 <= offset <= len(local) and _bytes_sha(local[:offset]) == entry.get("sha256")):

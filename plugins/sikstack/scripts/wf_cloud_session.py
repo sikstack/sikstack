@@ -31,6 +31,7 @@ class CloudSession(CloudPush):
     session (and the lock) that command already holds."""
 
     active = None
+    read_only = False  # mirror's reads: a refused key is not noted either (CLOUD_REFUSED_FILE), so nothing is written here
 
     def __init__(self, tokens: list, deadline=None) -> None:
         self.tokens = list(tokens)
@@ -76,7 +77,8 @@ class CloudSession(CloudPush):
             raise CloudError(f"sikstack is not reachable at {self.link.server}: the request was {self.link.blocked}, by "
                              "something in front of it; in cloud mode nothing runs offline, and nothing was changed.")
         if status in (401, 403):
-            cloud_note_refused(self.link._key, status)
+            if not self.read_only:
+                cloud_note_refused(self.link._key, status)
             raise CloudError(cloud_refused_line(self.link.server, status, "nothing was changed"))
         if status != 200:
             raise self._unreachable(f"HTTP {status} on {route.split('?')[0]}")

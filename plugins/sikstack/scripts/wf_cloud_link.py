@@ -12,7 +12,7 @@ from pathlib import Path
 
 from wf_store import HOST_ROOT, ROOT, ROOT_ENV, shown
 from wf_model import now_iso, read_json
-from wf_stamp import engine_judge_held, engine_refuse_stale, ENGINE_STAMP_REL, write_text
+from wf_stamp import engine_judge_held, engine_judge_linking, engine_refuse_stale, ENGINE_STAMP_REL, write_text
 from wf_gitio import _git
 from wf_net import cloud_device_sign_in, SIGNIN_DIR
 
@@ -21,7 +21,7 @@ from wf_cloud import (
     cloud_key_problem, cloud_key_was_refused, cloud_kind, cloud_linked, cloud_old_key_file, cloud_read_link,
     _cloud_remove, cloud_scan, CLOUD_SCHEMA, cloud_server_check, cloud_stop_line, CLOUD_TABLE, _cloud_table_span,
     cloud_truth_rel, cloud_write_link, CloudError, CloudKeyRefused, CloudLink, CloudLock, CloudUnreachable,
-    config_read_table, _sha,
+    config_read_table, MIRROR_MARKER, _sha,
 )
 from wf_cloud_lease import cloud_checkout_id
 from wf_cloud_session import CloudSession
@@ -175,12 +175,22 @@ def cloud_rekey_target(server, project):
     return found, held
 
 
+def cloud_refuse_mirror() -> None:
+    """link's first step: a copy `sikstack mirror` wrote is never linked. Its marker file's existence decides, before
+    any read of it or of config.toml, and before any request."""
+    if os.path.lexists(str(ROOT / MIRROR_MARKER)):
+        raise SystemExit(f"link refused: this workspace is a copy `sikstack mirror` wrote ({shown(ROOT / MIRROR_MARKER)} "
+                         "marks it), so it never links; link the source checkout instead -- nothing was sent")
+
+
 def cloud_link(args: argparse.Namespace) -> int:
     """link [<address>]: make sikstack the truth for this checkout (see its parser's help). With an address, a key saved
     for that project is tried first; with none, or one sikstack refuses, and with no address, the connect page (in a
     linked checkout whose key is gone, for its own project). --paste-key reads the key at a prompt instead."""
     import wf_setup
     prog = "sikstack link"
+    cloud_refuse_mirror()
+    engine_judge_linking()  # the disk's stamp, the one a link would send, by the linked checkout's rule
     engine_refuse_stale()  # before a key is read or asked for, and before any request
     if getattr(args, "phase_join", False):  # worktree start's own step in a worktree phase's new checkout
         return cloud_phase_join()

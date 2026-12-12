@@ -2,7 +2,7 @@
 
 **Base in first**, before each dispatch (closing runs too), so the reviewed tip holds the base: `sikstack pr base-in <P> [--repo <name>] --branch <b>` where `<b>` is checked out; `result=aborted`: merge by hand.
 
-**Plan it** (`sikstack-adapter route <P>.REVIEW`) naming: `phase scope <P>`'s output, `topics/walkthrough.md` to run line by line, `next`'s `pr_branch=` lines and the `pathspec=` line(s), and the code reader: dispatched by the review executor, or `code reader: n/a (0 product files)`, or `code reader: skipped (operator: "<their words>")` for this round.
+**Plan it** (`sikstack-adapter route <P>.REVIEW`) naming: `phase scope <P>`'s output, `topics/walkthrough.md` to run line by line, `next`'s `pr_branch=` lines and the `pathspec=` line(s), and the code reader: dispatched by the review executor, or `code reader: n/a (0 product files)`, or `code reader: skipped (operator: "<their words>")` for this round. A walkthrough line running the branch's engine on real records runs on a `sikstack mirror` copy, never a hand-built copy or the linked checkout.
 
 ## On its verdict
 

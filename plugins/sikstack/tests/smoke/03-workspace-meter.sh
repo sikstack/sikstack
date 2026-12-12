@@ -182,9 +182,10 @@ cloud = {"link", "sign-in", "unlink", "sync", "mark-committed", "cold"}
 machine = {"setup", "feedback", "migrate", "library"}  # beside init, run before any workspace is found (0.18.0: library)
 task = {"task"}  # 0.17.0: standalone work, task new | done | drop
 past = {"find"}  # 0.40.0: past work as record cards
-every = verbs | design | agenda | cloud | machine | task | past
-assert len(names) == 49 and set(names) == every, sorted(set(names) ^ every)
-' ) && ok "the engine's --help lists 49 commands: init and the eleven verbs, setup, feedback, library (0.18.0) and migrate, plus design-sign, the three publish verbs, design-feedback (0.33.0), design-link (a stub since 0.14.0), task (0.17.0), find (0.40.0) and the agenda, cloud and cold parts' own, no adapter command" \
+mirror = {"mirror"}  # 0.50.0: a local, unlinked copy of every record
+every = verbs | design | agenda | cloud | machine | task | past | mirror
+assert len(names) == 50 and set(names) == every, sorted(set(names) ^ every)
+' ) && ok "the engine's --help lists 50 commands: init and the eleven verbs, setup, feedback, library (0.18.0) and migrate, plus design-sign, the three publish verbs, design-feedback (0.33.0), design-link (a stub since 0.14.0), task (0.17.0), find (0.40.0), mirror (0.50.0) and the agenda, cloud and cold parts' own, no adapter command" \
   || bad "the engine's command list moved -- $(printf '%s\n' "$cg_help" | sed -n 2p)"
 card_ok() { # card_ok <text>: at most 2,048 bytes, no re-read, the pointer, the next action and the file paths
   [ "$(printf '%s' "$1" | wc -c | tr -d ' ')" -le 2048 ] && ! printf '%s\n' "$1" | grep -qi 're-read' \

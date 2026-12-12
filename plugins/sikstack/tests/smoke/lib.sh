@@ -74,9 +74,10 @@ printf '[user]\n\temail = smoke@example.invalid\n\tname = smoke\n[init]\n\tdefau
 export GIT_CONFIG_GLOBAL="$GITHOME/gitconfig" GIT_CONFIG_NOSYSTEM=1
 # link finds the plugin's data folder by itself (0.13.0: --data-dir, else $CLAUDE_PLUGIN_DATA, else
 # ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/data/sikstack-sikstack), so no test may reach the user's own: a scratch
-# config folder, and no plugin data variable from the session that runs the suite.
+# config folder, and no plugin data variable from the session that runs the suite. Nor its plugins root: installed_plugins.json
+# is read from $CLAUDE_CODE_PLUGIN_CACHE_DIR when it is set (Test 63 sets it per command).
 export CLAUDE_CONFIG_DIR="$GITHOME/claude-config"
-unset CLAUDE_PLUGIN_DATA
+unset CLAUDE_PLUGIN_DATA CLAUDE_CODE_PLUGIN_CACHE_DIR
 # mkhost <dir>: a scratch product repo at <dir> (one empty commit) with its workspace made by `sikstack init`.
 mkhost() {
   mkdir -p "$1" && git -C "$1" init -q \

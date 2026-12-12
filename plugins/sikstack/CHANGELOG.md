@@ -12,6 +12,34 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.50.0 — 2026-12-12
+
+A branch engine can no longer re-stamp a linked workspace, and `sikstack mirror` gives it real records to run on.
+
+- **The engine's origin.** In a linked checkout an engine that Claude Code did not install (no
+  `installed_plugins.json` row for `sikstack@sikstack` lists its folder: a `--plugin-dir` run, a branch's
+  `scripts/workflow.py`) and whose version differs from `works/engine.json` writes nothing and sends nothing: a write
+  is refused in one line, a read runs with one warning line. The installed engine keeps the old rule (newer raises the
+  stamp, older is refused). `link` applies the same rule to the disk's stamp and the one sikstack holds. Local
+  workspaces are unchanged. `installed_plugins.json` is read where Claude Code keeps it: at the top of
+  `$CLAUDE_CODE_PLUGIN_CACHE_DIR` when that is set, else under `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins`. A
+  `~/.local/bin/sikstack` command that 0.50.0's `setup` writes reads it by the same rule; one written earlier keeps
+  the old rule (see Migration notes).
+- **`mirror <folder>`.** It writes a local, unlinked copy of every record into `<folder>/.sikstack/`, its own git
+  repo with one commit. Linked, the copy holds every path sikstack holds at its head, at sikstack's bytes (from the
+  disk or the cache when they match, else fetched), the whole event log, and `config.toml` without `[cloud]`; edits
+  not yet sent are left out and counted. When sikstack is ahead of the source, the copy's generated files are the
+  source's until a command that rebuilds them (such as `next` or `check`) runs in the copy. Local, the workflow repo's files. The folder must be absent
+  or empty and outside the workspace and its host. Mirror writes nothing but the copy and sends nothing, whichever
+  engine runs it: it pulls nothing into the source, sends no edit and thins no cold file. A marker file,
+  `.sikstack/mirror.json`, marks the copy; `link` refuses it.
+- **Reviews use it.** `review-phase` and the orchestrator's review reference say that a walkthrough line which runs
+  the branch's engine on real records runs on a `sikstack mirror` copy.
+
+**Migration notes:** a `--plugin-dir` or branch-engine user on a linked checkout sets `SIKSTACK_ENGINE_RAISE=1` to
+upgrade the workspace from source. With `CLAUDE_CODE_PLUGIN_CACHE_DIR` set, a `~/.local/bin/sikstack` written
+before 0.50.0 does not find the installed plugin: delete it, then run `/sikstack:setup`.
+
 ## 0.49.0 — 2026-12-12
 
 A phase with its own worktree set retires with one command, and an archived phase comes back.

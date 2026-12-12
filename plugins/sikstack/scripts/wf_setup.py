@@ -16,8 +16,8 @@ it imports no other engine module (wf_store finds the state at import, or exits 
   `~/.claude/settings.json`), a setting a plugin cannot ship; nothing else in that file changes.
 - `sikstack` in the user's terminal: Claude Code puts the plugin's `bin/` on the PATH of its own shell only, so
   setup writes `~/.local/bin/sikstack`, a small script that runs the `bin/sikstack` of the version Claude Code has
-  installed (read from `installed_plugins.json` at each run, so it outlives updates). A file there that setup did not
-  write is left alone. `link`, whose workspace key is typed at a prompt, runs from that terminal. A machine set up
+  installed (read from `installed_plugins.json` at each run, where `installed_plugins_file` finds it, so it outlives
+  updates). A file there that setup did not write is left alone. `link`, whose workspace key is typed at a prompt, runs from that terminal. A machine set up
   before setup wrote it gets it once from the SessionStart hook (`terminal_once`); `<data-dir>/terminal.json` marks it
   written, so a command the user removes stays removed.
 
@@ -54,7 +54,7 @@ TERMINAL_MARK = "# sikstack-terminal-command"  # the line that makes ~/.local/bi
 TERMINAL_SCRIPT = f"""#!/bin/sh
 {TERMINAL_MARK}: written by `sikstack setup`. Claude Code puts the plugin's bin/ on the PATH
 # of its own shell only; this runs the sikstack plugin Claude Code has installed now, whatever its version.
-plugins="${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins/installed_plugins.json"
+plugins="${{CLAUDE_CODE_PLUGIN_CACHE_DIR:-${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins}}/installed_plugins.json"
 root=$(python3 -c 'import json, sys
 rows = json.load(open(sys.argv[1])).get("plugins", {{}}).get("{PLUGIN_KEY}") or []
 rows.sort(key=lambda row: row.get("scope") != "user")
@@ -66,6 +66,14 @@ fi
 exec "$root/bin/sikstack" "$@"
 """
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+def installed_plugins_file() -> Path:
+    """Claude Code's install record, at the top of its plugins root: $CLAUDE_CODE_PLUGIN_CACHE_DIR when it is set, else
+    ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins (code.claude.com/docs/en/plugins/loading, "Find plugins on disk"). The
+    one rule for every reader of it: the engine's installed roots (wf_stamp) and TERMINAL_SCRIPT, which spells it in sh."""
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    return Path(os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR") or os.path.join(config, "plugins")) / "installed_plugins.json"
 
 
 def _now() -> str:

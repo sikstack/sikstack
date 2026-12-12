@@ -29,7 +29,7 @@
   "skills/do-whole-phase/reference/co-work.md": 768,
   "skills/do-whole-phase/reference/decomposition.md": 2048,
   "skills/do-whole-phase/reference/dispatch.md": 2048,
-  "skills/do-whole-phase/reference/review.md": 3840,
+  "skills/do-whole-phase/reference/review.md": 4096,
   "skills/do-whole-phase/reference/verdicts.md": 2048,
   "skills/do-whole-phase/reference/wave.md": 5888,
   "skills/do-whole-phase/reference/worktree.md": 1024,
@@ -50,7 +50,7 @@
   "skills/pr/reference/reopen.md": 1792,
   "skills/pr/reference/stack.md": 1024,
   "skills/read-code/SKILL.md": 4096,
-  "skills/review-phase/SKILL.md": 11776,
+  "skills/review-phase/SKILL.md": 12032,
   "skills/rotate-backlog/SKILL.md": 1536,
   "skills/setup/SKILL.md": 2048,
   "skills/sik-mode/SKILL.md": 3072

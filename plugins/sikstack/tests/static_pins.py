@@ -175,7 +175,7 @@ for required in ("`Unchanged:` a case the change must not affect, run on the bas
 # 0.30.0: the report keeps what must be fixed apart from what it only suggests; both become fix slices,
 # and fix rounds run unasked with no count (0.38.0: the engine prints the fix-slice hint on every changes_requested).
 for required in ("**fix now** (*Must fix*:", "**note** (*Suggested*,", "taken unasked in a fix slice, listed at the pass)", "`findings`: *Must fix*, then *Suggested*",
-                 "**The closing run** (the review's dispatch after a fix round;", "and that round's fix diff for regressions (step 2's code reader)",
+                 "**The closing run** (the review's dispatch after a fix round;", "and that round's fix diff by step 2's check,",
                  "once per closing run, and once per suggestion check, on that diff only"):  # both closing runs' reads found real defects
     assert required in review, required
 assert "no second code read" not in review, "the closing run's code reader is back to none"
@@ -200,7 +200,7 @@ for required in ("Suggestions are taken unasked: in this round's fix slices, or 
                  "Any failed suggestion makes it `changes_requested`, a round's verdict: the next round's fix slice fixes forward, never reverts, one that fixed a code reader finding in changed lines, its matrix that finding's reproduction, and may revert any other"):
     assert required in " ".join(_orch_review.split()), required
 # 0.30.0 (C05): a pass's suggestion slice gets the closing run's checks once on its diff; not a fix round.
-for required in ("**The suggestion check** (the dispatch after a pass's suggestion slice;", "runs once on that slice's diff: the validation suite, step 2's code reader on it, and `pr check` on the rewritten body.",
+for required in ("**The suggestion check** (the dispatch after a pass's suggestion slice;", "runs once on that slice's diff: step 2's check and `pr check` on the rewritten body.",
                  "Every suggestion held: `pass`, which is no fix round, so `fix_passes` does not count it.",
                  "Any suggestion failed: `changes_requested`, each a *Must fix* with its run. One that fixed a code reader finding in changed lines is fixed forward, never reverted, its matrix that finding's reproduction; only another may be reverted, its finding ruled `agenda` or `drop`. The rest are `fix` by the next round's fix slice.",
                  # 0.32.0 (P125 closing run 1, F2's gap): the record names each read with the head it read at.
@@ -222,6 +222,22 @@ for _f, required in (("skills/do-whole-phase/SKILL.md", "`Threat model: <surface
                      ("skills/do-whole-phase/reference/review.md", "for the tip; a refusal goes to the review or a fix slice."),
                      ("skills/do-whole-phase/playbooks/fix.md", "A class back a second time is fixed by a smaller promise")):
     assert required in " ".join((root / _f).read_text(encoding="utf-8").split()), (_f, required)
+# 0.47.0 (P128): a round's check fits its diff, by the line the engine prints (`phase scope --base/--head`'s diff=);
+# a words-only suggestion at the suggestion check is no round; no unmeasured reason or number ships.
+# The fix round (P128 review): the light check runs the pre-check the repo's rules files name (none named: the
+# suite), and the orchestrator's pass re-takes the walked surfaces' evidence at the new tip (R2).
+for _f, required in (("skills/review-phase/SKILL.md", "After the first read, `phase scope` on that diff picks the check: `diff=code` gets this read and the suite; `diff=words` the light check (`pr check`, your read of each changed sentence, the rules files' pre-check, else the suite)."),
+                     ("skills/review-phase/SKILL.md", "Nor is a words-only *Suggested* finding there a failed one: upheld, ruled `fix`, listed for the orchestrator to apply."),
+                     ("skills/review-phase/SKILL.md", "on a gated phase (`acceptance.required: true`)"),
+                     ("skills/review-phase/SKILL.md", "In a phase worktree (`execution.mode: \"parallel\"`) edit no doc"),
+                     ("skills/review-phase/SKILL.md", "a `(resolved → <ref>)` entry counts as routed. You may not pass with one unrouted."),
+                     ("skills/do-whole-phase/reference/review.md", "or `code reader: skipped (operator: \"<their words>\")` for this round."),
+                     ("skills/review-phase/SKILL.md", "So is a shipped sentence stating a reason or number no run measured; its fix deletes it."),
+                     ("skills/do-whole-phase/reference/review.md", "Apply it in a `fix` slice you run (plan `Unchanged: none -- words only`, result `claims`); once `phase scope` over it prints `diff=words` (else a round), run the light check, set its ruling's `by` and `heads` to the tip, re-take each surface's evidence there with `playwright-cli`, and record the pass."),
+                     ("skills/do-whole-phase/playbooks/fix.md", "Ship no reason or number no run measured: a shrink deletes one.")):
+    assert required in " ".join((root / _f).read_text(encoding="utf-8").split()), (_f, required)
+_dk = (root / "scripts/wf_diffkind.py").read_text(encoding="utf-8")
+assert 'diff=words (' in _dk and 'diff=code (the full check): ' in _dk, "the texts quote diff=words / diff=code, which wf_diffkind no longer prints"
 # 0.32.0 (C08, C09): a legacy phase still rules every finding by the text; the review never passes on reports alone.
 for required in ("on a phase created before 0.32.0, under `result.md`'s `## Code reader`, and fix each upheld one in changed lines",
                  "Never pass on other slices' reports alone.", "Never stop what the operator or another project runs."):

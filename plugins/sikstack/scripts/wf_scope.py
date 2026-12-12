@@ -18,6 +18,7 @@ from wf_repo_base import (
     _status_product_files,
 )
 from wf_repos import _nested_dir_name
+from wf_diffkind import diff_kind, diff_line
 
 
 def phase_scope(args: argparse.Namespace) -> None:
@@ -29,7 +30,8 @@ def phase_scope(args: argparse.Namespace) -> None:
     edits still counts), head = HEAD, or the commit that recorded a passing review on a done phase.
     Parallel mode: base = the merge-base with the default branch, measured on the phase branch.
     Advisory everywhere: no git means one explanatory line and exit 0; an uncommitted phase lists
-    the working tree instead; `--base` / `--head` override either end verbatim.
+    the working tree instead; `--base` / `--head` override either end verbatim, and then a `diff=` line (per repo on a
+    multi-repo host) says words or code for that range (`wf_diffkind`).
     """
     if getattr(args, "pathspec", False):  # an in-engine caller builds its own Namespace
         _phase_scope_pathspec_only(args)
@@ -142,6 +144,9 @@ def phase_scope(args: argparse.Namespace) -> None:
     lines.append(f"product_files={len(files)} (added {tally['A']}, modified {tally['M']}, deleted {tally['D']}, renamed {tally['R']}; works/ and docs/ excluded)")
     for f in files:
         lines.append(f"  {f['status']} {f['from']} -> {f['path']}" if f.get("from") else f"  {f['status']} {f['path']}")
+    if args.base or args.head:
+        out["diff"] = diff_kind(base, head, cwd=ROOT, pathspec=spec)
+        lines.append(diff_line(out["diff"]))
     if uncommitted:
         lines.append(f"uncommitted_product_files={len(uncommitted)} (working tree, not in the range above)")
         lines += [f"  {f['status']} {f['path']}" for f in uncommitted]
@@ -333,6 +338,9 @@ def _phase_scope_nested(args: argparse.Namespace, data: dict, out: dict, header:
     lines.append(f"product_files={len(files)} (added {tally['A']}, modified {tally['M']}, deleted {tally['D']}, renamed {tally['R']}; read from the host repo, {nested_dir}/ excluded)")
     for f in files:
         lines.append(f"  {f['status']} {f['from']} -> {f['path']}" if f.get("from") else f"  {f['status']} {f['path']}")
+    if args.base or args.head:
+        out["diff"] = diff_kind(base, head, cwd=host, pathspec=spec)
+        lines.append(diff_line(out["diff"]))
     if uncommitted:
         lines.append(f"uncommitted_product_files={len(uncommitted)} (host working tree, not in the range above)")
         lines += [f"  {f['status']} {f['path']}" for f in uncommitted]
@@ -480,14 +488,18 @@ def _phase_scope_multi(args: argparse.Namespace, data: dict, out: dict, header: 
         union_unc += punc
         total_commits += count
         out["notes"] += entry["notes"]
+        kind_line = []
+        if per_repo_override and (args.base or args.head):
+            entry["diff"] = diff_kind(base, head, cwd=path, pathspec=REPO_PATHSPEC)
+            kind_line = [diff_line(entry["diff"], prefix, "  ")]
         if not (count or files or uncommitted):
-            blocks.append([f"repo={name} path={prefix} commits=0 product_files=0 (untouched)"])
+            blocks.append([f"repo={name} path={prefix} commits=0 product_files=0 (untouched)"] + kind_line)
             continue
         touched += 1
         tally = {k: sum(1 for f in files if f["status"] == k) for k in ("A", "M", "D", "R")}
         block = [f"repo={name} path={prefix} branch={branch_txt} base={base[:7]} ({base_kind}) head={head[:7]} ({head_kind}) commits={count}",
                  f"  product_files={len(files)} (added {tally['A']}, modified {tally['M']}, deleted {tally['D']}, renamed {tally['R']})"]
-        block += _scope_file_lines(pfiles, indent="    ")
+        block += _scope_file_lines(pfiles, indent="    ") + kind_line
         if uncommitted:
             block.append(f"  uncommitted_product_files={len(uncommitted)} (working tree, not in the range above)")
             block += _scope_file_lines(punc, indent="    ")
@@ -543,6 +555,9 @@ def _phase_scope_multi(args: argparse.Namespace, data: dict, out: dict, header: 
             host_block.append(f"  product_files={len(files)} (added {tally['A']}, modified {tally['M']}, deleted {tally['D']}, renamed {tally['R']}; "
                               f"{_nested_dir_name()}/ and the {len(repos)} repos excluded)")
             host_block += _scope_file_lines(files, indent="    ")
+            if base and head and (args.base or args.head):
+                out["diff"] = diff_kind(base, head, cwd=host, pathspec=spec)
+                host_block.append(diff_line(out["diff"], indent="  "))
             if uncommitted:
                 host_block.append(f"  uncommitted_product_files={len(uncommitted)} (host working tree, not in the range above)")
                 host_block += _scope_file_lines(uncommitted, indent="    ")

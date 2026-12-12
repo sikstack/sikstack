@@ -12,6 +12,36 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.47.0 — 2026-12-11
+
+A review's check fits what a fix changed.
+
+- **Words or code.** `phase scope <P> --base X --head Y` (with `--repo <name>` on a multi-repo host) prints one
+  `diff=` line: `diff=words` when every changed product file differs only in words, `diff=code` naming the code files
+  otherwise, `diff=none` for an empty range; `--json` carries it as `diff`. Words are, judged by a file's structure
+  alone: Markdown lines inside paragraphs (CommonMark's blocks, in list items and block quotes too; every other
+  block, such as a code block, heading, table or link definition, is code), with front matter and line-leading bold
+  labels unchanged (not under a test, template or command folder, nor with `<` leading a line's text outside a code
+  block, a BOM, a form feed, an inexact `---` first line or a block whose end the parse cannot settle), Python
+  comments, docstrings and blank lines (compared by tokens; not a doctest, a comment after code or led by a `word:` or
+  `word key=` directive, a docstring in a file naming `__doc__`, `getdoc` or `get_docstring`, or a shebang or coding
+  line), and shell comment and blank lines outside quotes (`$'...'` with its escapes) and here-documents (not a
+  directive such as `# shellcheck disable=`).
+  Markup inside a Markdown paragraph line, such as inline HTML, counts as words even where a program reads it.
+  Anything else is code: a changed string literal, another file kind, an added or deleted file, a mode change, a file
+  that is not UTF-8 or does not parse, and a range holding a merge commit (named). Without `--base` or `--head`,
+  `phase scope` prints what it did before. New module `scripts/wf_diffkind.py`; smoke Test 62.
+- **The check fits the diff.** After a review's first read, a closing run or suggestion check asks `phase scope` for
+  its range: `diff=code` gets the code reader and the validation suite as before; `diff=words` gets the light check
+  (`pr check`, the review's read of each changed sentence, and the pre-check the repo's rules files name, else the
+  validation suite).
+- **A words-only suggestion is no round.** One the suggestion check upholds is ruled `fix` and listed; the
+  orchestrator applies it in a `fix` slice it runs (plan `Unchanged: none -- words only`), confirms `diff=words`, runs
+  the light check, sets the ruling's `by` and the record's `heads` to the tip, re-takes each walked surface's evidence
+  there with `playwright-cli`, and records the pass, with no re-dispatch. The pass record's rules are unchanged.
+- **No unmeasured reason or number.** A shipped sentence stating a reason or number no run measured is a review
+  finding, and a fix's shrink deletes it.
+
 ## 0.43.0 — 2026-12-11
 
 A review checks its own record before it hands back, and a linked checkout no longer refuses its own upload.

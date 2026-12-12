@@ -21,8 +21,9 @@ it imports no other engine module (wf_store finds the state at import, or exits 
   before setup wrote it gets it once from the SessionStart hook (`terminal_once`); `<data-dir>/terminal.json` marks it
   written, so a command the user removes stays removed.
 
-`sikstack feedback --data-dir <the plugin's data folder> [--message TEXT]` (the `/sikstack:feedback` skill, after the
-user's yes; the report from stdin when --message is not given) lives here too: it needs the install id and no
+`sikstack feedback [--data-dir <the plugin's data folder>] [--message TEXT]` (the `/sikstack:feedback` skill and the
+close's look-back, after the user's yes; the report from stdin when --message is not given; no --data-dir: the folder
+`data_folder` finds, as `link`) lives here too: it needs the install id and no
 workspace. It posts `{install_id, message, plugin_version}` to `<server>/api/installs/feedback`, refuses a report
 holding an absolute path outside the plugin or the repo's folder name (the report carries no code, paths or repo
 name), and answers in one line: sent, or why not (the per-install limit included)."""
@@ -365,10 +366,10 @@ def feedback_main(argv: list) -> int:
     import argparse
     prog = "sikstack feedback"
     parser = argparse.ArgumentParser(prog=prog, description="Send /sikstack:feedback's report (after the user's yes).")
-    parser.add_argument("--data-dir", required=True, dest="data_dir", help="the plugin's data folder")
+    parser.add_argument("--data-dir", dest="data_dir", help="the plugin's data folder (default: the one link finds)")
     parser.add_argument("--message", help="the report; read from stdin when not given")
     args = parser.parse_args(argv)
-    data_dir = data_dir_arg(args.data_dir, prog)
+    data_dir = data_folder(args.data_dir, prog)
     report = (args.message if args.message is not None else sys.stdin.read()).strip()
     if not report:
         print(f"{prog}: the report is empty (nothing was sent)", file=sys.stderr)

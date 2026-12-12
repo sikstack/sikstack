@@ -107,6 +107,23 @@ if printf '%s\n' "$c_mg" | grep -qx 'step=land state=done' && printf '%s\n' "$c_
     && [ "$(clj pr.branches.0.state)" = '"merged"' ] && [ "$(printf '%s\n' "$c_dn" | tail -1)" = close=done ] && printf '%s\n' "$c_dn" | grep -qx 'step=commit state=done'; then
   ok "close: a merged PR passes the landing step, check runs, the close stops for the one workflow commit, and once committed reads close=done"
 else bad "close: the merged walk wrong -- $c_mg / $c_dn"; fi
+# (6b) the look-back line (P133): one feedback= line right before a real close=done, by config.toml's [feedback] at_close;
+# none at a stop= or on --dry-run; a bad value or table is on with a warning and the close still ends at close=done, exit 0.
+CLC="$CLW/config.toml"; cp "$CLC" "$CLT/config.seed"
+clfb() { local fc fr; fc=$(cl close P1); fr=$?; [ "$fr" = 0 ] && [ "$(printf '%s\n' "$fc" | tail -1)" = close=done ] && [ "$(printf '%s\n' "$fc" | grep -c '^feedback=')" = 1 ] \
+  && printf '%s\n' "$fc" | tail -2 | head -1 | grep -q "^$1" && echo yes || echo "no: rc $fr -- $fc"; }
+fb_seed=$(clfb 'feedback=on -- look back over this phase.s run by the pr skill.s close.md (Look back)$')
+sed '/^# \[feedback\]/,$d' "$CLT/config.seed" > "$CLC"; fb_old=$(clfb 'feedback=on -- look back')
+rm "$CLC"; fb_none=$(clfb 'feedback=on -- look back')
+printf '%s\n[feedback]\nat_close = false\n' "$(cat "$CLT/config.seed")" > "$CLC"; fb_off=$(clfb 'feedback=off -- \[feedback\] at_close = false')
+printf '%s\n[feedback]\nat_close = true\n' "$(cat "$CLT/config.seed")" > "$CLC"; fb_on=$(clfb 'feedback=on -- look back over this phase.s run by the pr skill.s close.md (Look back)$')
+printf '%s\n[feedback]\nat_close = "no"\n' "$(cat "$CLT/config.seed")" > "$CLC"; fb_bad=$(clfb "feedback=on -- look back .*; warning: \[feedback\] at_close = 'no' is not true or false, so it reads as on$")
+printf '%s\n[feedback]\nat_close maybe\n' "$(cat "$CLT/config.seed")" > "$CLC"; fb_broken=$(clfb "feedback=on -- look back .*; warning: config.toml's \[feedback\] could not be read (.*), so it reads as on$")
+cp "$CLT/config.seed" "$CLC"; fb_dry=$(cl close P1 --dry-run)
+if [ "$fb_seed $fb_old $fb_none $fb_off $fb_on $fb_bad $fb_broken" = "yes yes yes yes yes yes yes" ] && ! printf '%s\n' "$c_mg" | grep -q '^feedback=' \
+    && ! printf '%s\n' "$fb_dry" | grep -q '^feedback=' && [ "$(printf '%s\n' "$fb_dry" | tail -1)" = close=done ]; then
+  ok "close: a real close=done follows one feedback= line -- on with the seed, an old config without the block, no config.toml and at_close = true; off with at_close = false; on with a warning for at_close = \"no\" and an unreadable [feedback] (still close=done, exit 0); none at a stop= or on --dry-run"
+else bad "close: the feedback line wrong -- seed $fb_seed / old $fb_old / none $fb_none / off $fb_off / on $fb_on / bad $fb_bad / broken $fb_broken / stop: $c_mg / dry: $fb_dry"; fi
 # (7) zero GitHub writes: every call the stub saw is a read.
 c_w=$(grep -cvE '^(pr view https://github\.com/[^ ]+ --json [a-zA-Z,]+|pr checks https://github\.com/[^ ]+ --json name,bucket)$' "$CLG/gh.log")
 [ "$c_w" = 0 ] && [ "$(grep -c '' "$CLG/gh.log")" -ge 5 ] && ok "close: zero GitHub writes -- every one of the $(grep -c '' "$CLG/gh.log") calls the stub gh saw is a read (pr view --json, pr checks --json)" \

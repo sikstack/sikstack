@@ -12,6 +12,20 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.48.0 — 2026-12-11
+
+At each phase's close, Claude looks back over the run and offers sikstack a few short reports, sent only on your yes.
+
+- **The look-back.** A real `close=done` now follows one `feedback=on` or `feedback=off` line. On, the pr skill's
+  close.md has the orchestrator look over the phase's records and the session for what sikstack could do better,
+  draft at most 3 reports by the feedback skill's rules (and naming no repo), and ask once which to send. Nothing
+  worth a report is one line, and no question. A stop or `--dry-run` prints no line.
+- **`[feedback] at_close = false`** in `.sikstack/config.toml` turns it off. A missing table or key is on; a value
+  that is not true or false reads as on, with a warning in the same line, and never stops the close. New installs
+  get the block, commented; an existing `config.toml` is never rewritten.
+- **`sikstack feedback` without `--data-dir`** uses the plugin's data folder, the one `link` finds. With the flag,
+  nothing changed.
+
 ## 0.47.0 — 2026-12-11
 
 A review's check fits what a fix changed.

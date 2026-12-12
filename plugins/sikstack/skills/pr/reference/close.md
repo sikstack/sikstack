@@ -28,7 +28,7 @@ Then the walkthrough lines (each URL, what to read on GitHub, the CI state) open
 
 **A change request is not an accept:** before the pass, `review <P> --verdict changes_requested --note "operator-reported: <what>"` (the gate resets; the fix round runs on the same branch); after it, `phase reopen` (`reopen.md`).
 
-Run `sikstack close <P>`, again after each stop, until `close=done`; do what each `stop=… do=` says, with these judgments:
+Run `sikstack close <P>`, again after each stop, until `close=done` (then *Look back*, below); do what each `stop=… do=` says, with these judgments:
 
 - **`reread`:** an edited title or body is the operator's version and the record: write it into the body file and run `pr check`; a problem stops (`--stop-kind decision`); never overwrite their words. Skip the workspace's own comments (`## Details for this PR`); judge the rest by content, never by author. A change request stops and is routed as above; a question does not stop the close.
 - **`land`** (a solo repo): `pr base-in` first, where checked out (the base may have moved since the review); a `result=merged` is pushed, re-recorded (`pr record --url`), its CI read; `result=aborted`: merge by hand, then the same. A team repo's `land` reads `skipped` (the team merges): print, never run, `gh pr edit <n> --add-reviewer <login>` per `## Review` name. Never `--delete-branch`, `--admin` or a force-push. **When the head's CI was green, run no pre-push local smoke and no post-landing `gh run watch`:** the landing adds only the release stamp, which the repo's build check covers.
@@ -45,3 +45,12 @@ Only what this phase started (the names and ports its slices recorded); never an
 - **Merged head branches:** once the PR reads merged and `gh pr list --base <b> --state open` lists none, `git branch -d <b>` and `git push origin --delete <b>` (nested: `git -C <repo> …`); a checkout still on `<b>` switches to the default branch first. Never `-D`. `pr-assets` stays: the bodies' images live there.
 
 Each of these commands may ask once (a multi-repo host: once per repo). Report what was stopped and removed.
+
+## Look back, after `close=done`
+
+`feedback=off`: nothing. `feedback=on`: look for what sikstack itself (plugin, engine, skills, rules) could do better.
+
+- **Sources:** each slice's `result.md` (status not done, `deviations`, not checked), fix slices, review findings, `## Operator Questions`; then this session's relayed refusals, rules in the way, workarounds.
+- **Drafts:** at most 3 (the server takes 5 per install per 15 minutes), by `../../feedback/SKILL.md` step 1, naming no repo (host or product); the version line may go: the engine sends it.
+- **Ask once:** every draft as sent, numbered, under one question; send only the yes'd ones, each written to a scratch file by Write and sent as the one command `sikstack feedback < <file>`, never inside a shell argument (the shell would run a backtick and expand `$`); report its line. Never taken as recommended in `auto`.
+- **Nothing:** the one line "nothing to report to sikstack from this phase"; no question.

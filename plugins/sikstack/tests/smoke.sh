@@ -43,6 +43,7 @@
 #   Test 54 (the guard's pass-record hold, P125: no push or draft of an unread PR branch, no Ready or merge before the pass).
 #   Test 55 (pr base-in, 0.33.0: a branch takes its base in and a release-version clash settles itself).
 #   Test 57 (find, 0.40.0: past work as ranked record cards, local and linked; tests/find_test.py).
+#   Test 62 (words or code, 0.47.0: phase scope --base/--head prints diff=words or diff=code; tests/diff_kind_test.py).
 #   Tests 5b, 22b and 33b are the second halves of 5, 22 and 33, cut off when the suite was split into
 #   area files (P126).
 #

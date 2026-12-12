@@ -31,6 +31,7 @@ _ENGINE_GIT_RUNNERS = {  # subprocess git with a variable subcommand
     "wf_agenda_links.py:_git_lines_in", "wf_pr_check.py:_pr_generated_paths",  # cat-file and check-attr queries
     "wf_repos.py:_repo_git", "wf_design.py:_design_git",  # a product repo's reads (registry checks, design-sign)
     "wf_release.py:_release_git",  # a product repo's release reads (show, ls-tree, merge-base, diff)
+    "wf_diffkind.py:_git_read",  # phase scope's words-or-code reads (rev-list, diff --raw, cat-file)
 }
 _ENGINE_GIT_MUTATING = {"add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "gc", "init", "merge", "mv", "notes",
                         "pull", "rebase", "reset", "restore", "revert", "rm", "stash", "switch", "tag", "update-ref", "worktree", "branch"}

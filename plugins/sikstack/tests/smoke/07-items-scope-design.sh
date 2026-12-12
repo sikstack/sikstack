@@ -1,4 +1,4 @@
-# tests/smoke/07-items-scope-design.sh: items, scope, the design row. Tests 10k 10h 11 13.
+# tests/smoke/07-items-scope-design.sh: items, scope, the design row. Tests 10k 10h 11 62 13.
 # One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
 # tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
@@ -177,6 +177,10 @@ nogit_scope=$( cd "$F" && PATH="/var/empty" "$nogit_py" "$ENG" phase scope P3 2>
 [ "$nogit_rc" -eq 0 ] && printf '%s\n' "$nogit_scope" | grep -q "^phase scope: no git history readable in the host " \
   && ok "phase scope without git is advisory: the no-history line and exit 0" \
   || bad "phase scope failed or was silent without git (rc=$nogit_rc) -- $nogit_scope"
+
+# ---------------------------------------------------------------------------
+echo "== Test 62: words or code (0.47.0) -- phase scope --base/--head prints diff=words for prose, a Python comment or docstring, or a shell comment change and diff=code naming the files for code, a test, a string literal, a shell command, JSON, a mixed diff, an unparseable or non-UTF-8 file, a deleted docstring beside code, front matter, a test fixture, a here-document or quoted # line, a __doc__ reader, a shebang, a mode change, a range holding a merge, and code by structure (a Markdown line outside a paragraph: a fence, a heading with all of a Setext heading, indented code, a table, a link definition; a bold label, a <-led line, a template or command folder, an added or deleted file, a BOM or inexact --- first line, a doctest, a getdoc or __doc__ file's docstring, a comment after code or led by a directive, a # line in a multi-line \$'...') (tests/diff_kind_test.py); --json carries it, no range prints none, a multi-repo host prints it in the repo's block =="
+python3 "$PLUGIN/tests/diff_kind_test.py" "$PLUGIN" && ok "words or code: tests/diff_kind_test.py (its lines above)" || bad "words or code: tests/diff_kind_test.py failed (its FAIL lines above)"
 
 # ---------------------------------------------------------------------------
 echo "== Test 13: design-sign, the one design command left (2.0.0) -- the ten canvas commands are gone from --help; an empty --words and a missing design folder refuse with nothing written; a real sign-off records the words verbatim, the product repo's HEAD, the folder's last commit and its uncommitted paths in the slice folder, and a second one is appended; the retired canvas record on disk is read by nothing (check passes over a broken one) =="

@@ -286,6 +286,11 @@ assert "**Base in first**, before each dispatch (closing runs too), so the revie
 assert "\n1. `git push -u origin <b>`, never `--force`.\n" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
 assert "- **`land`** (a solo repo): `pr base-in` first, where checked out (the base may have moved since the review); a `result=merged` is pushed, re-recorded (`pr record --url`), its CI read; `result=aborted`: merge by hand, then the same. A team repo's `land` reads `skipped` (the team merges):" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
 assert LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"].count("base-in") == 1, "close.md runs base-in only at land"
+# 0.46.0: the look-back sends an approved report from a file on stdin, never as a shell argument, where a backtick runs
+# and `$` expands, so the text sent is not the text approved (C01); Test 32 (h) sends the matrix by this form.
+_lb = LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"].split("\n## Look back", 1)[1]
+assert "--message" not in _lb and "<<" not in _lb, "close.md's Look back sends a report inside a shell argument or a heredoc"
+assert "written to a scratch file by Write and sent as the one command `sikstack feedback < <file>`" in _lb, "the look-back's send form"
 assert "Before each review, `pr base-in` runs where its branch is checked out, and only there" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/stack.md"]
 assert "`base` and `head` (the range `phase scope` reads)" in review
 # A closing run's or suggestion check's read stops at its last fix commit: a base-in merge above it would bring the

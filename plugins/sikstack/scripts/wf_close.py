@@ -34,8 +34,25 @@ from wf_reopen import parallel_teardown
 SEAMS = {
     "wf_cloud": (
         'cloud_linked',
+        'config_read_table',
     ),
 }
+
+
+def close_feedback_line() -> str:
+    """The `feedback=on|off -- ...` line a real `close=done` follows (P133): config.toml's `[feedback] at_close`. A missing
+    file, table or key is on; a value that is not a boolean, or a table that cannot be read, is on with a warning in
+    this same line, never a stop."""
+    on = "feedback=on -- look back over this phase's run by the pr skill's close.md (Look back)"
+    try:
+        value = (config_read_table(ROOT / "config.toml", "feedback") or {}).get("at_close", True)
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        return f"{on}; warning: config.toml's [feedback] could not be read ({str(exc)[:160]}), so it reads as on"
+    if value is False:
+        return "feedback=off -- [feedback] at_close = false in config.toml: no look-back, ask nothing"
+    if value is not True:
+        return f"{on}; warning: [feedback] at_close = {value!r} is not true or false, so it reads as on"
+    return on
 
 
 # --- close <P> (v102): the close's fixed order, step by step ----------------------------------------
@@ -113,9 +130,10 @@ def _captured(fn, *args) -> tuple:
 
 def cmd_close(args: argparse.Namespace) -> int:
     """`close <P> [--dry-run]`: walk CLOSE_STEPS (a worktree phase: CLOSE_STEPS_WORKTREE) for an accepted phase; one
-    `step=<name> state=done|due|skipped|stop` line each, then `stop=<name> do=<what>` or `close=done`. Refused (exit 1,
-    nothing written): a required gate not cleared with the operator's words, or a waived or legacy gate's phase whose
-    review has not passed. --dry-run reads and prints, and writes nothing (the engine's own steps print due)."""
+    `step=<name> state=done|due|skipped|stop` line each, then `stop=<name> do=<what>` or `close=done`; a real
+    `close=done` (not --dry-run) follows one `feedback=on|off` line (close_feedback_line). Refused (exit 1, nothing
+    written): a required gate not cleared with the operator's words, or a waived or legacy gate's phase whose review
+    has not passed. --dry-run reads and prints, and writes nothing (the engine's own steps print due)."""
     P, dry = args.phase, args.dry_run
     pdir = require_phase(P)
     path = pdir / "phase.json"
@@ -319,6 +337,8 @@ def cmd_close(args: argparse.Namespace) -> int:
         states.append((name, "due", ""))
     for name, state, note in states:
         print(f"step={name} state={state}" + (f" -- {note}" if note else ""))
+    if last == "close=done" and not dry:
+        print(close_feedback_line())
     print(last)
     return 0
 

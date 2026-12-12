@@ -54,6 +54,15 @@ in_s1=$(in_sig); in2=$( cd "$INW" && mkdir -p sub && cd sub && python3 "$ENG" in
   && [ ! -e "$INW/.sikstack/works/templates" ] && grep -q '"host_root": ".."' "$INW/.sikstack/.agentic-nested.json" \
   && ok "sikstack init makes .sikstack/ (its own repo, one commit; config.toml, works/backlog.md, the five docs, no templates copy), one /.sikstack/ and one .playwright-cli/ exclude line, a clean product status; run again from a subfolder it changes nothing" \
   || bad "init or its second run went wrong (rc=$in1_rc/$in2_rc) -- $in1 / $in2 / $(git -C "$INW" status --porcelain)"
+# P133: the seed holds the commented [feedback] block at its default; an existing config.toml without it (an old one)
+# stays byte-identical through another init.
+INC="$INW/.sikstack/config.toml"; cp "$INC" "$INW/seed.toml"; sed '/^# \[feedback\]/,$d' "$INW/seed.toml" > "$INC"; inc0=$(sha "$INC")
+inc=$( cd "$INW" && python3 "$ENG" init 2>&1 ); inc_rc=$?; inc1=$(sha "$INC")
+[ "$(grep -cxF '# [feedback]' "$INW/seed.toml")" = 1 ] && grep -qxF '# at_close = true' "$INW/seed.toml" && grep -q '^# \[feedback\]: at each phase.s close' "$INW/seed.toml" \
+  && [ "$inc_rc" -eq 0 ] && [ "$inc0" = "$inc1" ] && ! grep -q 'feedback' "$INC" \
+  && ok "init seeds config.toml's commented [feedback] block (at_close = true, one line on what it does); init over an old config.toml without it leaves the file byte-identical" \
+  || bad "the [feedback] seed or the old config's re-init wrong (rc=$inc_rc, $inc0 / $inc1) -- $inc"
+cp "$INW/seed.toml" "$INC"; rm "$INW/seed.toml"
 # 0.28.0: an install made before the .playwright-cli/ line gets it from a re-run of init (the repair), once.
 grep -vx '.playwright-cli/' "$INW/.git/info/exclude" > "$INW/.git/info/exclude.old"; mv "$INW/.git/info/exclude.old" "$INW/.git/info/exclude"
 in3=$( cd "$INW" && python3 "$ENG" init 2>&1 ); in3_rc=$?; in4=$( cd "$INW" && python3 "$ENG" init 2>&1 ); in4_rc=$?

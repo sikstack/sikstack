@@ -4,7 +4,7 @@
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
 
 # ---------------------------------------------------------------------------
-echo "== Test 32: link through the connect page, and feedback -- link refuses a dirty workflow repo with nothing written; it prints the code and the connect address (never opening a browser with --no-browser), waits while the code is pending (exit 3 after --wait), keeps the same code on the next run, and on approval keeps the key (never printed) in the key file, writes and commits the [cloud] table and uploads the workspace; a declined or expired code ends with one line and nothing written; feedback sends {install_id, message, plugin_version} with no auth, reports the per-install limit in one line, and refuses a report naming a path outside the plugin or the repo, sending nothing =="
+echo "== Test 32: link through the connect page, and feedback -- link refuses a dirty workflow repo with nothing written; it prints the code and the connect address (never opening a browser with --no-browser), waits while the code is pending (exit 3 after --wait), keeps the same code on the next run, and on approval keeps the key (never printed) in the key file, writes and commits the [cloud] table and uploads the workspace; a declined or expired code ends with one line and nothing written; feedback sends {install_id, message, plugin_version} with no auth, reports the per-install limit in one line, and refuses a report naming a path outside the plugin or the repo, sending nothing; a report sent from a file on stdin (the look-back's form) arrives byte-equal and runs nothing =="
 newtmp SIW; printf 'signin-smoke-key\n' > "$SIW/key"
 si_fake() {  # si_fake <name>: a fake server logging into $SIW/<name>/; prints its PID
   python3 "$PLUGIN/tests/fake_sikstack.py" --dir "$SIW/$1" --port-file "$SIW/$1.port" --key-file "$SIW/key" --project p-si --org o-si \
@@ -78,6 +78,40 @@ printf '%s\n' "$si_f1" | grep -q '^sent: ' && [ "$(printf '%s\n' "$si_f1" | tail
   && [ "$(grep -c '"route": "feedback"' "$SIW/up/requests.jsonl")" = 3 ] \
   && ok "feedback sends {install_id, message, plugin_version} from an install that never signed in, reports the per-install limit in one line, and refuses a path or the repo's name before any request" \
   || bad "feedback -- f1=[$si_f1] f2=[$si_f2] f3=[$si_f3] f4=[$si_f4] f5=[$si_f5] reports=[$si_rep]"
+# (g) P133: feedback with no --data-dir uses the folder link finds: $CLAUDE_PLUGIN_DATA, else
+# $CLAUDE_CONFIG_DIR/plugins/data/sikstack-sikstack (its own fake, so (f)'s counts stay as they were).
+si_fbp=$(si_fake fb); SIF="http://127.0.0.1:$(cat "$SIW/fb.port")"; SID3="$SIW/cfg3/plugins/data/sikstack-sikstack"
+( cd "$SIW/repo2" && HOME="$SIW/home" CLAUDE_CONFIG_DIR="$SIW/cfg3" SIKSTACK_SERVER="$SIF" python3 "$ENG" setup --data-dir "$SID3" ) >/dev/null 2>&1
+si_g1=$( ( cd "$SIW/repo2" && env -u CLAUDE_PLUGIN_DATA CLAUDE_CONFIG_DIR="$SIW/cfg3" python3 "$ENG" feedback --message "the close printed no look-back line" ) 2>&1; echo "rc=$?")
+si_g2=$( ( cd "$SIW/repo2" && CLAUDE_PLUGIN_DATA="$SID3" CLAUDE_CONFIG_DIR="$SIW/nowhere" python3 "$ENG" feedback --message "a second look-back report" ) 2>&1; echo "rc=$?")
+si_id3=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["install_id"])' "$SID3/install.json" 2>/dev/null)
+si_rep3=$(curl -s "$SIF/_fake/reports" | python3 -c 'import json,sys; r=json.load(sys.stdin)["reports"]; print(len(r), [(x["install_id"], x["message"]) for x in r])')
+kill "$si_fbp" 2>/dev/null; wait "$si_fbp" 2>/dev/null
+printf '%s\n' "$si_g1" | grep -q '^sent: ' && [ "$(printf '%s\n' "$si_g1" | tail -1)" = rc=0 ] && printf '%s\n' "$si_g2" | grep -q '^sent: ' \
+  && [ -n "$si_id3" ] && [ "$si_rep3" = "2 [('$si_id3', 'the close printed no look-back line'), ('$si_id3', 'a second look-back report')]" ] \
+  && ok "feedback with no --data-dir sends from the plugin's data folder link finds (CLAUDE_CONFIG_DIR's plugins/data/sikstack-sikstack, or CLAUDE_PLUGIN_DATA), and the fake receives exactly those reports" \
+  || bad "feedback without --data-dir -- g1=[$si_g1] g2=[$si_g2] id=$si_id3 reports=[$si_rep3]"
+# (h) P133 C01: close.md's look-back sends each approved report as Write's file on stdin, `sikstack feedback < <file>`.
+# The matrix (a backticked command, $N and $VAR, a ", a ', a newline, then all at once) arrives byte-equal and runs
+# nothing: `sikstack` is a shim on PATH that logs each run's arguments before the engine, and `touch` leaves no marker.
+si_hp=$(si_fake ac); SIA="http://127.0.0.1:$(cat "$SIW/ac.port")"; fake_ctl "$SIA" '{"feedback_limit": 10}'; mkdir -p "$SIW/acbin" "$SIW/ac"
+( cd "$SIW/repo2" && HOME="$SIW/home" CLAUDE_CONFIG_DIR="$SIW/cfg4" SIKSTACK_SERVER="$SIA" python3 "$ENG" setup --data-dir "$SIW/data4" ) >/dev/null 2>&1
+printf '#!/bin/sh\necho "$*" >> "%s"\nexec python3 "%s" "$@"\n' "$SIW/ac/shim.log" "$ENG" > "$SIW/acbin/sikstack"; chmod +x "$SIW/acbin/sikstack"
+printf '%s' 'After close=done the `sikstack check` step printed nothing; expected the `feedback=on` line (`touch acmark`).' > "$SIW/ac/1.txt"
+printf '%s' 'Cost: $5 a run, see $HOME and ${HOME}.' > "$SIW/ac/2.txt"
+printf '%s' 'the title "Look back" was cut at the ".' > "$SIW/ac/3.txt"
+printf '%s' "the operator's yes wasn't read." > "$SIW/ac/4.txt"
+printf '%s' $'the first line of a report\nand its second line.' > "$SIW/ac/5.txt"
+printf '%s' $'all at once: `sikstack check`, $(touch acmark), $5, $HOME, "double", \'single\'\na second line.' > "$SIW/ac/6.txt"
+for si_n in 1 2 3 4 5 6; do
+  ( export PATH="$SIW/acbin:$PATH"; cd "$SIW/repo2" && CLAUDE_PLUGIN_DATA="$SIW/data4" SIKSTACK_SERVER="$SIA" sikstack feedback < "$SIW/ac/$si_n.txt" ) >> "$SIW/ac/out.txt" 2>&1
+done
+si_hm=$(curl -s "$SIA/_fake/reports" | python3 -c 'import json,sys; r=[x["message"] for x in json.load(sys.stdin)["reports"]]; s=[open(f"{sys.argv[1]}/{n}.txt", encoding="utf-8").read() for n in range(1, 7)]; print("equal" if r == s else f"sent={s!r} received={r!r}")' "$SIW/ac")
+kill "$si_hp" 2>/dev/null; wait "$si_hp" 2>/dev/null
+[ "$si_hm" = equal ] && [ "$(grep -c '^sent: ' "$SIW/ac/out.txt")" = 6 ] && [ "$(sort -u "$SIW/ac/shim.log")" = feedback ] \
+  && [ "$(grep -c '' "$SIW/ac/shim.log")" = 6 ] && [ ! -e "$SIW/repo2/acmark" ] \
+  && ok "a report sent as close.md's look-back sends it, from a file on stdin, arrives byte-equal and runs nothing: a backticked command, \$5 and \$HOME (literal text, so no path refusal), a \", a ', a newline, and all at once" \
+  || bad "the look-back's send form -- [$si_hm] out=[$(cat "$SIW/ac/out.txt")] shim=[$(cat "$SIW/ac/shim.log" 2>/dev/null)] marker=$(ls "$SIW/repo2/acmark" 2>/dev/null)"
 
 # ---------------------------------------------------------------------------
 echo "== Test 33: the design publish verbs against the local fake sikstack -- design-publish refuses an unlinked checkout with the sign-in line, a folder with no manifest or an unmarked one, and a build over a cap (files, unpacked, compressed) naming the size and the cap, each before any request; it uploads out/ as one tar.gz (manifest.json at its root) with the workspace key as a Bearer, outside the cloud boundary, and prints the build's viewer on sikstack first (url=, as the server answers it), private= and the build's host last (host=); a second publish is a second row listed first; a local/ recording is private; design-delete removes one (a second delete is the server's 404 line); a wrong key and the server's 403 and 413 are one line each; --page names the round's pages (an entry or a route) into the packed manifest's round, a value no page has refused unsent; a build from another commit than its repo's HEAD is refused unsent, a dirty one publishes with a stale: line =="

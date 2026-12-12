@@ -79,3 +79,8 @@
 # [review]
 # surfaces = ["*.tsx", "*.css"]
 # not_surfaces = ["promo/**"]
+
+# [feedback]: at each phase's close, Claude looks back over the run and offers
+# a few short reports to sikstack, sent only on your yes. false turns it off.
+# [feedback]
+# at_close = true

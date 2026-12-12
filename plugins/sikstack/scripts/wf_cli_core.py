@@ -28,7 +28,8 @@ def add_core_parsers(sub: argparse._SubParsersAction) -> None:
                    "(SIKSTACK_SERVER, default https://sikstack.com; pending when unreachable, retried by the session-start "
                    "hook) and sets autoCompactWindow 500000 in the user's Claude Code settings. Needs no workspace")
     sub.add_parser("feedback", help="Send a short report to sikstack (the /sikstack:feedback skill runs it after the user's "
-                   "yes): --data-dir <the plugin's data folder>, the report as --message or on stdin. Keyed by this "
+                   "yes; the close's look-back too): [--data-dir <the plugin's data folder>; default: the one link finds], "
+                   "the report as --message or on stdin. Keyed by this "
                    "install's id, so it needs no sign-in and no workspace; refuses a report naming a path outside the "
                    "plugin or this repo; one line back (sent, or why not, the per-install limit included)")
     sub.add_parser("library", help="The Library from this machine, in any folder (it needs no workspace, so it is handled "

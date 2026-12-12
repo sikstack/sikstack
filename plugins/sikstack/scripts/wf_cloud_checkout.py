@@ -96,6 +96,25 @@ def cloud_phases_leased_elsewhere(phases) -> set:
     return out
 
 
+def cloud_leased_elsewhere(phase_id: str, data=None):
+    """The checkout another checkout's lease on `phase_id` names, or None: local mode, no lease, or this checkout holds
+    it. Inside a command, the leases its begin step read from sikstack; else the record's own (`data`)."""
+    if not cloud_linked():
+        return None
+    session = CloudSession.active
+    if session is not None:
+        return session.leased.get(phase_id)
+    lease = cloud_lease(data) if isinstance(data, dict) else None
+    return lease["checkout"] if lease is not None and lease["checkout"] != cloud_my_checkout() else None
+
+
+def cloud_cold_removed(rels) -> None:
+    """phase restore's move out of archived/: these cold paths, gone from this disk, are deletes this command made (the
+    commit step pairs each with its add as a move), not evictions."""
+    if CloudSession.active is not None:
+        CloudSession.active.cold_removed.update(rels)
+
+
 def cloud_session_checkout() -> str:
     """The running command's checkout id (worktree start names the phase checkout after it)."""
     session = CloudSession.active

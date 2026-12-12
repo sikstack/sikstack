@@ -12,6 +12,35 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.49.0 — 2026-12-12
+
+A phase with its own worktree set retires with one command, and an archived phase comes back.
+
+- **`phase archive <P>` retires a worktree phase.** On a phase with a worktree set (`--force` while it is unfinished),
+  from the main checkout or from inside the set (handed to the main checkout, then a line to leave the removed folder),
+  local and linked: the teardown's guards (uncommitted work refuses, naming each), the ignored worktree-only files moved
+  to `<main checkout>/.claude/retired/<P>-<slug>/`, every branch with commits kept and named (local: an unmerged phase
+  branch too), one record archived, and in a linked checkout the lease released in the same batch. Local, the record is
+  the phase branch's copy only when it alone has commits on the phase folder the other side lacks; when both sides have
+  such commits the retire is refused, nothing removed, naming each side's commits (merge the branch, then re-run). Its
+  `archive_manifest.json` records what was kept (`retired`; `saved_files` is the folder this run saved to, null when it
+  saved nothing), and the output lists the phase's folders the engine names, `.claude/retired/<P>-<slug>` and `<P>-<slug>_<N>` (N in ASCII digits), in name order. `phase archive --all` and `phase rotate` never move a
+  phase with a set and name `phase archive <P>`. In a linked checkout the archive's line names sikstack's
+  `works/phases/archived/<name>/` and `cold fetch <P>`, never a local path that is not there.
+- **`phase rotate --include-open-prs`** (with `--archive-only` too) also archives a done, review-passed phase whose only
+  holds are open PRs (`pr sync` last read each as draft or ready; a closed-unmerged or never-synced PR still holds),
+  printing `phase archive <P>`'s `advice:` line per PR. Plain `phase rotate` is unchanged.
+- **`pr sync <P>` on a phase leased to another checkout** (a linked worktree phase, from the main checkout) is a read:
+  it prints the `pr_sync=` lines, writes nothing, and a `pr_sync_recorded=no` line names the holder, whose own `pr sync`
+  or `close` records it.
+- **`phase restore <P>`** brings an archived phase back to `works/phases/active/` as it was archived (status, slices,
+  review, pr block; no execution block), its manifest's facts in a `phase_restored` event; in a linked checkout the
+  archived folder is fetched from sikstack and moved archived -> active in the command's batch. Refused, nothing
+  written, for an id already active, one not archived, or on a parallel stream. `phase reopen` on an archived phase now
+  names `phase restore <P>`. Restoring an older archive whose worktree set is still on disk prints the `git worktree
+  remove` line of each of its worktrees and names its branches as kept (no delete command: a phase branch may hold
+  slice progress the restored record lacks); it runs none of them.
+
 ## 0.48.0 — 2026-12-11
 
 At each phase's close, Claude looks back over the run and offers sikstack a few short reports, sent only on your yes.
@@ -302,128 +331,4 @@ round count.
   no behaviour claim passes with `{body, none: "<why>"}`; L1 refuses only an `External contract` marked `unread`;
   `Unchanged: none` counts only as the plan's own item under `## Claims and contracts`; `[review]` reads any TOML
   list of strings; `pr record` prints no `R2:`; and the default surfaces take `*.html.j2`, not every `.j2`.
-
-## 0.31.0 — 2026-12-10
-
-- **Executors get the writer from the route.** With a `[writer]` table, `sikstack-adapter route <slice>` adds
-  `playbook=.../writer.md` for an implementation, fix or docs slice, so prose the slice writes for a reader (a
-  runbook, a translation, Korean copy) goes through `sikstack-adapter write` even when its plan forgot to say so. The
-  executor drafts, runs the writer with the plan as context, checks every fact survived, and keeps its own draft on a
-  failure, naming the fallback in its verdict. No table, no line.
-- **The writer's scope.** The playbook says it in full: the writer writes PR bodies, docs and any Korean text for
-  others, mail and messages included; English mail and messages go to it only on request; chat with the operator,
-  commits and status never do. The contract's line is unchanged: its "Korean copy" already covers Korean mail.
-
-## 0.30.0 — 2026-12-10
-
-- **A default writer for important prose.** `sikstack-adapter write --instruction "<what>" <file>` (or
-  `--instruction-file`) hands a text pass to the tool a new `[writer]` table in `.sikstack/config.toml` names:
-  `tool = "agy"` (the Antigravity CLI), `model` (default `gemini-4-hydrogen-high`; `--model` overrides one call) and
-  an optional `timeout` in seconds (default 480). A call can take minutes. Every documented call names
-  `timeout: 600000`, which keeps it in the foreground in the main conversation only: a background subagent's call is
-  moved to the background at 180 s whatever it names. So the rule is to wait, not a timeout: a caller reads the
-  output only after the call has finished (after its finish notice, when it was moved), and uses it only on exit 0
-  with the `usage=` line, which prints after the text. Every call can carry context; the callers always pass it: `--context-file F` and `--context
-  "<text>"` (each repeatable, at most 64 KB together, else `reason=context-too-big` before any call) go under
-  `## Context`, before `## Instruction` and `## Text`, each body fenced under its file's base name (never its path,
-  and its own headings stay inside the fence; a repeated base name gets a number, never a folder name), as background the writer never outputs. The text prints on stdout
-  with one `usage=` line on stderr. agy runs in print mode from a temp folder that is removed afterwards, in
-  plan mode, the message sent on stdin as one stream-json line, so any size passes. Only a whole reply counts (exit
-  0, `SUCCESS`, no `finished_reason`, no `denied_actions`, some text), and its text is never searched. Anything else
-  exits 1 with one `reason=` line (`no-writer`, `tool-missing`, `model-refused`, `timeout`, `cut`, `denied`, `empty`,
-  `context-too-big`, `error`) and nothing on stdout, its reason taken from agy's own error channels in order
-  (`result.error` or `finished_reason`, an `AGY_ERROR` line, the exit code), and the line carries agy's own words
-  (`result.error`, as cut JSON text when it is an object, else the `AGY_ERROR` line, else stderr's last line), shown
-  and never classified; a cut stdout line is `error`, and only
-  agy's model-selection error in its first channel is `model-refused`, never retried on another model. agy stays in
-  the caller's process group: a caller stopped by SIGTERM, SIGHUP or SIGINT stops agy, removes the temp folder and
-  prints one `reason=error` line naming the signal (never a traceback); whichever
-  signal ends the call, it exits 1 with one `reason=` line. A hung agy is killed 60 s after `timeout`, 540 s
-  by default; a process agy itself starts is not tracked. No table
-  means no writer: Claude writes, as before.
-- **Its first callers.** With a `[writer]` table, the contract sends important written prose through the writer: PR
-  bodies, documents and their translations, Korean copy such as web text. Chat replies, commit messages and status
-  lines stay with Claude, and with no table nothing is sent. A failed call falls back to Claude, which says so. The
-  `pr` skill passes a drafted body through it with a short summary and the phase's intent and walkthrough (`pr
-  check` still judges it), and explain gets a translation's or a Korean document's body from it with the document's
-  summary, audience and glossary, or the brief (`reference/writer.md`), checking every id and fenced block after.
-  To use it, add `[writer]` with `tool = "agy"` to `.sikstack/config.toml` on a machine where `agy` is signed in;
-  the template `init` seeds documents the table.
-- **Review runs up to 3 fix rounds unasked, and keeps must-fix apart from suggestions.** A round is a
-  `changes_requested` verdict, its fix slices and a closing run. When a closing run finds a fix that did not hold or
-  a new finding, the next round starts without a stop, each reaching for a simpler rule or a smaller promise; the
-  stop for the operator's word moves to the round after the third (`review` prints it at `fix_passes=4`). A closing
-  run checks only that round's fixes and its diff, with the code reader on that round's fix diff only. The review
-  reports two groups: *Must fix* (`fix now` findings, each with its fix slice) and *Suggested* (notes and
-  improvements nobody asked for), which are taken unasked too, in that round's fix slices or, on a pass, one fix
-  slice before the gate, and listed in the report after the pass. That after-pass slice is checked once on its diff
-  (the validation suite, the code reader, `pr check` on the rewritten body); it is not a fix round, and a suggestion
-  whose check fails is reverted and listed, never fixed in another round.
-
-## 0.29.0 — 2026-12-10
-
-- **explain writes to teach.** Learning is a document's default purpose: the reader finishes able to do or explain
-  something. The *Writing* rules add one reader kept throughout (people named by role, never the operator in the
-  third person), the example before the rule, the why beside the what, no release status, change log or incident
-  history in the lesson body (Sources only; a refresh rewrites, never appends), nothing said twice, and Korean (or a
-  translation into Korean) written as Korean rather than word for word from English. The fresh-eyes reader checks
-  each rule and reports a broken one with its place. English stays the default language; the flow is unchanged.
-
-## 0.28.0 — 2026-12-09
-
-- **A reproduced reader finding in new lines is fixed or walked, never only noted.** When review upholds a code
-  reader finding it reproduced in lines the phase added, it is fixed now or becomes a decision on the gate
-  walkthrough; an agenda note alone no longer closes it.
-- **Executors in a worktree get its command rules.** The SubagentStart hook adds the four worktree command rules when
-  a dispatch runs under `.claude/worktrees/`. Elsewhere nothing changes.
-- **`library check` warns about a bar label only on a real collision.** A label beside its bar no longer warns unless
-  it overlaps something, and a broad figure's box now spans its drawing.
-- **Parallel phases say who they wait on.** `next`'s `parallel_phases_elsewhere=` entries and the Streams table carry
-  `waits=operator|agent|nobody`, the row's source, and `stale` after 4 h without activity: a blocked phase or slice
-  waits on the operator, one in review or with changes requested on the agent, and `stale` goes by a `status_at`
-  stamp written on every status change.
-- **`init` keeps `playwright-cli`'s folder out of git.** It writes `.playwright-cli/` into the host's exclude block,
-  matching an existing line as git anchors it (`/.playwright-cli/` covers only the top folder, so it does not count).
-- **A large design upload no longer times out at 10 s.** The connect (with the TLS handshake) waits up to 10 s.
-  Once connected, the upload waits up to 90 s with no byte moving (`CLOUD_UPLOAD_IDLE`), from sending the body
-  through to the answer; every other request keeps 10 s. A connection lost or silent before the whole request is
-  handed to the socket says nothing was published; one lost or silent after it says the build may still have been
-  published (`design-builds` lists the project's builds). An HTTP error answer (a 502 from the edge, say) keeps its
-  0.27.0 line.
-- **Migration notes:** an existing install gains the `.playwright-cli/` exclude line by running `sikstack init` once
-  from its host folder. Nothing else is needed.
-
-## 0.27.0 — 2026-12-08
-
-- **Intake names the problem a vague request could be, then picks one.** When a request could mean two or three
-  different problems, `create-phase`'s Refine step lists each with the sign that tells it apart, takes the likeliest
-  and says why; the operator corrects the pick at Confirm instead of answering a question first. Clarify now asks
-  only what the operator alone can settle (scope, one phase or several, now or later). The idea is from the first step
-  of pstack's `/reframe`; no text is copied.
-
-## 0.26.0 — 2026-12-07
-
-- **An agent cleans up its own temp folders.** The guard now passes an `rm -rf` whose every path resolves strictly
-  inside a temp folder (`/tmp`, `/var/tmp`, `/var/folders` and their macOS real paths under `/private`, `$TMPDIR`,
-  so a session's scratchpad), or inside the transcript folder of a Claude Code session started in one
-  (`~/.claude/projects/-private-tmp-…`). Everywhere else it is still denied: the home folder, a repo, `/tmp` itself,
-  a glob straight under `/tmp`, a symlink out of a temp folder, and any path it cannot read (a variable it does not
-  know, `$(...)`, targets fed by `xargs`). It reads a path as the shell would: from the session's working folder,
-  after a literal `cd` or `NAME=value` earlier in the same command, with `~`, `$HOME` and `$TMPDIR`. A passed delete
-  still goes through Claude Code's own permission check.
-- **Text that names a command no longer trips the guard.** Quoted text is one word, so a commit message or a search
-  pattern that mentions `rm -rf` or `--force` passes, and a heredoc body is data unless a shell reads it
-  (`bash <<EOF`). Commands it used to miss are read now: `$(...)` and backticks inside double quotes, `bash -c`,
-  `eval`, and a command after a `#` comment holding a quote.
-- The temp folders are written out, `/private/tmp` included, so the guard decides the same on a Mac and on a host
-  where `/tmp` is not a symlink; an executor's fixture work counts the same temp folders.
-- The contract's row reads "No force-push; `rm -rf` only in temp folders".
-
-## 0.25.1 — 2026-12-04
-
-- **A command in a linked checkout reads the workspace from disk twice instead of four times.** A read-only
-  command such as `next` scanned `works/` and `docs/` again after an empty inbox step and again before
-  eviction; it now scans again only when the inbox step ran an entry, and eviction reuses the commit step's scan
-  (sending a batch writes nothing there). Each scan also walks plain strings instead of a `Path` per file
-  (39 → 22 ms on a 1,600-file workspace, same files in the same order). About 0.1 s less per command.
 

@@ -292,7 +292,7 @@ def _set_repo_teardown_problems(repo: dict, ignored: list) -> list:
 
 
 def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, execution: dict,
-                              branch: str, branch_exists: bool, discard_ignored: bool, cloud: bool = False) -> None:
+                              branch: str, branch_exists: bool, discard_ignored: bool, cloud: bool = False, retire=None):
     """`worktree teardown` in a nested personal install (P35): retire the host + nested worktree pair.
 
     Run from the default stream of the nested repo, after `phase/...` is merged there (the caller
@@ -335,7 +335,12 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
     refused, naming sync there) instead of git's dirt, then removed with --force, and the phase branch is deleted with
     -D; the host and repo halves keep every guard above. The execution block, its lease with it, is cleared in this
     command's one batch. A phase checkout whose folder is gone releases its lease here (a stale lease). Only the holder's
-    parent gets here: the boundary refuses any other checkout's teardown of a leased phase (wf_cloud_lease.cloud_lease_refusal)."""
+    parent gets here: the boundary refuses any other checkout's teardown of a leased phase (wf_cloud_lease.cloud_lease_refusal).
+
+    `retire` (P130-3g, `phase archive <P>`; wf_retire): the same guards and steps, except that the ignored files that
+    are not caches or symlinks never refuse -- `retire["save"]` moves them out before any removal -- and in local mode an
+    unmerged phase branch is kept, not refused. Nothing is written to phase.json and nothing rebuilt (the archive does
+    both); the kept branches come back as `[(label, main checkout, branch)]` with the saved folder."""
     q = shlex.quote
     host = HOST_ROOT
     nested_wt = execution.get("worktree")
@@ -351,11 +356,12 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
                          f"and branch -- nothing was removed")
     set_repos = _teardown_set_repos(execution)  # P40.S8: [] unless a multi-repo set stamped repos
     lease = cloud_lease(data) if cloud else None
+    prog = f"{'worktree teardown' if retire is None else 'phase archive'} {args.phase}"  # the command a refusal names
     if cloud and nested_live:
         lacks = cloud_phase_checkout_problem(nested_wt)
         if lacks:
             where = host_wt if host_live else nested_wt
-            raise SystemExit(f"worktree teardown {args.phase} refused -- nothing was removed: the phase checkout at {where} holds {lacks}; "
+            raise SystemExit(f"{prog} refused -- nothing was removed: the phase checkout at {where} holds {lacks}; "
                              f"run sync there first (cd {q(str(where))} && {WORKFLOW_CMD} sync), then run this again")
 
     # 1. Every guard, before anything is removed.
@@ -393,14 +399,14 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
     # P105: known caches and symlinks are discarded without the flag; only the rest needs it.
     discarded = [(where, entry) for where, entry in ignored if _discardable_ignored(where, entry)]
     ignored = [(where, entry) for where, entry in ignored if (where, entry) not in discarded]
-    if ignored and not discard_ignored:
+    if ignored and not discard_ignored and retire is None:
         problems.append("ignored, worktree-only files would be deleted with the worktrees (git worktree remove does not ask); "
                         f"teardown discards known caches ({', '.join(DISCARDABLE_CACHE_DIRS)}) and symlinks itself, but not these:\n"
                         + "\n".join(f"      {os.path.join(where, entry)}" for where, entry in ignored)
                         + f"\n    move them out first, or, only on the operator's word or when you know what each one is, delete them: "
                         f"{WORKFLOW_CMD} worktree teardown {args.phase} --discard-ignored")
     if problems:
-        lines = [f"worktree teardown {args.phase} refused -- nothing was removed:"]
+        lines = [f"{prog} refused -- nothing was removed:"]
         lines += [f"{i}. {problem}" for i, problem in enumerate(problems, 1)]
         raise SystemExit("\n".join(lines))
 
@@ -487,22 +493,27 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
     if delete_host_branch:
         steps.append((f"host branch {host_branch} (created by worktree start, no commits beyond its base)",
                       ["branch", "-D", host_branch], host))
-    if branch_exists:  # -d refuses an unmerged branch: a free second check; in cloud mode it holds no truth, so -D
+    keep_branch = (retire is not None and branch_exists and not cloud  # the retire keeps an unmerged phase branch
+                   and _git(["merge-base", "--is-ancestor", branch, "HEAD"], check=False).returncode != 0)
+    if branch_exists and not keep_branch:  # -d refuses an unmerged branch: a free second check; in cloud mode it holds no truth, so -D
         steps.append((f"branch {branch}", ["branch", "-D" if cloud else "-d", branch], ROOT))
 
     def command(git_args, cwd):
         return f"git -C {q(str(cwd))} " + " ".join(q(part) for part in git_args)
 
+    saved = retire["save"](ignored) if retire is not None and ignored else None  # moved out before any removal
     removed = []
     for i, (label, git_args, cwd) in enumerate(steps):
         proc = _git(git_args, cwd=cwd, check=False)
         if proc.returncode != 0:
             detail = (proc.stderr or proc.stdout).strip() or f"exit {proc.returncode}"
             done = "".join(f"\nremoved {item}" for item in removed) or "\nnothing was removed yet"
+            done += f"\nsaved the ignored, worktree-only files to {saved[0]}" if saved else ""
             rest = "\n".join(f"  {command(a, c)}" for _l, a, c in steps[i:])
             raise SystemExit(
                 f"{command(git_args, cwd)} failed: {detail}{done}\n"
-                f"fix the cause, then re-run {WORKFLOW_CMD} worktree teardown {args.phase} (it resumes), or finish by hand, in this order:\n{rest}\n"
+                f"fix the cause, then re-run {WORKFLOW_CMD} {prog}{' --force' if getattr(args, 'force', False) else ''} (it resumes), "
+                f"or finish by hand, in this order:\n{rest}\n"
                 f"  then delete the execution block from {shown(pdir)}/phase.json")
         removed.append(label)
 
@@ -517,11 +528,12 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
 
     if cloud:
         cloud_lease_release(args.phase)
-    old = data.pop("execution")
-    write_json(pdir / "phase.json", data)
-    event = {"repos": [repo["name"] for repo in set_repos]} if set_repos else {}
-    append_event("phase_parallel_torndown", phase=args.phase, branch=branch, host_branch=host_branch, **event, execution=old)
-    rebuild_index_and_state()
+    if retire is None:
+        old = data.pop("execution")
+        write_json(pdir / "phase.json", data)
+        event = {"repos": [repo["name"] for repo in set_repos]} if set_repos else {}
+        append_event("phase_parallel_torndown", phase=args.phase, branch=branch, host_branch=host_branch, **event, execution=old)
+        rebuild_index_and_state()
     print(f"phase {args.phase} parallel checkout pair retired (nested install)")
     for item in removed:
         print(f"removed {item}")
@@ -532,7 +544,9 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
     if discarded:
         print(f"discarded {len(discarded)} known cache(s) and symlink(s) with the worktrees (a symlink is unlinked, its target kept): "
               + ", ".join(os.path.join(where, entry) for where, entry in discarded))
-    if ignored:
+    if saved:  # (folder, [each path inside it])
+        print(f"saved {len(ignored)} ignored, worktree-only path(s) to {saved[0]}, each at its path in the set: {', '.join(saved[1])}")
+    elif ignored:
         print(f"deleted {len(ignored)} ignored, worktree-only path(s) with the worktrees (--discard-ignored)")
     kept_repo_branch = False
     for repo, delete, reason, exists in repo_fates:  # P40.S8
@@ -555,12 +569,22 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
                   f"the engine pushed, opened and merged nothing")
         else:
             print(f"host branch {host_branch} is already gone; nothing to keep")
-    print(f"execution=cleared (the phase_parallel_torndown event keeps it: branch={branch}, host_branch={host_branch or '- (detached)'})")
+    if retire is None:
+        print(f"execution=cleared (the phase_parallel_torndown event keeps it: branch={branch}, host_branch={host_branch or '- (detached)'})")
     if cloud:
         if lease is not None and not nested_live:
             print(f"lease released: the phase checkout's folder {nested_wt} is gone, so its lease ({lease['checkout']}) is released here (a stale lease)")
         elif lease is not None:
             print(f"lease released: {lease['checkout']} held it")
-        print(f"the execution block and its lease leave sikstack in this command's one batch; nothing was merged ({args.phase} runs on the default stream again unless it is done)")
-    else:
+        if retire is None:
+            print(f"the execution block and its lease leave sikstack in this command's one batch; nothing was merged ({args.phase} runs on the default stream again unless it is done)")
+    elif retire is None:
         print("phase.json changed -- commit it in the nested repo with the rest of the merge cleanup")
+    if retire is None:
+        return None
+    if keep_branch:
+        print(f"kept branch {branch}: it is not merged into the workflow repo's checked-out branch (the archive manifest names its tip)")
+    kept = [(f"repo {repo['name']}", repo["main"], repo["branch"]) for repo, delete, _r, exists in repo_fates if exists and not delete]
+    kept += [("host", host, host_branch)] if host_branch_exists and not delete_host_branch else []
+    kept += [("workflow", ROOT, branch)] if keep_branch else []
+    return {"saved": saved[0] if saved else None, "kept": kept}

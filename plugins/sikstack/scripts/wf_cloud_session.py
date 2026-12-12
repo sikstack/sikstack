@@ -50,6 +50,7 @@ class CloudSession(CloudPush):
         self.leased = {}  # {phase id: holder}: the phases leased to another checkout, read after the begin step's pull
         self.put_back = {}  # {phase id: (holder, [paths])}: local divergences in a phase leased elsewhere, put back
         self.lease_exempt = set()  # phases whose lease this command releases (worktree teardown)
+        self.cold_removed = set()  # cold paths this command removed on purpose (phase restore): a delete, not an eviction
         CloudSession.active = self
 
     def _load(self, name: str):

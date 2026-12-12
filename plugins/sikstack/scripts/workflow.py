@@ -213,6 +213,8 @@ import wf_teardown  # noqa: E402
 import wf_worktree_nested  # noqa: E402
 import wf_git  # noqa: E402
 import wf_reopen  # noqa: E402
+import wf_retire  # noqa: E402
+import wf_restore  # noqa: E402
 import wf_close  # noqa: E402
 import wf_design  # noqa: E402
 import wf_design_feedback  # noqa: E402
@@ -278,6 +280,7 @@ from wf_cloud_boundary import (  # noqa: E402
 from wf_cloud_sync import (  # noqa: E402
     add_cloud_parsers,
 )
+from wf_retire import retire_handoff  # noqa: E402
 from wf_cli_core import add_core_parsers  # noqa: E402
 from wf_cli_git import add_git_parsers  # noqa: E402
 
@@ -342,6 +345,9 @@ def run(args: argparse.Namespace, tokens: list) -> int:
         # Never fall back to at-root mode on a broken marker: refuse, and let check list it all.
         raise SystemExit(f"{shown(ROOT / NESTED_MARKER)} is malformed, so this nested install cannot run {args.cmd}: "
                          f"{'; '.join(NESTED_PROBLEMS)} -- fix the file (run: {WORKFLOW_CMD} check --no-rebuild)")
+    handed = retire_handoff(args, tokens)  # P130-3g: inside a worktree set, phase archive <P> runs in the main checkout
+    if handed is not None:
+        return handed
     if not cloud_linked() or args.cmd in CLOUD_OWN or design_api_only(args) or args.cmd in FEEDBACK_API_COMMANDS:
         # local mode: no link, so the command runs exactly as before; link, unlink and sync each take the lock
         # themselves and never run the begin step; the design API verbs and agenda-feedback list and dismiss touch no
@@ -369,7 +375,7 @@ def run(args: argparse.Namespace, tokens: list) -> int:
 for _module in (
         wf_store, wf_model, wf_stamp, wf_ids, wf_gitio, wf_select, wf_notebook, wf_streams, wf_section, wf_validate,
         wf_phases, wf_review, wf_card, wf_next, wf_cold, wf_repo_base, wf_repos, wf_scope, wf_pr, wf_pr_rules,
-        wf_pr_sync, wf_pr_record, wf_pr_check, wf_merge, wf_teardown, wf_worktree_nested, wf_git, wf_reopen, wf_close,
+        wf_pr_sync, wf_pr_record, wf_pr_check, wf_merge, wf_teardown, wf_worktree_nested, wf_git, wf_reopen, wf_retire, wf_restore, wf_close,
         wf_design, wf_design_feedback, wf_agenda, wf_agenda_links, wf_agenda_cmds, wf_agenda_items, wf_agenda_parsers,
         wf_feedback, wf_task, wf_find, wf_cloud, wf_cloud_lease, wf_cloud_inbox, wf_cloud_push, wf_cloud_session,
         wf_cloud_checkout, wf_cloud_boundary, wf_cloud_link, wf_cloud_unlink, wf_cloud_sync, wf_cli_core, wf_cli_git,

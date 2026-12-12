@@ -22,6 +22,7 @@ _ENGINE_GUARD_ALLOW = {
     "wf_cold.py:keep", "wf_cold.py:_materialize", "wf_cold.py:cmd_cold_clear",  # .sikstack/cache/, the cold reads' cache
     "wf_worktree_nested.py:_parallel_start_nested",  # copies the host's CLAUDE.local.md into the host worktree (outside the workspace)
     "wf_design.py:design_publish",  # packs the build into a temporary file (outside the workspace)
+    "wf_retire.py:_branch_copy",  # the phase branch's record, read into a temporary folder (outside the workspace)
     "wf_library_verbs.py:cmd_render",  # the render page and its frame list, in a temporary folder (no workspace)
     "adapter_writer.py:writer_run_agy",  # the writer's own temporary folder, agy's cwd, removed after (no workspace)
     "wf_release.py:merge_file",  # git merge-file's three inputs, in a temporary folder (no workspace)

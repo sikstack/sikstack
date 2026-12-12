@@ -284,7 +284,9 @@ assert "`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`" in LIVE["${CLAUDE_
 # stops at `land` only for a solo repo (a team repo's reads skipped), and a hand merge is pushed and re-recorded too.
 assert "**Base in first**, before each dispatch (closing runs too), so the reviewed tip holds the base: `sikstack pr base-in <P> [--repo <name>] --branch <b>` where `<b>` is checked out" in (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
 assert "\n1. `git push -u origin <b>`, never `--force`.\n" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
-assert "- **`land`** (a solo repo): `pr base-in` first, where checked out (the base may have moved since the review); a `result=merged` is pushed, re-recorded (`pr record --url`), its CI read; `result=aborted`: merge by hand, then the same. A team repo's `land` reads `skipped` (the team merges):" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
+# 0.51.0: a branch whose release the engine numbers is landed by `close` itself; every other PR keeps the hand landing.
+assert "- **`land`** (a solo repo): `close` lands a branch whose release the engine numbers: main taken in, numbered above it, merged, verified (a rerun re-checks main)" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
+assert "Any other PR lands by hand: `pr base-in` first, where checked out; a `result=merged` is pushed, re-recorded (`pr record --url`), its CI read, then merged; `result=aborted`: merge by hand, then the same. A team repo's `land` reads `skipped` (the team merges):" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
 assert LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"].count("base-in") == 1, "close.md runs base-in only at land"
 # 0.46.0: the look-back sends an approved report from a file on stdin, never as a shell argument, where a backtick runs
 # and `$` expands, so the text sent is not the text approved (C01); Test 32 (h) sends the matrix by this form.

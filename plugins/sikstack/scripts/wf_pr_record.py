@@ -39,8 +39,9 @@ def _base_in_abort(path: Path, repo, files: list, why: str, ref: str) -> int:
 
 def cmd_pr_base_in(args: argparse.Namespace) -> int:
     """Take a recorded PR branch's base in: fetch it, `git merge` it into the branch (never a rebase, never a push), and
-    settle a release-version clash with the base in one release folder (wf_release: its version file's `version` and its
-    changelog's entry order, no other file or line) before committing the merge. Every check runs before the first
+    number a release the branch moved against the base in one release folder (wf_release.renumber: its version file's
+    `version` and its changelog's entry order, no other file or line) before committing the merge; a branch already
+    holding its base whose number the rule changes gets one `chore(release): <new>` commit. Every check runs before the first
     write; more than one folder to settle, any other conflict, a release file it does not settle (not UTF-8 with LF
     endings) and any error once the merge started abort the merge and list why (exit 1); uncommitted tracked changes
     are refused before anything. Runs only where the branch is checked out: the orchestrator runs it before each review
@@ -64,16 +65,80 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     if current != branch:
         raise SystemExit(f"pr base-in: {branch} is not checked out in {path} (on {current or 'a detached HEAD'}); "
                          f"git -C {shlex.quote(str(path))} switch {branch}, then re-run -- nothing was changed")
+    code, _info = base_in(path, target["repo"], target["label"], branch, _pr_read_base(path, entry["base"]),
+                          wf_release.declared(args.release), fetch=not args.no_fetch)
+    return code
+
+
+def _plans(path, pairs: list, mb: str, head: str, theirs: str):
+    """`(plans, None)` for every release the branch moved, or `(None, ReleaseConflict)` when one's number is not read."""
+    try:
+        return [p for p in (wf_release.plan(path, pair, mb, head, theirs) for pair in pairs) if p], None
+    except wf_release.ReleaseConflict as exc:
+        return None, exc
+
+
+def _release_notes(plans: list) -> list:
+    out = []
+    for p in plans:
+        moved = f"{p['old']}->{p['new']}" if p["new"] != p["old"] else f"{p['old']} (kept)"
+        out.append(f"release={p['folder']} version_file={p['version_file']}"
+                   + (f" base_version={p['base']}" if p["settle"] else "") + f" version={moved}")
+    return out
+
+
+def _base_in_renumber(path: Path, repo, branch: str, ref: str, head: str, theirs: str, pairs: list) -> tuple:
+    """The branch already holds its base: a release it moved whose number the rule changes (a reserved gap, 0.49.0) is
+    renumbered in one commit of its two files, `chore(release): <new>`; nothing else is written. A release the rule
+    cannot number (wf_release.unnumbered) is kept, as before 0.51.0."""
+    plans, bad = _plans(path, pairs, theirs, head, theirs)
+    if bad is not None:
+        print(f"conflict={bad.file}")
+        print(f"result=refused -- {bad.why}; nothing was changed")
+        return 1, {"result": "refused", "plans": [], "theirs": theirs}
+    renamed = [p for p in plans if p["new"] != p["old"] and not p.get("hand")]
+    if not renamed:
+        print(f"result=up-to-date -- {branch} already holds {ref}")
+        return 0, {"result": "up-to-date", "plans": plans, "theirs": theirs}
+    if len(renamed) > 1:
+        print(f"result=refused -- {len(renamed)} release folders to renumber ({', '.join(p['folder'] for p in renamed)}); "
+              f"pr base-in settles one; nothing was changed")
+        return 1, {"result": "refused", "plans": plans, "theirs": theirs}
+    engine_mutation()
+    try:
+        files = {rel: text.encode("utf-8") for rel, text in wf_release.resolve(path, renamed[0], theirs, head, theirs).items()}
+    except wf_release.ReleaseConflict as exc:
+        print(f"conflict={exc.file}")
+        print(f"result=refused -- {exc.why}; nothing was changed")
+        return 1, {"result": "refused", "plans": plans, "theirs": theirs}
+    for rel, data in files.items():
+        (path / rel).write_bytes(data)
+    _git(["add", "--", *files], cwd=path)
+    done = _git(["commit", "-q", "-m", f"chore(release): {renamed[0]['new']}", "--", *files], cwd=path, check=False)
+    if done.returncode != 0:
+        _git(["checkout", "HEAD", "--", *files], cwd=path, check=False)
+        print(f"result=refused -- git commit failed: {(done.stderr or done.stdout).strip()}; the release files were put back")
+        return 1, {"result": "refused", "plans": plans, "theirs": theirs}
+    for line in _release_notes(plans):
+        print(line)
+    print(f"result=renumbered head={_rev_parse('HEAD', cwd=path)[:7]} -- {branch} already held {ref}; its release "
+          f"numbered above it; never pushed")
+    return 0, {"result": "renumbered", "plans": plans, "theirs": theirs}
+
+
+def base_in(path: Path, repo, label: str, branch: str, base: str, declared: list, fetch: bool = True) -> tuple:
+    """`(exit code, info)` of taking `base` into `branch`, checked out in `path` (the caller checked that): the fetch,
+    the merge and the release settle `cmd_pr_base_in` describes. `info`: `result` (merged, up-to-date, renumbered,
+    fast-forward, aborted or refused), `plans` (the releases the branch moved, as settled) and `theirs` (the base's sha
+    taken in). Prints its lines; raises SystemExit before anything is changed."""
     if _git_operation_in_progress(cwd=path):
         raise SystemExit(f"pr base-in: {path} is mid-{_git_operation_in_progress(cwd=path)}; finish it first -- nothing was changed")
-    dirty = _pr_tracked_changes(path, target["repo"])
+    dirty = _pr_tracked_changes(path, repo)
     if dirty:
         shown_files = ", ".join(dirty[:5]) + (f" (+{len(dirty) - 5} more)" if len(dirty) > 5 else "")
         raise SystemExit(f"pr base-in: {path} has uncommitted tracked changes a merge would mix in: {shown_files}; "
                          f"commit or stash them first -- nothing was changed")
-    declared = wf_release.declared(args.release)
-    base = _pr_read_base(path, entry["base"])
-    if not args.no_fetch and "origin" in _pr_remotes(path):
+    if fetch and "origin" in _pr_remotes(path):
         got = _git(["fetch", "origin", base], cwd=path, check=False)
         if got.returncode != 0:
             raise SystemExit(f"pr base-in: git fetch origin {base} failed: {(got.stderr or got.stdout).strip()} -- nothing was "
@@ -82,18 +147,27 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     if full is None:
         raise SystemExit(f"pr base-in: base {base} is neither origin/{base} nor a local branch in {path} -- nothing was changed")
     head, theirs = _rev_parse("HEAD", cwd=path), _rev_parse(full, cwd=path)
-    print(f"base_in={target['label']}:{branch} base={ref}")
+    print(f"base_in={label}:{branch} base={ref}")
+    pairs, missed = (declared, {}) if declared else wf_release.survey(path, head)
     if _is_ancestor(path, theirs, head):
-        print(f"result=up-to-date -- {branch} already holds {ref}")
-        return 0
+        return _base_in_renumber(path, repo, branch, ref, head, theirs, pairs)
     if _is_ancestor(path, head, theirs):
         _git(["merge", "--ff-only", "-q", ref], cwd=path)
         print(f"result=fast-forward head={_rev_parse('HEAD', cwd=path)[:7]} -- {branch} had no commits of its own")
-        return 0
-    engine_mutation()  # the merge, the settled release files and the commit: an older engine than the stamp writes none
+        return 0, {"result": "fast-forward", "plans": [], "theirs": theirs}
     mb = _git(["merge-base", head, theirs], cwd=path).stdout.strip()
-    pairs, missed = (declared, {}) if declared else wf_release.survey(path, head)
-    plans = [p for p in (wf_release.plan(path, pair, mb, head, theirs) for pair in pairs) if p]
+    plans, bad = _plans(path, pairs, mb, head, theirs)
+    if bad is not None:
+        print(f"conflict={bad.file}")
+        print(f"result=refused -- {bad.why}; nothing was changed")
+        return 1, {"result": "refused", "plans": [], "theirs": theirs}
+    code = _base_in_merge(path, repo, branch, ref, mb, head, theirs, plans, missed)
+    return code, {"result": "merged" if code == 0 else "aborted", "plans": plans, "theirs": theirs}
+
+
+def _base_in_merge(path: Path, repo, branch: str, ref: str, mb: str, head: str, theirs: str, plans: list, missed: dict) -> int:
+    """The merge `base_in` starts and commits, or aborts (exit 1) with the tree as it was."""
+    engine_mutation()  # the merge, the settled release files and the commit: an older engine than the stamp writes none
     proc = _git(["merge", "--no-ff", "--no-commit", ref], cwd=path, check=False)
     if _git_operation_in_progress(cwd=path) != "merge":
         print(f"result=refused -- git merge {ref} did not start: {(proc.stderr or proc.stdout).strip()}")
@@ -104,7 +178,7 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
         unmerged = [f for f in _git(["diff", "--name-only", "-z", "--diff-filter=U"], cwd=path).stdout.split("\0") if f]
         other = [f for f in unmerged if f not in release_files]
         if len(settle) > 1:
-            return _base_in_abort(path, target["repo"], other, f"{len(settle)} release folders need settling "
+            return _base_in_abort(path, repo, other, f"{len(settle)} release folders need settling "
                                   f"({', '.join(p['folder'] for p in settle)}); pr base-in settles one", ref)
         if other:
             why = f"{len(other)} file(s) conflict outside the release files it settles"
@@ -112,28 +186,24 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
             if unsettled:
                 why += (f" ({'; '.join(unsettled)}; name a pair with --release <version file>:<changelog>, and only "
                         f"UTF-8 release files with LF endings settle)")
-            return _base_in_abort(path, target["repo"], other, why, ref)
+            return _base_in_abort(path, repo, other, why, ref)
         files = {rel: text.encode("utf-8") for p in settle for rel, text in wf_release.resolve(path, p, mb, head, theirs).items()}
-        notes = []
-        for p in plans:
-            moved = f"{p['old']}->{p['new']}" if p["new"] != p["old"] else f"{p['old']} (kept)"
-            notes.append(f"release={p['folder']} version_file={p['version_file']}"
-                         + (f" base_version={p['base']}" if p["settle"] else "") + f" version={moved}")
+        notes = _release_notes(plans)
         for rel, data in files.items():  # the first write: one folder's two files
             (path / rel).write_bytes(data)
         if files:
             _git(["add", "--", *files], cwd=path)
         left = [f for f in _git(["diff", "--name-only", "-z", "--diff-filter=U"], cwd=path).stdout.split("\0") if f]
         if left:
-            return _base_in_abort(path, target["repo"], left, "conflicts left after the release files settled", ref)
+            return _base_in_abort(path, repo, left, "conflicts left after the release files settled", ref)
         # git's merge line alone: --cleanup=strip drops the `# Conflicts:` comment lines --no-edit would keep
         done = _git(["commit", "--no-edit", "--cleanup=strip", "-q"], cwd=path, check=False)
     except wf_release.ReleaseConflict as exc:
-        return _base_in_abort(path, target["repo"], [exc.file], exc.why, ref)
+        return _base_in_abort(path, repo, [exc.file], exc.why, ref)
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - an engine fault mid-merge still leaves the repo as it was
-        return _base_in_abort(path, target["repo"], [], f"an error mid-merge: {type(exc).__name__}: {exc}", ref)
+        return _base_in_abort(path, repo, [], f"an error mid-merge: {type(exc).__name__}: {exc}", ref)
     if done.returncode != 0:
-        return _base_in_abort(path, target["repo"], [], f"git commit failed: {(done.stderr or done.stdout).strip()}", ref)
+        return _base_in_abort(path, repo, [], f"git commit failed: {(done.stderr or done.stdout).strip()}", ref)
     for line in notes:
         print(line)
     print(f"result=merged head={_rev_parse('HEAD', cwd=path)[:7]} -- {ref} merged into {branch}; never pushed")

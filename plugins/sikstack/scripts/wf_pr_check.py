@@ -372,9 +372,9 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None) -> tuple:
         for pair in wf_release.detect(path, size["tip"]):
             got = wf_release.clash(path, pair, diff_full, size["tip"])
             if got:
-                lines.append(f"release_clash={pair['version_file']} branch={got[0]} base={got[1]} status=info -- "
+                lines.append(f"release_clash={pair['version_file']} branch={got[0]} base={got[1]} new={got[2]} status=info -- "
                              f"{WORKFLOW_CMD} pr base-in {data.get('id') or '<P>'}"
-                             f"{' --repo ' + repo if repo else ''} settles it (the next minor above the base)")
+                             f"{' --repo ' + repo if repo else ''} settles it (to new=, above the base)")
     # The branch's own commits (0.24.0): their messages leak like a body, and the tree never holds the workspace
     commit_failed = False
     if size is not None and diff_full is not None:

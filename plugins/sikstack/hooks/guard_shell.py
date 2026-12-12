@@ -34,7 +34,7 @@ GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec
 STATE_COMMANDS = ("review", "gate", "close", "mark-committed", "task", "design-sign", "design-publish", "design-feedback",
                   "design-delete", "link", "sign-in", "unlink", "sync")
 STATE_VERBS = {"slice": ("start", "finish", "status"), "phase": ("new", "status", "reopen", "archive", "rotate"),
-               "pr": ("branch", "base-in", "record", "sync"), "worktree": ("start", "add-repo", "merge-finish", "teardown"),
+               "pr": ("branch", "base-in", "record", "sync", "land"), "worktree": ("start", "add-repo", "merge-finish", "teardown"),
                "repo": ("add", "remove")}
 READ_AGENDA = ("agenda-show",)
 # The temp folders, and their macOS real paths written out: a path the session gives on a Mac (/private/tmp/...) is

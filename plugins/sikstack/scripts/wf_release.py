@@ -8,16 +8,22 @@ platform's plugin pairs `plugins/sikstack/.claude-plugin/plugin.json` with `plug
 that pairs with nothing (not UTF-8, no entry, no candidate, several) is kept with why (`survey`), so an abort says what
 was found; `pr base-in --release <version file>:<changelog>` names the pairs instead. Detected, never stored.
 
-The branch touched a release when its version moved since the merge-base. Taking the base in, a touched release
-whose version is not above the base's becomes the next minor above the base's; the branch's changelog entries (the
+The branch touched a release when its version moved since the merge-base. Its number is picked against the base
+(0.51.0, `renumber`): the branch's bump level, major, minor or patch of its version against the merge-base's, applied
+to the base's version (`0.43.x` -> `0.44.0` minor, `0.43.(x+1)` patch, `1.0.0` major), every time, so a reserved
+gap closes and a patch stays a patch; a branch version below or equal to the merge-base's is a ReleaseConflict (raised
+by hand), never a guess. A moved release the rule cannot number (`unnumbered`: no version at the merge-base, a
+pre-release, or a changelog that does not add exactly one entry, at that version) is not the engine's: the landing
+leaves it to the repo's custom, and `pr base-in` keeps the rule before 0.51.0 for it (kept when above the base, else
+the next minor above it). The branch's changelog entries (the
 headings the merge-base lacks) move above the base's newest entry, the renamed one's heading given the new number
 (`## <old> — ` becomes `## <new> — `); every other line of both sides is kept by git's own three-way merge (`git
 merge-file`), whose conflict is a real one. That is all it settles: the version file's top-level `version`, the
 changelog's entry order and the renamed entry's heading, in one release folder. No other file or line is rewritten: a
 version mention elsewhere (a lock file, a docs line, the entry's own text) is its author's. Only release files
 that are UTF-8 with LF endings on all three sides are settled; any other is a ReleaseConflict, never rewritten.
-Read-only here: git reads and `git merge-file -p` on temp files; the caller (wf_pr_record's `pr base-in`) writes, stages
-and commits."""
+Read-only here: git reads and `git merge-file -p` on temp files; the caller (wf_pr_record's `pr base-in`, which the
+landing, wf_land, runs) writes, stages and commits."""
 from __future__ import annotations
 
 import json
@@ -98,9 +104,26 @@ def semver_gt(a: str, b: str) -> bool:
     return _key(a) > _key(b)
 
 
+def _core(v: str) -> tuple:
+    return tuple(int(x) for x in v.split("+", 1)[0].split("-", 1)[0].split("."))
+
+
 def next_minor(v: str) -> str:
-    major, minor, _ = (int(x) for x in v.split("+", 1)[0].split("-", 1)[0].split("."))
+    major, minor, _ = _core(v)
     return f"{major}.{minor + 1}.0"
+
+
+def renumber(v_mb: str, v_ours: str, v_base: str, rel: str) -> str:
+    """The branch's version picked against the base: its bump level from the merge-base (major, minor or patch)
+    applied to the base's version (the caller checked `unnumbered` first). ReleaseConflict, with the fix, when the
+    branch's version is not a step above the merge-base's."""
+    (a0, a1, a2), (b0, b1, b2), (c0, c1, c2) = _core(v_mb), _core(v_ours), _core(v_base)
+    if (b0, b1, b2) <= (a0, a1, a2):
+        raise ReleaseConflict(rel, f"the branch's version {v_ours} is not a major, minor or patch step above {v_mb} at its "
+                                   f"merge-base; number it by hand: raise it to one, its changelog entry's heading with it")
+    if b0 > a0:
+        return f"{c0 + 1}.0.0"
+    return f"{c0}.{c1 + 1}.0" if b1 > a1 else f"{c0}.{c1}.{c2 + 1}"
 
 
 def json_version(text):
@@ -181,30 +204,88 @@ def declared(specs: list) -> list:
 # --- the plan for one release ----------------------------------------------------------------------------------
 
 
+def moved(path, pair: dict, mb: str, head: str) -> bool:
+    """True when the branch moved this release's version since the merge-base (read-only, never raises)."""
+    v_mb, v_ours = (json_version(show(path, r, pair["version_file"])) for r in (mb, head))
+    return v_ours is not None and v_ours != v_mb
+
+
+def _pre(v: str) -> bool:
+    return "-" in v.split("+", 1)[0]
+
+
+def _blocks(lines: list) -> list:
+    """`[(start, end)]` of every `## ` section: its heading line to the line before the next one."""
+    heads = [i for i, ln in enumerate(lines) if ln.startswith("## ")]
+    return [(s, heads[k + 1] if k + 1 < len(heads) else len(lines)) for k, s in enumerate(heads)]
+
+
+def added_blocks(mb_text, lines: list) -> list:
+    """`[(start, end)]` of the branch's own entries in its changelog `lines` (kept ends): each `## <semver>` section
+    whose heading line, whole, the merge-base's text lacks. The one count of added entries: `unnumbered` routes by it
+    and `resolve_changelog` settles by it, so a release the settle cannot rename is never routed to it."""
+    mb_heads = {ln.rstrip("\n") for ln in (mb_text or "").splitlines(True) if ln.startswith("## ")}
+    return [(s, e) for s, e in _blocks(lines) if ENTRY_RE.match(lines[s]) and lines[s].rstrip("\n") not in mb_heads]
+
+
+def added_entries(mb_text, ours_text) -> list:
+    """The versions of the entries the branch's changelog text adds over the merge-base's (`added_blocks`), in the
+    branch's order."""
+    lines = (ours_text or "").splitlines(True)
+    return [ENTRY_RE.match(lines[s]).group(1) for s, _e in added_blocks(mb_text, lines)]
+
+
+def unnumbered(path, pair: dict, mb: str, head: str):
+    """Why the rule cannot number the release `head` moved since `mb` (module text), else None (also when it did not
+    move): what makes it the repo's custom's, never the engine's. Read-only, never raises."""
+    v_mb, v_ours = (json_version(show(path, r, pair["version_file"])) for r in (mb, head))
+    if v_ours is None or v_ours == v_mb:
+        return None
+    if v_mb is None:
+        return f"{pair['version_file']} has no version at {mb[:7]} to read the bump to {v_ours} from"
+    if _pre(v_ours) or _pre(v_mb):
+        return f"{pair['version_file']} moves {v_mb} -> {v_ours}, a pre-release"
+    added = added_entries(show(path, mb, pair["changelog"]), show(path, head, pair["changelog"]))
+    if added != [v_ours]:
+        return (f"{pair['changelog']} adds {len(added)} entries ({', '.join(added) or 'none'}), not one at {v_ours}")
+    return None
+
+
 def plan(path, pair: dict, mb: str, head: str, theirs: str):
     """None when the branch did not move this release's version; else the pair plus `old` (the branch's version),
-    `base` (the base's, or None), `new` and `settle` (the engine rewrites the release files from the three sides)."""
+    `base` (the base's, or None), `new` (`renumber`'s pick; `old` when the base has no version; for an `unnumbered`
+    release, `hand` its why and `new` the rule before 0.51.0: `old` when above the base, else the next minor above it)
+    and `settle` (the engine rewrites the release files from the three sides). ReleaseConflict when the branch's
+    version is not a step above the merge-base's."""
     vf, cl = pair["version_file"], pair["changelog"]
     v_mb, v_ours, v_base = (json_version(show(path, r, vf)) for r in (mb, head, theirs))
     if v_ours is None or v_ours == v_mb:
         return None
     if v_base is None:
         return {**pair, "old": v_ours, "base": None, "new": v_ours, "settle": False}
-    new = v_ours if semver_gt(v_ours, v_base) else next_minor(v_base)
+    hand = unnumbered(path, pair, mb, head)
+    if hand:
+        new = v_ours if semver_gt(v_ours, v_base) else next_minor(v_base)
+    else:
+        new = renumber(v_mb, v_ours, v_base, vf)
     base_moved = any(blob(path, theirs, f) != blob(path, mb, f) for f in (vf, cl))
-    return {**pair, "old": v_ours, "base": v_base, "new": new, "settle": base_moved or new != v_ours}
+    return {**pair, "old": v_ours, "base": v_base, "new": new, "settle": base_moved or new != v_ours,
+            **({"hand": hand} if hand else {})}
 
 
 def clash(path, pair: dict, base_ref: str, tip: str):
-    """`(branch version, base version)` when the branch moved this release's version, it is not above the base's, and
-    its files are ones the settle reads (UTF-8, LF) on all three sides: what `pr base-in` settles. Else None. Read-only,
-    never raises on a file's content."""
+    """`(branch version, base version, new version)` when the branch moved this release's version and taking the base
+    in renumbers it (`renumber`), and its files are ones the settle reads (UTF-8, LF) on all three sides: what `pr
+    base-in` settles. Else None. Read-only, never raises on a file's content."""
     proc = _release_git(path, "merge-base", base_ref, tip)
     if proc.returncode != 0:
         return None
     mb = proc.stdout.decode("ascii", "replace").strip()
-    got = plan(path, pair, mb, tip, base_ref)
-    if got is None or got["base"] is None or semver_gt(got["old"], got["base"]):
+    try:
+        got = plan(path, pair, mb, tip, base_ref)
+    except ReleaseConflict:
+        return None
+    if got is None or got["base"] is None or got["new"] == got["old"]:
         return None
     try:
         for rev in (mb, tip, base_ref):
@@ -212,7 +293,21 @@ def clash(path, pair: dict, base_ref: str, tip: str):
                 show_settled(path, rev, rel)
     except ReleaseConflict:
         return None
-    return got["old"], got["base"]
+    return got["old"], got["base"], got["new"]
+
+
+def changelog_set(path, rev: str, pair: dict) -> list:
+    """The pair's changelog and every `changelog/*.md` beside it at `rev` (older releases rolled out of it)."""
+    folder = posixpath.dirname(pair["changelog"])
+    roll = f"{folder}/changelog" if folder else "changelog"
+    proc = _release_git(path, "ls-tree", "--name-only", "-z", f"{rev}:{roll}")
+    names = [os.fsdecode(n) for n in proc.stdout.split(b"\0") if n] if proc.returncode == 0 else []
+    return [pair["changelog"], *(f"{roll}/{n}" for n in sorted(names) if n.endswith(".md"))]
+
+
+def heading_count(path, rev: str, pair: dict, version: str) -> int:
+    """How many `## <version>` entries the changelog set (`changelog_set`) holds at `rev`."""
+    return sum(release_entries(show(path, rev, rel)).count(version) for rel in changelog_set(path, rev, pair))
 
 
 # --- the resolution --------------------------------------------------------------------------------------------
@@ -257,20 +352,13 @@ def resolve_version_file(mb, ours: str, theirs: str, rel: str, new: str) -> str:
     return out
 
 
-def _blocks(lines: list) -> list:
-    """`[(start, end)]` of every `## ` section: its heading line to the line before the next one."""
-    heads = [i for i, ln in enumerate(lines) if ln.startswith("## ")]
-    return [(s, heads[k + 1] if k + 1 < len(heads) else len(lines)) for k, s in enumerate(heads)]
-
-
 def resolve_changelog(mb, ours: str, theirs: str, rel: str, old: str, new: str) -> str:
     """The base's changelog with every other line of the branch's merged in by git, and the branch's own entries (the
     `## <semver>` headings the merge-base lacks) above the base's newest entry; the one at `old` renamed to `new` in
     its heading's version only (`## <old> — ` becomes `## <new> — `): a number in the entry's text, a dependency's
     version included, is its author's and stays byte-for-byte. A renamed release needs exactly one such entry."""
-    mb_heads = {ln.rstrip("\n") for ln in (mb or "").splitlines(True) if ln.startswith("## ")}
     lines = ours.splitlines(True)
-    added = [(s, e) for s, e in _blocks(lines) if ENTRY_RE.match(lines[s]) and lines[s].rstrip("\n") not in mb_heads]
+    added = added_blocks(mb, lines)
     renamed = [b for b in added if ENTRY_RE.match(lines[b[0]]).group(1) == old]
     if new != old and (len(added) != 1 or len(renamed) != 1):
         raise ReleaseConflict(rel, f"the branch adds {len(added)} changelog entries, {len(renamed)} of them at {old}; "

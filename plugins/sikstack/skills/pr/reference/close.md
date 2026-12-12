@@ -1,6 +1,6 @@
 # The close
 
-The orchestrator runs it, never an executor: the drafts open when the review would pass, and at the operator's `accept` the engine's `close <P>` walks the rest in its fixed order.
+The orchestrator runs it, never an executor: the drafts open when the review would pass, and at the operator's `accept` the engine's `close <P>` walks the rest, in order.
 
 ## Open the drafts, when the review passes
 
@@ -31,7 +31,7 @@ Then the walkthrough lines (each URL, what to read on GitHub, the CI state) open
 Run `sikstack close <P>`, again after each stop, until `close=done` (then *Look back*, below); do what each `stop=… do=` says, with these judgments:
 
 - **`reread`:** an edited title or body is the operator's version and the record: write it into the body file and run `pr check`; a problem stops (`--stop-kind decision`); never overwrite their words. Skip the workspace's own comments (`## Details for this PR`); judge the rest by content, never by author. A change request stops and is routed as above; a question does not stop the close.
-- **`land`** (a solo repo): `pr base-in` first, where checked out (the base may have moved since the review); a `result=merged` is pushed, re-recorded (`pr record --url`), its CI read; `result=aborted`: merge by hand, then the same. A team repo's `land` reads `skipped` (the team merges): print, never run, `gh pr edit <n> --add-reviewer <login>` per `## Review` name. Never `--delete-branch`, `--admin` or a force-push. **When the head's CI was green, run no pre-push local smoke and no post-landing `gh run watch`:** the landing adds only the release stamp, which the repo's build check covers.
+- **`land`** (a solo repo): `close` lands a branch whose release the engine numbers: main taken in, numbered above it, merged, verified (a rerun re-checks main); main's push CI checks the combined tree. A stop's `do=` is the fix. Any other PR lands by hand: `pr base-in` first, where checked out; a `result=merged` is pushed, re-recorded (`pr record --url`), its CI read, then merged; `result=aborted`: merge by hand, then the same. A team repo's `land` reads `skipped` (the team merges): print, never run, `gh pr edit <n> --add-reviewer <login>` per `## Review` name. Never `--delete-branch`, `--admin` or a force-push.
 - **`merge`** (a worktree phase): something staged, or an uncommitted file the merge touches: commit your own workflow state (`.sikstack/works/`) first, anything else STOP and ask, never unstage or discard. A conflict resolved by hand: in `phase.md` the `## Slices` block takes a side, every other section and `topics/*.md` merge entry by entry, keeping both sides.
 
 **A change asked for after Ready**: on the operator's word, `phase reopen <P> --note "operator-reported: <what>"` (or `"team-reported: <what>"`) by `reopen.md`; never `review`, never a second PR. A stack closes bottom-up; accepting a phase stacked on an unmerged base defers its close until that base merges (`stack.md`).

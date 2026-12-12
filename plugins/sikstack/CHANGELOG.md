@@ -12,6 +12,48 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.51.0 — 2026-12-12
+
+A release's number is picked when it lands, by the engine, above current main: parallel phases reserve no numbers.
+
+- **The close lands a release itself.** At a solo repo's `land` step, a PR whose branch moved a detected release
+  (a `CHANGELOG.md` paired with its version file) is landed with no hand step: under a per-repo lock (a file in the
+  repo's shared git dir, so two sessions on one machine take turns; a dead holder is taken over), it takes current
+  main in, numbers the release, pushes the branch, and merges by pushing a `Merge pull request #N from <owner>/<branch>`
+  commit to main without `--force`. When main moved meanwhile (another machine landed first) the push is refused, so it
+  re-fetches, re-numbers and tries again (three times); a push refused for another reason (a protected branch) falls
+  back to `gh pr merge --match-head-commit`. Afterwards it checks main: the merge is there, the version rose above the
+  previous main's, the changelog holds the number once, and GitHub reads the PR merged; any miss stops the close at
+  `land` with the fix. The stop holds: before its push to main the landing writes a pending record beside the lock
+  (the PR's number and the URL GitHub gives it, the base, the merge and the numbers it gave), dropped when that push
+  is refused because main moved, removed once verified, and a rerun that reads the PR merged (by any of the
+  spellings of its URL listed below; another repo's PR of the same number reads no record) re-checks only a landing with such a record: main holds the merge, each recorded number is held once, and main's version is held
+  once with no heading in its own changelog file above it. It reads `land` done once main does, and a failed fetch
+  stops. Every such stop names the record and the `rm` that ends it, for when main holds the release as it should or
+  no push of the landing reached it. A merged PR with no record (merged by hand, already verified, or landed from another clone)
+  reads `land` done, as before. A stop after the engine pushed the
+  branch records the branch's new head, so the rerun goes back to `land` instead of asking for a re-read of the
+  engine's own commits; a stop whose fix is a push to the branch names the re-record. A second session waits on the
+  lock for at most 90 s, then stops naming the holder. `sikstack pr land <url>` does the same for a task's PR, with no
+  phase and no `ci` step: it reads no checks, so read `gh pr checks <url>` first; on a merged PR it prints `landed=`
+  when its record's landing holds, or `merged=` (exit 0) when no engine landing of it is left unverified. A PR whose phase has not passed its review is refused, by any of these spellings
+  of its URL (its host, owner, repo and number, case-folded: http or https, a leading `www.` dropped, any tail after
+  `/pull/<n>`, the query and the fragment ignored, percent-escapes not decoded; a number of 1 to 9 digits, leading
+  zeros counted (a longer one names no PR)), as the guard holds it. A repo with no release folder,
+  a branch that did not move its version, a release the engine does not number (below) and a team repo land exactly
+  as before, by the repo's custom.
+- **The number follows the branch's bump, not a reservation.** `pr base-in` (and so the landing) now gives a moved
+  release the branch's bump level, measured from where it branched, on top of main's current version, every time: a
+  branch that reserved 0.49.0 while main is at 0.44.0 becomes 0.45.0, and a patch stays a patch (0.43.1 becomes 0.44.1
+  over 0.44.0, no longer 0.45.0). A branch already holding main is renumbered in one `chore(release): <new>` commit. A
+  version that is not a step above its starting point is refused with the fix (raise it). A release the rule cannot
+  number (a pre-release, or a branch adding other than one changelog entry at its version, an edited older heading
+  counted as added) is not the engine's:
+  `pr base-in` takes main in as before for it (kept when above main, else the next minor). `pr check`'s
+  `release_clash=` line names the new number.
+- **The close skill's `land` step** says what the engine does: its landing's combined tree is checked by main's push
+  CI, and the base-in-first sequence is for a hand landing.
+
 ## 0.50.0 — 2026-12-12
 
 A branch engine can no longer re-stamp a linked workspace, and `sikstack mirror` gives it real records to run on.

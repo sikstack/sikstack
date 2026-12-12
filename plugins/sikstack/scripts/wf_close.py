@@ -27,6 +27,7 @@ from wf_pr_sync import _gh, _json_or_none, _pr_apply_view, _pr_since_draft, _pr_
 from wf_merge import _close_merge_precheck, _close_mid_merge, _close_new_commits, parallel_merge_finish, _pr_checkout_of
 from wf_teardown import TEARDOWN_DISCARD_ADVICE
 from wf_reopen import parallel_teardown
+import wf_land
 
 
 # The names this module calls in a module above it. It never imports that module: the entry (workflow.py) binds
@@ -59,7 +60,11 @@ def close_feedback_line() -> str:
 #
 # Each run computes every step's state from disk, git and gh (read-only: `gh pr view`, `gh pr checks`), records what
 # it read on the PR entries, runs the engine's own steps (the pass, merge-finish, teardown, check) and stops at the
-# first step that needs the agent or the operator. It never pushes, merges, flips a PR Ready or writes to GitHub.
+# first step that needs the agent or the operator. It never flips a PR Ready. Its one landing (0.51.0, wf_land): a
+# solo repo's PR whose branch moved a detected release is numbered above current main, its branch pushed and merged
+# by a non-force push of a `Merge pull request` commit to the base, then verified; only a push refused for another
+# reason than a moved base falls back to `gh pr merge --match-head-commit`. Every other PR lands by the repo's custom.
+# Never `--delete-branch`, `--admin` or a force-push.
 
 CLOSE_STEPS = ("gate", "reread", "pass", "ready", "ci", "land", "sync", "merge", "teardown", "check", "commit")
 # A worktree phase's close adds `commit-pass` before `merge`: `worktree gate` reads the branch's committed record, so the
@@ -249,11 +254,48 @@ def cmd_close(args: argparse.Namespace) -> int:
             stop("land", "; ".join(f"record whether {e.get('repo') or _pr_one_repo()} is solo or team: {WORKFLOW_CMD} pr team"
                                    f"{' --repo ' + e['repo'] if e.get('repo') else ''}, then --record solo|team --evidence \"...\" "
                                    f"as the walkthrough's accepted detection line says (nothing signed: ask)" for e in unknown))
-        solo = [e for e in live if modes[id(e)] == "solo"]
-        if solo:
+        landed, hand = [], []
+        for e in entries:  # a merged solo PR: an engine landing of it left unverified is finished (wf_land step 5)
+            if e.get("state") != "merged" or pr_team_mode(e.get("repo")) != "solo":
+                continue
+            try:
+                held, _why = wf_land.verify_merged(_pr_entry_path(e, data), e.get("url") or "",
+                                                   wf_land.url_number(e.get("url")), e.get("merge_sha"), fetch=not dry)
+            except wf_land.LandStop as exc:
+                stop("land", f"{exc.do}; {rerun}")
+            if held:
+                landed.append(f"{_pr_label(e)} holds {', '.join(p['new'] for p in held)} once on its base")
+        for e in (e for e in live if modes[id(e)] == "solo"):  # 0.51.0: a moved release lands by the engine (wf_land)
+            at = _pr_entry_path(e, data)
+            if not wf_land.moved_releases(at, e.get("branch"), e.get("base")):
+                hand.append(e)
+            elif dry:
+                landed.append(f"would land {_pr_label(e)} (its branch moved a release), numbered above its base")
+            else:
+                def pushed(sha, e=e):  # the engine's own push re-records the head, so a rerun's reread reads it unchanged
+                    was = mark(data)
+                    e["head"] = sha
+                    save(data, was)
+                before = mark(data)
+                try:
+                    got = wf_land.land(at, e.get("repo"), e.get("repo") or _pr_one_repo(), e["url"], e.get("base"),
+                                       on_push=pushed)
+                except wf_land.LandStop as exc:
+                    again = (f"re-record it once pushed: {WORKFLOW_CMD} pr record {P}{' --repo ' + e['repo'] if e.get('repo') else ''}"
+                             f" --branch {e.get('branch')} --url {e['url']}; " if exc.repush else "")
+                    stop("land", f"{exc.do}; {again}{rerun}")
+                _pr_apply_view(e, got["view"], now_iso())
+                save(data, before)
+                landed.append(f"landed {_pr_label(e)} as {got['version']} (merge {got['merge'][:7]} on {got['base']})")
+        if hand:
             stop("land", "; ".join(f"land {_pr_label(e)} by its repo's custom (its CLAUDE.md, AGENTS.md or CONTRIBUTING; none stated: "
-                                   f"gh pr merge {e['url']} with the repo's one allowed method)" for e in solo) + f"; {rerun}")
-        done("land", "done" if entries and not live else "skipped", "the team merges" if live else ("" if entries else "no PR"))
+                                   f"gh pr merge {e['url']} with the repo's one allowed method)" for e in hand) + f"; {rerun}")
+        live = [e for e in entries if e.get("state") != "merged"]
+        if dry and landed:
+            done("land", "due", "; ".join(landed))
+        else:
+            done("land", "done" if entries and not live else "skipped",
+                 "; ".join(landed + (["the team merges"] if live else [])) or ("" if entries else "no PR"))
         done("sync", "done" if entries else "skipped", "recorded what gh read" if entries else "")
         execution = phase_execution(data)
         if not execution:

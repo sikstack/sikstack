@@ -25,7 +25,11 @@ CHANGELOG.md of `## <semver>` entries) bumped on the branch while the base publi
 - the base moving after the pass, at a solo repo's `land` as close.md says: base-in first; a release clash and a plain
   move merged, pushed with the guard's allow (the same push denied before the pass) and re-recorded, the branch then
   merging clean into the base; no move up to date; a real conflict aborted clean;
-- the branch's changelog entry text (a dependency at the release's number): byte-for-byte, only its heading renamed.
+- the branch's changelog entry text (a dependency at the release's number): byte-for-byte, only its heading renamed;
+- the rule (0.51.0): the branch's bump level from its merge-base applied to the base's version, every time -- a
+  reserved 0.49.0 lands 0.45.0 over main 0.44.0, a patch 0.43.1 lands 0.44.1, a major beside the base's lands the next
+  major, pr check's release_clash= line names the new number; a lowered version refused with why; a reservation with
+  main unmoved renumbered in one commit.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed (its helpers: tests/base_in_check.py). Run by
 smoke.sh's Test 55, or alone:
@@ -438,6 +442,61 @@ def case_exception_mid_merge(base):
           and "boom" in out, f"rc={proc.returncode} out={out}")
 
 
+def case_rule(base):
+    """0.51.0: the number is the branch's bump level (from its merge-base) applied to the base's version, every time.
+    From main 0.43.0: a reserved 0.49.0 against main 0.44.0 lands 0.45.0 (the gap closes), a patch 0.43.1 lands 0.44.1
+    (never promoted), a major beside the base's major lands the next major; a lowered version is refused with why,
+    nothing changed; a reservation with main unmoved is renumbered in one commit (then up to date). A pre-release or a
+    two-entry branch, kept as before 0.51.0: land_test.py's hand case."""
+    for name, mine, main_v, want in (("gap", "0.49.0", "0.44.0", "0.45.0"), ("patch", "0.43.1", "0.44.0", "0.44.1"),
+                                     ("major", "1.0.0", "1.0.0", "2.0.0")):
+        repo, other = make(base / name, start="0.43.0")
+        set_version(repo, PLUGIN_JSON, mine)
+        add_entry(repo, CHANGELOG, f"{mine} — 2026-12-11", f"Branch feature, since {mine}.")
+        commit(repo, "feat: branch")
+        set_version(other, PLUGIN_JSON, main_v)
+        add_entry(other, CHANGELOG, f"{main_v} — 2026-12-10", "Landed first.")
+        push_base(other, "Merge pull request #1 from o/feat/first")
+        git(repo, "fetch", "-q", "origin")
+        _crc, cout = sik(repo, "pr", "check", "P1")
+        rc, out = sik(repo, "pr", "base-in", "P1")
+        check(f"the rule ({name}): main 0.43.0 -> {main_v}, the branch at {mine} becomes {want} (version={mine}->{want}), "
+              f"its entry's text byte-unchanged under the new heading; pr check names the renumber",
+              rc == 0 and f"version={mine}->{want}" in out and version(repo) == want and merged_from_base(repo) and clean(repo)
+              and entry_of(repo, f"{want} — 2026-12-11") == f"## {want} — 2026-12-11\n\n- Branch feature, since {mine}.\n\n"
+              and headings(repo)[:2] == [f"{want} — 2026-12-11", f"{main_v} — 2026-12-10"]
+              and f"release_clash={PLUGIN_JSON} branch={mine} base={main_v} new={want} status=info" in cout,
+              f"rc={rc} out={out} headings={headings(repo)} check={cout}")
+    repo, other = make(base / "lower", start="0.43.0")
+    set_version(repo, PLUGIN_JSON, "0.42.0")
+    add_entry(repo, CHANGELOG, "0.42.0 — 2026-12-11", "Branch feature.")
+    commit(repo, "feat: branch")
+    set_version(other, PLUGIN_JSON, "0.44.0")
+    add_entry(other, CHANGELOG, "0.44.0 — 2026-12-10", "Landed first.")
+    push_base(other, "feat: base")
+    files = [PLUGIN_JSON, CHANGELOG, "app.txt"]
+    before, head0 = tree_bytes(repo, files), git(repo, "rev-parse", "HEAD")
+    rc, out = sik(repo, "pr", "base-in", "P1")
+    check("the rule (lower): a branch at 0.42.0 is refused with why (no guess), nothing changed, rc 1",
+          rc == 1 and "result=refused" in out and "not a major, minor or patch step" in out and "number it by hand" in out
+          and clean(repo) and git(repo, "rev-parse", "HEAD") == head0 and tree_bytes(repo, files) == before, f"rc={rc} out={out}")
+    repo, _other = make(base / "reserved", start="0.43.0")
+    set_version(repo, PLUGIN_JSON, "0.49.0")
+    add_entry(repo, CHANGELOG, "0.49.0 — 2026-12-11", "Reserved feature.")
+    write(repo, "rel/notes.txt", "pins\nsince 0.49.0\n")
+    commit(repo, "feat: branch")
+    head0 = git(repo, "rev-parse", "HEAD")
+    rc, out = sik(repo, "pr", "base-in", "P1")
+    rc2, out2 = sik(repo, "pr", "base-in", "P1")
+    check("the rule (reserved, main unmoved at 0.43.0): the branch's 0.49.0 is renumbered 0.44.0 in one commit of its two "
+          "release files (chore(release): 0.44.0), a mention elsewhere untouched; a second base-in is up to date",
+          rc == 0 and "result=renumbered" in out and "version=0.49.0->0.44.0" in out and version(repo) == "0.44.0"
+          and git(repo, "rev-parse", "HEAD^") == head0 and git(repo, "log", "-1", "--format=%s") == "chore(release): 0.44.0"
+          and sorted(git(repo, "show", "--name-only", "--format=", "HEAD").split()) == sorted([PLUGIN_JSON, CHANGELOG])
+          and headings(repo)[0] == "0.44.0 — 2026-12-11" and read(repo, "rel/notes.txt") == "pins\nsince 0.49.0\n"
+          and clean(repo) and rc2 == 0 and "result=up-to-date" in out2, f"rc={rc} out={out} / rc2={rc2} out2={out2}")
+
+
 def case_land(base):
     """Finding 19 case 3: the base moves after the pass, while the gate waits; at `land`, as close.md says, `pr base-in`
     runs first where the branch is checked out, a merged result is pushed (the guard holds nothing after the pass) and
@@ -446,9 +505,11 @@ def case_land(base):
     its deny of the same push with the pass not yet recorded, so a guard that holds nothing fails here."""
     close = (PLUGIN / "skills/pr/reference/close.md").read_text(encoding="utf-8")
     land = next((ln for ln in close.splitlines() if ln.startswith("- **`land`** (a solo repo):")), "")
-    check("close.md's land step (a solo repo's; a team repo's reads skipped) takes the base in first: base-in where "
-          "checked out, a merged result pushed, re-recorded, its CI read; a hand merge then the same",
-          "`pr base-in` first, where checked out" in land and "`result=merged` is pushed" in land
+    check("close.md's land step (a solo repo's; a team repo's reads skipped): the engine's landing checked by main's push "
+          "CI; a hand landing takes the base in first: base-in where checked out, a merged result pushed, re-recorded, "
+          "its CI read; a hand merge then the same",
+          "`close` lands a branch whose release the engine numbers" in land and "main's push CI checks the combined tree" in land
+          and "Any other PR lands by hand: `pr base-in` first, where checked out" in land and "`result=merged` is pushed" in land
           and "`pr record --url`" in land and "its CI read" in land
           and "`result=aborted`: merge by hand, then the same." in land
           and "A team repo's `land` reads `skipped` (the team merges)" in land, land)
@@ -530,7 +591,8 @@ def main() -> int:
                          ("uptodate", case_up_to_date), ("latin1", case_not_utf8_release),
                          ("vendor", case_pr_check_vendor), ("crlf", case_crlf_release), ("mentions", case_odd_mentions),
                          ("npm", case_npm), ("exception", case_exception_mid_merge),
-                         ("lock", case_lock_and_equal_line), ("twosettle", case_two_settle), ("land", case_land)):
+                         ("lock", case_lock_and_equal_line), ("twosettle", case_two_settle), ("rule", case_rule),
+                         ("land", case_land)):
             d = base / name
             d.mkdir()
             try:

@@ -88,16 +88,16 @@ def version(root, rel=PLUGIN_JSON):
     return json.loads(read(root, rel))["version"]
 
 
-def make(base: Path, two=False):
+def make(base: Path, two=False, start="0.1.0"):
     """A product repo `repo` with a sikstack workspace, a recorded PR branch feat/x cut from origin/main, and `other`:
-    a second clone that moves main on the shared origin."""
+    a second clone that moves main on the shared origin. The release starts at `start`."""
     origin, repo, other = base / "origin.git", base / "repo", base / "other"
     base.mkdir(parents=True, exist_ok=True)
     git(base, "init", "-q", "--bare", "-b", "main", str(origin))
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main")
-    write(repo, PLUGIN_JSON, json.dumps({"name": "rel", "version": "0.1.0", "keywords": ["a"]}, indent=2) + "\n")
-    write(repo, CHANGELOG, CHANGELOG_TEXT)
+    write(repo, PLUGIN_JSON, json.dumps({"name": "rel", "version": start, "keywords": ["a"]}, indent=2) + "\n")
+    write(repo, CHANGELOG, CHANGELOG_TEXT.replace("## 0.1.0", f"## {start}"))
     write(repo, "rel/notes.txt", "pins\n")
     write(repo, "app.txt", "line1\nline2\nline3\n")
     if two:

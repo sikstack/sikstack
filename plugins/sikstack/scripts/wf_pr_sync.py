@@ -22,6 +22,15 @@ from wf_pr import (
 from wf_pr_rules import pr_rules_problems, _pr_rules_source, _pr_rules_write, pr_team_mode
 
 
+# The names this module calls in a module above it. It never imports that module: the entry (workflow.py) binds
+# each name here before any command runs.
+SEAMS = {
+    "wf_cloud_checkout": (
+        'cloud_leased_elsewhere',
+    ),
+}
+
+
 # --- the PR after its draft opened (P52): pr sync, pr team, pr_open=, the archive hold -----------------
 #
 # `pr sync` and `pr team` are the engine's only network reads, both through the GitHub CLI and read-only
@@ -124,7 +133,8 @@ def _pr_apply_view(entry: dict, view: dict, now: str) -> str:
 def cmd_pr_sync(args: argparse.Namespace) -> None:
     """Read each recorded PR's lifecycle from GitHub (`gh pr view <url> --json ...`, read-only) and record it
     on its branch entry (`_pr_apply_view`); print whether it is unchanged since the draft pr record read.
-    All or nothing: any gh failure writes nothing and exits non-zero."""
+    All or nothing: any gh failure writes nothing and exits non-zero. A phase leased to another checkout (P130-3g): the
+    same reads and lines, nothing written, and a line naming that checkout as the one that records them."""
     pdir = require_phase(args.phase)
     data = read_json(pdir / "phase.json")
     repos = nested_repos()
@@ -167,6 +177,13 @@ def cmd_pr_sync(args: argparse.Namespace) -> None:
             lines.append(f"pr_sync_base={_pr_label(entry)} recorded={recorded} github={view['baseRefName']} -- GitHub's base differs from the "
                          f"record (advisory; nothing re-recorded): when GitHub's is right, {WORKFLOW_CMD} pr branch {args.phase}"
                          f"{' --repo ' + entry['repo'] if entry.get('repo') else ''} --name {entry.get('branch')} --base {view['baseRefName']}")
+    holder = cloud_leased_elsewhere(args.phase, data)
+    if holder:  # P130-3g: a phase leased to another checkout is that checkout's to write; here pr sync is a read
+        for line in lines:
+            print(line)
+        print(f"pr_sync_recorded=no -- phase {args.phase} is leased to checkout {holder}, so this checkout wrote nothing; "
+              f"that checkout records it (its own pr sync {args.phase}, or close {args.phase})")
+        return
     if read:
         write_json(pdir / "phase.json", data)
         append_event("pr_synced", phase=args.phase,

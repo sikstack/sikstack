@@ -35,10 +35,13 @@ SEAMS = {
         'pr_stack_items',
     ),
     "wf_cold": (
-        'archived_base_dirs',
+        'archived_base_dirs', 'linked',
     ),
     "wf_task": (
         'task_card_line',
+    ),
+    "wf_retire": (
+        'phase_retire_archive',
     ),
 }
 
@@ -264,7 +267,8 @@ def _one_line_usage_errors(parser: argparse.ArgumentParser) -> None:
 
 def _phase_blocker_kinds(pdir: Path) -> list:
     """Reasons a phase is not cleanly archivable, typed: `[(kind, text)]`, kind one of "slices",
-    "review", "pr" (P52: a recorded PR not yet merged) or "lease" (0.14.0: leased to a linked checkout). Empty list means ready. `_phase_blockers` is this list's text.
+    "review", "pr" (P52: a recorded PR not yet merged) or "set" (P130-3g: its own worktree set, leased to a linked checkout
+    or not; only `phase archive <P>` retires it). Empty list means ready. `_phase_blockers` is this list's text.
     A retired `consolidation` field from an older install never holds a phase."""
     phase = read_json(pdir / "phase.json")
     slices = [read_json(s / "slice.json") for s in slice_dirs(pdir)]
@@ -279,11 +283,19 @@ def _phase_blocker_kinds(pdir: Path) -> list:
     # phase active (its pr_open= line stays in next); phase archive <P> archives it with advice.
     for entry in _pr_open_entries(phase):
         reasons.append(("pr", f"PR {_pr_label(entry)} is {entry.get('state') or 'unsynced'}, not merged (pr sync {phase['id']} reads it)"))
-    holder = _phase_lease_holder(phase)
-    if holder:  # 0.14.0, a linked checkout: a leased phase runs only in its checkout, so no sweep moves it
-        reasons.append(("lease", f"leased to checkout {holder}, its worktree phase's own checkout (its close, or worktree teardown "
-                                 f"{phase['id']} from that checkout's parent, releases it)"))
+    if phase_execution(phase):  # 0.14.0 (leased) and P130-3g (any set): no sweep moves a phase with its own worktree set
+        reasons.append(("set", _phase_set_text(phase)))
     return reasons
+
+
+def _phase_set_text(phase: dict) -> str:
+    """Why a phase with its own worktree set stays active, and the one command that retires it."""
+    holder, pid = _phase_lease_holder(phase), phase["id"]
+    if holder:
+        return (f"leased to checkout {holder}, its worktree phase's own checkout; phase archive {pid} retires it from that "
+                "checkout's parent or from inside the set (its close releases it too)")
+    how = f"phase archive {pid} retires it" if NESTED is not None else f"worktree teardown {pid} retires it (at root)"
+    return f"it has its own worktree set ({phase_execution(phase).get('branch')}); {how}"
 
 
 def _phase_lease_holder(phase: dict):
@@ -309,8 +321,9 @@ def _parallel_branch_merged(execution: dict, git_ok: bool = None) -> bool:
     return True
 
 
-def _archive_one(pdir: Path, forced: bool) -> Path:
-    """Move a single phase folder to archived/, writing its manifest. No rebuild."""
+def _archive_one(pdir: Path, forced: bool, retired=None) -> Path:
+    """Move a single phase folder to archived/, writing its manifest (with `retired`, what the retire of its worktree set
+    kept: wf_retire). No rebuild."""
     phase = read_json(pdir / "phase.json")
     phase_id = phase["id"]
     slices = [read_json(s / "slice.json") for s in slice_dirs(pdir)]
@@ -330,30 +343,43 @@ def _archive_one(pdir: Path, forced: bool) -> Path:
         "source_path": str(pdir.relative_to(ROOT)), "archive_path": str(dest.relative_to(ROOT)),
         "slices": [s["id"] for s in slices],
     }
+    if retired is not None:
+        manifest["retired"] = retired
     write_json(pdir / "archive_manifest.json", manifest)
     engine_mutation(dest)
     shutil.move(str(pdir), str(dest))
-    append_event("phase_archived", phase=phase_id, archive_path=str(dest.relative_to(ROOT)))
+    append_event("phase_archived", phase=phase_id, archive_path=str(dest.relative_to(ROOT)), **({"retired": True} if retired else {}))
     return dest
+
+
+def archived_line(phase_id: str, dest: Path) -> str:
+    """Where an archived phase now is. Linked, sikstack: the commit step takes the folder off this disk (cold), so no
+    local path is named (P130-3g); `cold fetch` copies it into the cache to read."""
+    if linked():
+        return (f"sikstack holds it at {dest.relative_to(ROOT).as_posix()}/, off this disk once this command lands (a "
+                f"linked checkout keeps archived phases in sikstack only); to read it here: {WORKFLOW_CMD} cold fetch {phase_id}")
+    return shown(dest)
 
 
 def cmd_phase_archive(args: argparse.Namespace) -> None:
     """`phase archive <P>`: one review-passed phase. `--all`: every active phase, only once every one is done
-    (`phase rotate` is the partial sweep). `--force` is for exceptional cleanup of an unfinished phase only."""
+    (`phase rotate` is the partial sweep). `--force` is for exceptional cleanup of an unfinished phase only.
+    P130-3g: a phase with its own worktree set is retired first (wf_retire.phase_retire_archive); `--all` never moves one."""
     if bool(args.all_phases) == bool(args.phase):
         raise SystemExit("phase archive: name one phase, or --all for every active phase")
     pdirs = phase_dirs() if args.all_phases else [require_phase(args.phase)]
     if not pdirs:
         print("no active phases to archive")
         return
-    for pdir in pdirs:  # 0.14.0: never a leased phase, --force or not (it runs only in its own checkout)
-        phase = read_json(pdir / "phase.json")
-        holder = _phase_lease_holder(phase)
-        if holder:
-            raise SystemExit(f"phase archive refused: phase {phase['id']} is leased to checkout {holder}, its worktree phase's own "
-                             f"checkout, so it runs only there; its close, or worktree teardown {phase['id']} from that checkout's "
-                             "parent, releases it first (nothing was written)")
-    held = [(pdir, _phase_blocker_kinds(pdir)) for pdir in pdirs] if not args.force else []
+    if not args.all_phases and phase_execution(read_json(pdirs[0] / "phase.json")):
+        phase_retire_archive(args, pdirs[0])
+        return
+    sets = [read_json(pdir / "phase.json") for pdir in pdirs]
+    sets = [phase for phase in sets if phase_execution(phase)]
+    if sets:  # 0.14.0 a leased phase, P130-3g any set: --force or not, only phase archive <P> moves it, after its retire
+        raise SystemExit("phase archive --all refused: " + "; ".join(f"phase {phase['id']}: {_phase_set_text(phase)}" for phase in sets)
+                         + " (nothing was written)")
+    held =[(pdir, _phase_blocker_kinds(pdir)) for pdir in pdirs] if not args.force else []
     advice = [f"advice: {read_json(pdir / 'phase.json')['id']}: {text}; archived anyway, so next no longer lists it"
               for pdir, kinds in held for kind, text in kinds if kind == "pr"]
     blockers = [(pdir, [text for kind, text in kinds if kind != "pr"]) for pdir, kinds in held]
@@ -370,11 +396,11 @@ def cmd_phase_archive(args: argparse.Namespace) -> None:
     for line in advice:
         print(line)
     if not args.all_phases:
-        print(f"archived phase {args.phase}: {shown(archived[0][1])}")
+        print(f"archived phase {args.phase}: {archived_line(args.phase, archived[0][1])}")
         return
     print(f"archived {len(archived)} phase(s):")
     for phase_id, dest in archived:
-        print(f"- {phase_id}: {shown(dest)}")
+        print(f"- {phase_id}: {archived_line(phase_id, dest)}")
 
 
 def cmd_check(args: argparse.Namespace) -> None:
@@ -405,45 +431,61 @@ def _check_record(phase: str) -> int:
     return 1
 
 
-def _rotate_sweep() -> None:
+def _rotate_sweep(include_open_prs: bool = False) -> None:
     """The archive sweep: archive every phase that is cleanly archivable right now (every slice done,
-    review `pass`, no unmerged PR) and leave the rest active, then rebuild. Whole phases, never
+    review `pass`, no unmerged PR, no worktree set of its own) and leave the rest active, then rebuild. Whole phases, never
     forced, phase archive's manifest -- the partial sweep phase archive --all cannot do, since phase archive --all
-    refuses unless EVERY active phase is done. Its output is `--archive-only`'s, verbatim."""
+    refuses unless EVERY active phase is done. Its output is `--archive-only`'s, verbatim. `include_open_prs` (P130-3g,
+    `--include-open-prs`): a phase whose only holds are open PRs (each last synced as draft or ready; a closed-unmerged or
+    never-synced one still holds) is archived too, with phase archive <P>'s advice line per PR."""
     pdirs = phase_dirs()
     if not pdirs:
         print("no active phases to rotate")
         return
-    ready, blocked = [], []
+    ready, blocked, sets, advice = [], [], [], []
     for pdir in pdirs:
-        phase_id = read_json(pdir / "phase.json")["id"]
-        (blocked if _phase_blockers(pdir) else ready).append((phase_id, pdir))
+        phase = read_json(pdir / "phase.json")
+        phase_id = phase["id"]
+        kinds = _phase_blocker_kinds(pdir)
+        if (include_open_prs and kinds and all(kind == "pr" for kind, _ in kinds)  # every hold a PR open on GitHub, as last synced
+                and all(entry.get("state") in ("draft", "ready") for entry in _pr_open_entries(phase))):
+            advice += [f"advice: {phase_id}: {text}; archived anyway, so next no longer lists it" for _, text in kinds]
+            kinds = []
+        (blocked if kinds else ready).append((phase_id, pdir))
+        sets += [f"- {phase_id}: {text}" for kind, text in kinds if kind == "set"]  # P130-3g: the line names phase archive <P>
     if not ready:
         rebuild_index_and_state()
         print(f"no done phases to rotate; {len(blocked)} phase(s) still active: {', '.join(p for p, _ in blocked)}")
+        for line in sets:
+            print(line)
         return
     archived = []
     for phase_id, pdir in ready:
         dest = _archive_one(pdir, forced=False)
         archived.append((phase_id, dest))
     rebuild_index_and_state()
+    for line in advice:
+        print(line)
     print(f"rotated {len(archived)} done phase(s) to archived:")
     for phase_id, dest in archived:
-        print(f"- {phase_id}: {shown(dest)}")
+        print(f"- {phase_id}: {archived_line(phase_id, dest)}")
     if blocked:
         print(f"left {len(blocked)} phase(s) active: {', '.join(p for p, _ in blocked)}")
+    for line in sets:
+        print(line)
 
 
 def rotate_backlog(args: argparse.Namespace) -> None:
     """The step of /rotate-backlog: `rotate=refused` on a parallel stream (writes nothing, exits non-zero),
     else `rotate=archive` and the sweep (`_rotate_sweep`). `--archive-only` is the sweep alone, with no
-    rotate= line."""
+    rotate= line. Either takes `--include-open-prs` (P130-3g)."""
+    include = bool(getattr(args, "include_open_prs", False))
     if getattr(args, "archive_only", False):
-        _rotate_sweep()
+        _rotate_sweep(include)
         return
     stream = current_stream(all_active_phases())
     if stream is not None:
         print(f"rotate=refused stream={stream}")
         raise SystemExit("phase rotate wrote nothing: archiving runs on the default stream only -- run it from the main checkout, not this phase's worktree")
     print("rotate=archive")
-    _rotate_sweep()
+    _rotate_sweep(include)

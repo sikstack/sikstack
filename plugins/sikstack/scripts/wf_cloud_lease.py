@@ -153,14 +153,16 @@ def cloud_settle_pull(base: dict) -> None:
 # - the leases are read from sikstack's copies (cloud_leases with the session: a phase.json changed, moved or deleted on
 #   this disk is read as sikstack holds it), so no local change can drop a phase out of the guard;
 # - after the begin step's pull a command naming a phase leased to another checkout is refused before it runs
-#   (cloud_lease_refusal), unless it is a read (cloud_lease_read) or one of the holder's parent's two release verbs
-#   (CLOUD_LEASE_PARENT: worktree teardown and close, whose teardown step releases it; the parent is the checkout whose
-#   id is the holder's without its `.<phase id>`), or `worktree teardown <P> --lost` from any other default checkout of
-#   the project (0.23.0, cloud_lease_lost: the holder's machine is lost, or its account left the org);
+#   (cloud_lease_refusal), unless it is a read (cloud_lease_read) or one of the holder's parent's release verbs
+#   (CLOUD_LEASE_PARENT: worktree teardown, close, whose teardown step releases it, and phase archive <P>, whose retire
+#   does; the parent is the checkout whose id is the holder's without its `.<phase id>`), or `worktree teardown <P> --lost`
+#   from any other default checkout of the project (0.23.0, cloud_lease_lost: the holder's machine is lost, or its account
+#   left the org);
 # - the begin step puts back from sikstack's copy any local divergence in the folder of a phase leased elsewhere (a stale
 #   pull, a hand edit, a racing write: CloudSession.put_back_leased), with one line, since this checkout may never send
 #   it; and the rebuild never renders such a phase's ## Slices block here (cloud_phases_leased_elsewhere);
-# - phase rotate and phase archive never move a leased phase (wf_card._phase_blocker_kinds, cmd_phase_archive);
+# - phase rotate and phase archive --all never move a leased phase (wf_card._phase_blocker_kinds, cmd_phase_archive); only
+#   phase archive <P> does, after its retire (wf_retire);
 # - the commit step (and a plain sync) refuses any change under a held phase's folder (CloudSession.commit), so a hand
 #   edit or delete never reaches sikstack;
 # - a stamp that meets sikstack's 409 puts back everything the command changed and sends nothing (cloud_push_now).
@@ -217,11 +219,13 @@ def cloud_leases(session: "CloudSession" = None, disk=None) -> dict:
 
 
 # A read of a leased phase runs from any checkout: these verbs, a bare `gate`, `close --dry-run`, a section read and
-# `section --to-topic --dry-run` write nothing (cloud_lease_read).
-CLOUD_LEASE_READS = ("worktree status", "phase scope", "phase rounds", "pr check")
+# `section --to-topic --dry-run` write nothing (cloud_lease_read). `pr sync` on a phase leased elsewhere reads GitHub and
+# writes nothing (P130-3g: wf_pr_sync.cmd_pr_sync); in its holder it records as before.
+CLOUD_LEASE_READS = ("worktree status", "phase scope", "phase rounds", "pr check", "pr sync")
 # The holder's parent (the checkout whose id is the holder's without `.<phase id>`) alone may run these on its child's
-# phase: the release, and the close whose teardown step releases it.
-CLOUD_LEASE_PARENT = ("worktree teardown", "close")
+# phase: the release, the close whose teardown step releases it, and `phase archive <P>`, whose retire releases it with
+# the archive's move in one batch (P130-3g; typed in the holder, it runs here: wf_retire.retire_handoff).
+CLOUD_LEASE_PARENT = ("worktree teardown", "close", "phase archive")
 CLOUD_SECTION_WRITES = ("replace", "append", "resolve", "remove", "to_topic")
 
 
@@ -274,8 +278,8 @@ def cloud_lease_refusal(args: argparse.Namespace, session: "CloudSession"):
             session.lease_exempt.add(pid)
             continue
         parent = holder[: -len(pid) - 1] if holder.endswith(f".{pid}") else None
-        release = (f"release the lease from that checkout's parent, {parent} (worktree teardown {pid}, or close {pid} "
-                   "once it is done)" if parent else "the lease is released only where it was taken")
+        release = (f"release the lease from that checkout's parent, {parent} (worktree teardown {pid}, phase archive {pid} "
+                   f"to retire it, or close {pid} once it is done)" if parent else "the lease is released only where it was taken")
         return (f"{args.cmd} refused: phase {pid} is leased to checkout {holder}, its worktree phase's own checkout, "
                 f"so it runs only there; run it in that checkout, or {release}; if that checkout is lost, "
                 f"worktree teardown {pid} --lost releases it from here (nothing was written)")

@@ -31,16 +31,18 @@ class CloudPush:
     def _diff(self, post: dict, skip=()) -> list:
         """[(wire op, base entry after a 200 or None for a delete)] of every truth-set difference, bar the
         paths in `skip` (sync's mismatched paths, which only `sync --keep` resolves). A cold path in the base and
-        absent here is unchanged (evicted: sikstack holds it), never a delete and never half of a move; the event
+        absent here is unchanged (evicted: sikstack holds it), never a delete and never half of a move -- unless this
+        command removed it on purpose (`cold_removed`: phase restore's move out of archived/); the event
         log sends only its lines past the synced offset, never a put."""
         files, out, adds, dels = self.base["files"], [], {}, {}
+        removed = getattr(self, "cold_removed", set())
         for rel in sorted((set(files) | set(post)) - set(skip)):
             b, here = files.get(rel), post.get(rel)
             if b is None:
                 adds[rel] = here
                 continue
             if here is None:
-                if not cloud_cold(rel):
+                if not cloud_cold(rel) or rel in removed:
                     dels[rel] = b
                 continue
             if here == b.get("sha256"):
@@ -58,9 +60,10 @@ class CloudPush:
         # P7: a delete and an add of equal content are one move, so the record's history follows it.
         for rel, b in sorted(dels.items()):
             match = [a for a, sha in adds.items() if sha == b.get("sha256") and cloud_kind(a) == cloud_kind(rel)]
+            ours = rel in self.pre or rel in removed
             if not match:
                 out.append(({"op": "delete", "path": rel, "base_rev": b.get("rev"),
-                             "origin": "carried" if rel not in self.pre else "command"}, None, rel))
+                             "origin": "command" if ours else "carried"}, None, rel))
                 continue
 
             def tail(a, parts=rel.split("/")):
@@ -71,7 +74,7 @@ class CloudPush:
             to = min(match, key=tail)
             del adds[to]
             out.append(({"op": "move", "from": rel, "to": to, "base_rev": b.get("rev"),
-                         "origin": "command" if rel in self.pre else "carried"}, dict(b), to))
+                         "origin": "command" if ours else "carried"}, dict(b), to))
         for rel, here in sorted(adds.items()):
             data = (ROOT / rel).read_bytes()
             if cloud_kind(rel) == "append":

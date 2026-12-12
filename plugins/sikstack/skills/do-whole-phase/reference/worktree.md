@@ -7,3 +7,5 @@
 **Integrate after a `pass`** by `${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`.
 
 **When the merge cannot run**, leave the branch `done` and unmerged and say so.
+
+**Retire**: `sikstack phase archive <P>`, never by hand; inside the set, `ExitWorktree` after.

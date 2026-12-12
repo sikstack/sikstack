@@ -14,6 +14,7 @@ from wf_card import cmd_check, cmd_phase_archive, rotate_backlog
 from wf_next import cmd_next
 from wf_scope import phase_scope
 from wf_reopen import cmd_reopen_phase
+from wf_restore import cmd_phase_restore
 from wf_agenda_cmds import AGENDA_ID_HELP
 from wf_cloud_boundary import mark_committed
 
@@ -56,7 +57,7 @@ def add_core_parsers(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--card", action="store_true", help="print the resume card instead: the pointer, the next action or the typed stop, the open gates and the slice's file paths, computed from state, at most 2,048 bytes (after a compaction, Claude Code's hook prints it with the running spans)")
     p.set_defaults(func=cmd_next)
 
-    phase = verbs("phase", "Make, move, archive or read a phase: new, status, archive, rotate, reopen, scope, rounds")
+    phase = verbs("phase", "Make, move, archive or read a phase: new, status, archive, rotate, restore, reopen, scope, rounds")
     p = phase("new", help="Create a new phase with DECOMP and REVIEW slices")
     p.add_argument("--phase", help="the phase id; omit it and the engine mints one (P46-k2: the next number and a random tail), printed on the created line. "
                    "Given, any shape (P46-k2, P12 or P-7kq2; 46-k2, 12 and 7kq2 are read as those); refused when it exists active or archived")
@@ -73,7 +74,7 @@ def add_core_parsers(sub: argparse._SubParsersAction) -> None:
     p.add_argument("status")
     p.set_defaults(func=set_phase_status)
 
-    p = phase("archive", help="Archive one review-passed phase (<P>), or with --all every active phase, only when every one is done (the last review slice complete); --force is for exceptional cleanup of an unfinished phase")
+    p = phase("archive", help="Archive one review-passed phase (<P>), or with --all every active phase, only when every one is done (the last review slice complete); --force is for exceptional cleanup of an unfinished phase. A phase with its own worktree set is retired first, from the main checkout or from inside the set (which hands the command to the main checkout): the teardown's guards (uncommitted work refuses, naming each), the ignored worktree-only files moved to <main checkout>/.claude/retired/<P>-<slug>/, every branch with commits kept (local: the unmerged phase branch too, and its copy of the record archived when ahead), one record archived, and in a linked checkout the lease released in the same batch; --all and phase rotate never move such a phase")
     p.add_argument("phase", nargs="?", default=None, help=PHASE_ARG_HELP + "; omit it with --all")
     p.add_argument("--all", action="store_true", dest="all_phases", help="archive every active phase at once")
     p.add_argument("--force", action="store_true")
@@ -82,7 +83,19 @@ def add_core_parsers(sub: argparse._SubParsersAction) -> None:
     p = phase("rotate", help="The step of /rotate-backlog: the first line is rotate=<refused|archive>. archive: archive every currently-done phase that is cleanly archivable (whole phases, the partial phase archive --all) and rebuild. refused (writes nothing, non-zero exit) on a parallel stream")
     p.add_argument("--archive-only", action="store_true", dest="archive_only",
                    help="archive only: the sweep of every currently-done phase and its report, with no rotate= line (unchanged since v51)")
+    p.add_argument("--include-open-prs", action="store_true", dest="include_open_prs",
+                   help="also archive a done, review-passed phase whose only holds are open PRs (pr sync last read each as draft "
+                        "or ready; a closed-unmerged or never-synced PR still holds), "
+                        "printing phase archive <P>'s advice: line per PR; a phase with its own worktree set never moves")
     p.set_defaults(func=rotate_backlog)
+
+    p = phase("restore", help="Bring an archived phase back to works/phases/active/<P>/ as it was archived (status, slices, review, "
+              "pr block; no execution block), its archive_manifest.json dropped into a phase_restored event, then rebuild; in a "
+              "linked checkout the archived folder (kept only in sikstack) is fetched and moved there in this command's batch. "
+              "Refused, nothing written: an id already active, an id not archived, a parallel stream. A restored phase runs on "
+              "the default stream")
+    p.add_argument("phase", help=PHASE_ARG_HELP)
+    p.set_defaults(func=cmd_phase_restore)
 
     p = phase("reopen", help="Reopen a DONE phase whose PR is still open, on the operator's word (a change request after the phase was done, the team's or the operator's): status in_progress, review changes_requested with --note, its REVIEW slice changes_requested, a required acceptance gate re-opened (a waived one stays waived); completed_at and the pr block kept. Nested: the phase's own worktree pair, the host worktree ON its existing PR branch (reused, never a second PR), the nested side on phase/P<N>-<slug> (or -reopen<k> when taken), the verdict in the same stamp commit; a multi-repo host's set takes each repo's open PR branch. Root: in place, in the checkout that holds the PR branch (it carries the phase's record), with no worktree and no commit. Refused, nothing written: an archived phase, a phase not done, every PR merged (pr sync first), an empty --note, a parallel stream, a git operation in progress, a PR branch checked out elsewhere (the host's main checkout: switch it off). Prints reopened=<P> branch=<label> worktree=<path>. Never pushes, merges or calls gh. Orchestrator command -- executors never run it")
     p.add_argument("phase", help=PHASE_ARG_HELP)

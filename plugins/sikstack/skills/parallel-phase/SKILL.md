@@ -30,6 +30,8 @@ Run `sikstack worktree start <P>` from the default stream, before the phase's fi
 
 Skills, agents and settings read through from the main checkout: never create `<host-wt>/.claude/`. **A worktree isolates files only:** containers, ports, databases and caches stay shared, so coordinate them. Do not merge or rebase against `main` mid-phase unless asked. Product commits go to each repo's branch in its convention (`git -C <repo> …` from the host worktree), never to the host folder; workflow commits `git -C .sikstack …`. Generated files are **regenerated, not merged**; in `phase.md` only the `## Slices` block is (take a side, `check`), and every other section and `topics/*.md` merge by hand, entry by entry.
 
+**Retire** one (dropped, or done with its set up): `phase archive <P>`; run inside the set, `ExitWorktree` after. `phase restore <P>` brings an archived phase back, on the default stream.
+
 ## Integrate
 
 By the close alone: `${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`. The review runs on the branch as `review-phase` says, and an open `worktree gate` means the operator accepted the work. A reopened phase: `${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/reopen.md`. Never merge two phases into one quiet point at once.

@@ -153,8 +153,9 @@ def cmd_reopen_phase(args: argparse.Namespace) -> None:
     pdir = ACTIVE / phase_id
     if not (pdir / "phase.json").exists():
         if phase_id in archived_phase_ids():
-            _reopen_refuse(phase_id, f"{phase_id} is archived; a reopen works on an active phase only (an archived phase's PR merged, or "
-                                     f"its hold was forced) -- a new change request (the team's or the operator's) becomes a new phase (create-phase)")
+            _reopen_refuse(phase_id, f"{phase_id} is archived; a reopen works on an active phase only -- bring it back as it was with "
+                                     f"{WORKFLOW_CMD} phase restore {phase_id}, then reopen it if it is done with a PR open; or make a new "
+                                     f"change request (the team's or the operator's) a new phase (create-phase)")
         raise SystemExit(f"phase not found: {phase_id}")
     data = read_json(pdir / "phase.json")
     if data.get("status") != "done":

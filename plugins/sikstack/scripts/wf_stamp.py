@@ -166,7 +166,6 @@ _CHANGELOG = []  # [versions] once read (None: unreadable); empty: not read yet
 # upgrade from source). engine_judge_held applies the rule to a stamp sikstack holds, and engine_judge_linking, at
 # link, to the disk's stamp, the one a link would send. A local (unlinked) workspace never reads the file.
 ENGINE_RAISE_ENV = "SIKSTACK_ENGINE_RAISE"
-INSTALLED_PLUGIN_KEY = "sikstack@sikstack"
 ENGINE_ORIGIN_RELATION = {
     "older": "is older than sikstack {stamp}, which last wrote this workspace ({where})",
     "newer": "is a later release than sikstack {stamp}, which last wrote this workspace ({where})",
@@ -187,27 +186,13 @@ _INSTALLED = []  # [(installed roots, the one shown)] once read; empty: not read
 
 
 def installed_engine_roots() -> tuple:
-    """(the resolved installPath of every sikstack@sikstack row Claude Code lists, the one to show: the user row's
-    first, as the launcher picks it, else None). An absent, unreadable or malformed file lists none, never raising."""
+    """(the resolved installPath of every sikstack@sikstack row Claude Code lists, any scope, the one to show: the user
+    row's first, as the launcher picks it, else None), read by wf_setup.installed_plugin_rows, the one row reader. An
+    absent, unreadable or malformed file lists none, never raising."""
     if _INSTALLED:
         return _INSTALLED[0]
-    import wf_setup  # no workspace module: the one rule for where Claude Code keeps the file
-    roots, rows = [], []
-    try:
-        with open(wf_setup.installed_plugins_file(), encoding="utf-8") as f:
-            data = json.load(f)
-        plugins = data.get("plugins") if isinstance(data, dict) else None
-        rows = plugins.get(INSTALLED_PLUGIN_KEY) if isinstance(plugins, dict) else None
-        rows = [r for r in rows if isinstance(r, dict) and isinstance(r.get("installPath"), str)
-                and r["installPath"].strip()] if isinstance(rows, list) else []
-        rows.sort(key=lambda row: row.get("scope") != "user")
-        for row in rows:
-            try:
-                roots.append(Path(os.path.expanduser(row["installPath"].strip())).resolve())
-            except (OSError, RuntimeError, ValueError):
-                continue
-    except (OSError, ValueError):
-        roots = []
+    import wf_setup  # no workspace module: the one rule for where Claude Code keeps the file and how its rows read
+    roots = [root for _, root in wf_setup.installed_plugin_rows()]
     _INSTALLED.append((tuple(roots), str(roots[0]) if roots else None))
     return _INSTALLED[0]
 

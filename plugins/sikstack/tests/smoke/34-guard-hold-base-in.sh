@@ -1,4 +1,5 @@
-# tests/smoke/34-guard-hold-base-in.sh: the guard's pass-record hold, pr base-in, the review's rounds, the landing. Tests 54 55 56 66.
+# tests/smoke/34-guard-hold-base-in.sh: the guard's pass-record hold, pr base-in, the review's rounds, the landing, an
+# executor's throwaway base checkout. Tests 54 55 56 66 71.
 # One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
 # tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
@@ -139,3 +140,116 @@ python3 "$PLUGIN/tests/record_rounds_test.py" "$PLUGIN" && ok "review rounds con
 echo "== Test 66: the landing (0.51.0) -- a solo repo's PR whose branch moved a detected release lands at the close's land step, numbered above current main (tests/land_test.py, scratch repos with a local bare origin and a stub gh answering from it: three closes back to back land 0.44.0, 0.45.0, 0.46.0 from one 0.43.0 main (a reserved 0.49.0 among them), the entry text byte-unchanged, three Merge pull request commits on main's first parents, one heading per number, reads only; a taken number hand-pushed before the verify stops the close at land, never close=done, and its rerun (or a holder killed before its verify) stops again until main holds the number once; a stop after the branch push reruns to land, not reread; a lowered version's fix leads back to land; two worktrees landing at once serialize on the lock in the shared git dir, the waiter naming the holder; two clones race and the second's push is refused (fetch first), it re-numbers and lands above; a dead lock holder taken over, a malformed lock waited on and kept; a protected main falls back to gh pr merge --match-head-commit; an unpassed stamped phase's PR refused by any of its URL's spellings (its host, owner, repo and number, case-folded, percent-escapes not decoded; gh's URL is the one read, its entry recorded as /files, http://, www. or #fragment held too; gh answering a URL with no key a stop; a number of 1 to 9 digits, leading zeros counted (a longer one names no PR)), executors denied pr land; a branch that did not move its version and a team repo unchanged; each landing's pending record (beside the lock, keyed on the PR number, naming gh's URL) written before its push to main, dropped when that push is refused because main moved, and gone once verified; and, in tests/land_merged_test.py, a merged PR re-checked only when an engine landing of it is left unverified, its pending record present, found by any of those spellings of its URL (an entry recorded as /files, http://, www. or #fragment too) and never by another repo's or owner's PR of the same number, every stop naming the record and its rm as the one exit (a stacked base since deleted and a release folder moved read done after the rm; a hand merge after a refused try reads done) (on the record's base: main holds the merge, each recorded number once, main's version held once with no heading of its own changelog file above it: a stray heading, identical or not, a heading above the version, a version raised with no heading, a second JSON file beside it, each stops until a follow-up makes main hold; a changelog/ archive never stops it; a version file main moved later gets the number check only (landed= naming the recorded merge when gh names none); a stale origin/HEAD changes nothing; a failed fetch stops; a stale pre-push record replaced, a malformed one a stop naming it; a retargeted PR's close and pr land agree), and with no record (merged by hand, an untouched package, a live or rewritten stacked base, two JSON or version files) land done and pr land merged= exit 0, and the hand routing of a pre-release, a two-entry branch and an edited older heading) =="
 python3 "$PLUGIN/tests/land_test.py" "$PLUGIN" && ok "the landing: tests/land_test.py (its lines above)" || bad "the landing: tests/land_test.py failed (its FAIL lines above)"
 python3 "$PLUGIN/tests/land_merged_test.py" "$PLUGIN" && ok "the landing, merged: tests/land_merged_test.py (its lines above)" || bad "the landing, merged: tests/land_merged_test.py failed (its FAIL lines above)"
+echo "== Test 71: an executor's throwaway base checkout (P139) -- the executor class runs review-phase's documented base checkout in the session's repo: git worktree add --detach <temp path> [<commit>] (with or without -C, a mktemp or literal variable, a written-out temp path or one relative to -C, -q/--quiet/--checkout/--no-checkout) and git worktree remove [--force|-f] <temp path> pass, and a real add, rev-parse and remove leaves the worktree list and the branches as before with nothing to prune; still denied with today's reason: an add without --detach, with -b/-B/--orphan/-f/--force/--lock/-d/--, into a non-temp folder, into the session's directory, by an unreadable path (an unknown variable, a substitution, a relative path under --git-dir), a move, a remove of a non-temp or session path; worktree prune, list and git archive pass; the main session passes everything; a git call in a linked temp worktree of the session's repo is judged as that repo (its stash, branches and worktree list are the repo's), a mktemp fixture's stays fixture work =="
+newtmp WBR; WBR=$(cd "$WBR" && pwd -P); newtmp WBS; WBS=$(cd "$WBS" && pwd -P)
+w_bad=""
+{ git -C "$WBR" init -q && git -C "$WBR" commit -q --allow-empty -m "chore: base" && git -C "$WBR" commit -q --allow-empty -m "feat: head"; } >/dev/null 2>&1 || w_bad="$w_bad [setup]"
+WSHA=$(git -C "$WBR" rev-parse HEAD~1)
+# the decisions: decide_agent for the executor class, the session (and the cwd) being the repo $WBR, $WBS a temp folder outside it
+w_out=$(python3 - "$PLUGIN/hooks" "$WBR" "$WBS" "$WSHA" <<'PY'
+import sys
+hooks, r, s, sha = sys.argv[1:]
+sys.path.insert(0, hooks)
+from guard import decide_agent
+reason = ("sikstack guard: {} never runs git worktree: commits, pushes, merges, branches, worktrees and stashes are the "
+          "orchestrator's -- leave the tree as it is and say what is ready in your verdict")
+allow = [f'T=$(mktemp -d) && git worktree add --detach "$T/base" {sha}', f'T=$(mktemp -d); git -C {r} worktree add --detach "$T/base" {sha}',
+         f'T="$(mktemp -d)" && git -C "{r}" worktree add -q --detach "$T/base" {sha}', f'git worktree add --detach {s}/base {sha}',
+         f'git -C {r} worktree add --detach {s}/base', f'git worktree add --quiet --no-checkout --detach {s}/base {sha}',
+         f'git worktree add --checkout {s}/base --detach', f'B={s}/base; git worktree add --detach "$B" {sha}', f'cd {s} && git -C {r} worktree add --detach ../{s.rsplit("/", 1)[1]}/base {sha}',
+         f'git -C {r} worktree remove --force {s}/base', f'git worktree remove {s}/base', f'git worktree remove -f {s}/base',
+         'git worktree prune', 'git worktree prune -n -v', 'git worktree list', 'git archive --format=tar HEAD', f'git -C {r} archive -o {s}/a.tar HEAD']
+deny = [f'git worktree add {s}/wt HEAD', f'git -C {r} worktree add {s}/wt {sha}', f'git worktree add --detach -b x {s}/wt', f'git worktree add --detach -B x {s}/wt',
+        f'git worktree add --detach --orphan {s}/wt', f'git worktree add --detach -f {s}/wt', f'git worktree add --detach --force {s}/wt',
+        f'git worktree add --detach --lock {s}/wt', f'git worktree add --detach --lock --reason r {s}/wt', f'git worktree add -d {s}/wt',
+        f'git worktree add --detach -- {s}/wt', f'git worktree add --detach --track {s}/wt origin/x', f'git worktree add --detach /opt/sikstack-wt HEAD',
+        f'git worktree add --detach {r}/wt HEAD', f'git worktree add --detach wt HEAD', f'cd {s} && git -C {r} worktree add --detach base {sha}', 'git worktree add --detach "$NOPE_UNSET_WB/base" HEAD', f'git -C {r} worktree add --detach $(mktemp -d)/base HEAD',
+        f'cd {s} && git --git-dir={r}/.git worktree add --detach base', f'T=/opt/x; git worktree add --detach "$T/base"',
+        f'git worktree move {s}/a {s}/b', 'git worktree remove /opt/sikstack-wt', f'git worktree remove --force {r}/wt',
+        f'git worktree remove --force {s}/a {s}/b', 'git worktree remove --force', f'git worktree add --detach {s}/a {s}/b HEAD']
+bad = []
+for who in ("slice-executor", "code-reader", "design-drafter", "design-critic"):
+    bad += [f"[pass? {who}: {c} -> {v}]" for c in allow for v in [decide_agent(who, c, r, r)] if v is not None]
+    bad += [f"[deny? {who}: {c} -> {v}]" for c in deny for v in [decide_agent(who, c, r, r)] if v != ("deny", reason.format(who))]
+print(" ".join(bad))
+PY
+) || w_bad="$w_bad [decisions crashed]"
+w_bad="$w_bad${w_out:+ $w_out}"
+# the hook as Claude Code runs it: sikstack:slice-executor denied the add without --detach, passed the throwaway one;
+# no agent_type (the main session) passes either
+wg() { python3 -c 'import json,sys; h={"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":sys.argv[1],"tool_input":{"command":sys.argv[2]}}
+if sys.argv[3]: h["agent_type"]=sys.argv[3]
+print(json.dumps(h))' "$WBR" "$1" "$2" | CLAUDE_PROJECT_DIR="$WBR" python3 "$PLUGIN/hooks/guard.py" \
+  | python3 -c 'import json,sys; t=sys.stdin.read(); print(json.loads(t)["hookSpecificOutput"]["permissionDecision"] if t.strip() else "pass")'; }
+for c in "git worktree add --detach $WBS/base $WSHA" "git -C $WBR worktree remove --force $WBS/base"; do
+  [ "$(wg "$c" sikstack:slice-executor)" = pass ] || w_bad="$w_bad [hook pass? $c]"
+done
+for c in "git worktree add $WBS/wt HEAD" "git worktree add --detach -b x $WBS/wt"; do
+  [ "$(wg "$c" sikstack:slice-executor)" = deny ] || w_bad="$w_bad [hook deny? $c]"
+  [ "$(wg "$c" "")" = pass ] || w_bad="$w_bad [main session? $c]"
+done
+# a real add, a read of its head and a remove leave the repo's worktrees and branches as they were, nothing to prune
+w_before="$(git -C "$WBR" worktree list --porcelain)|$(git -C "$WBR" branch --list)"
+git -C "$WBR" worktree add --detach "$WBS/base" "$WSHA" >/dev/null 2>&1 || w_bad="$w_bad [real add]"
+[ "$(git -C "$WBS/base" rev-parse HEAD 2>/dev/null)" = "$WSHA" ] || w_bad="$w_bad [base head]"
+git -C "$WBR" worktree remove --force "$WBS/base" >/dev/null 2>&1 || w_bad="$w_bad [real remove]"
+[ "$(git -C "$WBR" worktree list --porcelain)|$(git -C "$WBR" branch --list)" = "$w_before" ] || w_bad="$w_bad [list or branches changed]"
+[ -z "$(git -C "$WBR" worktree prune -n -v 2>&1)" ] && [ ! -e "$WBS/base" ] || w_bad="$w_bad [left something to prune]"
+# (C01) a git call located in a linked worktree in a temp folder is judged as the repository it shares stash, branches and
+# worktree list with: the session's (an operator stash entry, a phase worktree op on op-branch); a mktemp fixture repo and
+# its linked worktree stay fixture work; a planted .git file or commondir naming the repo, or a gitdir: file that cannot
+# be resolved, counts as a repository; the pop idiom in the base checkout, each step run only when the guard passes it,
+# leaves the operator's stash entry
+newtmp WCR; WCR=$(cd "$WCR" && pwd -P); newtmp WCS; WCS=$(cd "$WCS" && pwd -P)
+w_out=$(python3 - "$PLUGIN/hooks" "$WCR" "$WCS" <<'PY' 2>&1
+import os, subprocess, sys
+hooks, r, s = sys.argv[1:]
+sys.path.insert(0, hooks)
+from guard import decide_agent
+git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True)
+ident = ("-c", "user.email=t@example.invalid", "-c", "user.name=t")
+git("-C", r, "init", "-q", "-b", "main"); open(f"{r}/g", "w").write("g\n"); git("-C", r, "add", "g")
+git("-C", r, *ident, "commit", "-qm", "base"); git("-C", r, *ident, "commit", "-q", "--allow-empty", "-m", "head")
+sha = git("-C", r, "rev-parse", "HEAD~1").stdout.strip()
+open(f"{r}/g", "w").write("operator wip\n"); git("-C", r, *ident, "stash", "-q")
+git("-C", r, "worktree", "add", "-q", f"{r}/.claude/worktrees/op", "-b", "op-branch")
+b, lg, f, fw, op = f"{s}/base", f"{r}/.git/worktrees/base", f"{s}/fix", f"{s}/fixwt", f"{r}/.claude/worktrees/op"
+git("init", "-q", "-b", "main", f); git("-C", f, *ident, "commit", "-q", "--allow-empty", "-m", "x")
+git("-C", f, "branch", "y"); git("-C", f, "branch", "z"); git("-C", f, "worktree", "add", "-q", "--detach", fw)
+for name, text in (("forged", f"gitdir: {r}/.git\n"), ("broken", "gitdir: /nonexistent-sikstack/x\n"), ("plain", "not a gitfile\n")):
+    os.makedirs(f"{s}/{name}"); open(f"{s}/{name}/.git", "w").write(text)
+os.makedirs(f"{s}/cd/.git/objects"); open(f"{s}/cd/.git/HEAD", "w").write("ref: refs/heads/main\n"); open(f"{s}/cd/.git/commondir", "w").write(f"{r}/.git\n")
+d = lambda c: decide_agent("slice-executor", c, r, r)
+bad, before = [], git("-C", r, "stash", "list").stdout
+add = f"git -C {r} worktree add --detach {b} {sha}"
+bad += [f"[pass? {add}]"] if d(add) is not None else []
+git("-C", r, "worktree", "add", "-q", "--detach", b, sha)
+four = lambda pre: [f"git {pre} stash clear", f"git {pre} branch -D -f op-branch", f"git {pre} worktree remove --force {op}",
+                    f"cd {b} && git {pre} stash && python3 -c 'print(1)' && git {pre} stash pop"]
+deny = four(f"-C {b}") + four(f"--git-dir={lg}") + four(f"--git-dir {b}/.git") + [c.replace("git ", f"GIT_DIR={lg} git ") for c in four("")] + [
+    f"cd {b} && git stash clear", f"export GIT_DIR={b}/.git; git stash clear", f"git -C {b}/sub stash clear",
+    f"git -C {r} worktree add --detach {s}/b2 {sha} && git -C {s}/b2 stash clear", "T=$(mktemp -d) && git worktree add --detach $T/b && cd $T/b && git stash",
+    f"git -C {r} --work-tree={s}/wt commit -qm x", f"cd {f} && GIT_COMMON_DIR={r}/.git git stash clear", f"git -C {s}/forged stash clear",
+    f"git -C {s}/broken stash clear", f"git -C {s}/cd stash clear", f"git --git-dir={s}/forged/.git branch -D -f op-branch"]
+allow = [f"git -C {b} rev-parse HEAD", f"git -C {b} log -1", f"git -C {b} diff", f"git -C {b} status", f"cd {b} && python3 -c 'print(1)'",
+         f"cd {b} && git stash list", f"git -C {b} worktree remove --force {b}", f"git -C {r} worktree remove --force {b}",
+         f"git -C {f} commit -q --allow-empty -m x", f"git -C {f} stash", f"git -C {f} branch -D y", f"git -C {f} worktree add --detach {s}/fixwt2",
+         f"git -C {fw} commit -q --allow-empty -m x", f"cd {fw} && git stash && git stash pop", f"git -C {fw} branch -D -f z",
+         f"git -C {f} worktree remove --force {fw}", f"git -C {f} worktree add {s}/n -b n && git -C {s}/n commit -q --allow-empty -m n",
+         f"git -C {s}/plain stash"]
+reason = ("sikstack guard: slice-executor never runs git {}: commits, pushes, merges, branches, worktrees and stashes are the "
+          "orchestrator's -- leave the tree as it is and say what is ready in your verdict")
+bad += [f"[deny? {c} -> {v}]" for c in deny for v in [d(c)] if v is None or v[0] != "deny" or v[1] not in (reason.format("stash"), reason.format("branch"), reason.format("worktree"), reason.format("commit"))]
+bad += [f"[pass? {c} -> {v}]" for c in allow for v in [d(c)] if v is not None]
+for c in (f"cd {b} && git stash", f"cd {b} && git stash pop"):  # the stash proof, run for real
+    if d(c) is None:
+        subprocess.run(c, shell=True, capture_output=True)
+git("-C", r, "worktree", "remove", "--force", b)
+after = git("-C", r, "stash", "list").stdout
+bad += [] if before and after == before else [f"[stash changed: {before!r} -> {after!r}]"]
+print(" ".join(bad).replace(s, "<tmp>").replace(r, "<repo>"))
+PY
+) || w_bad="$w_bad [C01 crashed: $w_out]"
+w_bad="$w_bad${w_out:+ $w_out}"
+[ -z "$w_bad" ] && ok "an executor's throwaway base checkout: git worktree add --detach <temp path> [<commit>] (-C, a mktemp or literal variable, a written-out path, -q/--checkout/--no-checkout) and git worktree remove [--force|-f] <temp path> pass for the executor class; an add without --detach or with -b/-B/--orphan/-f/--force/--lock/-d/--/--track, into a non-temp or session folder or by an unreadable path, a move and a remove of a non-temp or session path keep today's denial and reason; prune, list and archive pass; the main session passes; a real add/rev-parse/remove leaves the worktree list and branches as before, nothing to prune; a call in a linked temp worktree of the session's repo (-C, cd, --git-dir/GIT_DIR at its gitfile or git dir, a worktree the same call adds, a planted gitdir: file or commondir, GIT_COMMON_DIR, --work-tree alone) is judged as that repo (stash, branch -D, worktree remove of the operator's worktree denied; reads, a test run and its own remove pass; the pop idiom leaves the operator's stash), a mktemp fixture and its linked worktree stay fixture work" \
+  || bad "an executor's throwaway base checkout --$w_bad"

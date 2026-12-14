@@ -1,4 +1,5 @@
-# tests/smoke/37-engine-origin.sh: the engine's origin in a linked checkout (P131). Test 63.
+# tests/smoke/37-engine-origin.sh: the engine's origin in a linked checkout (P131), Test 63; the entries following the
+# installed version (W1), Test 70.
 # One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
 # tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
@@ -142,3 +143,83 @@ eo_run l "$EO/cfgbad" "$EO98" phase new --phase P1 --name One --objective o > "$
 [ "$eo_rc" = 0 ] && [ "$(eo_stamp "$EO/l/.sikstack")" = 0.98.0 ] \
   && ok "unlinked, a non-installed 0.98.0 writes and raises the stamp from $EO_RUN, as before" \
   || bad "a local workspace changed -- rc=$eo_rc stamp=$(eo_stamp "$EO/l/.sikstack") ($(tail -2 "$EO/l1.txt" | tr '\n' ' '))"
+
+# ---------------------------------------------------------------------------
+echo "== Test 70: the entries follow the installed plugin (W1) -- a session's PATH keeps the bin/ of the version it started on: with installed_plugins.json's first user-scope row naming a later sibling version folder (cache/sikstack/sikstack/<version>), the old bin/sikstack-adapter and bin/sikstack run the installed one's entry with argv, env and interpreter flags unchanged; the installed one runs itself once; an old version still listed (any scope) runs itself; project or local rows alone, or a user row naming an older version, never forward; no, an unreadable or empty file, no sikstack row, or an install path missing the entry run the old one as before; a checkout's bin/ never follows =="
+# Three copies of this plugin as Claude Code caches them, each made to print which version ran (and its argv, one env
+# variable and -I) right after its entry's follow_installed call, then exit; a fourth version folder holds no entry.
+newtmp T70; T70C="$T70/plugins/cache/sikstack/sikstack"; mkdir -p "$T70C/0.90.0" "$T70C/0.91.0" "$T70C/0.92.0" "$T70C/0.93.0"
+cp -R "$PLUGIN/." "$T70C/0.90.0/"; cp -R "$PLUGIN/." "$T70C/0.91.0/"; cp -R "$PLUGIN/." "$T70C/0.92.0/"
+python3 - "$T70C/0.90.0" "$T70C/0.91.0" "$T70C/0.92.0" <<'PY' || bad "Test 70's setup: an entry has no single follow_installed call"
+import re, sys
+for root in sys.argv[1:]:
+    for rel in ("scripts/workflow.py", "adapters/claude_code/adapter.py"):
+        p = f"{root}/{rel}"; t = open(p).read()
+        t, n = re.subn(r"(\n    wf_setup\.follow_installed\([^)]*\)\n)", r"\1    raise SystemExit(print('ran', wf_setup.PLUGIN_ROOT.name, "
+                      r"sys.argv[1:], os.environ.get('T70_ENV'), sys.flags.isolated) or 0)\n", t)
+        if n != 1:
+            sys.exit(1)
+        open(p, "w").write(t)
+PY
+# t70_cfg <dir> <rows>: a Claude Code config folder whose installed_plugins.json is <rows> as given (raw text).
+t70_cfg() { mkdir -p "$1/plugins" && printf '%s' "$2" > "$1/plugins/installed_plugins.json"; }
+t70_rows() { printf '{"version": 2, "plugins": {"sikstack@sikstack": [%s], "other@elsewhere": [{"scope": "user", "installPath": "%s"}]}}' "$1" "$T70C/0.90.0"; }
+# t70_row <scope> <installPath> [<projectPath>]: one row as Claude Code writes it (project and local rows name their clone).
+t70_row() { printf '{"scope": "%s", "installPath": "%s", "version": "%s", "installedAt": "2026-12-14T00:00:00.000Z"%s}' "$1" "$2" "${2##*/}" "${3:+, \"projectPath\": \"$3\"}"; }
+# t70 <config> <command>...: one run under that config, T70_ENV=e; prints its output and its exit code.
+t70() { local _c=$1; shift; ( CLAUDE_CONFIG_DIR="$_c" T70_ENV=e "$@" 2>&1; echo "rc=$?" ); }
+t70_cfg "$T70" "$(t70_rows "$(t70_row project "$T70/elsewhere/0.89.0"), $(t70_row user "$T70C/0.91.0")")"
+# (a) the old version's entries run the installed one's, argv and env unchanged, -I kept.
+t70_a1=$(t70 "$T70" "$T70C/0.90.0/bin/sikstack-adapter" route 'two words' --x)
+t70_a2=$(t70 "$T70" "$T70C/0.90.0/bin/sikstack" next 'two words')
+t70_a3=$(t70 "$T70" python3 -I "$T70C/0.90.0/scripts/workflow.py" next)
+[ "$t70_a1" = "$(printf "ran 0.91.0 ['route', 'two words', '--x'] e 0\nrc=0")" ] \
+  && [ "$t70_a2" = "$(printf "ran 0.91.0 ['next', 'two words'] e 0\nrc=0")" ] \
+  && [ "$t70_a3" = "$(printf "ran 0.91.0 ['next'] e 1\nrc=0")" ] \
+  && ok "installed 0.91.0 (the user row, after a project row): 0.90.0's bin/sikstack-adapter and bin/sikstack run 0.91.0's entries with argv and env unchanged; python3 -I on 0.90.0's workflow.py runs 0.91.0's under -I" \
+  || bad "the old entries did not follow the installed version -- adapter [$t70_a1] engine [$t70_a2] -I [$t70_a3]"
+# (b) the installed version runs itself, once; an old version still listed (here as the project row) runs itself.
+t70_b1=$(t70 "$T70" "$T70C/0.91.0/bin/sikstack-adapter" route); t70_b2=$(t70 "$T70" "$T70C/0.91.0/bin/sikstack" next)
+t70_cfg "$T70/both" "$(t70_rows "$(t70_row user "$T70C/0.91.0"), $(t70_row project "$T70C/0.90.0")")"
+t70_b3=$(t70 "$T70/both" "$T70C/0.90.0/bin/sikstack" next)
+[ "$t70_b1" = "$(printf "ran 0.91.0 ['route'] e 0\nrc=0")" ] && [ "$t70_b2" = "$(printf "ran 0.91.0 ['next'] e 0\nrc=0")" ] \
+  && [ "$t70_b3" = "$(printf "ran 0.90.0 ['next'] e 0\nrc=0")" ] \
+  && ok "0.91.0's own entries run themselves, once (no forward loop); 0.90.0 still listed in another scope runs itself" \
+  || bad "the installed or a still-listed version forwarded -- [$t70_b1] [$t70_b2] listed [$t70_b3]"
+# (c) no file, an unreadable one, an empty one, no sikstack row, an install path missing the entry: the old one runs.
+t70_cfg "$T70/bad" '{not json'; t70_cfg "$T70/empty" ''; t70_cfg "$T70/norow" '{"plugins": {"other@elsewhere": []}}'
+t70_cfg "$T70/gone" "$(t70_rows "$(t70_row user "$T70C/0.93.0")")"; t70_cfg "$T70/odd" "{\"plugins\": {\"sikstack@sikstack\": {\"installPath\": \"$T70C/0.91.0\"}}}"
+t70_c=""
+for _c in none bad empty norow gone odd; do
+  for _e in sikstack sikstack-adapter; do
+    _o=$(t70 "$T70/$_c" "$T70C/0.90.0/bin/$_e" next)
+    [ "$_o" = "$(printf "ran 0.90.0 ['next'] e 0\nrc=0")" ] || t70_c="$t70_c $_c/$_e=[$_o]"
+  done
+done
+[ -z "$t70_c" ] \
+  && ok "no installed_plugins.json, an unreadable or empty one, no sikstack row, a row that is not a list, or an install path with no entry: 0.90.0's bin/sikstack and bin/sikstack-adapter run 0.90.0, silently" \
+  || bad "an unusable install record changed what runs --$t70_c"
+# (d) a checkout's bin/ (not a cache version folder) runs itself while 0.91.0 is installed: the same output and exit
+# code as with no install record, and never 0.91.0's.
+t70_d1=$(t70 "$T70" "$SK" setup --help); t70_d2=$(t70 "$T70/none" "$SK" setup --help)
+t70_d3=$(t70 "$T70" "$SKA" usage --help); t70_d4=$(t70 "$T70/none" "$SKA" usage --help)
+[ "$t70_d1" = "$t70_d2" ] && [ "$t70_d3" = "$t70_d4" ] && [ "${t70_d1##*rc=}" = 0 ] && [ "${t70_d3##*rc=}" = 0 ] \
+  && ! printf '%s\n%s\n' "$t70_d1" "$t70_d3" | grep -q '^ran ' \
+  && ok "this checkout's bin/sikstack and bin/sikstack-adapter run themselves with 0.91.0 installed: output and exit code as with no install record" \
+  || bad "a checkout's bin/ followed the install -- engine [$(printf '%s' "$t70_d1" | tail -2)] vs [$(printf '%s' "$t70_d2" | tail -2)]; adapter [$(printf '%s' "$t70_d3" | tail -2)] vs [$(printf '%s' "$t70_d4" | tail -2)]"
+# (e) only a newer user-scope row is followed: 0.91.0, no longer listed, runs itself under project rows alone (another
+# clone's 0.90.0 first, its own clone's 0.92.0 after) and under a local 0.92.0 beside a user 0.90.0; a user 0.92.0 is
+# followed; a user 0.90.0 alone is older, so 0.91.0 runs itself.
+t70_cfg "$T70/proj" "$(t70_rows "$(t70_row project "$T70C/0.90.0" "$T70/repoB"), $(t70_row project "$T70C/0.92.0" "$T70/repoA")")"
+t70_cfg "$T70/local" "$(t70_rows "$(t70_row local "$T70C/0.92.0" "$T70/repoA"), $(t70_row user "$T70C/0.90.0")")"
+t70_cfg "$T70/user92" "$(t70_rows "$(t70_row user "$T70C/0.92.0")")"; t70_cfg "$T70/user90" "$(t70_rows "$(t70_row user "$T70C/0.90.0")")"
+t70_e=""
+for _c in proj:0.91.0 local:0.91.0 user92:0.92.0 user90:0.91.0; do
+  for _e in sikstack sikstack-adapter; do
+    _o=$(t70 "$T70/${_c%%:*}" "$T70C/0.91.0/bin/$_e" next)
+    [ "$_o" = "$(printf "ran %s ['next'] e 0\nrc=0" "${_c##*:}")" ] || t70_e="$t70_e ${_c%%:*}/$_e=[$_o]"
+  done
+done
+[ -z "$t70_e" ] \
+  && ok "from 0.91.0: project rows alone (0.90.0 first, 0.92.0 after) run 0.91.0; local 0.92.0 with user 0.90.0 runs 0.91.0; user 0.92.0 runs 0.92.0; user 0.90.0 alone runs 0.91.0 -- bin/sikstack and bin/sikstack-adapter alike" \
+  || bad "the forward picked a row other than a newer user one --$t70_e"

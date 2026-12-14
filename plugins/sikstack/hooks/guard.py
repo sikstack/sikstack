@@ -17,7 +17,15 @@ as the commands they run.
 The executor class (0.24.0): a subagent's hook input carries `agent_type` (a plugin agent as `sikstack:<name>`). For
 the agents in EXECUTOR_CLASS it denies, in the session's own repos (judged by the repository a git call names:
 `--git-dir`, `--work-tree`, `GIT_DIR`/`GIT_WORK_TREE` set inline or exported earlier in the same call, `-C`, else the
-cwd): the history commands (STATE_GIT, a forced branch delete, a worktree add, remove or move), the whole-tree
+cwd; a work tree named with no git dir adds the folder the call runs in, and `GIT_COMMON_DIR` counts too; one in a temp
+folder is judged at the common git dir its nearest `.git` or git dir leads to through a `gitdir:` file and `commondir`,
+the only links followed (on the walk up from `-C` or the cwd a symlink is not resolved: a `.git` symlink met there to a
+repository's git dir is fixture work), so a linked worktree in a temp folder of a repository outside one, or in the
+session's directory, is that repository, as is a folder an earlier `worktree add` of the same call makes, and a `gitdir:` file or `commondir` that cannot be read
+counts as a repository): the history commands (STATE_GIT, a forced branch delete, a worktree add, remove or move; but a throwaway checkout
+of the base passes: `worktree add --detach <path> [<commit>]`, with only -q/--quiet/--checkout/--no-checkout besides,
+and `worktree remove [--force|-f] <path>`, the path a temp folder outside the session's directory, written out, held in
+a mktemp or literal variable of the same call, or relative to the folder the call runs in), the whole-tree
 discards (`_discard`; a path-scoped revert passes), and the engine commands `_state_command` names. Anywhere, it
 denies the pull-request writes (GH_PR_WRITES) and a push to a remote that is not a temp path. Fixture work in a temp
 folder outside the session's directory passes (a folder held in a variable set from `mktemp` or a literal in the same
@@ -64,7 +72,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from guard_shell import (  # noqa: E402
     _agent, _assignments, _base, BLIND, _blind_read, _blind_reason, _bodies_out, _deletable, _engine_args,
-    _force_push, GH_PR_WRITES, _git_call, _git_push_args, _git_verdict, _in_state, _known, _path,
+    _added_worktree, _force_push, GH_PR_WRITES, _git_parts, _git_push_args, _git_verdict, _in_state, _inside,
+    _judged_at, _known, _path,
     PLAYWRIGHT_INSTALLS, _rm_rf_targets, _scratch, _segments, SEPARATORS, _shell_parts, SHELLS, _split,
     _state_command, _tokens, UNREADABLE,
 )
@@ -76,6 +85,7 @@ def decide_agent(agent: str, command: str, cwd: str, session: str):
     reader, reads the workspace's records), else None."""
     command = _bodies_out(command)
     names, where, exported = _assignments(command), cwd, {}
+    added = {}  # a worktree an earlier git call of this command adds: its folder -> where that call is judged
     for assigned, tokens in _segments(command, env=True):
         if tokens[0] in ("cd", "pushd"):
             where = _path(tokens[1] if len(tokens) > 1 else "~", where, names)
@@ -93,14 +103,19 @@ def decide_agent(agent: str, command: str, cwd: str, session: str):
             if verb in GH_PR_WRITES:
                 return "deny", (f"sikstack guard: {agent} never runs gh pr {verb}: pull requests are the "
                                 "orchestrator's, on the operator's word -- say what is ready in your verdict")
-        git = _git_call(tokens, where, env, names)
+        git = _git_parts(tokens, where, env, names)
         if git is not None:
-            sub, args, locations = git
+            sub, args, locations, base, judged = git
             if agent in BLIND and any(_in_state(at) for at in locations):
                 return _blind_reason(agent)
-            verdict = _git_verdict(agent, sub, args, locations, names, session)
+            judged = [next((repo for folder, repo in added.items() if at is not None and _inside(at, folder)), at)
+                      for at in judged]
+            verdict = _git_verdict(agent, sub, args, judged, names, session, base)
             if verdict is not None:
                 return verdict
+            folder = _added_worktree(sub, args, base, names)
+            if folder is not None:  # not on disk yet when the guard reads this command: judged as the repo it joins
+                added[folder] = next((at for at in judged if not _scratch(_judged_at(at, session), session)), judged[0])
         engine = _engine_args(tokens)
         state = _state_command(engine) if engine is not None else None
         if state is not None:

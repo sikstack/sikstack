@@ -177,6 +177,30 @@ printf '# result\n\n- claims:\n  - c is line 3\n  - External contract: Bash stop
 printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [21 run: $o]"
 printf '# result\n\n- claims:\n  - c is line 3 (run: python3 app.py -> c); no external contract is unread\n- deviations: none\n' > "$SP/result.md"; o=$(rtry "$RS")
 printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [F2 the word unread: $o]"
+# (F3) the claims field reads in every form its sibling fields take, with the items under it (an unread contract there is
+# still flagged), a parenthetical holding colons included; a word that merely contains claims, claims mid-line, a nested
+# parenthetical, or a prose line with words between its parenthetical and the colon, is no field and is refused naming
+# the form read.
+for cf in '- claims (each with its run):' '- **claims**:' '- **claims (each with its run):**' '+ claims:' '1. claims:' '- `claims`:' \
+    '- claims (one: a; two: b):'; do
+  printf '# result\n\n- status: done\n%s\n  - c is line 3\n  - External contract: Bash stops a command at 600 s (source: tool description) -- unread\n- deviations: none\n' "$cf" > "$SP/result.md"
+  o=$(r "$RS" check --no-rebuild --record P1); rc=$?
+  [ "$rc" = 1 ] && printf '%s\n' "$o" | grep -qF "L1: P1.S1's claims list an external contract still unread" && ! printf '%s\n' "$o" | grep -q 'R4:' || p_bad="$p_bad [F3 form unread $cf: rc $rc $o]"
+  printf '# result\n\n- status: done\n%s\n  - c is line 3 (run: python3 app.py -> c)\n- deviations: none\n' "$cf" > "$SP/result.md"
+  o=$(r "$RS" check --no-rebuild --record P1); rc=$?
+  [ "$rc" = 0 ] && printf '%s\n' "$o" | grep -qx 'record: holds for P1 (R0-R4)' || p_bad="$p_bad [F3 form $cf: rc $rc $o]"
+done
+for cf in '- disclaims: c is line 3' '- claimset: c is line 3' '- the claims below: c is line 3' '- claims (each with its run (see S2)):' \
+    'Claims (C01-C05) are listed in the notes (see below):' '- Claims (all five) hold (each was run):'; do
+  printf '# result\n\n- status: done\n%s\n' "$cf" > "$SP/result.md"; o=$(r "$RS" check --no-rebuild --record P1); rc=$?
+  [ "$rc" = 1 ] && printf '%s\n' "$o" | grep -qF "R4: P1.S1's result.md has no claims field (a line \`claims:\`, bare or as a list item, with an optional parenthetical (no nested parentheses) before the colon)" \
+    || p_bad="$p_bad [F3 not a field $cf: rc $rc $o]"
+done
+# a prose line of that form, above the real field, does not shadow it: the list's unread contract is still flagged. A line
+# the field form matches first (`Claims:`, or `Claims (...):` with the colon right after) is read as the field.
+printf '# result\n\n- status: done\nClaims (each with its run) follow (S1 and S2):\n- claims:\n  - c is line 3\n  - External contract: Bash stops a command at 600 s (source: tool description) -- unread\n- deviations: none\n' > "$SP/result.md"
+o=$(r "$RS" check --no-rebuild --record P1); rc=$?
+[ "$rc" = 1 ] && printf '%s\n' "$o" | grep -qF "L1: P1.S1's claims list an external contract still unread" && ! printf '%s\n' "$o" | grep -q 'R4:' || p_bad="$p_bad [F3 prose above the field: rc $rc $o]"
 # check reads the record's shape: a bad ruling fails check, the fixed record passes it.
 mkrec "$RS" P1 --merge '{"rulings": [{"file": "topics/code-read.md", "id": "C01", "ruling": "maybe"}]}'
 o_ck=$(r "$RS" check --no-rebuild); rc_ck=$?; mkrec "$RS" P1; o_ck2=$(r "$RS" check --no-rebuild); rc_ck2=$?

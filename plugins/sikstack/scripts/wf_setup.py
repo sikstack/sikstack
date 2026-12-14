@@ -19,7 +19,9 @@ it imports no other engine module (wf_store finds the state at import, or exits 
   installed (read from `installed_plugins.json` at each run, where `installed_plugins_file` finds it, so it outlives
   updates). A file there that setup did not write is left alone. `link`, whose workspace key is typed at a prompt, runs from that terminal. A machine set up
   before setup wrote it gets it once from the SessionStart hook (`terminal_once`); `<data-dir>/terminal.json` marks it
-  written, so a command the user removes stays removed.
+  written, so a command the user removes stays removed. Inside Claude Code a session's PATH keeps the `bin/` of the
+  version it started on, so the engine and the adapter entries follow a newer user-scope install themselves
+  (`follow_installed`).
 
 `sikstack feedback [--data-dir <the plugin's data folder>] [--message TEXT]` (the `/sikstack:feedback` skill and the
 close's look-back, after the user's yes; the report from stdin when --message is not given; no --data-dir: the folder
@@ -71,9 +73,79 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 def installed_plugins_file() -> Path:
     """Claude Code's install record, at the top of its plugins root: $CLAUDE_CODE_PLUGIN_CACHE_DIR when it is set, else
     ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins (code.claude.com/docs/en/plugins/loading, "Find plugins on disk"). The
-    one rule for every reader of it: the engine's installed roots (wf_stamp) and TERMINAL_SCRIPT, which spells it in sh."""
+    one rule for every reader of it: installed_plugin_rows (the entries' follow_installed and the engine's installed
+    roots, wf_stamp) and TERMINAL_SCRIPT, which spells it in sh."""
     config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
     return Path(os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR") or os.path.join(config, "plugins")) / "installed_plugins.json"
+
+
+def installed_plugin_rows() -> list:
+    """[(scope, resolved installPath)] of every sikstack@sikstack row in installed_plugins_file(), user scope first
+    (the launcher's order). The one row reader: wf_stamp.installed_engine_roots judges "installed" over every row,
+    follow_installed picks from the user rows. An absent, unreadable or malformed file, or no row, lists none, never
+    raising."""
+    try:
+        with open(installed_plugins_file(), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    rows = plugins.get(PLUGIN_KEY) if isinstance(plugins, dict) else None
+    rows = [r for r in rows if isinstance(r, dict) and isinstance(r.get("installPath"), str)
+            and r["installPath"].strip()] if isinstance(rows, list) else []
+    rows.sort(key=lambda row: row.get("scope") != "user")
+    out = []
+    for row in rows:
+        try:
+            out.append((row.get("scope"), Path(os.path.expanduser(row["installPath"].strip())).resolve()))
+        except (OSError, RuntimeError, ValueError):
+            continue
+    return out
+
+
+# Claude Code keeps each installed version at <plugins root>/cache/<marketplace>/<plugin>/<version>.
+CACHE_SHAPE = ("cache",) + tuple(reversed(PLUGIN_KEY.split("@")))
+VERSION_FOLDER_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+
+
+def _folder_version(root: Path):
+    m = VERSION_FOLDER_RE.fullmatch(root.name)
+    return tuple(int(part) for part in m.groups()) if m else None
+
+
+def follow_installed(entry) -> None:
+    """Called first by the engine's and the adapter's entry when run as a script: a session's PATH keeps the plugin
+    `bin/` of the version it started on, so after an update this execs the same entry of the newer version Claude Code
+    has installed at user scope, argv, env and interpreter flags unchanged. Only when this root is no installed root
+    (any scope), the first user-scope row's root is a sibling version folder of it (both under
+    .../cache/sikstack/sikstack/) whose name is a later X.Y.Z than this one's, the entry was started as a file and the
+    target exists; anything else (project or local rows only, an older or unparsed version, a checkout's or
+    --plugin-dir's bin/, no or a bad file, a missing target, a failed exec) returns silently and the entry runs itself.
+    The target is an installed root, so it never forwards again."""
+    try:
+        rows = installed_plugin_rows()
+        if not rows or PLUGIN_ROOT in (root for _, root in rows):
+            return
+        user = [root for scope, root in rows if scope == "user"]
+        if not user:
+            return
+        root = user[0]
+        if root.parent != PLUGIN_ROOT.parent or PLUGIN_ROOT.parent.parts[-len(CACHE_SHAPE):] != CACHE_SHAPE:
+            return
+        there, here = _folder_version(root), _folder_version(PLUGIN_ROOT)
+        if there is None or here is None or there <= here:
+            return
+        script = Path(entry).resolve()
+        if not sys.argv or Path(sys.argv[0]).resolve() != script:
+            return
+        target = root / script.relative_to(PLUGIN_ROOT)
+        if not target.is_file() or not sys.executable:
+            return
+        import subprocess  # noqa: PLC0415 -- only on a forward
+        flags = subprocess._args_from_interpreter_flags()  # -I, -B, -X ... as this run was started
+        os.execv(sys.executable, [sys.executable, *flags, str(target), *sys.argv[1:]])
+    except Exception:  # noqa: BLE001 -- any failure runs this version, as before
+        return
 
 
 def _now() -> str:

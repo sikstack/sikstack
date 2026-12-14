@@ -1,12 +1,14 @@
 # design-cowork — publishing a build to sikstack web
 
-Every stop publishes (`SKILL.md`, **Show**): `design-publish` prints `url=`, the build's list page on sikstack, and
-each refusal says what to fix.
+Every stop publishes (`SKILL.md`, **Show**); each refusal says what to fix.
 
 **The workflow commit comes first.** Every stop commits its own workflow state after the draft commit and before the
 build, by path, never `-A`: `git -C .sikstack add -- works/phases/active/<P> works/events.jsonl works/state.json
 works/index.json works/backlog.md works/agenda.md`, then commit (in a phase's worktree, on its branch there). A change
 the stop did not make stays out of it.
+
+**The round's states.** Keys of the page's manifest `states`, in review order:
+`--page '/d/' --state 'empty' --state 'full'`.
 
 **No link yet.** When `design-publish` refuses naming `/sikstack:link`, the first stop links before it stops: run
 `sikstack link --no-browser` in the background (the Bash tool's `run_in_background`), from where the stop runs. Your
@@ -18,9 +20,9 @@ tries again. Never ask for a key (`--paste-key` is the operator's, in their own 
 **An old `[design]` table:** each publish prints a note that it is retired; relay its `/sikstack:link` to the
 operator rather than linking unasked.
 
-**The local URL is only the fallback.** Report a local URL only when the operator has no account or declines one.
-Serve the build on loopback (or give a Tailscale address when one exists), leave the server running, and stop it when
-their words come back. The report names it the fallback, never the design's home.
+**The local URL is only the fallback** (no account, or one declined), and the report says so. Serve the build on
+loopback (or give a Tailscale address when one exists), leave the server running, and stop it when their words come
+back.
 
 **Sharing.** Report the `url=`: sharing is turned on in that viewer, by a member, and the share link copied there is
 what a teammate with no account opens. The engine never turns it on.

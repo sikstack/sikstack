@@ -1,7 +1,144 @@
-# tests/smoke/24-design-versions.sh: design versions and the stop's batch (on Test 33's checkout). Test 33b.
+# tests/smoke/24-design-versions.sh: the design upload's limits, design versions and the stop's batch (on Test 33's
+# checkout and fake). Tests 33c 33b.
 # One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
 # tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
+
+# ---------------------------------------------------------------------------
+echo "== Test 33c: the design upload's own idle limit and its failure line, on Test 33's checkout and fake (it runs before Test 33b, which stops the fake) -- a server silent for 30 s after an upload's last byte still publishes, a listing as silent fails at 10 s, and an upload silent past its limit says the build may still have landed; only whether the whole request was handed to the socket picks the line: a body stopped mid-send, a refused connection and a stalled set-up say nothing was published, a server that reads the whole body and closes unanswered (over HTTP and TLS) says it may still have been =="
+# (a) the upload's own idle limit (wf_net.CLOUD_UPLOAD_IDLE, 90 s once connected): a server silent for 30 s after a
+# 4 MB upload's last byte (busy with it) still publishes; a listing silent as long still fails at the 10 s every other
+# request keeps; an upload silent past its limit after the whole body is one line that cannot say whether the build
+# landed and names design-builds (in-process, the limit at 2 s, the server silent for 10 s). Each silence sits at least 8 s, on the suite's clock, from every limit
+# it is judged against (30 against 90 and 10, 10 against 2), so a loaded machine's scheduling lag cannot cross it: a
+# silence of 3 s against the limit of 2 s once published under the parallel runner.
+fake_ctl "$DPS" '{"design_wait": {"seconds": 30, "method": "POST"}}'
+dp_o24=$(dp "$DPH" design-publish --folder "$DPW/wide"); dp_rc24=$?
+fake_ctl "$DPS" '{"design_wait": {"seconds": 30, "method": "GET"}}'
+dp_o25=$(dp "$DPH" design-builds); dp_rc25=$?
+fake_ctl "$DPS" '{"design_wait": {"seconds": 10, "method": "POST"}}'
+dp_o26=$( cd "$DPH" && XDG_CONFIG_HOME="$DPX" python3 - "$DPW/wide" <<'PY2' 2>&1
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("workflow_engine", os.environ["ENG"])
+mod = importlib.util.module_from_spec(spec); sys.modules["workflow_engine"] = mod; spec.loader.exec_module(mod)
+net = sys.modules["wf_net"]  # the transport the engine imported: the limit design-publish reads at its upload
+net.CLOUD_UPLOAD_IDLE = 2 * net.CLOUD_TIME_SCALE
+try:
+    sys.exit(mod.main(["design-publish", "--folder", sys.argv[1]]))
+except SystemExit as exc:
+    print(exc.code if isinstance(exc.code, str) else f"exit {exc.code}")
+PY2
+)
+fake_ctl "$DPS" '{"design_wait": null}'
+[ "$dp_rc24" = 0 ] && printf '%s\n' "$dp_o24" | grep -q '^published=b' && [ "$(printf '%s\n' "$dp_o24" | grep -c '')" = 1 ] \
+  && [ "$dp_rc25" = 1 ] && [ "$dp_o25" = "design-builds: sikstack is not reachable at $DPS (no byte moved for $(sc 10) s): nothing was read" ] \
+  && [ "$dp_o26" = "design-publish: sikstack is not reachable at $DPS (no byte moved for $(sc 2) s): the build may still have been published: design-builds lists the project's builds" ] \
+  && ok "a server silent for 30 s after an upload's last byte still publishes it (the upload waits up to 90 s); a listing as silent fails at 10 s in one line; an upload silent past its limit says the build may still have landed and names design-builds" \
+  || bad "the upload's idle limit is wrong -- rc=$dp_rc24/$dp_rc25 [$dp_o24] [$dp_o25] [$dp_o26]"
+# (b) the line is chosen only by whether the whole request was handed to the socket. Not yet: a body stopped mid-send
+# (the server reads 1 MB of about 24 MB, then stays silent 10 s: it fails at the upload's own limit, patched to 2 s), a
+# refused connection (at once) and a set-up that stalls (a TLS port that never answers: at the connect's 10 s, the
+# upload's 2 s notwithstanding) say nothing was published. Handed over: a server that reads the whole body, then closes
+# 0, 0.3 or 0.8 s later (on the suite's clock) with no answer says the build may still have been published, over HTTP
+# (the fake) and over TLS (a local server, when openssl makes its certificate). In-process, the refused, stalled and
+# TLS targets stand in for the server at the upload only (the key check before it reaches the fake).
+mkdir -p "$DPW/heavy/out" && cp "$DPW/files/out/manifest.json" "$DPW/heavy/out/" \
+  && head -c 24000000 /dev/urandom > "$DPW/heavy/out/noise"
+dp_may="the build may still have been published: design-builds lists the project's builds"
+dp_o27=""
+for dp_d in 0 0.3 0.8; do
+  fake_ctl "$DPS" "{\"design_stall\": {\"after\": 100000000, \"seconds\": $dp_d, \"method\": \"POST\"}}"
+  dp_o=$(dp "$DPH" design-publish --folder "$DPW/wide"); dp_o27="$dp_o27$dp_o rc=$?
+"
+done
+dp_whole=$(python3 -c 'import json, sys
+print(sum(1 for l in open(sys.argv[1]) for e in [json.loads(l)] if e.get("status") == "stalled" and e.get("bytes") and e.get("bytes") == e.get("length")))' "$DPL")
+dp_tls=""
+if command -v openssl >/dev/null 2>&1 && openssl req -x509 -newkey rsa:2048 -nodes -keyout "$DPW/tls.key" -out "$DPW/tls.crt" -days 2 \
+     -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" > "$DPW/openssl.txt" 2>&1; then
+  dp_tls="$DPW/tls"
+else
+  echo "note: no openssl to make a test certificate: the TLS close rows are skipped ($(tail -1 "$DPW/openssl.txt" 2>/dev/null))"
+fi
+fake_ctl "$DPS" '{"design_stall": {"after": 1000000, "seconds": 10, "method": "POST"}}'
+dp_o28=$( cd "$DPH" && XDG_CONFIG_HOME="$DPX" python3 - "$DPW/heavy" "$DPW/wide" "$dp_tls" <<'PY2' 2>&1
+import importlib.util, os, socket, ssl, sys, threading, time
+spec = importlib.util.spec_from_file_location("workflow_engine", os.environ["ENG"])
+mod = importlib.util.module_from_spec(spec); sys.modules["workflow_engine"] = mod; spec.loader.exec_module(mod)
+net, wf_cloud_lease = sys.modules["wf_net"], sys.modules["wf_cloud_lease"]  # the transport and the module the design verbs call
+net.CLOUD_UPLOAD_IDLE = 2 * net.CLOUD_TIME_SCALE
+real = wf_cloud_lease.api_call
+heavy, wide, tls = sys.argv[1:4]
+def publish(name, folder, server=None):
+    def call(link, prog, nothing, method, path, **kw):
+        if method == "POST" and server:
+            link.server = server
+        return real(link, prog, nothing, method, path, **kw)
+    wf_cloud_lease.api_call = call
+    try:
+        code = mod.main(["design-publish", "--folder", folder])
+    except SystemExit as exc:
+        code = exc.code
+    line = code if isinstance(code, str) else f"exit {code}"
+    print(f"{name}: " + (line.replace(server, "<server>") if server else line))
+def tls_close(delay, whole):  # reads the whole body over TLS, then closes `delay` s later (the suite's clock), unanswered
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(tls + ".crt", tls + ".key")
+    ls = socket.socket(); ls.bind(("127.0.0.1", 0)); ls.listen(4)
+    def run():
+        raw, _ = ls.accept()
+        try:
+            c = ctx.wrap_socket(raw, server_side=True)
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                piece = c.recv(65536)
+                if not piece:
+                    return
+                buf += piece
+            head, rest = buf.split(b"\r\n\r\n", 1)
+            length = int([h for h in head.split(b"\r\n") if h.lower().startswith(b"content-length:")][0].split(b":")[1])
+            got = len(rest)
+            while got < length:
+                piece = c.recv(65536)
+                if not piece:
+                    break
+                got += len(piece)
+            whole.append(got == length)
+            time.sleep(delay * net.CLOUD_TIME_SCALE)
+        except (OSError, ssl.SSLError):
+            pass
+        finally:
+            raw.close(); ls.close()
+    threading.Thread(target=run, daemon=True).start()
+    return f"https://127.0.0.1:{ls.getsockname()[1]}"
+publish("mid-send", heavy)
+dead = socket.socket(); dead.bind(("127.0.0.1", 0)); dead_port = dead.getsockname()[1]; dead.close()
+publish("refused", wide, f"http://127.0.0.1:{dead_port}")
+mute = socket.socket(); mute.bind(("127.0.0.1", 0)); mute.listen(4)  # the kernel accepts; nothing ever answers
+publish("set-up", wide, f"https://127.0.0.1:{mute.getsockname()[1]}")
+if tls:
+    ssl._create_default_https_context = lambda *a, **k: ssl.create_default_context(cafile=tls + ".crt")
+    whole = []
+    for delay in (0, 0.3, 0.8):
+        publish(f"tls-{delay:g}", wide, tls_close(delay, whole))
+    print(f"tls-whole: {sum(whole)}")
+PY2
+)
+fake_ctl "$DPS" '{"design_stall": null}'
+dp_st28=$(grep '"status": "stalled"' "$DPL" | grep -c '"bytes": 1000000,')
+dp_x28='design-publish: sikstack is not reachable at <server> '
+dp_tls_ok=1
+if [ -n "$dp_tls" ]; then
+  [ "$(printf '%s\n' "$dp_o28" | grep -c "^tls-[0-9.]*: $dp_x28(.*): $dp_may\$")" = 3 ] \
+    && [ "$(printf '%s\n' "$dp_o28" | sed -n 7p)" = "tls-whole: 3" ] || dp_tls_ok=0
+fi
+[ "$(printf '%s' "$dp_o27" | grep -c "^design-publish: sikstack is not reachable at $DPS (.*): $dp_may rc=1\$")" = 3 ] \
+  && [ "$dp_whole" = 3 ] && [ "$dp_st28" = 1 ] && [ "$dp_tls_ok" = 1 ] \
+  && [ "$(printf '%s\n' "$dp_o28" | sed -n 1p)" = "mid-send: design-publish: sikstack is not reachable at $DPS (no byte moved for $(sc 2) s): nothing was published" ] \
+  && printf '%s\n' "$dp_o28" | sed -n 2p | grep -q "^refused: $dp_x28(.*[Cc]onnection refused): nothing was published\$" \
+  && printf '%s\n' "$dp_o28" | sed -n 3p | grep -Eq "^set-up: $dp_x28\((no byte moved for|fewer than 1024 bytes moved in) $(sc 10) s\): nothing was published\$" \
+  && ok "only whether the whole request was handed to the socket picks the line: a body stopped mid-send (at the upload's own limit), a refused connection and a set-up that stalls (at the connect's 10 s) say nothing was published; a server that reads the whole body and closes 0, 0.3 or 0.8 s later says the build may still have been published, over HTTP and over TLS$([ -n "$dp_tls" ] || printf ' (TLS skipped: no openssl)')" \
+  || bad "the upload's failure line is wrong -- whole=$dp_whole stalled=$dp_st28 tls=$dp_tls_ok [$dp_o27] [$dp_o28]"
 
 # ---------------------------------------------------------------------------
 echo "== Test 33b: the design publish verbs' versions and the stop's batch, on Test 33's checkout and fake -- --slice records each publish in the slice's folder (crossing the cloud boundary) and the next one revises its last build, --revises overrides; design-feedback pulls a build's notes into the slice's feedback.md grouped by pin, appended, never twice, and a pull that pulls nothing (unlinked, no publish recorded, a build not found in this project, the server's error, a refused key) is one no reviewer notes pulled line with exit 0; the key appears nowhere =="

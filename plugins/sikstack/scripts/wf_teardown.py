@@ -1,5 +1,5 @@
-"""The teardown's parts: the regenerable caches it may discard, unstamped worktrees, and the nested teardown
-(`_parallel_teardown_nested`)."""
+"""The teardown's parts: the line that leaves a phase worktree, unstamped worktrees, and the nested teardown
+(`_parallel_teardown_nested`). What it may discard unasked is wf_discard's rule."""
 from __future__ import annotations
 
 import os
@@ -7,11 +7,13 @@ import shlex
 from pathlib import Path
 
 from wf_store import HOST_ROOT, NESTED, ROOT, shown, WORKFLOW_CMD
-from wf_model import _git_work_tree_root, _main_host_checkout, nested_repo_path, nested_repos
+from wf_model import _git_work_tree_root, _main_host_checkout, MAIN_HOST, nested_repo_path, nested_repos
 from wf_stamp import write_json
 from wf_ids import append_event
 from wf_gitio import _git, _git_available, _parse_worktree_list, _phase_json_at_ref, _worktree_entries
 from wf_section import rebuild_index_and_state
+from wf_discard import (_discardable_ignored, _ignored_worktree_files, DISCARDABLE_CACHE_DIRS,
+                        GENERATED_CLASSES)
 
 from wf_repos import _repo_git
 
@@ -28,42 +30,18 @@ SEAMS = {
 }
 
 
-# P105: the regenerable caches the paired teardown discards without --discard-ignored: an ignored directory by one of
-# these exact names, at any depth (and whatever lies inside one). A symlink is discarded too: `git worktree remove`
-# unlinks it and never follows it, so its target survives. Any other ignored path still stops the teardown.
-DISCARDABLE_CACHE_DIRS = (".pytest_cache", ".ruff_cache", ".mypy_cache", "__pycache__", ".venv", "node_modules", ".next",
-                          ".turbo", ".playwright-cli")
-TEARDOWN_DISCARD_ADVICE = ("teardown discards known caches and symlinks itself; for anything else it lists, {cmd} worktree teardown {P} "
-                           "--discard-ignored, only on the operator's word or when you know what each one is")
+def default_checkout() -> Path:
+    """The default checkout a session leaves a phase worktree for: the main host checkout (nested), else the
+    workflow repo's main checkout."""
+    return MAIN_HOST if MAIN_HOST is not None else _main_host_checkout(ROOT)
 
 
-def _discardable_ignored(where, entry: str) -> bool:
-    """True for one `_ignored_worktree_files` entry of the checkout at `where` that teardown deletes without asking
-    (P105): a symlink (unlinked by `git worktree remove`, never followed), a directory named in DISCARDABLE_CACHE_DIRS,
-    or a path inside one. Judged by exact name on disk, without following a link; anything else is False."""
-    full = os.path.join(str(where), entry.rstrip("/"))
-    if os.path.islink(full):
-        return True
-    parts = Path(entry.rstrip("/")).parts
-    if not parts:
-        return False
-    inside = [i for i, part in enumerate(parts[:-1]) if part in DISCARDABLE_CACHE_DIRS]
-    if inside:  # a path inside a cache directory: that directory must be a real one, not a link to elsewhere
-        cache = os.path.join(str(where), *parts[:inside[0] + 1])
-        return os.path.isdir(cache) and not os.path.islink(cache)
-    return entry.endswith("/") and parts[-1] in DISCARDABLE_CACHE_DIRS and os.path.isdir(full)
-
-
-def _ignored_worktree_files(path, skip=()) -> list:
-    """The ignored, worktree-only files and directories in the checkout at `path`, as git lists them
-    (`ls-files --others --ignored --exclude-standard --directory`), minus the entries in `skip`.
-    `git worktree remove` deletes these without asking, so the paired teardown lists them first.
-    git also lists a directory holding only ignored entries beside those entries; the directory
-    line is dropped then, so each path is named once."""
-    proc = _git(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"], cwd=path)
-    entries = [entry for entry in proc.stdout.split("\0") if entry and entry not in skip]
-    return [entry for entry in entries
-            if not (entry.endswith("/") and any(other != entry and other.startswith(entry) for other in entries))]
+def leave_worktree() -> str:
+    """P140: how a session leaves a phase worktree, said wherever close or retire asks it to: ExitWorktree, and, when
+    that is a no-op (the session changed directory into the worktree, never entered it with EnterWorktree), a change
+    of directory to the default checkout by its absolute path, where the same command runs."""
+    return (f"ExitWorktree (keep), or, when that is a no-op (this session cd'd in, never EnterWorktree), "
+            f"cd {shlex.quote(str(default_checkout()))}")
 
 
 def _detached_orphans(worktree, base_sha):
@@ -300,8 +278,9 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
 
     1. every guard first, in one combined report, with nothing touched: uncommitted work in the
        nested worktree; ignored, worktree-only files in either worktree (`git worktree remove`
-       deletes them silently, so they are listed and refused unless `--discard-ignored`; P105: known caches,
-       DISCARDABLE_CACHE_DIRS, and symlinks are discarded without the flag and listed as discarded); uncommitted
+       deletes them silently, so they are listed and refused unless `--discard-ignored`; P105, P140: known caches
+       (DISCARDABLE_CACHE_DIRS), generated build output, empty folders and symlinks (`_discardable_ignored`) are
+       discarded without the flag and listed as discarded); uncommitted
        work in the host worktree; a detached host worktree holding commits no ref keeps (orphaned
        at removal);
     2. the nested worktree, ALWAYS first -- removing the host worktree first exits 0 and silently
@@ -396,12 +375,12 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
             problems.append(f"the host worktree {host_wt} is detached at {orphan[0]} with {orphan[1]} commit(s) beyond the base that no branch, tag or "
                             f"remote ref holds; removing it would orphan them -- put them on a branch first "
                             f"(git -C {q(host_wt)} switch -c <name>" + (f", or switch {host_branch} to them)" if host_branch else ")"))
-    # P105: known caches and symlinks are discarded without the flag; only the rest needs it.
+    # P105, P140: known caches, generated build output, empty folders and symlinks are discarded without the flag.
     discarded = [(where, entry) for where, entry in ignored if _discardable_ignored(where, entry)]
     ignored = [(where, entry) for where, entry in ignored if (where, entry) not in discarded]
     if ignored and not discard_ignored and retire is None:
         problems.append("ignored, worktree-only files would be deleted with the worktrees (git worktree remove does not ask); "
-                        f"teardown discards known caches ({', '.join(DISCARDABLE_CACHE_DIRS)}) and symlinks itself, but not these:\n"
+                        f"teardown discards known caches ({', '.join(DISCARDABLE_CACHE_DIRS)}), {GENERATED_CLASSES} itself, but not these:\n"
                         + "\n".join(f"      {os.path.join(where, entry)}" for where, entry in ignored)
                         + f"\n    move them out first, or, only on the operator's word or when you know what each one is, delete them: "
                         f"{WORKFLOW_CMD} worktree teardown {args.phase} --discard-ignored")
@@ -542,7 +521,8 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
     for repo in pruned:
         print(f"pruned a stale worktree registration in {repo}")
     if discarded:
-        print(f"discarded {len(discarded)} known cache(s) and symlink(s) with the worktrees (a symlink is unlinked, its target kept): "
+        print(f"discarded {len(discarded)} known cache(s), generated output(s), empty folder(s) and symlink(s) with the worktrees "
+              "(a symlink is unlinked, its target kept): "
               + ", ".join(os.path.join(where, entry) for where, entry in discarded))
     if saved:  # (folder, [each path inside it])
         print(f"saved {len(ignored)} ignored, worktree-only path(s) to {saved[0]}, each at its path in the set: {', '.join(saved[1])}")

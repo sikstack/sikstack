@@ -12,6 +12,18 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.51.2 — 2026-12-14
+
+- **Closing a worktree phase never dead-ends.** Wherever close or retire tells a session to `ExitWorktree` (the
+  linked teardown stop, both merge stops, retire's last line, and the `worktree.md` and `parallel-phase` skill text),
+  it now says what to do when that is a no-op because the session changed directory into the worktree instead of
+  entering it: `cd` to the default checkout, named by its absolute path, and run the same command there.
+- **Teardown clears generated build output and empty folders by itself.** Beside known caches and symlinks, an
+  ignored `next-env.d.ts`, a `*.tsbuildinfo` file, an `out/` whose folder holds a `next.config.{js,mjs,ts,mts}` (a Next
+  static export) and an empty folder (no file and no symlink anywhere under it, links never followed) are discarded
+  without `--discard-ignored` and listed as discarded. Anything else still stops the teardown (an `out/` with no Next
+  config beside it, a folder holding a symlink), and a retire still saves it. The rule moved to `scripts/wf_discard.py`.
+
 ## 0.51.1 — 2026-12-12
 
 - **A design's state switches in place in the review frame.** `design-cowork`'s `folder.md` *States* now says what

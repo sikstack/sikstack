@@ -2,7 +2,7 @@
 main host checkout when it is typed inside the set.
 
 The retire is the teardown's own guards and steps (wf_teardown._parallel_teardown_nested with `retire=`), with three
-differences: the ignored, worktree-only files that are not known caches or symlinks are moved to one folder,
+differences: the ignored, worktree-only files the teardown would not discard (wf_discard) are moved to one folder,
 <main host checkout>/.claude/retired/<P>-<slug>/ (each at its path in the set; the host's exclude hides it), instead of
 refusing or being deleted; in local mode an unmerged phase branch is kept, not refused; and the record archived is the
 phase branch's copy of the phase folder when only that branch has commits on it the other side lacks (the slices
@@ -32,7 +32,7 @@ from wf_phases import require_phase
 from wf_card import _archive_one, _phase_blocker_kinds, archived_line
 from wf_cold import linked as cold_linked
 from wf_repo_base import _in_worktree_set
-from wf_teardown import _parallel_teardown_nested
+from wf_teardown import _parallel_teardown_nested, leave_worktree
 
 
 RETIRED_DIR = Path(".claude") / "retired"  # under the main host checkout: outside every repo's tree and .sikstack/
@@ -59,7 +59,7 @@ def retire_handoff(args: argparse.Namespace, tokens: list):
     env = {key: value for key, value in os.environ.items() if key != ROOT_ENV}
     code = subprocess.run([sys.executable, str(ENGINE), *tokens], cwd=str(MAIN_HOST), env=env).returncode
     if code == 0 and not os.path.isdir(str(HOST_ROOT)):
-        print(f"this session's folder, {HOST_ROOT}, was removed with the set: leave it now (ExitWorktree), then work from "
+        print(f"this session's folder, {HOST_ROOT}, was removed with the set: leave it now ({leave_worktree()}), then work from "
               f"the main checkout, {MAIN_HOST}")
     return code
 

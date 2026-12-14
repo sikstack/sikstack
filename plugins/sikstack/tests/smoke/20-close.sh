@@ -158,6 +158,7 @@ cwt() {  # <root|nested|multi> <required|waived> <dir>: prints one line, "ok" or
     printf '%s\n' "$c1" | grep -q "^step=commit-pass state=done -- committed [0-9a-f]\{7\} chore(works): record P1's pass on its branch" \
       && printf '%s\n' "$c1" | grep -q "^stop=merge do=the pass is committed on $BR; from this worktree: sikstack worktree gate P1 " \
       && printf '%s\n' "$c1" | grep -qF "in the main checkout: git -C .sikstack pull --ff-only when its branch has an upstream, then git -C .sikstack merge --no-ff $BR -m " \
+      && printf '%s\n' "$c1" | grep -qF "; ExitWorktree (keep), or, when that is a no-op (this session cd'd in, never EnterWorktree), cd $(cd "$H" && pwd -P); in the main checkout: " \
       && ! printf '%s\n' "$c1" | grep -q 'git -C workflow' \
       && [ "$(git -C "$WT/$WF" rev-parse HEAD^)" = "$h0" ] && [ "$files" = "$want" ] \
       && [ "$(git -C "$WT/$WF" status --porcelain | LC_ALL=C sort | tr '\n' '|')" = " M op.md|?? op-new.md|A  op-staged.md|" ] \
@@ -179,7 +180,7 @@ cwt() {  # <root|nested|multi> <required|waived> <dir>: prints one line, "ok" or
 newtmp CWT
 for c in "nested required" "nested waived" "multi required"; do
   set -- $c; r=$(cwt "$1" "$2" "$CWT/$1-$2" | tail -3)
-  [ "$r" = ok ] && ok "close, a worktree phase ($1, gate $2): the close in the worktree commits the pass on the branch (only the phase folder and the generated works/ files, the operator's edited, staged and untracked files left as they were; --dry-run commits nothing, a second close nothing more), worktree gate opens, and after the merge the main checkout's close walks merge and teardown to close=done" \
+  [ "$r" = ok ] && ok "close, a worktree phase ($1, gate $2): the close in the worktree commits the pass on the branch (only the phase folder and the generated works/ files, the operator's edited, staged and untracked files left as they were; --dry-run commits nothing, a second close nothing more), worktree gate opens, its merge stop names the ExitWorktree fallback with the main checkout's path (P140), and after the merge the main checkout's close walks merge and teardown to close=done" \
     || bad "close, a worktree phase ($1, gate $2): $r"
 done
 # (9) P105: close re-run mid-merge. Two worktree phases in a nested install; P1 is merged and closed, then P2's merge

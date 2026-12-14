@@ -37,6 +37,9 @@ sys.dont_write_bytecode = sys.dont_write_bytecode or getattr(sys, "pycache_prefi
 _HERE = str(Path(__file__).resolve().parent)
 if sys.path[:1] != [_HERE]:
     sys.path.insert(0, _HERE)  # the modules sit beside this file, however it was started (a path, runpy, importlib)
+if __name__ == "__main__":  # a session's bin/ is the version it started on: run the one Claude Code has installed now
+    import wf_setup  # noqa: E402 -- stdlib only, never the finder
+    wf_setup.follow_installed(__file__)
 
 # The friction offer: a refused or failed command (exit 1 or 2: a refusal, a usage error, a crash) ends with this one
 # line on stderr, so the session can relay it (the contract and sik-mode say: once, and send only on a yes). Never on

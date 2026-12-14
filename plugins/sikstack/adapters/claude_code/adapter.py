@@ -30,6 +30,10 @@ sys.dont_write_bytecode = sys.dont_write_bytecode or getattr(sys, "pycache_prefi
 ADAPTER = Path(__file__).resolve()
 if sys.path[:1] != [str(ADAPTER.parent)]:
     sys.path.insert(0, str(ADAPTER.parent))  # its siblings (adapter_*.py), however it was started, as workflow.py does
+if __name__ == "__main__":  # a session's bin/ is the version it started on: run the one Claude Code has installed now
+    sys.path.insert(1, str(ADAPTER.parents[2] / "scripts"))
+    import wf_setup  # noqa: E402 -- stdlib only, never the finder
+    wf_setup.follow_installed(ADAPTER)
 
 
 # --- usage: which shipped text this install's agents really open. Needs no workspace, so it is defined and run

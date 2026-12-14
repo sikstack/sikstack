@@ -99,7 +99,9 @@ PATH_LINE_RE = re.compile(r"(?<![\w./-])`?((?:[\w.-]+/)*[\w.-]+\.\w+):(\d+)(?:-(
 CLAIMS_SECTION_RE = re.compile(r"^##[ \t]+Claims and contracts[ \t]*$", re.M | re.I)  # the adapter's CLAIMS_RE
 UNCHANGED_NONE_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]+|\d+[.)][ \t]+)?\**Unchanged\**[ \t]*:?\**[ \t]*none\s*(?:—|–|--|-)\s*\S",
                                re.I | re.M)
-CLAIMS_FIELD_RE = re.compile(r"^([ \t]*)(?:[-*][ \t]+)?\**claims\**[ \t]*:", re.I | re.M)
+CLAIMS_FIELD_RE = re.compile(r"^([ \t]*)(?:[-*+][ \t]+|\d+[.)][ \t]+)?[*`]*claims\b[*`]*[ \t]*(?:\([^)\n]*\))?[ \t]*[*`]*[ \t]*:",
+                             re.I | re.M)
+CLAIMS_FIELD_FORM = "a line `claims:`, bare or as a list item, with an optional parenthetical (no nested parentheses) before the colon"
 CONTRACT_ITEM_RE = re.compile(r"^([ \t]*)(?:[-*+][ \t]+|\d+[.)][ \t]+)?\**External contracts?\b\**[ \t]*:?\**[ \t]*(.*)$", re.I)
 CONTRACT_READ_RE = re.compile(r"\brun:|https?://", re.I)  # the adapter's CONTRACT_RUN_RE
 THREAT_ITEM_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]+|\d+[.)][ \t]+)?\**Threat model\**[ \t]*:.*$", re.I | re.M)
@@ -494,7 +496,7 @@ def _r4(done: list) -> list:
     for s in done:
         block = claims_block(s.get("result") or "")
         if block is None:
-            out.append(f"R4: {s['id']}'s result.md has no claims field: list each claim with the run behind it")
+            out.append(f"R4: {s['id']}'s result.md has no claims field ({CLAIMS_FIELD_FORM}): list each claim with the run behind it")
             continue
         for item in unread_contracts(block):
             out.append(f"L1: {s['id']}'s claims list an external contract still unread: {_short(item)!r}: "

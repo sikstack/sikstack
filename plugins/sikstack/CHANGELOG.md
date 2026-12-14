@@ -12,6 +12,30 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.54.1 — 2026-12-14
+
+- **The review skill fits its text cap again.** 0.53.0 and 0.54.0 each stayed under `skills/review-phase/SKILL.md`'s
+  12,288 B cap alone and went 36 B over together, so main's text budget failed and 0.54.0 was never published. The
+  base checkout's cleanup line says only its two commands. This release carries 0.54.0's changes.
+
+## 0.54.0 — 2026-12-14
+
+- **A running session follows a plugin update.** The engine and adapter entries (`sikstack`, `sikstack-adapter`),
+  started from a cache version folder that is no longer installed, run the entry of a newer user-scope install (a
+  sibling version folder) instead, with the same arguments and environment. A project or local install alone, an
+  older or unparsed version, a checkout's `bin/`, an installed version and any unreadable or missing install record
+  run themselves as before. Hook scripts run from the session's own version; an adapter call a hook makes (the
+  SessionStart hook's `compact-resume`) follows the installed version like any other adapter call. A session started
+  on an older version follows only after one restart.
+- **An executor can open the review's base checkout.** The guard lets an executor-class agent run
+  `git worktree add --detach <temp path> [<commit>]` and `git worktree remove [--force|-f] <temp path>` in the
+  session's repo; every other worktree write keeps its denial and reason. A git call inside a linked worktree in a
+  temp folder is judged as the repository it belongs to, so the session repo's stash, branches and worktrees stay
+  guarded from there. `review-phase` names the cleanup.
+- **The claims field reads in every form its sibling fields take.** The pass record's R4 reads `claims` as a list
+  item of any marker (`-`, `*`, `+`, `1.`, `1)`), bold or backticked, with a parenthetical (no nested parentheses)
+  before the colon (`- claims (each with its run):`, `- **claims (…):**`). A refusal names the form it reads.
+
 ## 0.53.0 — 2026-12-14
 
 A plan is tested against the code it lands in before slices build on it, and a decomposition no longer waits for an

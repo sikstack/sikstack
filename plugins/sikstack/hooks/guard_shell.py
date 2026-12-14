@@ -354,10 +354,11 @@ def _scratch(path, session: str) -> bool:
     return any(_inside(path, r) for r in roots)
 
 
-def _git_call(tokens: list, cwd, env: dict, names: dict):
-    """(subcommand, its arguments, the repository's locations) when the tokens are a `git ...` call, else None. The
-    locations are the work tree and git dir it names (`--work-tree`, `--git-dir`, GIT_WORK_TREE, GIT_DIR), else the
-    directory it runs in (`-C`, else the cwd); None for one that cannot be known."""
+def _git_parts(tokens: list, cwd, env: dict, names: dict):
+    """_git_call's reading plus the folder a relative path operand is read from: the directory the call runs in
+    (`-C`, else the cwd), None when it names a work tree or git dir (where git reads such a path from is not judged);
+    and the locations it is judged at: those, the directory it runs in when it names a work tree but no git dir (git
+    finds the repository from there), and GIT_COMMON_DIR."""
     if not tokens or tokens[0].rsplit("/", 1)[-1] != "git":
         return None
     i, where = 1, cwd
@@ -372,7 +373,110 @@ def _git_call(tokens: list, cwd, env: dict, names: dict):
         i += 2 if t in GIT_VALUE_OPTS else 1
     given = [v for v in named.values() if v is not None]
     locations = [_path(v, where, names) for v in given] if given else [where]
-    return (tokens[i] if i < len(tokens) else None), tokens[i + 1:], locations
+    judged = locations + ([where] if given and named["--git-dir"] is None else [])
+    judged += [_path(env["GIT_COMMON_DIR"], where, names)] if env.get("GIT_COMMON_DIR") is not None else []
+    return (tokens[i] if i < len(tokens) else None), tokens[i + 1:], locations, (None if given else where), judged
+
+
+def _git_call(tokens: list, cwd, env: dict, names: dict):
+    """(subcommand, its arguments, the repository's locations) when the tokens are a `git ...` call, else None. The
+    locations are the work tree and git dir it names (`--work-tree`, `--git-dir`, GIT_WORK_TREE, GIT_DIR), else the
+    directory it runs in (`-C`, else the cwd); None for one that cannot be known."""
+    parts = _git_parts(tokens, cwd, env, names)
+    return None if parts is None else parts[:3]
+
+
+def _gitfile(path: str):
+    """The git dir a `gitdir:` file names (read from the file's folder); "" when the file is not one; None when it
+    cannot be read or names nothing."""
+    try:
+        with open(path, "rb") as f:
+            text = f.read(65536).decode("utf-8", "surrogateescape")
+    except OSError:
+        return None
+    if not text.startswith("gitdir:"):
+        return ""
+    target = text[len("gitdir:"):].strip()
+    return os.path.realpath(os.path.join(os.path.dirname(path), target)) if target else None
+
+
+def _common_dir(git_dir):
+    """The common git dir of a git dir, as git reads it: the folder its `commondir` file names (read from the git
+    dir), else the git dir itself; None when either cannot be read."""
+    if git_dir is None or not os.path.isdir(git_dir):
+        return None
+    file = os.path.join(git_dir, "commondir")
+    if not os.path.lexists(file):
+        return git_dir
+    try:
+        with open(file, "rb") as f:
+            target = f.read(65536).decode("utf-8", "surrogateescape").strip()
+    except OSError:
+        return None
+    return os.path.realpath(os.path.join(git_dir, target)) if target else None
+
+
+def _judged_at(at, session: str):
+    """Where a git call located at `at` is judged. For fixture work (_scratch) its repository is looked up: a `gitdir:`
+    file named itself (`--git-dir`, GIT_DIR), else up from `at` the first `.git` file or folder or a folder that is a
+    git dir; the call is then judged at the common git dir that `gitdir:` file and a `commondir` file lead to, so a
+    linked worktree in a temp folder of a repository outside one (or in the session's directory) is judged as that
+    repository (stash, branches and worktree list are shared). Those two files are the only links followed; on the
+    walk up from `at` a symlink is not resolved, so a `.git` symlink met there to a repository's git dir, or a git dir
+    whose entries are symlinks, is judged at its path in the temp folder (fixture work), though git itself follows it. A `gitdir:` file or `commondir` that
+    cannot be read gives None (judged as a repository: fail closed); no repository found, or a file that is not a
+    `gitdir:` file, leaves `at`."""
+    if not _scratch(at, session):
+        return at
+    if os.path.isfile(at):
+        found = _gitfile(at)
+        return at if found == "" else _common_dir(found)
+    here = at
+    while _scratch(here, session):
+        dot = os.path.join(here, ".git")
+        if os.path.isfile(dot):
+            found = _gitfile(dot)
+            return at if found == "" else _common_dir(found)
+        if os.path.isdir(dot):
+            return _common_dir(dot)
+        if os.path.isfile(os.path.join(here, "HEAD")) and (os.path.isdir(os.path.join(here, "objects"))
+                                                          or os.path.lexists(os.path.join(here, "commondir"))):
+            return _common_dir(here)
+        up = os.path.dirname(here)
+        if up == here:
+            break
+        here = up
+    return at
+
+
+WORKTREE_SCRATCH_FLAGS = {"add": ("--detach", "-q", "--quiet", "--checkout", "--no-checkout"), "remove": ("--force", "-f")}
+
+
+def _scratch_worktree(args: list, base, names: dict, session: str) -> bool:
+    """True for a throwaway checkout in a temp folder: `worktree add --detach <path> [<commit-ish>]` (besides --detach,
+    only -q/--quiet/--checkout/--no-checkout) or `worktree remove [--force|-f] <path>`, its path a _scratch folder
+    (read from `base`, a variable from the call's own `names`; one that cannot be read is not)."""
+    verb, rest = (args[0], args[1:]) if args else (None, [])
+    allowed = WORKTREE_SCRATCH_FLAGS.get(verb)
+    if allowed is None or any(a.startswith("-") and a not in allowed for a in rest):
+        return False
+    operands = [a for a in rest if not a.startswith("-")]
+    if verb == "add" and ("--detach" not in rest or len(operands) not in (1, 2)) or verb == "remove" and len(operands) != 1:
+        return False
+    return _scratch(_path(operands[0], base, names), session)
+
+
+def _added_worktree(sub, args: list, base, names: dict):
+    """The folder a `git worktree add` makes (read from `base`), or None."""
+    if sub != "worktree" or args[:1] != ["add"]:
+        return None
+    skip = False
+    for a in args[1:]:
+        if skip or a in ("-b", "-B", "--reason"):
+            skip = not skip
+        elif not a.startswith("-"):
+            return _path(a, base, names)
+    return None
 
 
 def _force_delete(args: list) -> bool:
@@ -509,13 +613,17 @@ def _blind_reason(agent: str):
                     "(.sikstack/): read the diff and the repo's files at head")
 
 
-def _git_verdict(agent: str, sub, args: list, locations: list, names: dict, session: str):
-    """("deny", reason) when a git call changes history or discards work in the session's repos, or pushes from
-    fixture work to a remote that is not a temp path; else None."""
-    if all(_scratch(at, session) for at in locations):
+def _git_verdict(agent: str, sub, args: list, locations: list, names: dict, session: str, base=None):
+    """("deny", reason) when a git call changes history or discards work in the session's repos (`locations` read by
+    _judged_at: a linked worktree in a temp folder counts as its repository), or pushes from fixture work to a remote
+    that is not a temp path; else None. A throwaway checkout in a temp folder (_scratch_worktree; `base`: where its
+    relative path is read from) passes."""
+    if all(_scratch(_judged_at(at, session), session) for at in locations):
         if sub == "push" and not _temp_remote(args, locations[0], names, session):
             return "deny", (f"sikstack guard: {agent} pushes only to a remote in a temp folder (fixture work): any other "
                             "push is the operator's word -- say what is ready in your verdict")
+        return None
+    if sub == "worktree" and _scratch_worktree(args, base, names, session):
         return None
     if sub in STATE_GIT and not (sub == "stash" and args[:1] and args[0] in STASH_READS) \
             or sub == "worktree" and args[:1] and args[0] in WORKTREE_WRITES \

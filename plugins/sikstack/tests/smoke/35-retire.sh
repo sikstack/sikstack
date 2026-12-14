@@ -72,12 +72,12 @@ echo "  (a shell left in the removed folder then sees: $(printf '%s\n' "$rt_shel
 if [ "$rt_rc" = 0 ] && rt_one "$RTH" && rt_one "$RTH/alpha" && rt_one "$RTH/beta" && rt_one "$RTH/.sikstack" && [ ! -e "$RTW2" ] \
     && [ -n "$(git -C "$RTH" branch --list hb2)" ] && [ -n "$(git -C "$RTH/alpha" branch --list feat/a2)" ] && [ -z "$(git -C "$RTH/.sikstack" branch --list "$RTB2")" ] \
     && grep -q "^phase archive P2: it has its own worktree set, so this runs in the main host checkout, $RTH" "$RTW/a2.txt" \
-    && grep -q "^this session's folder, $RTW2, was removed with the set: leave it now (ExitWorktree)" "$RTW/a2.txt" \
+    && grep -qxF "this session's folder, $RTW2, was removed with the set: leave it now (ExitWorktree (keep), or, when that is a no-op (this session cd'd in, never EnterWorktree), cd $RTH), then work from the main checkout, $RTH" "$RTW/a2.txt" \
     && ! grep -qi 'run it in that checkout\|refused' "$RTW/a2.txt" \
     && grep -q "^record: this checkout's copy: neither it nor the phase branch $RTB2 has a commit on the phase folder the other lacks; one archive$" "$RTW/a2.txt" \
     && [ "$RTS2" = "$RTH/.claude/retired/P2-two" ] && cmp -s "$RTW/expect2/notes.local" "$RTS2/notes.local" && [ "$(rt_tree "$RTW/expect2/temp")" = "$(rt_tree "$RTS2/temp")" ] \
     && [ "$(ls "$RTA/archived" | grep -c '_P2_')" = 1 ] && [ ! -e "$RTA/active/P2" ] && ! rt next | grep -qE '(^|[^A-Za-z0-9])P2([^0-9]|$)' && rt check > /dev/null; then
-  ok "phase archive P2 --force run inside the set (from its alpha worktree) runs in the main checkout: the same end state (no worktree left, hb2 and feat/a2 kept, the merged phase branch deleted, notes.local and temp/ byte-equal in $RTS2, one archive, next without P2, check passes), no refusal, and a last line telling the session to leave the removed folder (ExitWorktree)"
+  ok "phase archive P2 --force run inside the set (from its alpha worktree) runs in the main checkout: the same end state (no worktree left, hb2 and feat/a2 kept, the merged phase branch deleted, notes.local and temp/ byte-equal in $RTS2, one archive, next without P2, check passes), no refusal, and a last line telling the session to leave the removed folder (ExitWorktree, or, when that is a no-op, cd to the main checkout's printed path; P140)"
 else bad "the retire from inside the set -- rc=$rt_rc saved=[$RTS2] $(cat "$RTW/a2.txt" | tail -12)"; fi
 # (3) a done phase with a live set: P3 passed on its branch; phase archive --all and phase rotate leave it, naming
 # phase archive P3; then phase archive P3 without --force retires it.
@@ -285,7 +285,7 @@ rc_start P2 two; rc_m=$(fake_mark "$RCW")
 rc "$RCH/.claude/worktrees/P2-two" phase archive P2 --force > "$RCW/a2.txt"; rc_rc=$?
 rc_r=$(rc_check P2 two "$RCW/a2.txt" "$rc_m")
 [ "$rc_rc" = 0 ] && [ "$rc_r" = ok ] && grep -q "^phase archive P2: it has its own worktree set, so this runs in the main host checkout, $RCH" "$RCW/a2.txt" \
-  && grep -q "ExitWorktree" "$RCW/a2.txt" && ! grep -q "refused" "$RCW/a2.txt" \
+  && grep -qF "leave it now (ExitWorktree (keep), or, when that is a no-op (this session cd'd in, never EnterWorktree), cd $RCH)" "$RCW/a2.txt" && ! grep -q "refused" "$RCW/a2.txt" \
   && ok "phase archive P2 --force typed in the phase checkout runs in the default checkout: the same end state, the one batch under the parent's id (none under the phase checkout's), no refusal, and the line to leave the removed folder" \
   || bad "the linked retire from inside the set -- rc=$rc_rc $rc_r $(tail -8 "$RCW/a2.txt")"
 # (3) a checkout that is neither the holder nor its parent: P3 leased to another machine's checkout.

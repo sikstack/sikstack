@@ -332,12 +332,15 @@ lp "$LPH" next > /dev/null; [ -f "$LPH/.sikstack/works/phases/active/P1/phase.js
 # (finding 2, the close) the close of the leased, done P1: its checkout up to the teardown, then the default checkout.
 lp "$LPT" close P1 > "$LPW/close1.txt"; lp_r1=$?
 lp_do=$(grep '^stop=' "$LPW/close1.txt")
-lp "$LPH" close P1 > "$LPW/close2.txt"; lp_r2=$?
+# P140: the stop names the fallback for a session that only cd'd into the checkout, with the default checkout's path; close runs from there.
+lp_home=$(printf '%s\n' "$lp_do" | sed -n 's/.*ExitWorktree (keep), or, when that is a no-op (this session cd.d in, never EnterWorktree), cd \([^;]*\); then in the default checkout .*close P1.*/\1/p')
+lp "${lp_home:-$LPW/none}" close P1 > "$LPW/close2.txt"; lp_r2=$?
 [ "$lp_r1" = 0 ] && case "$lp_do" in "stop=teardown do="*"close P1"*) true ;; *) false ;; esac && ! grep -q '^step=commit-pass state=done' "$LPW/close1.txt" \
+  && [ "$lp_home" = "$LPH" ] \
   && [ "$lp_r2" = 0 ] && grep -qx 'close=done' "$LPW/close2.txt" && grep -q '^step=teardown state=done' "$LPW/close2.txt" \
   && [ "$(lp_phase P1 lease)" = none ] && [ "$(lp_phase P1 status)" = done ] && [ ! -e "$LPT" ] \
-  && ok "the close of the leased P1 runs in its checkout up to the teardown step ($lp_do), then close P1 in the default checkout releases the lease as its parent and ends close=done: the lease cleared, P1 done in sikstack, the worktrees gone" \
-  || bad "the close of a leased phase -- rc=$lp_r1/$lp_r2 [$lp_do] lease=$(lp_phase P1 lease) status=$(lp_phase P1 status) phase checkout: $(grep -E '^(step=(commit-pass|merge|teardown)|stop=|close=)' "$LPW/close1.txt" | tr '\n' ' ' | cut -c1-300) default: $(tail -3 "$LPW/close2.txt" | tr '\n' ' ' | cut -c1-300)"
+  && ok "the close of the leased P1 runs in its checkout up to the teardown step ($lp_do), whose ExitWorktree fallback names the default checkout's path; close P1 run from that path releases the lease as its parent and ends close=done: the lease cleared, P1 done in sikstack, the worktrees gone (P140)" \
+  || bad "the close of a leased phase -- rc=$lp_r1/$lp_r2 [$lp_do] home=[$lp_home] lease=$(lp_phase P1 lease) status=$(lp_phase P1 status) phase checkout: $(grep -E '^(step=(commit-pass|merge|teardown)|stop=|close=)' "$LPW/close1.txt" | tr '\n' ' ' | cut -c1-300) default: $(tail -3 "$LPW/close2.txt" | tr '\n' ' ' | cut -c1-300)"
 if grep -rqF "$LPK" "$LPW"/*.txt "$LPW/fake" "$LPH/.sikstack" 2>/dev/null; then bad "the workspace key leaked into a tree, the output or the request log"; fi
 kill "$LP_PID" 2>/dev/null; wait "$LP_PID" 2>/dev/null
 echo "lease protocol test runtime: $(( $(date +%s) - lp_t0 ))s"

@@ -25,7 +25,8 @@ from wf_pr import phase_pr, _pr_branch_tip, _pr_entry_path, _pr_label, _pr_one_r
 from wf_pr_rules import pr_team_mode
 from wf_pr_sync import _gh, _json_or_none, _pr_apply_view, _pr_since_draft, _pr_view
 from wf_merge import _close_merge_precheck, _close_mid_merge, _close_new_commits, parallel_merge_finish, _pr_checkout_of
-from wf_teardown import TEARDOWN_DISCARD_ADVICE
+from wf_discard import TEARDOWN_DISCARD_ADVICE
+from wf_teardown import leave_worktree
 from wf_reopen import parallel_teardown
 import wf_land
 
@@ -308,7 +309,7 @@ def cmd_close(args: argparse.Namespace) -> int:
                 if dry:
                     done("teardown", "due", f"from the default checkout: {WORKFLOW_CMD} close {P} there")
                 else:
-                    stop("teardown", f"this phase checkout cannot remove itself: ExitWorktree (keep); then in the default checkout "
+                    stop("teardown", f"this phase checkout cannot remove itself: {leave_worktree()}; then in the default checkout "
                                      f"{WORKFLOW_CMD} close {P}, whose teardown step releases the lease")
             elif not (execution.get("worktree") or execution.get("host_worktree")):
                 done("teardown")
@@ -317,7 +318,7 @@ def cmd_close(args: argparse.Namespace) -> int:
             else:
                 code, out = _captured(parallel_teardown, argparse.Namespace(phase=P, discard_ignored=False))
                 if code:
-                    stop("teardown", f"{' '.join(out)[:600]} -- {TEARDOWN_DISCARD_ADVICE.format(cmd=WORKFLOW_CMD, P=P)}; {rerun}")
+                    stop("teardown", f"{' '.join(out)[:1200]} -- {TEARDOWN_DISCARD_ADVICE.format(cmd=WORKFLOW_CMD, P=P)}; {rerun}")
                 done("teardown", "done", next((x for x in out if x.startswith("lease released")), ""))
         else:
             branch = execution.get("branch")
@@ -330,7 +331,7 @@ def cmd_close(args: argparse.Namespace) -> int:
             else:
                 done("commit-pass", "skipped", "the main checkout: the close in the phase's worktree commits it")
             message = f"merge({P}): {data.get('name')}"
-            merge_it = (f"worktree gate {P} (GATE CLOSED: stop, never merge past it); ExitWorktree (keep); in the main checkout: "
+            merge_it = (f"worktree gate {P} (GATE CLOSED: stop, never merge past it); {leave_worktree()}; in the main checkout: "
                         f"git -C {STATE_DIR} pull --ff-only when its branch has an upstream, then "
                         f"git -C {STATE_DIR} merge --no-ff {branch} -m \"{message}\"; {rerun} there (a conflict only in the "
                         f"generated works/ files: close takes a side, regenerates them and commits the merge; any other conflict it names)")
@@ -356,7 +357,7 @@ def cmd_close(args: argparse.Namespace) -> int:
             else:
                 code, out = _captured(parallel_teardown, argparse.Namespace(phase=P, discard_ignored=False))
                 if code:
-                    stop("teardown", f"{' '.join(out)[:600]} -- {TEARDOWN_DISCARD_ADVICE.format(cmd=WORKFLOW_CMD, P=P)}; {rerun}")
+                    stop("teardown", f"{' '.join(out)[:1200]} -- {TEARDOWN_DISCARD_ADVICE.format(cmd=WORKFLOW_CMD, P=P)}; {rerun}")
                 done("teardown", "done", next((x for x in out if x.startswith("discarded ")), ""))
         if dry:
             done("check", "due")

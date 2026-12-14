@@ -8,4 +8,4 @@
 
 **When the merge cannot run**, leave the branch `done` and unmerged and say so.
 
-**Retire**: `sikstack phase archive <P>`, never by hand; inside the set, `ExitWorktree` after.
+**Retire**: `sikstack phase archive <P>`, never by hand; inside the set, `ExitWorktree` after. A close or retire line saying `ExitWorktree`: if that is a no-op (you `cd`'d in), `cd` to the path it prints and go on from there.

@@ -304,10 +304,14 @@ st_out=$(hw worktree status 2>&1); st_rc=$?
 # ignored .pytest_cache/, .ruff_cache/, .venv/, a __pycache__/ deeper down and a `data` symlink to a folder outside, plus
 # an ignored notes.local: teardown refuses naming only notes.local and changes nothing; with notes.local moved out it
 # retires the set without --discard-ignored, lists each discarded path, and the symlink's target and its file survive.
+# P140: P135-dt's set joins them (two next-env.d.ts, tsconfig.tsbuildinfo, web/design/out/ beside web/design/next.config.ts,
+# an empty site/, a site2/ of empty folders), discarded too; an out/ with no next.config.* beside it (tools/out/) and a
+# folder holding only a symlink (lonely/) are unknown and refused beside notes.local.
 newtmp TCD; TCH="$TCD/host"; mr_repo "$TCH/alpha" alpha
 tcw() { ( cd "$TCH" && mr python3 "$ENG" "$@" 2>&1 ); }
-printf '.pytest_cache/\n.ruff_cache/\n.venv/\n__pycache__/\ndata\n*.local\n' > "$TCD/ignore"
-{ cp "$TCD/ignore" "$TCH/alpha/.gitignore" && mr git -C "$TCH/alpha" add .gitignore && mr git -C "$TCH/alpha" commit -qm "chore: ignore" \
+printf '.pytest_cache/\n.ruff_cache/\n.venv/\n__pycache__/\ndata\n*.local\nnext-env.d.ts\n*.tsbuildinfo\nout/\nsite/\nsite2/\nlonely/\n' > "$TCD/ignore"
+{ cp "$TCD/ignore" "$TCH/alpha/.gitignore" && mkdir -p "$TCH/alpha/web/design" && printf 'export default {}\n' > "$TCH/alpha/web/design/next.config.ts" \
+  && mr git -C "$TCH/alpha" add -A && mr git -C "$TCH/alpha" commit -qm "chore: ignore" \
   && git -C "$TCH" init -q && mr git -C "$TCH" commit -q --allow-empty -m "chore: start the host history" && mkhost "$TCH" \
   && tcw repo add alpha && ( cd "$TCH" && python3 "$ENG" init ) && cat "$TCD/ignore" >> "$TCH/.git/info/exclude" \
   && tcw phase new --phase P1 --name Caches --objective x && tcw gate P1 waive --note none \
@@ -322,19 +326,27 @@ for d in "$TCW" "$TCW/alpha"; do
     && printf 'c\n' > "$d/.venv/bin/python" && ln -s "$TCD/outside" "$d/data" || bad "teardown caches: could not fill $d"
 done
 mkdir -p "$TCW/alpha/src/__pycache__" && printf 'c\n' > "$TCW/alpha/src/__pycache__/m.pyc" && printf 'mine\n' > "$TCW/alpha/notes.local"
+{ tca="$TCW/alpha" && printf 'n\n' > "$tca/web/next-env.d.ts" && printf 'n\n' > "$tca/web/design/next-env.d.ts" && printf '{}\n' > "$tca/web/tsconfig.tsbuildinfo" \
+  && mkdir -p "$tca/web/design/out/_next" "$tca/site" "$TCW/site2/a/b" "$tca/tools/out" "$TCW/lonely" && printf 'h\n' > "$tca/web/design/out/index.html" \
+  && printf 'mine\n' > "$tca/tools/out/report.txt" && ln -s "$TCD/outside" "$TCW/lonely/link"; } || bad "teardown caches: could not add the Next.js set"
 tc_wl() { git -C "$TCH/alpha" worktree list; git -C "$TCH" worktree list; git -C "$TCH/.sikstack" worktree list; git -C "$TCH/alpha" branch --list; git -C "$TCH" branch --list; }
 tc_sig0=$(mr_sig "$TCW"); tc_wl0=$(tc_wl); tc_pj0=$(sha "$TCJ")
 td_out=$(tcw worktree teardown P1); td_rc=$?; td_listed=$(printf '%s\n' "$td_out" | grep '^      /')
-[ "$td_rc" -ne 0 ] && [ "$(printf '%s\n' "$td_listed" | grep -c .)" = 1 ] && printf '%s\n' "$td_listed" | grep -q '/alpha/notes\.local$' \
+[ "$td_rc" -ne 0 ] && [ "$(printf '%s\n' "$td_listed" | grep -c .)" = 3 ] && printf '%s\n' "$td_listed" | grep -q '/alpha/notes\.local$' \
+  && printf '%s\n' "$td_listed" | grep -q '/alpha/tools/out/$' && printf '%s\n' "$td_listed" | grep -q '/lonely/$' \
+  && printf '%s\n' "$td_out" | grep -qF 'generated build output (next-env.d.ts, *.tsbuildinfo, a Next export out/ beside its next.config.*), empty folders and symlinks itself, but not these:' \
   && [ "$(mr_sig "$TCW")" = "$tc_sig0" ] && [ "$(tc_wl)" = "$tc_wl0" ] && [ "$(sha "$TCJ")" = "$tc_pj0" ] && [ -L "$TCW/data" ] && [ -f "$TCW/alpha/.venv/bin/python" ] \
-  && ok "teardown with an ignored notes.local beside known caches and a symlink refuses naming only notes.local, and changes nothing: every file, worktree list, branch and the stamp (P105)" \
-  || bad "teardown did not refuse on notes.local alone (rc=$td_rc) -- $td_out"
-mv "$TCW/alpha/notes.local" "$TCD/notes.local"
+  && [ -f "$TCW/alpha/web/next-env.d.ts" ] && [ -d "$TCW/alpha/site" ] \
+  && ok "teardown with an ignored notes.local, an out/ with no next.config.* beside it and a folder holding only a symlink, beside known caches, a symlink, Next.js output and empty folders, refuses naming only those three, and changes nothing: every file, worktree list, branch and the stamp (P105, P140)" \
+  || bad "teardown did not refuse on exactly notes.local, tools/out/ and lonely/ (rc=$td_rc) -- $td_out"
+mv "$TCW/alpha/notes.local" "$TCD/notes.local"; mv "$TCW/alpha/tools/out" "$TCD/tools-out"; mv "$TCW/lonely" "$TCD/lonely"
+tc_disc() { local p; for p in "$@"; do printf '%s\n' "$td_out" | grep '^discarded ' | grep -qF "$TCW/$p" || return 1; done; }
 td_out=$(tcw worktree teardown P1); td_rc=$?
 if [ "$td_rc" -eq 0 ] && [ ! -e "$TCW" ] && [ "$(cat "$TCD/outside/keep.txt" 2>/dev/null)" = keep ] && [ ! -L "$TCD/outside" ] \
-    && printf '%s\n' "$td_out" | grep -q '^discarded 9 known cache(s) and symlink(s) with the worktrees' \
+    && printf '%s\n' "$td_out" | grep -q '^discarded 15 known cache(s), generated output(s), empty folder(s) and symlink(s) with the worktrees' \
     && printf '%s\n' "$td_out" | grep '^discarded ' | grep -qF '/alpha/src/__pycache__/' && printf '%s\n' "$td_out" | grep '^discarded ' | grep -qF '/alpha/data' \
+    && tc_disc alpha/web/next-env.d.ts alpha/web/design/next-env.d.ts alpha/web/tsconfig.tsbuildinfo alpha/web/design/out/ alpha/site/ site2/ \
     && ! printf '%s\n' "$td_out" | grep -q -- '--discard-ignored' && ! pjget "$TCJ" execution >/dev/null 2>&1 \
     && [ "$(git -C "$TCH/alpha" worktree list | wc -l | tr -d ' ')" = 1 ]; then
-  ok "teardown without --discard-ignored retires a set whose worktrees hold only known caches and symlinks, lists the 9 it discarded, and the symlink's target folder and its file survive (P105)"
-else bad "teardown did not discard the caches and symlinks itself (rc=$td_rc) -- $td_out"; fi
+  ok "teardown without --discard-ignored retires a set whose worktrees hold only known caches, symlinks, Next.js output (two next-env.d.ts, tsconfig.tsbuildinfo, web/design/out/ beside next.config.ts) and empty folders, lists the 15 it discarded, and the symlink's target folder and its file survive (P105, P140)"
+else bad "teardown did not discard the caches, symlinks, Next.js output and empty folders itself (rc=$td_rc) -- $td_out"; fi

@@ -236,6 +236,32 @@ for _f, required in (("skills/review-phase/SKILL.md", "After the first read, `ph
                      ("skills/do-whole-phase/reference/review.md", "Apply it in a `fix` slice you run (plan `Unchanged: none -- words only`, result `claims`); once `phase scope` over it prints `diff=words` (else a round), run the light check, set its ruling's `by` and `heads` to the tip, re-take each surface's evidence there with `playwright-cli`, and record the pass."),
                      ("skills/do-whole-phase/playbooks/fix.md", "Ship no reason or number no run measured: a shrink deletes one.")):
     assert required in " ".join((root / _f).read_text(encoding="utf-8").split()), (_f, required)
+# 0.52.0: decompose.md keeps the grounding trigger and a pointer to reference/ground.md; a `contract:` blocker goes
+# back to DECOMP (todo, never blocked: that stops every start), in a wave and a review too; the fit lens; `auto` plans a DECOMP inline.
+_D = "skills/do-whole-phase/"
+_G = _D + "reference/ground.md"
+for _f, required in ((_D + "playbooks/decompose.md", "**Ground it first** when the phase adds or reshapes a table, a stored field or state, a migration, or an API or wire contract (a request, response, event or file others read), or its objective needs something remembered across requests; when unsure, ground: read `../reference/ground.md`"),
+                     (_G, "--limit 1000 --json number,title,files` (match `files`"), (_G, "the PRs matched beside the command run, or `not read: <why>`."),
+                     (_G, "`git diff --binary HEAD --"), (_G, "`git reset -q -- <its new"), (_G, "`git checkout HEAD --` the rest"),
+                     (_G, "returning slice and the one ordered just before it"), (_G, "`DECOMP2` cuts `--kind fix` slices"),
+                     (_D + "reference/wave.md", "(a `contract:` blocker: `reference/ground.md`, no stop)"),
+                     (_D + "reference/review.md", "by the `DECOMP2` after a spike"), ("agents/code-reader.md", "led by the change's own `path:line`"),
+                     (_G, "under neutral labels"), (_G, "Its prompt never says which is yours."), (_G, "that drives one end-to-end path"),
+                     (_G, "`slice status <slice> todo`. Never leave it `blocked`"),
+                     (_D + "reference/verdicts.md", "`contract:` is no stop: back to DECOMP by `reference/ground.md`"),
+                     ("agents/slice-executor.md", "`blocked` with `blocker: contract:"), ("skills/review-phase/SKILL.md", "(the fit lens aside: *Findings*)"),
+                     ("skills/review-phase/SKILL.md", "**The fit lens:** at head, a second store for state an existing store holds, or a new path bypassing"),
+                     ("skills/review-phase/SKILL.md", "shared contract proposes a `DECOMP2` (`do-whole-phase`'s"),
+                     ("agents/code-reader.md", "Then the fit lens: search `head` for a store already holding a state the change stores"),
+                     (_D + "SKILL.md", "plan inline and `Write` the full `plan.md`, a DECOMP's too;"), (_D + "SKILL.md", "A slice that spends money ("),
+                     (_D + "reference/wave.md", "(a spending slice still plans at the gate)"), (_D + "reference/decomposition.md", "inline in `auto`, at the gate only in `gate`."),
+                     (_D + "reference/decomposition.md", "report in plain text what gets built")):
+    assert required in " ".join((root / _f).read_text(encoding="utf-8").split()), (_f, required)
+assert "may be deleted" not in (root / _G).read_text(encoding="utf-8"), "ground.md lets a DECOMP2 delete a slice folder"
+# 0.53.0: gh caps a PR's `files` at 100, so the grounding claims no complete open-PR read, only the command it ran.
+assert "none found in" not in (root / _G).read_text(encoding="utf-8"), "ground.md claims a complete open-PR read again"
+assert "A decomposition slice and" not in (root / _D / "SKILL.md").read_text(encoding="utf-8"), "a DECOMP waits at the gate in auto again"
+assert "**Plan it at the gate**" not in (root / _D / "reference/decomposition.md").read_text(encoding="utf-8"), "a DECOMP waits at the gate again"
 _dk = (root / "scripts/wf_diffkind.py").read_text(encoding="utf-8")
 assert 'diff=words (' in _dk and 'diff=code (the full check): ' in _dk, "the texts quote diff=words / diff=code, which wf_diffkind no longer prints"
 # 0.32.0 (C08, C09): a legacy phase still rules every finding by the text; the review never passes on reports alone.

@@ -12,6 +12,16 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.52.0 — 2026-12-14
+
+- **A publish names its round's states.** `sikstack design-publish --state '<key>'`, repeatable, names a state of the
+  `--page` given most recently before it: the packed manifest's round gains `states: {<page entry>: [keys]}` in the
+  order given, a repeat dropped, beside `pages` (no `--state`, no `states` key; a route's `--state` goes to each page
+  it selects). A `--state` before any `--page`, on the options page, or a key the page's manifest `states` lack (for a
+  route, any of its pages; only a `{key, label}` entry is a state, the one shape the host shows) is refused before
+  anything is sent. `design-cowork`'s Show step tells a stop to name the states its round made or changed after
+  their `--page`.
+
 ## 0.51.2 — 2026-12-14
 
 - **Closing a worktree phase never dead-ends.** Wherever close or retire tells a session to `ExitWorktree` (the

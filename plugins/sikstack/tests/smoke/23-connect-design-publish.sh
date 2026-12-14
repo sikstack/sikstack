@@ -114,7 +114,7 @@ kill "$si_hp" 2>/dev/null; wait "$si_hp" 2>/dev/null
   || bad "the look-back's send form -- [$si_hm] out=[$(cat "$SIW/ac/out.txt")] shim=[$(cat "$SIW/ac/shim.log" 2>/dev/null)] marker=$(ls "$SIW/repo2/acmark" 2>/dev/null)"
 
 # ---------------------------------------------------------------------------
-echo "== Test 33: the design publish verbs against the local fake sikstack -- design-publish refuses an unlinked checkout with the sign-in line, a folder with no manifest or an unmarked one, and a build over a cap (files, unpacked, compressed) naming the size and the cap, each before any request; it uploads out/ as one tar.gz (manifest.json at its root) with the workspace key as a Bearer, outside the cloud boundary, and prints the build's viewer on sikstack first (url=, as the server answers it), private= and the build's host last (host=); a second publish is a second row listed first; a local/ recording is private; design-delete removes one (a second delete is the server's 404 line); a wrong key and the server's 403 and 413 are one line each; --page names the round's pages (an entry or a route) into the packed manifest's round, a value no page has refused unsent; a build from another commit than its repo's HEAD is refused unsent, a dirty one publishes with a stale: line =="
+echo "== Test 33: the design publish verbs against the local fake sikstack -- design-publish refuses an unlinked checkout with the sign-in line, a folder with no manifest or an unmarked one, and a build over a cap (files, unpacked, compressed) naming the size and the cap, each before any request; it uploads out/ as one tar.gz (manifest.json at its root) with the workspace key as a Bearer, outside the cloud boundary, and prints the build's viewer on sikstack first (url=, as the server answers it), private= and the build's host last (host=); a second publish is a second row listed first; a local/ recording is private; design-delete removes one (a second delete is the server's 404 line); a wrong key and the server's 403 and 413 are one line each; --page names the round's pages (an entry or a route) into the packed manifest's round, a value no page has refused unsent; --state after a --page names that page's states into round.states, a misplaced or unknown key, or one whose entry is no {key, label}, refused unsent; a build from another commit than its repo's HEAD is refused unsent, a dirty one publishes with a stale: line =="
 newtmp DPW; DPX="$DPW/xdg"; DPH="$DPW/prod"; DPU="$DPW/unlinked"
 dp() { _h=$1; shift; ( cd "$_h" && XDG_CONFIG_HOME="$DPX" python3 "$ENG" "$@" ) 2>&1; }
 { mkhost "$DPH" && git -C "$DPH/.sikstack" add -A && git -C "$DPH/.sikstack" commit -q --allow-empty -m install && mkhost "$DPU"; } > "$DPW/setup.txt" 2>&1 \
@@ -125,7 +125,7 @@ DPK="design-smoke-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 printf '%s\n' "$DPK" > "$DPW/key"; chmod 600 "$DPW/key"
 python3 "$REPO_ROOT/tests/fake_sikstack.py" --dir "$DPW/fake" --port-file "$DPW/port" --key-file "$DPW/key" \
   --project proj-1 --org org-1 --lifetime 900 > "$DPW/fake.txt" 2>&1 &
-DP_PID=$!   # Test 33b works on this fake and stops it; in a run without 33b, the suite's exit does (lib.sh's cleanup)
+DP_PID=$!   # Tests 33c and 33b work on this fake and 33b stops it; in a run without 33b, the suite's exit does (lib.sh's cleanup)
 for _ in $(seq 1 100); do [ -s "$DPW/port" ] && break; sleep 0.1; done
 DPS="http://127.0.0.1:$(cat "$DPW/port" 2>/dev/null)"
 printf '%s\n' "$DPK" | ( cd "$DPH" && XDG_CONFIG_HOME="$DPX" python3 "$ENG" link "$DPS/projects/proj-1" --paste-key ) > "$DPW/link.txt" 2>&1 \
@@ -273,6 +273,45 @@ dp_n23=$(dp_n); dp_o23=$(dp "$DPH" design-publish --folder web/design --page /op
   && printf '%s\n' "$dp_o23" | grep -q "^design-publish: refused -- --page '/options/' is no page of the build.*(nothing was published)\$" \
   && ok "design-publish --page takes the options page's entry (manifest options.entry): round.pages records it last, after the pages, even when given first; a round may name only the options page; a build with no options page refuses it unsent" \
   || bad "the options round's publish is wrong -- rc=$dp_rc21/$dp_rc22/$dp_rc23 round=[$dp_r21] [$dp_r22] [$dp_o21] [$dp_o22] [$dp_o23]"
+# (g3) the round's states (--state, after its --page): packed as round.states {entry: [keys]} in the order given, a
+# repeat dropped, a page with none absent from it (round.pages as before; (g)'s rounds have no states key); a route's
+# --state goes to each page it selects. Refused unsent, naming the key and the entry: a --state before any --page, one
+# on the options page, a key the page lacks, a key one of a route's pages lacks, and a key whose entry is not a
+# {key, label} object (a bare string, a key with no label: the host keeps neither, so it would never show).
+dp_build "$DPW/states" design/data/sample/recording.json && python3 - "$DPW/states/out/manifest.json" <<'PY2'
+import json, sys
+m = json.load(open(sys.argv[1]))
+for p in m["pages"]:
+    p["states"] = {"/d/": [{"key": "empty", "label": "Empty"}, {"key": "full", "label": "Full"}],
+                   "/f/1/": [{"key": "a", "label": "A"}, {"key": "b", "label": "B"}],
+                   "/f/2/": [{"key": "a", "label": "A"}]}.get(p["entry"], [])
+m["pages"].append({"name": "Odd", "entry": "/odd/", "states": ["bare", {"key": "nolabel"}, {"key": "ok", "label": "OK"}]})
+m["options"] = {"name": None, "entry": "/options/", "directions": [{"key": "a", "label": "A", "entry": "/options/?direction=a"}]}
+json.dump(m, open(sys.argv[1], "w"))
+PY2
+dp_o24=$(dp "$DPH" design-publish --folder "$DPW/states" --page /d/ --state full --state empty --state full --page /f/2/); dp_rc24=$?; dp_r24=$(dp_round -1)
+dp_o25=$(dp "$DPH" design-publish --folder "$DPW/states" --page '/f/[id]' --state a); dp_rc24=$dp_rc24$?; dp_r25=$(dp_round -1)
+dp_n26=$(dp_n)
+dp_o26=$(dp "$DPH" design-publish --folder "$DPW/states" --state full --page /d/); dp_rc26=$?
+dp_o27=$(dp "$DPH" design-publish --folder "$DPW/states" --page /d/ --page /options/ --state a); dp_rc26=$dp_rc26$?
+dp_o28=$(dp "$DPH" design-publish --folder "$DPW/states" --page /d/ --state nope); dp_rc26=$dp_rc26$?
+dp_o29=$(dp "$DPH" design-publish --folder "$DPW/states" --page '/f/[id]' --state b); dp_rc26=$dp_rc26$?
+dp_o29b=$(dp "$DPH" design-publish --folder "$DPW/states" --page /odd/ --state bare); dp_rc26=$dp_rc26$?
+dp_o29c=$(dp "$DPH" design-publish --folder "$DPW/states" --page /odd/ --state nolabel); dp_rc26=$dp_rc26$?
+dp_ref26=$(printf '%s\n' "$dp_o26" "$dp_o27" "$dp_o28" "$dp_o29" "$dp_o29b" "$dp_o29c" | grep -c '^design-publish: refused -- --state .*(nothing was published)$')
+dp_odd="(--page '/odd/'): its states are ok in the build's manifest.json (a state is a {key, label} object) (nothing was published)"
+[ "$dp_rc24" = 00 ] && printf '%s\n' "$dp_o24" | grep -q '^published=b' \
+  && [ "$dp_r24" = '{"pages": ["/d/", "/f/2/"], "states": {"/d/": ["full", "empty"]}}' ] \
+  && [ "$dp_r25" = '{"pages": ["/f/1/", "/f/2/"], "states": {"/f/1/": ["a"], "/f/2/": ["a"]}}' ] \
+  && [ "$dp_rc26" = 111111 ] && [ "$(dp_n)" = "$dp_n26" ] && [ "$dp_ref26" = 6 ] \
+  && [ "$dp_o29b" = "design-publish: refused -- --state 'bare' is no state of the page '/odd/' $dp_odd" ] \
+  && [ "$dp_o29c" = "design-publish: refused -- --state 'nolabel' is no state of the page '/odd/' $dp_odd" ] \
+  && printf '%s\n' "$dp_o26" | grep -q "^design-publish: refused -- --state 'full' comes before any --page" \
+  && printf '%s\n' "$dp_o27" | grep -q "^design-publish: refused -- --state 'a' follows --page '/options/', the options page '/options/'" \
+  && printf '%s\n' "$dp_o28" | grep -q "^design-publish: refused -- --state 'nope' is no state of the page '/d/' (--page '/d/'): its states are empty, full " \
+  && printf '%s\n' "$dp_o29" | grep -q "^design-publish: refused -- --state 'b' is no state of the page '/f/2/' (--page '/f/\[id\]'): its states are a " \
+  && ok "design-publish --state names a state of the --page before it: round.states packs each page's keys in the order given, a repeat dropped, a page with none left out, round.pages as before; a route's --state goes to each page it selects; a --state before any --page, on the options page, a key the page lacks, a key one of a route's pages lacks, and a bare-string state or a {key} with no label (the shapes the host drops) are each refused in one line naming the key and the entry, before any request" \
+  || bad "the round's states are wrong -- rc=$dp_rc24/$dp_rc26 round=[$dp_r24] [$dp_r25] sent=$dp_n26/$(dp_n) refused=$dp_ref26 [$dp_o24] [$dp_o26] [$dp_o27] [$dp_o28] [$dp_o29] [$dp_o29b] [$dp_o29c]"
 # (h) the stale-commit check, in a repo of its own: a build from another commit than HEAD is refused (both commits
 # named, no request); one from a dirty tree publishes with one stale: line; one with no source is not checked.
 DPR="$DPW/stalerepo"; mkdir -p "$DPR" && git -C "$DPR" init -q && git -C "$DPR" commit -q --allow-empty -m one \
@@ -291,136 +330,3 @@ dp_o23=$(dp "$DPH" design-publish --folder "$DPR/nosource"); dp_rc23=$?
   && [ "$dp_rc23" = 0 ] && [ "$(printf '%s\n' "$dp_o23" | grep -c '')" = 1 ] && printf '%s\n' "$dp_o23" | grep -q '^published=b.* commit=none ' \
   && ok "the stale-commit check: a build made from a commit that is not its repo's HEAD is refused in one line naming both, before any request; a dirty tree's build publishes with one stale: line; a manifest with no source publishes with no line" \
   || bad "the stale-commit check is wrong -- rc=$dp_rc21/$dp_rc22/$dp_rc23 sent=$dp_n21/$dp_n21b [$dp_o21] [$dp_o22] [$dp_o23]"
-# (i) the upload's own idle limit (wf_net.CLOUD_UPLOAD_IDLE, 90 s once connected): a server silent for 30 s after a
-# 4 MB upload's last byte (busy with it) still publishes; a listing silent as long still fails at the 10 s every other
-# request keeps; an upload silent past its limit after the whole body is one line that cannot say whether the build
-# landed and names design-builds (in-process, the limit at 2 s, the server silent for 10 s). Each silence sits at least 8 s, on the suite's clock, from every limit
-# it is judged against (30 against 90 and 10, 10 against 2), so a loaded machine's scheduling lag cannot cross it: a
-# silence of 3 s against the limit of 2 s once published under the parallel runner.
-fake_ctl "$DPS" '{"design_wait": {"seconds": 30, "method": "POST"}}'
-dp_o24=$(dp "$DPH" design-publish --folder "$DPW/wide"); dp_rc24=$?
-fake_ctl "$DPS" '{"design_wait": {"seconds": 30, "method": "GET"}}'
-dp_o25=$(dp "$DPH" design-builds); dp_rc25=$?
-fake_ctl "$DPS" '{"design_wait": {"seconds": 10, "method": "POST"}}'
-dp_o26=$( cd "$DPH" && XDG_CONFIG_HOME="$DPX" python3 - "$DPW/wide" <<'PY2' 2>&1
-import importlib.util, os, sys
-spec = importlib.util.spec_from_file_location("workflow_engine", os.environ["ENG"])
-mod = importlib.util.module_from_spec(spec); sys.modules["workflow_engine"] = mod; spec.loader.exec_module(mod)
-net = sys.modules["wf_net"]  # the transport the engine imported: the limit design-publish reads at its upload
-net.CLOUD_UPLOAD_IDLE = 2 * net.CLOUD_TIME_SCALE
-try:
-    sys.exit(mod.main(["design-publish", "--folder", sys.argv[1]]))
-except SystemExit as exc:
-    print(exc.code if isinstance(exc.code, str) else f"exit {exc.code}")
-PY2
-)
-fake_ctl "$DPS" '{"design_wait": null}'
-[ "$dp_rc24" = 0 ] && printf '%s\n' "$dp_o24" | grep -q '^published=b' && [ "$(printf '%s\n' "$dp_o24" | grep -c '')" = 1 ] \
-  && [ "$dp_rc25" = 1 ] && [ "$dp_o25" = "design-builds: sikstack is not reachable at $DPS (no byte moved for $(sc 10) s): nothing was read" ] \
-  && [ "$dp_o26" = "design-publish: sikstack is not reachable at $DPS (no byte moved for $(sc 2) s): the build may still have been published: design-builds lists the project's builds" ] \
-  && ok "a server silent for 30 s after an upload's last byte still publishes it (the upload waits up to 90 s); a listing as silent fails at 10 s in one line; an upload silent past its limit says the build may still have landed and names design-builds" \
-  || bad "the upload's idle limit is wrong -- rc=$dp_rc24/$dp_rc25 [$dp_o24] [$dp_o25] [$dp_o26]"
-# (j) the line is chosen only by whether the whole request was handed to the socket. Not yet: a body stopped mid-send
-# (the server reads 1 MB of about 24 MB, then stays silent 10 s: it fails at the upload's own limit, patched to 2 s), a
-# refused connection (at once) and a set-up that stalls (a TLS port that never answers: at the connect's 10 s, the
-# upload's 2 s notwithstanding) say nothing was published. Handed over: a server that reads the whole body, then closes
-# 0, 0.3 or 0.8 s later (on the suite's clock) with no answer says the build may still have been published, over HTTP
-# (the fake) and over TLS (a local server, when openssl makes its certificate). In-process, the refused, stalled and
-# TLS targets stand in for the server at the upload only (the key check before it reaches the fake).
-mkdir -p "$DPW/heavy/out" && cp "$DPW/files/out/manifest.json" "$DPW/heavy/out/" \
-  && head -c 24000000 /dev/urandom > "$DPW/heavy/out/noise"
-dp_may="the build may still have been published: design-builds lists the project's builds"
-dp_o27=""
-for dp_d in 0 0.3 0.8; do
-  fake_ctl "$DPS" "{\"design_stall\": {\"after\": 100000000, \"seconds\": $dp_d, \"method\": \"POST\"}}"
-  dp_o=$(dp "$DPH" design-publish --folder "$DPW/wide"); dp_o27="$dp_o27$dp_o rc=$?
-"
-done
-dp_whole=$(python3 -c 'import json, sys
-print(sum(1 for l in open(sys.argv[1]) for e in [json.loads(l)] if e.get("status") == "stalled" and e.get("bytes") and e.get("bytes") == e.get("length")))' "$DPL")
-dp_tls=""
-if command -v openssl >/dev/null 2>&1 && openssl req -x509 -newkey rsa:2048 -nodes -keyout "$DPW/tls.key" -out "$DPW/tls.crt" -days 2 \
-     -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" > "$DPW/openssl.txt" 2>&1; then
-  dp_tls="$DPW/tls"
-else
-  echo "note: no openssl to make a test certificate: the TLS close rows are skipped ($(tail -1 "$DPW/openssl.txt" 2>/dev/null))"
-fi
-fake_ctl "$DPS" '{"design_stall": {"after": 1000000, "seconds": 10, "method": "POST"}}'
-dp_o28=$( cd "$DPH" && XDG_CONFIG_HOME="$DPX" python3 - "$DPW/heavy" "$DPW/wide" "$dp_tls" <<'PY2' 2>&1
-import importlib.util, os, socket, ssl, sys, threading, time
-spec = importlib.util.spec_from_file_location("workflow_engine", os.environ["ENG"])
-mod = importlib.util.module_from_spec(spec); sys.modules["workflow_engine"] = mod; spec.loader.exec_module(mod)
-net, wf_cloud_lease = sys.modules["wf_net"], sys.modules["wf_cloud_lease"]  # the transport and the module the design verbs call
-net.CLOUD_UPLOAD_IDLE = 2 * net.CLOUD_TIME_SCALE
-real = wf_cloud_lease.api_call
-heavy, wide, tls = sys.argv[1:4]
-def publish(name, folder, server=None):
-    def call(link, prog, nothing, method, path, **kw):
-        if method == "POST" and server:
-            link.server = server
-        return real(link, prog, nothing, method, path, **kw)
-    wf_cloud_lease.api_call = call
-    try:
-        code = mod.main(["design-publish", "--folder", folder])
-    except SystemExit as exc:
-        code = exc.code
-    line = code if isinstance(code, str) else f"exit {code}"
-    print(f"{name}: " + (line.replace(server, "<server>") if server else line))
-def tls_close(delay, whole):  # reads the whole body over TLS, then closes `delay` s later (the suite's clock), unanswered
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(tls + ".crt", tls + ".key")
-    ls = socket.socket(); ls.bind(("127.0.0.1", 0)); ls.listen(4)
-    def run():
-        raw, _ = ls.accept()
-        try:
-            c = ctx.wrap_socket(raw, server_side=True)
-            buf = b""
-            while b"\r\n\r\n" not in buf:
-                piece = c.recv(65536)
-                if not piece:
-                    return
-                buf += piece
-            head, rest = buf.split(b"\r\n\r\n", 1)
-            length = int([h for h in head.split(b"\r\n") if h.lower().startswith(b"content-length:")][0].split(b":")[1])
-            got = len(rest)
-            while got < length:
-                piece = c.recv(65536)
-                if not piece:
-                    break
-                got += len(piece)
-            whole.append(got == length)
-            time.sleep(delay * net.CLOUD_TIME_SCALE)
-        except (OSError, ssl.SSLError):
-            pass
-        finally:
-            raw.close(); ls.close()
-    threading.Thread(target=run, daemon=True).start()
-    return f"https://127.0.0.1:{ls.getsockname()[1]}"
-publish("mid-send", heavy)
-dead = socket.socket(); dead.bind(("127.0.0.1", 0)); dead_port = dead.getsockname()[1]; dead.close()
-publish("refused", wide, f"http://127.0.0.1:{dead_port}")
-mute = socket.socket(); mute.bind(("127.0.0.1", 0)); mute.listen(4)  # the kernel accepts; nothing ever answers
-publish("set-up", wide, f"https://127.0.0.1:{mute.getsockname()[1]}")
-if tls:
-    ssl._create_default_https_context = lambda *a, **k: ssl.create_default_context(cafile=tls + ".crt")
-    whole = []
-    for delay in (0, 0.3, 0.8):
-        publish(f"tls-{delay:g}", wide, tls_close(delay, whole))
-    print(f"tls-whole: {sum(whole)}")
-PY2
-)
-fake_ctl "$DPS" '{"design_stall": null}'
-dp_st28=$(grep '"status": "stalled"' "$DPL" | grep -c '"bytes": 1000000,')
-dp_x28='design-publish: sikstack is not reachable at <server> '
-dp_tls_ok=1
-if [ -n "$dp_tls" ]; then
-  [ "$(printf '%s\n' "$dp_o28" | grep -c "^tls-[0-9.]*: $dp_x28(.*): $dp_may\$")" = 3 ] \
-    && [ "$(printf '%s\n' "$dp_o28" | sed -n 7p)" = "tls-whole: 3" ] || dp_tls_ok=0
-fi
-[ "$(printf '%s' "$dp_o27" | grep -c "^design-publish: sikstack is not reachable at $DPS (.*): $dp_may rc=1\$")" = 3 ] \
-  && [ "$dp_whole" = 3 ] && [ "$dp_st28" = 1 ] && [ "$dp_tls_ok" = 1 ] \
-  && [ "$(printf '%s\n' "$dp_o28" | sed -n 1p)" = "mid-send: design-publish: sikstack is not reachable at $DPS (no byte moved for $(sc 2) s): nothing was published" ] \
-  && printf '%s\n' "$dp_o28" | sed -n 2p | grep -q "^refused: $dp_x28(.*[Cc]onnection refused): nothing was published\$" \
-  && printf '%s\n' "$dp_o28" | sed -n 3p | grep -Eq "^set-up: $dp_x28\((no byte moved for|fewer than 1024 bytes moved in) $(sc 10) s\): nothing was published\$" \
-  && ok "only whether the whole request was handed to the socket picks the line: a body stopped mid-send (at the upload's own limit), a refused connection and a set-up that stalls (at the connect's 10 s) say nothing was published; a server that reads the whole body and closes 0, 0.3 or 0.8 s later says the build may still have been published, over HTTP and over TLS$([ -n "$dp_tls" ] || printf ' (TLS skipped: no openssl)')" \
-  || bad "the upload's failure line is wrong -- whole=$dp_whole stalled=$dp_st28 tls=$dp_tls_ok [$dp_o27] [$dp_o28]"

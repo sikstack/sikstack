@@ -296,6 +296,43 @@ def _round_pages(manifest: dict, values: list, prog: str, nothing: str) -> list:
     return order
 
 
+def _round_states(manifest: dict, seq: list, pages: list, prog: str, nothing: str) -> dict:
+    """The round's states (`--state`, repeatable): each key names a state of the page(s) the `--page` value given most
+    recently before it selected, kept per entry in the order given, a repeat dropped; the result follows `pages`' order.
+    Refused before anything is sent: a `--state` before any `--page`, one on the options page, and a key a selected
+    page's manifest `states` lacks (a route's pages: each must have it). A state is a {key, label} object, the only
+    shape the host keeps (server/design/share_list.py); any other entry is no state. No `--state`: {}."""
+    by_entry = {p["entry"]: p for p in manifest.get("pages") or [] if isinstance(p, dict) and isinstance(p.get("entry"), str)}
+    options = manifest.get("options") if isinstance(manifest.get("options"), dict) else {}
+    options_entry = options.get("entry") if isinstance(options.get("entry"), str) and options.get("entry") else None
+    states: dict = {}
+    value = None
+    for kind, item in seq:
+        if kind == "page":
+            value = item
+            continue
+        if value is None:
+            raise SystemExit(f"{prog}: refused -- --state {item!r} comes before any --page: give the page first, then "
+                             f"its states ({nothing})")
+        if value == options_entry:
+            raise SystemExit(f"{prog}: refused -- --state {item!r} follows --page {value!r}, the options page "
+                             f"{options_entry!r}, which has no states ({nothing})")
+        hits = [e for e, p in by_entry.items() if e == value or (p.get("route") is not None and p.get("route") == value)]
+        for entry in hits:
+            listed = by_entry[entry].get("states")
+            keys = [s["key"] for s in (listed if isinstance(listed, list) else [])
+                    if isinstance(s, dict) and isinstance(s.get("key"), str) and s["key"] and isinstance(s.get("label"), str)]
+            if item not in keys:
+                has = f"its states are {', '.join(keys)}" if keys else "it has no states"
+                raise SystemExit(f"{prog}: refused -- --state {item!r} is no state of the page {entry!r} (--page "
+                                 f"{value!r}): {has} in the build's manifest.json (a state is a {{key, label}} "
+                                 f"object) ({nothing})")
+            kept = states.setdefault(entry, [])
+            if item not in kept:
+                kept.append(item)
+    return {e: states[e] for e in pages if e in states}
+
+
 def _stale_line(manifest: dict, folder: Path, prog: str, nothing: str):
     """The stale-commit check, when the manifest names its source commit and the folder sits in a git repo: a build
     made from another commit than the repo's HEAD is refused before anything is sent (rebuild after the commit); a
@@ -340,7 +377,9 @@ def design_publish(args: argparse.Namespace) -> None:
     if not isinstance(manifest, dict) or manifest.get("$design") != MANIFEST_MARK:
         raise SystemExit(f"{prog}: refused -- {manifest_path} is not a design build's manifest (no "
                          f"\"$design\": \"{MANIFEST_MARK}\") ({nothing})")
-    round_pages = _round_pages(manifest, getattr(args, "page", None) or [], prog, nothing)
+    seq = getattr(args, "round", None) or []
+    round_pages = _round_pages(manifest, [v for k, v in seq if k == "page"], prog, nothing)
+    round_states = _round_states(manifest, seq, round_pages, prog, nothing)
     sdir = require_slice(args.slice) if getattr(args, "slice", None) else None
     asked = (getattr(args, "revises", None) or "").strip() or None
     if asked is not None and asked != "none" and not BUILD_ID.fullmatch(asked):
@@ -359,7 +398,8 @@ def design_publish(args: argparse.Namespace) -> None:
             for child in sorted(out.iterdir()):
                 if child.name == "manifest.json" and round_pages:
                     # The round goes into the packed manifest only: out/manifest.json on disk stays as built.
-                    data = json.dumps({**manifest, "round": {"pages": round_pages}}, ensure_ascii=False).encode("utf-8")
+                    packed_round = {"pages": round_pages, **({"states": round_states} if round_states else {})}
+                    data = json.dumps({**manifest, "round": packed_round}, ensure_ascii=False).encode("utf-8")
                     info = tar.gettarinfo(str(child), arcname=child.name)
                     info.size = len(data)
                     tar.addfile(info, io.BytesIO(data))

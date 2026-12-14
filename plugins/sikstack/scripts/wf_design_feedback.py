@@ -217,7 +217,9 @@ def add_design_parsers(sub) -> None:
                        "(design-builds lists the project's builds). An HTTP error answer keeps its own line.")
     p.add_argument("--folder", required=True, help="the design folder: its path inside the product repo (e.g. web/design) or an absolute path")
     p.add_argument("--repo", default=None, help="the product repo's registered name (a multi-repo host with more than one repo)")
-    p.add_argument("--page", action="append", default=None, metavar="ENTRY_OR_ROUTE",
+    # --page and --state append to one list (dest round) as (kind, value), so a --state keeps its place after its --page.
+    p.add_argument("--page", action="append", dest="round", type=lambda v: ("page", v), default=None,
+                   metavar="ENTRY_OR_ROUTE",
                    help="a page the round made (repeatable, in the order given: the review order): a manifest page's "
                    "entry (exact) or route (a route selects every page with it), or the options page's entry "
                    "(options.entry, exact) when the round made the options; quote each value (a bracketed route is a "
@@ -227,6 +229,12 @@ def add_design_parsers(sub) -> None:
                    "that order, the options only when named; a round may name only the "
                    "options page. A value no page has is refused before anything is sent. No --page: no round, every "
                    "page and the options listed")
+    p.add_argument("--state", action="append", dest="round", type=lambda v: ("state", v), metavar="KEY",
+                   help="a state the round made or changed (repeatable), of the --page given most recently before it: "
+                   "a key of that page's manifest states (a route's pages: a key each of them has); give it after its "
+                   "--page (--page /d/ --state empty --state full). The packed manifest's round gains states: {entry: "
+                   "[keys]} in the order given, a repeat dropped; no --state, no states key. A --state before any "
+                   "--page, on the options page, or a key the page lacks is refused before anything is sent")
     p.add_argument("--slice", default=None, help="the slice this publish is a stop of: the publish is recorded in its "
                    f"folder's {PUBLISHES_FILE} (build, url, when, revises, pages), and it revises that slice's last "
                    "recorded build the project still holds (the next version of the same design); the command then "

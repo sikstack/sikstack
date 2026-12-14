@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""The publish workflow's gate (`.github/workflows/publish-plugin.yml`, the step `id: gate`): its shell, read from the
+workflow, run as GitHub runs a step (`bash --noprofile --norc -eo pipefail`) in a shallow fetch of the commit CI
+passed at the checkout's own `fetch-depth`, in scratch repos (nothing leaves this machine):
+
+- roll: a landing whose roll (wf_release.roll_commit, the engine's commit on top of its merge) is main's tip publishes;
+- plain: a landing with no roll publishes;
+- none: a push that changes no plugin.json publishes nothing, a merge or a single commit, and so does a roll-shaped
+  commit on top of a merge that changed no plugin.json;
+- dispatch: by hand it publishes; root: a commit with no parent publishes; a run sha that is not the checkout stops.
+
+Each check prints PASS or FAIL; the exit is 1 when any failed. Where the plugin has no `.github/` two folders up (the
+public tree), it prints SKIP and exits 0. Run by smoke.sh's Test 66, or alone:
+
+    python3 plugins/sikstack/tests/publish_gate_test.py [<plugin folder>]"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+PLUGIN = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]).resolve()
+WORKFLOW = PLUGIN.parents[1] / ".github/workflows/publish-plugin.yml"
+REL = "plugins/sikstack"
+PJ, CL = f"{REL}/.claude-plugin/plugin.json", f"{REL}/CHANGELOG.md"
+PAIR = {"folder": REL, "version_file": PJ, "changelog": CL}
+ENV = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GITHUB_"))}
+ENV.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="probe", GIT_COMMITTER_NAME="probe",
+           GIT_AUTHOR_EMAIL="probe@example.invalid", GIT_COMMITTER_EMAIL="probe@example.invalid", LC_ALL="C")
+FAILED = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    print(f"{'PASS' if ok else 'FAIL'}: {name}" + ("" if ok else f"\n  {detail}"))
+    if not ok:
+        FAILED.append(name)
+
+
+def git(cwd, *args) -> str:
+    p = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, env=ENV)
+    if p.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)}: {p.stderr.strip()}")
+    return p.stdout.strip()
+
+
+def gate_step() -> tuple:
+    """`(shell, fetch-depth)`: the gate step's `run: |` block, de-indented, and the checkout's fetch-depth."""
+    lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
+    at = next(i for i, ln in enumerate(lines) if ln.strip() == "id: gate")
+    run = next(i for i in range(at, len(lines)) if lines[i].strip() == "run: |")
+    indent = len(lines[run]) - len(lines[run].lstrip()) + 2
+    body = []
+    for ln in lines[run + 1:]:
+        if ln.strip() and len(ln) - len(ln.lstrip()) < indent:
+            break
+        body.append(ln[indent:])
+    depth = int(re.search(r"^\s*fetch-depth: (\d+)\s*$", WORKFLOW.read_text(encoding="utf-8"), re.M).group(1))
+    return "\n".join(body) + "\n", depth
+
+
+def gate(src: Path, rev: str, event: str = "workflow_run", run_sha: str | None = None) -> tuple:
+    """`(rc, publish, output)`: the gate's shell in a fresh shallow fetch of `rev` from `src`, as actions/checkout
+    makes it (fetch-depth from the workflow); `publish` is what it wrote to GITHUB_OUTPUT."""
+    shell, depth = gate_step()
+    sha = git(src, "rev-parse", rev)
+    git(src, "update-ref", "refs/gate/tip", sha)
+    d = Path(tempfile.mkdtemp(dir=str(src.parent)))
+    git(d, "init", "-q")
+    git(d, "fetch", "-q", "--no-tags", f"--depth={depth}", f"file://{src}", "refs/gate/tip")
+    git(d, "checkout", "-q", "--detach", "FETCH_HEAD")
+    (d.parent / f"{d.name}.sh").write_text(shell, encoding="utf-8")
+    out = d.parent / f"{d.name}.out"
+    out.write_text("")
+    env = dict(ENV, EVENT_NAME=event, RUN_SHA=sha if run_sha is None else run_sha, GITHUB_OUTPUT=str(out))
+    p = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", str(d.parent / f"{d.name}.sh")], cwd=str(d),
+                       capture_output=True, text=True, env=env)
+    got = re.findall(r"^publish=(\w+)$", out.read_text(), re.M)
+    return p.returncode, (got[-1] if got else None), (p.stdout + p.stderr).strip()
+
+
+def write(repo: Path, rel: str, text: str) -> None:
+    (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+    (repo / rel).write_text(text, encoding="utf-8")
+
+
+def bump(repo: Path, version: str) -> None:
+    write(repo, PJ, json.dumps({"name": "sikstack", "version": version}, indent=2) + "\n")
+    cl = (repo / CL).read_text(encoding="utf-8")
+    at = cl.index("\n## ") + 1
+    write(repo, CL, cl[:at] + f"## {version} — 2026-12-14\n\n- {version}.\n\n" + cl[at:])
+
+
+def land(repo: Path, branch: str, change, title: str) -> str:
+    """A branch off main with `change` applied, merged into main by a merge commit (as the engine's landing): the
+    merge's sha."""
+    git(repo, "switch", "-q", "-c", branch, "main")
+    change(repo)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", title)
+    git(repo, "switch", "-q", "main")
+    git(repo, "merge", "-q", "--no-ff", "-m", f"Merge pull request from acme/{branch}", branch)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def roll_on(repo: Path, merge: str) -> str:
+    """wf_release.roll_commit on `merge` (the engine's roll), main moved to it: the roll's sha."""
+    sys.path.insert(0, str(PLUGIN / "scripts"))
+    import wf_release
+    saved = dict(os.environ)
+    os.environ.clear()
+    os.environ.update(ENV)
+    try:
+        tip, notes = wf_release.roll_commit(repo, merge, [PAIR])
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+    assert tip != merge and notes, "the scratch changelog did not roll"
+    git(repo, "update-ref", "refs/heads/main", tip)
+    git(repo, "reset", "-q", "--hard", "main")
+    return tip
+
+
+def main() -> int:
+    if not WORKFLOW.is_file():
+        print(f"SKIP: no {WORKFLOW} (the public tree carries no workflow)")
+        return 0
+    base = Path(tempfile.mkdtemp(prefix="sikstack-gate-")).resolve()
+    repo = base / "src"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    write(repo, PJ, json.dumps({"name": "sikstack", "version": "0.54.0"}, indent=2) + "\n")
+    old = "".join(f"## 0.{k}.0 — 2026-11-01\n\n- " + f"Release {k} text. " * 70 + "\n\n" for k in range(54, 14, -1))
+    write(repo, CL, "# Changelog\n\n" + old)
+    write(repo, f"{REL}/changelog/01.md", "## v1 — 2026-01-01\n\n- One.\n")
+    write(repo, f"{REL}/scripts/x.py", "x = 1\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "start")
+    rc, pub, out = gate(repo, "HEAD")
+    check("root: a commit with no parent publishes (as before)", rc == 0 and pub == "true", out)
+    git(repo, "commit", "-q", "--allow-empty", "-m", "chore: second")
+
+    merge = land(repo, "feat/a", lambda r: bump(r, "0.55.0"), "feat: a")
+    rc, pub, out = gate(repo, merge)
+    check("plain: a landing with no roll (its merge is main's tip) publishes", rc == 0 and pub == "true", out)
+    tip = roll_on(repo, merge)
+    rc, pub, out = gate(repo, tip)
+    check("roll: a landing whose roll on top of its merge is main's tip publishes (plugin.json read against main "
+          "before the landing)", rc == 0 and pub == "true", out)
+
+    merge = land(repo, "feat/b", lambda r: write(r, f"{REL}/scripts/x.py", "x = 2\n"), "fix: b")
+    rc, pub, out = gate(repo, merge)
+    check("none: a merge that changes no plugin.json publishes nothing", rc == 0 and pub == "false", out)
+    write(repo, f"{REL}/CHANGELOG.md", (repo / CL).read_text(encoding="utf-8") + "".join(
+        f"## 0.{k}.1 — 2026-11-02\n\n- " + f"Patch {k} text. " * 70 + "\n\n" for k in range(14, 0, -1)))
+    git(repo, "commit", "-qam", "docs: older patches")
+    merge = land(repo, "feat/c", lambda r: write(r, f"{REL}/scripts/x.py", "x = 3\n"), "fix: c")
+    tip = roll_on(repo, merge)
+    rc, pub, out = gate(repo, tip)
+    check("none: a roll-shaped commit on top of a merge that changed no plugin.json publishes nothing",
+          rc == 0 and pub == "false", out)
+    write(repo, ".github/workflows/sikstack-ci.yml", "name: sikstack\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "ci: a workflow line")
+    rc, pub, out = gate(repo, "HEAD")
+    check("none: a single commit that changes no plugin.json publishes nothing", rc == 0 and pub == "false", out)
+
+    rc, pub, out = gate(repo, "HEAD", event="workflow_dispatch", run_sha="")
+    check("dispatch: by hand it publishes (as before)", rc == 0 and pub == "true", out)
+    rc, pub, out = gate(repo, "HEAD", run_sha=git(repo, "rev-parse", "HEAD~1"))
+    check("a run sha that is not the checkout stops, nothing published (as before)", rc == 1 and pub is None, out)
+    print(f"publish gate: {len(FAILED)} failed")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

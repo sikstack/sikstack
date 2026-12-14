@@ -4,13 +4,35 @@ The sikstack plugin's releases, newest first. A version is semver, in `.claude-p
 `plugins/sikstack/**` bumps it in the same pull request (CI checks it), and a user pulls an update only when it moves.
 Each entry says what changed and, when an install needs a manual step, a **Migration notes** line.
 
-Older releases are in `changelog/NN.md` (a higher number holds newer releases); the engine reads this file and then those in descending `NN` as one changelog. When an entry would push this file over the file cap's 40,960 B warning line, move its oldest releases, whole and in order, byte for byte, to the next `changelog/NN.md`.
+Older releases are in `changelog/NN.md` (a higher number holds newer releases); the engine reads this file and then those in descending `NN` as one changelog. A branch never moves releases out of this file: the landing does, in one commit on top of its merge, when the landed file is above 32,768 B, moving its oldest releases, cut at a release heading, byte for byte, to the next `changelog/NN.md` until it is at most 20,480 B.
 
 Before 1.0.0 the same engine shipped as the agentic workspace's installer (`bootstrap_agentic_workspace.sh`), one
 integer version per release, `## v<N>` below; that history continues here.
 
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
+
+## 0.55.0 — 2026-12-14
+
+Parallel phases land without fighting over the changelog archive.
+
+- **The landing moves old releases.** A branch never writes `changelog/` any more. When the landed `CHANGELOG.md` is
+  above 32,768 B and the `changelog/` folder beside it is numbered 01..N, the landing adds one commit on top of its
+  merge. That commit moves the oldest releases, cut at a release heading, byte for byte, into the next `changelog/NN.md` until the
+  file is at most 20,480 B. Both commits go to main in the same compare-and-swap push. When the push is refused
+  because main moved, both are dropped and the retry starts from the fresh main. If a release that would move has a
+  heading that is not a release, or one held twice, the landing stops before pushing anything. If the text that would
+  move holds a `## ` line inside a fenced block or a link reference definition (`[1.0.0]: <url>`), nothing moves: one
+  `land:` line says why and the landing goes on. The verify and a
+  rerun's re-check read the merge under its roll. Two branches cut from one main now land back to back with no
+  conflict, where two hand rolls into the same `NN.md` used to stop the second.
+- **`pr base-in` only warns.** A merge that leaves the changelog above 40,960 B beside an archive prints one
+  `warning:` line saying the landing moves the oldest releases. Test 0b's CHANGELOG case now sets its copy to exactly
+  41,000 B, so a real changelog above the warning line is a warning there too, not a red.
+- **`pr check` reads a wildcard domain as a domain.** A wildcard over sikstack.com subdomains in a body or commit
+  message no longer fails `workspace_path`; `.sikstack/works`, `.sikstack` and `(.sikstack)` still do.
+- **Text.** `agenda-feedback`'s module text says the server's stored triage row decides Filed, and close's look-back
+  says the server takes 30 reports per install per 15 minutes.
 
 ## 0.54.1 — 2026-12-14
 

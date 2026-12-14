@@ -18,11 +18,12 @@ and matches nothing.
    reads the engine's own commits as unchanged).
 3. Merge without touching a checkout: `git commit-tree <settled tree> -p <the base read> -p <settled head>`, message
    `Merge pull request #<n> from <owner>/<branch>`, a blank line, the PR title (read with `gh pr view`; written to
-   git on stdin, never into a shell string), pushed non-force with `--porcelain` under `LC_ALL=C` to
-   `refs/heads/<base>`: a compare-and-swap. Refused as `fetch first` / `non-fast-forward` (main moved: another
-   machine landed), it re-fetches, re-settles and re-pushes, at most LAND_TRIES times, then stops; refused for any
-   other reason (a protected branch) it falls back to `gh pr merge <url> --merge --match-head-commit <settled head>`,
-   the one GitHub write, and says so. GitHub marks a PR merged when its head reaches the base by a push. Before each
+   git on stdin, never into a shell string), then any roll (wf_release.roll_commit: the oldest releases moved
+   to `changelog/` in a commit on top, never on the branch). The tip is pushed non-force with `--porcelain`
+   under `LC_ALL=C` to `refs/heads/<base>`: a compare-and-swap. Refused as `fetch first` / `non-fast-forward`
+   (main moved: another machine landed), it drops both, re-fetches, re-settles and re-pushes, at most LAND_TRIES
+   times, then stops; refused for any other reason (a protected branch) it falls back to `gh pr merge <url> --merge
+   --match-head-commit <settled head>`, the one GitHub write, and says so. GitHub marks a PR merged when its head reaches the base by a push. Before each
    push to the base (and before the fallback) the pending record is written, under the lock: a file per PR number
    beside the lock (`sikstack-land.<n>.pending`) naming the number and gh's URL (together the PR: a record naming
    another PR's URL reads as no record of this one, never a stop and never removed), the base, the merge (None for
@@ -458,6 +459,17 @@ def _merge_commit(checkout: Path, view: dict, url: str, branch: str, main_read: 
     return proc.stdout.strip()
 
 
+def _roll(checkout: Path, merge: str, plans: list, branch: str, base: str):
+    """wf_release.roll_commit on the merge (step 3), or a LandStop."""
+    try:
+        return wf_release.roll_commit(checkout, merge, plans)
+    except (wf_release.ReleaseConflict, RuntimeError) as exc:
+        heads = isinstance(exc, wf_release.ReleaseConflict)
+        fix = f"fix its changelog in {checkout} ({branch}), commit and push it" if heads else "fix git"
+        raise LandStop(f"moving the oldest releases stopped ({_one_line(str(exc))}): {fix}, then rerun; nothing was "
+                       f"pushed to {base}", repush=heads) from None
+
+
 def _look(checkout: Path, base: str) -> str:
     q = shlex.quote(str(checkout))
     return f"git -C {q} fetch origin {shlex.quote(base)}; git -C {q} log --first-parent -3 {shlex.quote('origin/' + base)}"
@@ -654,19 +666,22 @@ def land(path, repo, label: str, url: str, base_hint=None, declared=(), on_push=
             if on_push is not None:
                 on_push(settled)
             merge = _merge_commit(checkout, view, url, branch, main_read, settled)
+            tip, rolled = _roll(checkout, merge, plans, branch, base)
             _write_record(at, pr_url, number, base, merge, plans)
-            pushed, line = _push_main(checkout, merge, base)
+            pushed, line = _push_main(checkout, tip, base)
             if pushed:
-                print(f"land: pushed {merge[:7]} to {base} -- {', '.join(p['folder'] + ' ' + p['new'] for p in plans)}")
+                also = f"; its roll {tip[:7]} moved {'; '.join(rolled)}" if rolled else ""
+                print(f"land: pushed {merge[:7]} to {base} -- {', '.join(p['folder'] + ' ' + p['new'] for p in plans)}{also}")
                 break
             if any(m in line for m in MAIN_MOVED):
                 merge = None
                 _drop_record(at)  # this try's push never reached the base
                 if attempt < LAND_TRIES:
-                    print(f"land: {base} moved since the fetch ({line}): re-fetching and re-numbering (try {attempt + 1} of {LAND_TRIES})")
+                    print(f"land: {base} moved since the fetch ({line}): {'merge and roll dropped, ' if rolled else ''}"
+                          f"re-fetching and re-numbering (try {attempt + 1} of {LAND_TRIES})")
                 continue
             print(f"land: the push to {base} was refused ({line}): falling back to gh pr merge {url} --merge "
-                  f"--match-head-commit {settled} (the one GitHub write)")
+                  f"--match-head-commit {settled} (the one GitHub write{', no roll' if rolled else ''})")
             _write_record(at, pr_url, number, base, None, plans)
             _out, why = _gh(["pr", "merge", url, "--merge", "--match-head-commit", settled], cwd=checkout)
             if why is not None:

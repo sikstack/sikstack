@@ -57,6 +57,8 @@ bodies = {"ok": body(), "first": body(review="word " * 320), "visible": body(cha
           "path": body(why="See workflow/docs/current/qa.md."), "warn": body(why="One slice was enough."),
           "sik": body(why="Moved the notes under .sikstack/works/ for later."), "sikbare": body(why="The `.sikstack` folder holds them."),
           "pass": body(why="The S3 bucket p95 latency dropped, as sikstack and foo.sikstack.dev measured."),
+          "domain": body(why="It serves sikstack.com and *.sikstack.com (the wildcard certificate)."),
+          "sikparen": body(why="The notes stay in the workspace (.sikstack)."),
           "order": body(order=["Summary", "Review", "Why", "What is changed", "Related issue"]),
           "missing": body(order=["Summary", "Review", "What is changed", "Why"])}
 for k, v in bodies.items():
@@ -71,9 +73,10 @@ if [ "$(pcb ok)" = 0 ] && pcl ok 'pr_check=pass' && pcl ok 'headings=ok' && pcl 
     && [ "$(pcb sik)" = 1 ] && grep -q '^leak=workspace_path:.sikstack ' "$PRW/check-sik.txt" && [ "$(pcb sikbare)" = 1 ] && grep -q '^leak=workspace_path:.sikstack ' "$PRW/check-sikbare.txt" \
     && [ "$(pcb warn)" = 0 ] && grep -q '^leak_warn=slice x1 ' "$PRW/check-warn.txt" && pcl warn 'pr_check=warn' \
     && [ "$(pcb pass)" = 0 ] && pcl pass 'leaks=none' && pcl pass 'pr_check=pass' \
+    && [ "$(pcb domain)" = 0 ] && pcl domain 'leaks=none' && [ "$(pcb sikparen)" = 1 ] && grep -q '^leak=workspace_path:.sikstack ' "$PRW/check-sikparen.txt" \
     && [ "$(pcb order)" = 1 ] && pcl order 'headings=order:Why' && [ "$(pcb missing)" = 1 ] && pcl missing 'headings=missing:Related issue'; then
-  ok "pr check bodies: each of the three budgets fails over and passes within; P51, workflow/ and .sikstack (as a path or bare) fail; 'slice' alone warns (exit 0); 'S3 bucket', 'p95' and the plain word sikstack pass; out-of-order and missing headings fail against the default order"
-else bad "pr check body checks wrong -- $(for k in ok first visible whole phase path sik sikbare warn pass order missing; do printf '[%s] %s ' "$k" "$(grep -E 'first_screen|visible=|whole=|leak|headings|pr_check=' "$PRW/check-$k.txt" | tr '\n' ' ')"; done)"; fi
+  ok "pr check bodies: each of the three budgets fails over and passes within; P51, workflow/ and .sikstack (as a path, bare or in parentheses) fail; 'slice' alone warns (exit 0); 'S3 bucket', 'p95', the plain word sikstack and the domains sikstack.com and *.sikstack.com pass; out-of-order and missing headings fail against the default order"
+else bad "pr check body checks wrong -- $(for k in ok first visible whole phase path sik sikbare warn pass domain sikparen order missing; do printf '[%s] %s ' "$k" "$(grep -E 'first_screen|visible=|whole=|leak|headings|pr_check=' "$PRW/check-$k.txt" | tr '\n' ' ')"; done)"; fi
 mkdir -p "$PRR/.github"; printf '## Summary\n\n## What is changed\n\n## Why\n\n## Related issue\n' > "$PRR/.github/pull_request_template.md"
 if [ "$(pcb ok)" = 0 ] && pcl ok 'template=.github/pull_request_template.md' && [ "$(pcb order)" = 1 ] && pcl order 'headings=order:Why' \
     && [ "$(pcb missing)" = 1 ] && pcl missing 'headings=missing:Related issue' && pcl missing 'template=.github/pull_request_template.md'; then

@@ -5,8 +5,9 @@ own report). Imports the store's modules and wf_agenda; the verbs import wf_clou
 transport (wf_cloud_lease.api_link and api_call, the link the design verbs use too).
 
 sikstack keeps what became of each piece of feedback (the triage routes, /api/feedback/<project>/triage, under the
-checkout's workspace key): untriaged, filed on an agenda, or dismissed. A piece an agenda item names by its source
-(`feedback:<id>`) reads filed there as well, so the web's "file on the agenda" and this command agree. `list` and
+checkout's workspace key): untriaged, filed on an agenda, or dismissed. The server's stored triage row decides Filed:
+the web's "file on the agenda", this command's mark and the server's own sync of an item naming the piece by its source
+(`feedback:<id>`) each store one; nothing reads filed by derivation, here or there. `list` and
 `dismiss` touch no workspace truth, so they run outside the cloud boundary (workflow.run reads FEEDBACK_API_COMMANDS);
 `file` writes an item, so it runs inside it like any agenda command, and records the mark on sikstack last: a failed
 record leaves the item and one line saying to run it again, which then only records. Only the workspace that filed a

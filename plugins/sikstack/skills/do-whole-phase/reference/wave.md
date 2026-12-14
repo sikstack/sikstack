@@ -24,7 +24,7 @@ Each slice's **set** is in its `## <slice id>` block of `topics/breakdown.md`: i
 
 ## Stops
 
-Every stop goes to disk the moment it returns: `needs_operator` → `pending --stop-kind decision|operator-action`; `blocked` → `blocked`; a failed high return → `pending --stop-kind other --on-words "re-dispatch <id> on the high row"`. The running siblings finish and are committed, nothing new starts, and the run STOPS with every stop reported. A mid `escalate` re-dispatches on the high row at once: it is that slice's second attempt, not a start.
+Every stop goes to disk the moment it returns: `needs_operator` → `pending --stop-kind decision|operator-action`; `blocked` → `blocked` (a `contract:` blocker: `reference/ground.md`, no stop); a failed high return → `pending --stop-kind other --on-words "re-dispatch <id> on the high row"`. The running siblings finish and are committed, nothing new starts, and the run STOPS with every stop reported. A mid `escalate` re-dispatches on the high row at once: it is that slice's second attempt, not a start.
 
 ## Resume
 

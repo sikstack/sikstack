@@ -4,7 +4,7 @@
 
 - `done` → `slice finish <slice_id> --outcome "<summary>"`, `check`, commit.
 - `needs_operator` → a typed `pending` stop carrying its `operator_need`, report, STOP. For a sign-in, run the hand-off first (`${CLAUDE_PLUGIN_ROOT}/skills/design-cowork/reference/build.md`, *The hand-off*).
-- `blocked` → record the blocker, report, STOP.
+- `blocked` → record the blocker, report, STOP; a `blocker:` beginning `contract:` is no stop: back to DECOMP by `reference/ground.md`.
 - `escalate`, or a failed or empty return from the mid row → append `## Escalation: mid → high` to `plan.md` with its findings, `sikstack-adapter route <slice_id> --retry`, pin, re-dispatch. Once per slice; in `gate` mode the revised plan is approved first.
 - a failed or empty return from the high row → the slice is not done: STOP.
 

@@ -2,9 +2,9 @@
 
 The executor's side (the walkthrough first, few big slices, `slice new`, the breakdown in `topics/breakdown.md`, the sets) is `playbooks/decompose.md`. Yours:
 
-- **Plan it at the gate** unless the operator said `auto`: it fixes the shape, risk and cost of everything after it. Its plan names what a throwaway run should settle before the cut.
+- **Plan it like any slice:** inline in `auto`, at the gate only in `gate`. Its plan names what a throwaway run should settle before the cut.
 - **A visual phase with no `## Design Style` in `intent.md`:** the plan asks the operator first: suggest `build-after` or `paired` with a reason and the drafter (`fable` or `opus`); set the slice `pending --stop-kind decision --on-words "<their answer records the style and DECOMP cuts the slices>"` and stop. `design-only` cannot be chosen here (its apply phase needs `phase new`): that answer goes to `/create-phase`.
-- **At its end**, relay the executor's `parallel:` rounds and the finish's `advice:` lines in your next report, and run the phase as drawn.
+- **At its end**, report in plain text what gets built, how it is judged and what was decided, with the executor's `parallel:` rounds and the finish's `advice:` lines, and run the phase as drawn: no stop but for money, a push, what cannot be undone, or a fork only the operator can settle (the style above; `reference/ground.md`).
 
 **In the same commit as that finish:**
 

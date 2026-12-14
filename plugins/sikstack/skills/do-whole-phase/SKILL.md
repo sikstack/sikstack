@@ -20,11 +20,11 @@ disable-model-invocation: true
 3. **Read the verdict** and the head of `result.md`, then act on it (`reference/verdicts.md`).
 4. Then `section <P> Now` and only the sections the next plan needs.
 
-While an executor runs you may prepare the **next** slice only, read-only (a `sikstack:Explore` lookup, inline reads, notes in the session scratchpad), and drop it on any verdict but `done`; never write to the repo or move state meanwhile. Declared slices (`next` prints `ready_slices=` with more than one id) run together by `reference/wave.md`, whose *Resume* runs first at every session start and after every compaction in a declared phase.
+While an executor runs you may prepare the **next** slice only, read-only (a `sikstack:Explore` lookup, inline reads, scratchpad notes), and drop it on any verdict but `done`; never write to the repo or move state meanwhile. Declared slices (`next` prints `ready_slices=` with more than one id) run together by `reference/wave.md`, whose *Resume* runs first at every session start and after every compaction in a declared phase.
 
 ## Modes
 
-- **`auto`, the default:** plan inline and `Write` the full `plan.md`; no plan mode, no approval pause. A decomposition slice and a slice that spends money (vendor models, paid APIs, per-use cloud; never this workspace's dispatches) still plan at the gate unless the operator said `auto` explicitly.
+- **`auto`, the default:** plan inline and `Write` the full `plan.md`, a DECOMP's too; no plan mode, no approval pause. A slice that spends money (vendor models, paid APIs, per-use cloud; never this workspace's dispatches) still plans at the gate unless the operator said `auto` explicitly.
 - **`gate`:** `EnterPlanMode`, read-only research, `ExitPlanMode` for the operator's approval, then copy the harness plan file the harness named for this session (never glob `~/.claude/plans/`, never pick by time) to the slice's `plan.md` after checking its opening lines are the plan just approved; copy before the next `EnterPlanMode`.
 - **`plan only`:** ready each plan at the gate, `slice status <slice> ready`, commit; dispatch nothing. Stop before a plan that depends on work not landed yet: the `REVIEW`, a `DECOMP2`, a `paired` apply slice. A `ready` slice later dispatches from its approved plan.
 
@@ -34,7 +34,7 @@ While an executor runs you may prepare the **next** slice only, read-only (a `si
 
 ## Special slices
 
-- decomposition → `reference/decomposition.md` (the gate, the PR branches); the review → `reference/review.md` and the `review-phase` skill (its executor reads it by path); co-work → `reference/co-work.md`.
+- decomposition → `reference/decomposition.md` (the gate, the PR branches) and `reference/ground.md`; the review → `reference/review.md` and the `review-phase` skill (its executor reads it by path); co-work → `reference/co-work.md`.
 - a worktree's start, and `next` printing `merge_ready=`: `reference/worktree.md`.
 
 Do not continue into the next phase: **one session per phase.** Report and end; the next phase starts fresh from disk.

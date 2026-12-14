@@ -33,7 +33,9 @@ file and line), never invented. A state opens as `?state=<key>`, so it can be li
 answers is recorded; one no API answers is made, and says so. The widget carries `data-design-states` (the layout
 check never measures it), each listed state `data-design-state="<key>"` with `aria-pressed`, and the state on screen
 `data-design-current="<key>"`; the page with no `state` shows the first listed state. On sikstack web the review
-frame's bar holds the states: it hides the widget inside the frame, so the widget is the layout check's hook only.
+frame's bar holds the states: it hides the widget and clicks it, so the pill is the root's first child button, opening
+the list (`aria-expanded`), and a pick moves the address in place (`?state=<key>`, no reload); a widget that does not
+is framed by a reload.
 
 ## Changing a production component
 

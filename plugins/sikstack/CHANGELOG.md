@@ -12,6 +12,14 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.51.1 — 2026-12-12
+
+- **A design's state switches in place in the review frame.** `design-cowork`'s `folder.md` *States* now says what
+  sikstack's review frame relies on in a build's state widget: the pill is the root's first child button and opens the
+  list (`aria-expanded`), and a pick moves the address in place (`?state=<key>`, no reload). The frame clicks that
+  hidden widget to change the framed page's state without reloading it (a pick that pushes adds no history step past
+  the bar's own); a widget that does not move in place is still framed, by a reload.
+
 ## 0.51.0 — 2026-12-12
 
 A release's number is picked when it lands, by the engine, above current main: parallel phases reserve no numbers.

@@ -15,7 +15,7 @@ a cap names one that no longer exists. Lower a cap whenever the text shrinks; ra
 
 The file cap, in bytes only (so a file stays about the size an agent reads at once): a plugin file above
 40,960 B prints one warning line (the exit is unaffected: split it when a seam shows, never a cohesive unit at the
-edge), and a file above 61,440 B fails. CHANGELOG.md's warning and failure lines carry the roll rule (move its oldest releases).
+edge), and a file above 61,440 B fails. CHANGELOG.md's warning and failure lines carry the roll rule (the landing moves its oldest releases).
 The files are `git ls-files --cached --others --exclude-standard` in the plugin folder (tracked plus new, unignored);
 outside git (a copied or installed plugin), or when git lists none there, a walk that skips what the repo's
 .gitignore and git skip (.git, __pycache__, *.pyc, .DS_Store, .venv, .env, keys). Symlinks are skipped; a binary is
@@ -36,7 +36,7 @@ WARN_BYTES, CAP_BYTES = 40960, 61440
 WALK_SKIP_NAMES = {".git", ".DS_Store", ".cache", ".assets", ".venv", ".env", "__pycache__", "site"}
 WALK_SKIP_SUFFIXES = (".pyc", ".pyo", ".pem", ".key")
 # The changelog's roll rule (its preamble), added to CHANGELOG.md's over-the-cap problem.
-ROLL = "; move its oldest releases, whole and in order, to the next changelog/NN.md"
+ROLL = "; the landing moves its oldest releases to the next changelog/NN.md (a branch never does)"
 
 
 def shipped(root: Path) -> dict:

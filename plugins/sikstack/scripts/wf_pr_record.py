@@ -45,7 +45,8 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     write; more than one folder to settle, any other conflict, a release file it does not settle (not UTF-8 with LF
     endings) and any error once the merge started abort the merge and list why (exit 1); uncommitted tracked changes
     are refused before anything. Runs only where the branch is checked out: the orchestrator runs it before each review
-    dispatch (do-whole-phase reference/review.md)."""
+    dispatch (do-whole-phase reference/review.md). It never moves releases into `changelog/` (the landing does,
+    wf_release's module text): a changelog it leaves above 40,960 B beside an archive gets one warning line."""
     pdir = require_phase(args.phase)
     data = read_json(pdir / "phase.json")
     target = _pr_target(data, args.repo, "pr base-in")
@@ -65,8 +66,14 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     if current != branch:
         raise SystemExit(f"pr base-in: {branch} is not checked out in {path} (on {current or 'a detached HEAD'}); "
                          f"git -C {shlex.quote(str(path))} switch {branch}, then re-run -- nothing was changed")
+    declared = wf_release.declared(args.release)
     code, _info = base_in(path, target["repo"], target["label"], branch, _pr_read_base(path, entry["base"]),
-                          wf_release.declared(args.release), fetch=not args.no_fetch)
+                          declared, fetch=not args.no_fetch)
+    for pair in (declared or wf_release.detect(path, "HEAD")) if code == 0 else []:
+        size = len(wf_release.blob(path, "HEAD", pair["changelog"]) or b"")
+        if size > wf_release.WARN_LINE and wf_release.archive_top(path, "HEAD", pair):
+            print(f"warning: {pair['changelog']} is {size} B, above the {wf_release.WARN_LINE} B warning line: the "
+                  f"landing moves its oldest releases to the next changelog/NN.md beside it; a branch never does")
     return code
 
 

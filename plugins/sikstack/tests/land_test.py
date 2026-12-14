@@ -34,9 +34,9 @@ machine.
   team repo's `land` reads skipped.
 
 No pending record is left after a verified landing (serial, clones, fallback). A PR already merged, re-checked when
-an engine landing of it is left unverified (hand, merged, main, record, edit), is tests/land_merged_test.py's, on
-these helpers (`run_cases` runs either file's cases). Each check prints PASS or FAIL; the exit is 1 when any failed.
-Run by smoke.sh's Test 66, or alone:
+an engine landing of it is left unverified (hand, merged, main, record, edit), is tests/land_merged_test.py's, the roll
+(0.55.0) tests/land_roll_test.py's, on these helpers (`run_cases` runs each file's cases). Each check prints PASS or
+FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 66, or alone:
 
     python3 plugins/sikstack/tests/land_test.py [<plugin folder>] [<case>...]
 
@@ -618,7 +618,7 @@ def case_unchanged(base):
 
 def run_cases(cases) -> int:
     """Run `cases` (`(name, fn)`; the ones named after the plugin folder in argv, else all), each in its own folder of
-    one temp dir under a private git config: exit 1 when any check failed. tests/land_merged_test.py runs its own."""
+    one temp dir under a private git config: exit 1 when any check failed. Each land_*_test.py runs its own."""
     base = Path(tempfile.mkdtemp(prefix="land-test-"))
     try:
         home = base / "home"

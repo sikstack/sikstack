@@ -49,8 +49,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from land_test import (  # noqa: E402
-    alias, bump, closable, hand_push, land_line, main_headings, main_version, pending, run, run_cases, solo, SPELLINGS,
-    stub, URL,
+    alias, bump, closable, hand_push, land_line, main_headings, main_version, pending, run, run_cases, solo,
+    SPELLINGS, stub, URL,
 )
 from base_in_check import (  # noqa: E402
     add_entry, CHANGELOG, check, commit, git, make, PLUGIN_JSON, set_version, sik, write,

@@ -23,7 +23,18 @@ changelog's entry order and the renamed entry's heading, in one release folder. 
 version mention elsewhere (a lock file, a docs line, the entry's own text) is its author's. Only release files
 that are UTF-8 with LF endings on all three sides are settled; any other is a ReleaseConflict, never rewritten.
 Read-only here: git reads and `git merge-file -p` on temp files; the caller (wf_pr_record's `pr base-in`, which the
-landing, wf_land, runs) writes, stages and commits."""
+landing, wf_land, runs) writes, stages and commits.
+
+The archive (0.55.0): a branch never moves releases out of a changelog; the landing does (`roll_commit`). When the
+changelog at the landing merge is above ROLL_ABOVE B and a `changelog/` folder beside it reads 01..N (wf_stamp's
+reader: its digit-named `.md` files, numbered 1 to N without a gap), its oldest releases move, cut at a release heading,
+byte for byte, into one new `changelog/<N+1>.md` until it is at most ROLL_TO B (its newest release always stays), in
+one commit on top of the merge: the bytes of both files together read as before. Text that would move and holds a
+`## ` line inside a fenced block or a Markdown link reference definition (such as Keep a Changelog's `[1.0.0]: <url>`
+lines) moves nothing and the landing goes on, as beside an archive with a gap, with one note line why. A release that
+would move whose heading is not `## <semver>` (or the old `## v<N>`), or that the set holds more than once, is a
+ReleaseConflict: nothing moves. The
+roll writes git objects only (a temp index, `git commit-tree`): never a ref, an index or a checkout."""
 from __future__ import annotations
 
 import json
@@ -39,6 +50,10 @@ SEMVER_RE = re.compile(rf"^{SEMVER}$", re.ASCII)
 ENTRY_RE = re.compile(rf"^## \[?({SEMVER})\]?(?=\s|$)", re.ASCII)
 PLACEHOLDER = "@@sikstack-release-version@@"
 LOCKFILES = {"package-lock.json", "npm-shrinkwrap.json"}
+ROLL_ABOVE, ROLL_TO, WARN_LINE = 32768, 20480, 40960  # the landing's roll (module text); pr base-in's warning line
+ROLL_HEAD_RE = re.compile(rf"^## \[?(v[1-9]\d*|{SEMVER})\]?(?=\s|$)", re.ASCII)
+LINK_REF_RE = re.compile(r"^ {0,3}\[[^\]]+\]:")  # a Markdown link reference definition (`[1.0.0]: <url>`)
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
 class ReleaseConflict(Exception):
@@ -49,9 +64,30 @@ class ReleaseConflict(Exception):
         self.file, self.why = file, why
 
 
-def _release_git(path, *args) -> subprocess.CompletedProcess:
-    """git's output as bytes: a file's content or a path is never decoded here."""
-    return subprocess.run(["git", "--literal-pathspecs", *args], cwd=str(path), capture_output=True)
+class NotWhole(ReleaseConflict):
+    """The roll's text that would move holds a fenced `## ` line or a link reference definition (module text): nothing
+    moves, the landing goes on."""
+
+
+def _fenced(lines: list) -> set:
+    """The indexes of the lines inside a fenced code block (CommonMark's ``` or ~~~ fences; an unclosed one runs to
+    the end), the fence lines included."""
+    inside, fence = set(), None
+    for i, ln in enumerate(lines):
+        m = FENCE_RE.match(ln)
+        if fence is None and m:
+            fence = m.group(1)
+            inside.add(i)
+        elif fence is not None:
+            inside.add(i)
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not ln[m.end():].strip():
+                fence = None
+    return inside
+
+
+def _release_git(path, *args, env=None, data=None) -> subprocess.CompletedProcess:
+    """git's output as bytes: a file's content or a path is never decoded here (`data` on stdin)."""
+    return subprocess.run(["git", "--literal-pathspecs", *args], cwd=str(path), capture_output=True, env=env, input=data)
 
 
 def blob(path, rev: str, rel: str):
@@ -296,18 +332,125 @@ def clash(path, pair: dict, base_ref: str, tip: str):
     return got["old"], got["base"], got["new"]
 
 
+def _roll_dir(pair: dict) -> str:
+    folder = posixpath.dirname(pair["changelog"])
+    return f"{folder}/changelog" if folder else "changelog"
+
+
 def changelog_set(path, rev: str, pair: dict) -> list:
     """The pair's changelog and every `changelog/*.md` beside it at `rev` (older releases rolled out of it)."""
-    folder = posixpath.dirname(pair["changelog"])
-    roll = f"{folder}/changelog" if folder else "changelog"
-    proc = _release_git(path, "ls-tree", "--name-only", "-z", f"{rev}:{roll}")
+    roll_dir = _roll_dir(pair)
+    proc = _release_git(path, "ls-tree", "--name-only", "-z", f"{rev}:{roll_dir}")
     names = [os.fsdecode(n) for n in proc.stdout.split(b"\0") if n] if proc.returncode == 0 else []
-    return [pair["changelog"], *(f"{roll}/{n}" for n in sorted(names) if n.endswith(".md"))]
+    return [pair["changelog"], *(f"{roll_dir}/{n}" for n in sorted(names) if n.endswith(".md"))]
 
 
 def heading_count(path, rev: str, pair: dict, version: str) -> int:
     """How many `## <version>` entries the changelog set (`changelog_set`) holds at `rev`."""
     return sum(release_entries(show(path, rev, rel)).count(version) for rel in changelog_set(path, rev, pair))
+
+
+# --- the archive: the landing's roll (module text) ----------------------------------------------------------------
+
+
+def archive_top(path, rev: str, pair: dict):
+    """N when the pair's `changelog/` folder at `rev` reads 01..N (wf_stamp.changelog_text's rule), else None."""
+    proc = _release_git(path, "ls-tree", "-z", f"{rev}:{_roll_dir(pair)}")
+    nums = []
+    for rec in proc.stdout.split(b"\0") if proc.returncode == 0 else []:
+        meta, _tab, name = rec.partition(b"\t")
+        m = re.fullmatch(rb"([0-9]+)\.md", name)
+        if m and meta.split()[1:2] == [b"blob"]:
+            nums.append(int(m.group(1)))
+    return len(nums) if nums and sorted(nums) == list(range(1, len(nums) + 1)) else None
+
+
+def roll(path, rev: str, pair: dict):
+    """The landing's roll of the pair's changelog at `rev` (module text): None when nothing moves; else `(files,
+    moved)`, `files` {repo-relative path: bytes} (the changelog's kept head, the new archive file holding the rest) and
+    `moved` the versions moved, newest first. NotWhole when the text that would move holds a fenced `## ` line or a link
+    reference definition; ReleaseConflict when a release that would move is not one or is held more than once in the
+    changelog set."""
+    cl = pair["changelog"]
+    data = blob(path, rev, cl)
+    top = archive_top(path, rev, pair) if data is not None and len(data) > ROLL_ABOVE else None
+    if top is None:
+        return None
+    why = unsettled_why(data)
+    if why:
+        raise ReleaseConflict(cl, f"{why} at {rev[:7]}: the landing moves releases only out of UTF-8 text with LF endings")
+    lines = data.decode("utf-8").splitlines(True)
+    blocks = _blocks(lines)
+    first = next((k for k, (s, _e) in enumerate(blocks) if ENTRY_RE.match(lines[s])), None)
+    if first is None or first + 1 >= len(blocks):
+        return None  # no release, or only the newest: it always stays
+    offsets, at = [], 0
+    for ln in lines:  # each line's byte offset: the bytes moved are exactly the file's tail from a block's heading
+        offsets.append(at)
+        at += len(ln.encode("utf-8"))
+    starts = [offsets[s] for s, _e in blocks]
+    cut = max((k for k in range(first + 1, len(blocks)) if starts[k] <= ROLL_TO), default=first + 1)
+    fenced, tail = _fenced(lines), range(blocks[cut][0], len(lines))
+    why = next((f"`{lines[i].rstrip()[:80]}` sits in a fenced block" for i in tail if lines[i].startswith("## ")
+                and i in fenced), None) or next((f"`{lines[i].rstrip()[:80]}` is a link reference definition"
+                                                for i in tail if LINK_REF_RE.match(lines[i])), None)
+    if why:
+        raise NotWhole(cl, f"{why} at {rev[:7]}")
+    moved = []
+    for s, _e in blocks[cut:]:
+        m = ROLL_HEAD_RE.match(lines[s])
+        if not m:
+            raise ReleaseConflict(cl, f"`{lines[s].rstrip()[:80]}` at {rev[:7]} is not a release heading (`## <semver>`): "
+                                      f"the landing cuts only at a release heading, so nothing moved")
+        moved.append(m.group(1))
+    texts = [show(path, rev, rel) or "" for rel in changelog_set(path, rev, pair)]
+    held = {}
+    for ln in (ln for t in texts for ln in t.splitlines()):
+        m = ROLL_HEAD_RE.match(ln)
+        if m:
+            held[m.group(1)] = held.get(m.group(1), 0) + 1
+    twice = [v for v in moved if held.get(v) != 1]
+    if twice:
+        raise ReleaseConflict(cl, f"the changelog set holds `## {twice[0]}` {held.get(twice[0], 0)} times at {rev[:7]}: "
+                                  f"the landing moves a release held once only, so nothing moved")
+    return {cl: data[:starts[cut]], f"{_roll_dir(pair)}/{top + 1:02d}.md": data[starts[cut]:]}, moved
+
+
+def roll_commit(path, merge: str, plans: list) -> tuple:
+    """`(tip, notes)`: the roll (module text) of each plan's changelog at `merge`, in one commit on top of it (`merge`
+    and [] when nothing moves); a note per moved set, `<new file> (<oldest> to <newest>, <n> releases)`. A changelog
+    whose text to move holds a fenced `## ` line or a link reference definition (`roll`'s NotWhole) moves nothing and prints one `land:` line saying why.
+    ReleaseConflict as `roll`; RuntimeError when git fails (nothing but loose objects was written)."""
+    files, notes = {}, []
+    for p in plans:
+        try:
+            got = roll(path, merge, p)
+        except NotWhole as exc:
+            print(f"land: {exc.file} keeps its oldest releases ({exc.why}): nothing moved and it lands "
+                  f"as it is", flush=True)
+            continue
+        if got:
+            files.update(got[0])
+            new = next(r for r in got[0] if r != p["changelog"])
+            notes.append(f"{new} ({got[1][-1]} to {got[1][0]}, {len(got[1])} releases)")
+    if not files:
+        return merge, []
+    with tempfile.TemporaryDirectory(prefix="sikstack-roll-") as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index"), "LC_ALL": "C", "LANGUAGE": "C"}
+
+        def git(*args, data=None) -> str:
+            proc = _release_git(path, *args, env=env, data=data)
+            if proc.returncode != 0:
+                raise RuntimeError(f"git {args[0]}: {proc.stderr.decode('utf-8', 'replace').strip()}")
+            return proc.stdout.decode("utf-8", "replace").strip()
+
+        git("read-tree", merge)
+        for rel, data in files.items():
+            mode = git("ls-tree", merge, "--", rel).split(" ", 1)[0] or "100644"
+            git("update-index", "--add", "--cacheinfo", f"{mode},{git('hash-object', '-w', '--stdin', data=data)},{rel}")
+        message = f"chore(release): move the oldest releases to {'; '.join(notes)}\n"
+        tip = git("commit-tree", git("write-tree"), "-p", merge, "-F", "-", data=message.encode("utf-8"))
+    return tip, notes
 
 
 # --- the resolution --------------------------------------------------------------------------------------------

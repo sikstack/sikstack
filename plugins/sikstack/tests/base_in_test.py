@@ -31,10 +31,10 @@ CHANGELOG.md of `## <semver>` entries) bumped on the branch while the base publi
   major, pr check's release_clash= line names the new number; a lowered version refused with why; a reservation with
   main unmoved renumbered in one commit.
 
-Each check prints PASS or FAIL; the exit is 1 when any failed (its helpers: tests/base_in_check.py). Run by
-smoke.sh's Test 55, or alone:
+Near the cap (0.55.0) is tests/base_in_cap_test.py's, on `run_cases`. Each check prints PASS or FAIL; the exit is 1
+when any failed (its helpers: tests/base_in_check.py). Run by smoke.sh's Test 55, or alone:
 
-    python3 plugins/sikstack/tests/base_in_test.py [<plugin folder>]
+    python3 plugins/sikstack/tests/base_in_test.py [<plugin folder>] [<case>...]
 """
 from __future__ import annotations
 
@@ -577,8 +577,10 @@ def case_land(base):
               f"rc={rc} out={out} guard={denied}->{allowed} record={rc2} {out2} stale_clean={stale}")
 
 
-def main() -> int:
-    base = Path(tempfile.mkdtemp(prefix="base-in-test-"))
+def run_cases(cases, prefix="base-in-test-") -> int:
+    """Run `cases` (`(name, fn)`; the ones named after the plugin folder in argv, else all), each in its own folder of
+    one temp dir under a private git config: exit 1 when any check failed. tests/base_in_cap_test.py runs its own."""
+    base = Path(tempfile.mkdtemp(prefix=prefix))
     try:
         home = base / "home"
         home.mkdir()
@@ -586,13 +588,9 @@ def main() -> int:
         ENV.update({k: v for k, v in os.environ.items() if k not in ("SIKSTACK_ROOT", "WORKFLOW_CMD", "CLAUDE_PLUGIN_DATA", "GIT_DIR", "GIT_WORK_TREE")})
         ENV.update(GIT_CONFIG_GLOBAL=str(home / "gitconfig"), GIT_CONFIG_NOSYSTEM="1", SIKSTACK_NO_OFFER="1",
                    CLAUDE_CONFIG_DIR=str(home / "claude"), PYTHONDONTWRITEBYTECODE="1")
-        for name, fn in (("same", case_same_version), ("above", case_base_above), ("below", case_branch_above),
-                         ("conflict", case_real_conflict), ("dirty", case_dirty), ("two", case_two_folders),
-                         ("uptodate", case_up_to_date), ("latin1", case_not_utf8_release),
-                         ("vendor", case_pr_check_vendor), ("crlf", case_crlf_release), ("mentions", case_odd_mentions),
-                         ("npm", case_npm), ("exception", case_exception_mid_merge),
-                         ("lock", case_lock_and_equal_line), ("twosettle", case_two_settle), ("rule", case_rule),
-                         ("land", case_land)):
+        for name, fn in cases:
+            if sys.argv[2:] and name not in sys.argv[2:]:
+                continue
             d = base / name
             d.mkdir()
             try:
@@ -604,5 +602,13 @@ def main() -> int:
         shutil.rmtree(base, ignore_errors=True)
 
 
+CASES = (("same", case_same_version), ("above", case_base_above), ("below", case_branch_above),
+         ("conflict", case_real_conflict), ("dirty", case_dirty), ("two", case_two_folders),
+         ("uptodate", case_up_to_date), ("latin1", case_not_utf8_release),
+         ("vendor", case_pr_check_vendor), ("crlf", case_crlf_release), ("mentions", case_odd_mentions),
+         ("npm", case_npm), ("exception", case_exception_mid_merge),
+         ("lock", case_lock_and_equal_line), ("twosettle", case_two_settle), ("rule", case_rule),
+         ("land", case_land))
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_cases(CASES))

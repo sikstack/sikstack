@@ -82,9 +82,10 @@ tb_case "an uncapped new file" '(p / "skills/new-skill").mkdir(); (p / "skills/n
 tb_case "a stale cap" 'b = json.loads((p / "tests/text_budget.json").read_text()); b["files"]["skills/gone/SKILL.md"] = 512; (p / "tests/text_budget.json").write_text(json.dumps(b))' \
   "stale cap: files skills/gone/SKILL.md (cap 512 B) names no shipped file"
 # The file cap, bytes only, over the copy's walk (it is outside git): above 40,960 B a warning line and still green,
-# above 61,440 B red; no line cap. tb_pad <file> <size>: python that pads the copy's file with '#' to <size> B.
-tb_pad() { echo "f = p / '$1'; d = f.read_bytes(); f.write_bytes(d + b'#' * ($2 - len(d) - 1) + b'\n')"; }
-tb_roll="; move its oldest releases, whole and in order, to the next changelog/NN.md"
+# above 61,440 B red; no line cap. tb_pad <file> <size>: python that sets the copy's file to exactly <size> B (cut to
+# <size> - 1 B when longer, else padded with '#', then a newline), so a file already past <size> B is set, not skipped.
+tb_pad() { echo "f = p / '$1'; d = f.read_bytes()[:$2 - 1]; f.write_bytes(d + b'#' * ($2 - len(d) - 1) + b'\n')"; }
+tb_roll="; the landing moves its oldest releases to the next changelog/NN.md (a branch never does)"
 tb_warn() {  # tb_warn <label> <python that changes the copy p> <expected warning line|''>: green, the line printed or (empty) no line naming tests/run_smoke.py
   python3 - "$TB/p" <<PY
 import json, pathlib, sys
@@ -102,7 +103,8 @@ tb_warn "a file grown to 41,000 B" "$(tb_pad tests/run_smoke.py 41000)" \
 tb_case "a file grown past 61,440 B" "$(tb_pad tests/run_smoke.py 62000)" \
   "over the file cap: tests/run_smoke.py is 62000 B, the cap is 61440 B"
 tb_warn "a 1,500-line file under 40,960 B (no line cap)" "f = p / 'tests/run_smoke.py'; f.write_bytes(f.read_bytes() + b'#\n' * 1500)" ""
-# CHANGELOG.md's warning and red lines say the roll rule: its oldest releases move to the next changelog/NN.md.
+# CHANGELOG.md's warning and red lines say the roll rule: the landing moves its oldest releases to the next
+# changelog/NN.md. At 41,000 B it warns (green) whatever its size at head: a real CHANGELOG.md above 40,960 B is a warning.
 tb_warn "CHANGELOG.md grown to 41,000 B" "$(tb_pad CHANGELOG.md 41000)" \
   "warning: CHANGELOG.md is 41000 B, above the 40960 B warning line (the cap is 61440 B)$tb_roll"
 tb_case "CHANGELOG.md grown past 61,440 B" "$(tb_pad CHANGELOG.md 62000)" \

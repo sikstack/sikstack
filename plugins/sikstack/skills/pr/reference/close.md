@@ -1,36 +1,39 @@
 # The close
 
-The orchestrator runs it, never an executor: the drafts open when the review would pass, and at the operator's `accept` the engine's `close <P>` walks the rest, in order.
+The orchestrator runs it, never an executor. Nothing reaches GitHub before the operator's word: each branch is previewed when the review would pass, opened on their `accept`; `close <P>` walks the rest.
 
-## Open the drafts, when the review passes
+## Preview the branches
 
-The review would pass and every body passes `pr check`. With no stop and no word, per recorded branch, bottom-up in a stack or series. **Carved branches** (`stack.md`) open after the pass instead, as the guard holds their push until it (the carve runs before these steps, never after): `review <P> --verdict pass` (after `gate clear` on a gated phase), these steps, then each one's CI read to the end (`gh pr checks <n> --watch --fail-fast`) before `close`, whose ready step comes first; red: `phase reopen` on the operator's word (`reopen.md`).
+The review would pass and every body passes `pr check`. With no stop and no word, per recorded branch (carved branches too, `stack.md`): `sikstack pr preview <P> [--repo <name>] --branch <b> --title "<title>" [--asset <surface>=<png>]...`. It saves a read-only, Members-only document in the workspace's Library project and prints its URL; with no key for the linked org or any failed save, it writes the local `topics/pr-preview…md`, saying why. The title: an imperative "what" in the repo's convention, no phase or slice IDs.
+
+- **Screenshots**, only for a phase that changed a user surface: capture each with `playwright-cli` (`screenshot --filename=<dir>/<surface>-after.png`, a before where it helps) outside every repo; pass each as an `--asset`.
+- **A change the operator asks for** goes into the body file or the branch, never into the preview; then preview that branch again (its title and screenshots kept unless `--title`, `--asset` or `--no-assets` replaces them).
+
+Each branch's preview link (or local file) then leads `gate <P> open`'s walkthrough; a waived gate: record the pass, report the links, STOP for the word.
+
+## Open on the word
+
+The word is the operator's `accept` (`gate <P> clear --words "<their words>"`; after a waived gate's pass, their word in the session). At `close <P>`'s `reread` stop, each branch that `matches its preview` opens by these steps, bottom-up in a stack, series or carved repo (a changed one: preview, ask again):
 
 1. `git push -u origin <b>`, never `--force`.
-2. `gh pr create --draft --base <base> --head <b> --title "<title>" --body-file <body>`: that branch's own body (`../SKILL.md` step 3). `<base>` exactly as `pr_branch=` prints it (a branch name, never `origin/…`); the title an imperative "what" in the repo's convention, no phase or slice IDs. A refusal: `open.md`.
-3. A details file: `gh pr comment <n> --body-file <details>`, point the body's details link at that comment's URL, re-run `pr check`, then `gh pr edit <n> --body-file <body>`.
-4. `sikstack pr record <P> [--repo <name>] --branch <b> --url <url>`. A cross-repo series also updates the wave index in its first PR.
-5. **Read the CI:** `gh pr checks <n>` (exit 8: pending). Red (`fail` or `cancel`) becomes a fix round **before the gate opens**, never after the accept: `review <P> --verdict changes_requested --note "operator-reported: CI red: <checks>"`, fix slices, `reopen.md`'s update step. Pending: open the gate and wait with `gh pr checks <n> --watch --fail-fast` while the operator walks. No checks: say "no CI checks". A carved branch is built alone only here.
+2. `gh pr create --base <base> --head <b> --title "<the previewed title>" --body-file <body>`: a plain PR, never a draft, from the previewed body file. `<base>` exactly as `pr_branch=` prints it (a branch name, never `origin/…`). A refusal: `open.md`.
+3. A details file: `gh pr comment <n> --body-file <details>`, the first comment, with the screenshots (below). The body is never edited after the open.
+4. `sikstack pr record <P> [--repo <name>] --branch <b> --url <url>`. A cross-repo series also updates the wave index in its first PR. Then `close <P>` again: its `ci` step reads the checks (a carved branch is built alone only there).
 
-**Screenshots**, only for a phase that changed a user surface, before that branch's push:
+**Screenshots on GitHub** (the first comment), before that branch's push:
 
-- capture each changed surface with `playwright-cli` (`screenshot --filename=<dir>/<surface>-after.png`, a before where it helps) outside every repo;
-- push them to the repo's orphan **`pr-assets`** branch, one folder per PR named by its head branch (`/` as `-`), from a throwaway worktree, so no image enters the product tree: `git fetch origin pr-assets`; then `git worktree add -B pr-assets <tmp> origin/pr-assets`, or `git worktree add --orphan -b pr-assets <tmp>` when the fetch found none; copy the images into `<tmp>/<folder>/`; `git -C <tmp> add <folder>`; `git -C <tmp> commit -m "docs: screenshots for <b>"`; `git -C <tmp> push origin pr-assets` (never `--force`); note `git -C <tmp> rev-parse HEAD` as `<sha>`; `git worktree remove <tmp>`;
-- link each as `![<surface>, after](../blob/<sha>/<folder>/<file>.png?raw=true)`: pinned to the commit, it renders for anyone who can read the repo, a private one included.
+- push the images to the repo's orphan **`pr-assets`** branch, one folder per PR named by its head branch (`/` as `-`), from a throwaway worktree, so no image enters the product tree: `git fetch origin pr-assets`; then `git worktree add -B pr-assets <tmp> origin/pr-assets`, or `git worktree add --orphan -b pr-assets <tmp>` when the fetch found none; copy each `previews[].shots` `path` (in the phase folder) to `<tmp>/<folder>/<name><ext>`; `git -C <tmp> add <folder>`, `git -C <tmp> commit -m "docs: screenshots for <b>"`, `git -C <tmp> push origin pr-assets` (never `--force`), note `git -C <tmp> rev-parse HEAD` as `<sha>`; `git worktree remove <tmp>`;
+- link each as `![<name>](../blob/<sha>/<folder>/<name><ext>?raw=true)`: pinned to the commit, it renders for every reader, a private repo too.
 
-Then the walkthrough lines (each URL, what to read on GitHub, the CI state) open `gate <P> open`'s walkthrough, or are a waived gate's pass report.
+**A PR asked for mid-phase**, before the review: `read-code` on its branch, its fixes, then its preview; it opens by these steps on the word, once the tip's read holds (a required gate cleared). **A PR already open** (a fix round): `reopen.md`'s update step, never a second `gh pr create`. **A legacy draft**: `open.md`.
 
-**A PR asked for mid-phase**, before the review: `read-code` on its branch first, its fixes (fix slices, then a read of their diff), then steps 1–4; the guard and `pr record` refuse until a read of the tip holds. The review updates that draft; Ready and the merge wait for the pass.
-
-**An open failure** (no `gh`, auth, the network, a refused push): the `REVIEW` slice `pending --stop-kind operator-action --on-words "<what fixing it resumes>"`, and STOP. Never `--force`. **A draft already open** (a fix round, a mid-phase PR): `reopen.md`'s update step, never a second `gh pr create`.
-
-## At `accept`: run `close`
+## The rest of `close`
 
 **A change request is not an accept:** before the pass, `review <P> --verdict changes_requested --note "operator-reported: <what>"` (the gate resets; the fix round runs on the same branch); after it, `phase reopen` (`reopen.md`).
 
 Run `sikstack close <P>`, again after each stop, until `close=done` (then *Look back*, below); do what each `stop=… do=` says, with these judgments:
 
-- **`reread`:** an edited title or body is the operator's version and the record: write it into the body file and run `pr check`; a problem stops (`--stop-kind decision`); never overwrite their words. Skip the workspace's own comments (`## Details for this PR`); judge the rest by content, never by author. A change request stops and is routed as above; a question does not stop the close.
+- **`reread`:** an unopened branch: *Open on the word*. On an open PR, an edited title or body is the operator's version and the record: write it into the body file and run `pr check`; a problem stops (`--stop-kind decision`); never overwrite their words. Skip the workspace's own comments (`## Details for this PR`); judge the rest by content, never by author. A change request stops and is routed as above; a question does not stop the close.
 - **`land`** (a solo repo): `close` lands a branch whose release the engine numbers: main taken in, numbered above it, merged, verified (a rerun re-checks main); main's push CI checks the combined tree. Only the landing's own push to main moves the changelog's oldest releases into `changelog/` (a branch never does; its `gh pr merge` fallback moves none). A stop's `do=` is the fix. **A stack lands bottom-up:** an upper entry waits; once its lower reads merged the stop prints its retarget and `pr record`, one command per line, which you run (a temporary `git worktree add`, denied to executors). Any other PR lands by hand: `pr base-in` first, where checked out; a `result=merged` is pushed, re-recorded (`pr record --url`), its CI read, then merged; `result=aborted`: merge by hand, then the same. A team repo's `land` reads `skipped` (the team merges): print, never run, `gh pr edit <n> --add-reviewer <login>` per `## Review` name. Never `--delete-branch`, `--admin` or a force-push.
 - **`merge`** (a worktree phase): something staged, or an uncommitted file the merge touches: commit your own workflow state (`.sikstack/works/`) first, anything else STOP and ask, never unstage or discard. A conflict resolved by hand: in `phase.md` the `## Slices` block takes a side, every other section and `topics/*.md` merge entry by entry, keeping both sides.
 

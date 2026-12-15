@@ -201,7 +201,7 @@ for _k, _v in LIVE.items():
     if _k.startswith("${CLAUDE_PLUGIN_ROOT}/skills/"):
         assert _v not in _seen, ("a skill file shipped twice", _seen.get(_v), _k)
         _seen[_v] = _k
-assert "../blob/<sha>/<folder>/<file>.png?raw=true" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"], "the screenshot link form"
+assert "../blob/<sha>/<folder>/<name><ext>?raw=true" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"], "the screenshot link form"
 assert "`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/parallel-phase/SKILL.md"]
 # 0.33.0: a branch takes its base in through the engine, which settles a release-version clash; a review never raises it.
 # The base comes in before each review dispatch (the orchestrator's review.md), so the tip the pass rests on holds it
@@ -210,6 +210,19 @@ assert "`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`" in LIVE["${CLAUDE_
 # stops at `land` only for a solo repo (a team repo's reads skipped), and a hand merge is pushed and re-recorded too.
 assert "so the reviewed tip holds the base: `sikstack pr base-in <P> [--repo <name>] --branch <b>`, in a temporary worktree when `<b>` is checked out nowhere" in (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
 assert "\n1. `git push -u origin <b>`, never `--force`.\n" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
+# The private preview: each branch is previewed at the would-pass and opened on the operator's word, under the two
+# headings the engine's words name; a plain PR from the previewed body file, never a draft, never edited after the
+# open; the body's details line points at the first comment.
+_close = LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
+assert "\n## Preview the branches\n" in _close and "\n## Open on the word\n" in _close, "close.md's two headings"
+_open_step = _close.split("\n## Open on the word\n", 1)[1].split("\n## ", 1)[0]
+assert '\n2. `gh pr create --base <base> --head <b> --title "<the previewed title>" --body-file <body>`: a plain PR, never a draft' in _open_step
+assert "The body is never edited after the open." in _open_step and "gh pr edit" not in _open_step, "an edit after the open"
+assert "`sikstack pr preview <P>" in _close.split("\n## Preview the branches\n", 1)[1].split("\n## ", 1)[0]
+assert '"Details and screenshots: the first comment below"' in (root / "skills/pr/reference/body.md").read_text(encoding="utf-8")
+for _rel in ("skills/pr/SKILL.md", "skills/pr/reference/close.md", "skills/pr/reference/open.md", "skills/do-whole-phase/reference/review.md"):
+    _t = (root / _rel).read_text(encoding="utf-8")
+    assert "Open the drafts" not in _t and "--draft " not in _t and "opens as a draft" not in _t, _rel
 # 0.51.0: a branch whose release the engine numbers is landed by `close` itself; every other PR keeps the hand landing.
 assert "- **`land`** (a solo repo): `close` lands a branch whose release the engine numbers: main taken in, numbered above it, merged, verified (a rerun re-checks main)" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
 assert "Any other PR lands by hand: `pr base-in` first, where checked out; a `result=merged` is pushed, re-recorded (`pr record --url`), its CI read, then merged; `result=aborted`: merge by hand, then the same. A team repo's `land` reads `skipped` (the team merges):" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
@@ -284,8 +297,9 @@ for required, gone in (
     (["a change request (the team's or the operator's) reopens it on the PR branch", "--note is empty; say whose change request it is and what it asks"], ["a team's change request reopens it in its own worktree", "say what the team asked for"]),
     (["(a change request after the phase was done, the team's or the operator's)", 'help="whose change request it is and what it asks: \\"team-reported: <what>\\" or \\"operator-reported: <what>\\" (recorded as the review note'],
      ["a team asked for changes after the phase was done", "what the team asked for:", "a team's new change request becomes a new phase", "# A team asks for changes after the phase is done"]),
-    (["pr_draft=due -- when the review would pass", "the draft opens when the review passes (pr skill: Open the drafts)"],
-     ["pr_push_parked", "_pr_push_stop_why", "PR push stop", "the operator's push opens"]),
+    (["pr_preview=due -- when the review would pass: preview each branch (pr skill: Preview the branches",
+      "has no preview: preview it (pr skill: Preview the branches", "matches its preview: on the operator's word (pr skill: Open on the word)"],
+     ["pr_push_parked", "_pr_push_stop_why", "PR push stop", "the operator's push opens", "pr_draft=due", "Open the drafts"]),
 ):
     for r in required:
         assert r in ENGINE, r

@@ -12,6 +12,56 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.62.0 — 2026-12-15
+
+Private PR previews: nothing reaches GitHub before your word. When the review would pass, each branch gets a private,
+read-only preview in your Library; your `accept` pushes it and opens a plain PR from exactly what the preview showed.
+
+- **`pr preview <P> [--repo <name>] [--branch <b>] [--title "<PR title>"] [--asset NAME=PATH]...`** saves one native
+  document per recorded branch, Members-only, in the workspace's own Library project (its name read from
+  `GET /api/usage` with the linked org's own key): the branch and base, the PR title, the body file `pr check` reads
+  byte for byte, the files changed and each screenshot. A re-preview is the next version of the same document, never
+  of another phase's or branch's. With no Library key for the linked org (or no link) it writes a local file in
+  `topics/` and prints each branch's own line to run once signed in; a Library save
+  that fails (a body the native grammar refuses, such as a template's HTML comment, a `<details>` block or a relative
+  link; a refused request) gets that local file too, exit 0, the save's own line named, and an earlier Library
+  document of the branch is no longer its preview. A linked workspace whose server is down is refused before anything
+  is written (exit 1). A re-preview keeps the branch's previewed title and screenshots unless `--title`, `--asset` or
+  `--no-assets` (none) replaces them (a first one with no `--title` takes the phase name); the screenshots' copies
+  stay through a Library save. Every file a preview records, `topics/pr-preview.<branch tag>.<hash of its bytes>.<ext>`
+  (each branch's own whatever the branch, repo and asset names), never changes: a run adds files, writes the entry and
+  only then removes what it no longer names. It records a top-level `previews` entry per branch, with the title and
+  screenshots it showed and the Library version its save made (`check` validates it; older engines' `check` passes on
+  it); the printed URL (`?v=<n>`) and the phase page open exactly that version, so a run stopped anywhere (Ctrl-C, a
+  failed save or write) leaves the earlier preview whole: every link the engine prints or the page draws opens the
+  recorded version, and a version a stopped run saved is a newer one the reader offers ("Read v2"), never the preview.
+  A save answering no Library path or version counts as a failed save. Asset names compare case-blind (`Home` and
+  `home` are one name). It never pushes or runs `gh`.
+- **The pass pushes nothing.** `next` and the pass print `pr_preview=due` (`pr_draft=due` is gone). The `pr` skill's
+  `close.md` has *Preview the branches* (the would-pass, no stop) and *Open on the word*: at `close`'s `reread`, a
+  branch whose body file and tip still match its preview is pushed (never `--force`) and opened with one plain
+  `gh pr create --title '<the previewed title>' --body-file` (never `--draft`), then `pr record --url`; a changed one
+  is previewed again by the line the reread prints for it (`pr preview <P> [--repo <name>] --branch <b>`), which
+  leaves every other branch's preview as it was, and asked again.
+  The body is never edited after the open; its details line reads "Details and screenshots: the first comment below".
+  A waived gate stops after the pass for your word. Carved branches are previewed and opened bottom-up the same way:
+  each with its own body, and the guard reads a carved tip the carve wrote as the working head the review read.
+  `pr carve` drops the working branch's preview with its entry.
+  CI now first runs after the open, so a red run is read by `close`'s `ci` step.
+- **The guard holds an unopened branch** of a phase whose gate is required and not cleared: its `git push` and
+  `gh pr create` are denied until `gate clear`, whatever a read says. An executor is denied `pr preview`.
+- **`pr record --url`** records the PR's state (`ready` for a plain PR); the warning about a Ready PR before the pass is
+  gone.
+- **The phase page** links each branch's preview at the version it recorded (only a document in the workspace's own
+  project; the reader's older-version state when a later version exists), and draws no preview,
+  ready, local only (naming the file the engine recorded) and PR opened.
+- The texts that said drafts (`pr` skill, `close.md`, `open.md`, `body.md`, `stack.md`, `reopen.md`, `commit`, and
+  `do-whole-phase`'s `review.md`, `verdicts.md` and `decomposition.md`) say the preview and the word; `open.md` now
+  covers a refused open, a stack's order and a legacy draft. No text cap was raised.
+- **Migration notes:** a phase recorded under the old rule (a draft URL) still closes and flips its draft at `ready`.
+  If your stored repo convention says PRs open as drafts, rewrite it with `sikstack repo convention --confirm` on your
+  own word.
+
 ## 0.61.0 — 2026-12-15
 
 Land only onto checked tips: a tip with no run yet, on a ref whose earlier tips had runs, is unconfirmed, never "no CI".

@@ -90,7 +90,7 @@ git -C "$GHH" switch -q main; for c in 'gh pr merge -m 7' 'gh pr merge -r https:
   [ "$(gkd "$GHH" "$c")" = deny ] || k_bad="$k_bad [deny from main? $c]"
 done; git -C "$GHH" switch -q feat/h
 k_rd=$(gk "$GHH" 'gh pr ready https://github.com/acme/other/pull/3')
-printf '%s\n' "$k_rd" | grep -q "^deny sikstack guard: gh pr ready waits while a phase's review has not passed: P1's https://github.com/acme/toy/pull/7 (feat/h) stays a draft .*whatever PR it names -- run the review, then close P1 flips it Ready" \
+printf '%s\n' "$k_rd" | grep -q "^deny sikstack guard: gh pr ready waits while a phase's review has not passed: P1's https://github.com/acme/toy/pull/7 (feat/h) waits for its pass, .*whatever PR it names -- run the review, then close P1 lands it (a draft is made Ready there)" \
   && printf '%s\n' "$k_rd" | grep -qF "A passed phase's own close line still passes: exactly \`gh pr ready <url>\` or \`gh pr merge <url>\` with its method flag, as the whole command" \
   && printf '%s\n' "$k_rd" | grep -qF "For an unrelated PR: The operator's own \`!\` command is outside this hook." || k_bad="$k_bad [ready reason: $k_rd]"
 # fail open: a corrupt phase.json, a legacy phase (no stamp), a missing validator, no workspace

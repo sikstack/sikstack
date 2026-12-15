@@ -21,10 +21,11 @@ import wf_tmp_checkout
 from wf_repo_base import _is_ancestor, _phase_repo_path, _repo_current_branch
 from wf_scope import phase_scope
 from wf_pr import (
-    _ensure_pr, phase_pr, PR_BRANCH_OPTIONAL_KEYS, _pr_diff_ref, PR_DRAFT_DUE, _pr_entry_path, _pr_label, _pr_one_repo,
-    _pr_read_base, _pr_remotes, _pr_shown_base, _pr_target, _pr_tracked_changes, _pr_url_ok,
+    _ensure_pr, latest_preview, phase_pr, PR_BRANCH_OPTIONAL_KEYS, _pr_diff_ref, PR_PREVIEW_DUE, _pr_entry_path, _pr_label,
+    _pr_one_repo, _pr_read_base, _pr_remotes, _pr_shown_base, _pr_target, _pr_tracked_changes, _pr_url_ok,
 )
-from wf_pr_sync import _gh, _json_or_none, PR_DRAFT_FIELDS, PR_DRAFT_KEYS, _pr_draft_state
+from wf_pr_preview import preview_line
+from wf_pr_sync import _gh, _json_or_none, PR_DRAFT_FIELDS, PR_DRAFT_KEYS, _pr_apply_view, _pr_draft_state, _pr_gh_state
 
 
 def _base_in_abort(path: Path, repo, files: list, why: str, ref: str) -> int:
@@ -91,7 +92,7 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     if working is not None and code == 0:
         flag = f" --repo {target['repo']}" if target["repo"] else ""
         if branch == current:
-            print(f"next: {WORKFLOW_CMD} pr carve {args.phase}{flag} rebuilds the carved branches on it (the carve runs before the drafts open)")
+            print(f"next: {WORKFLOW_CMD} pr carve {args.phase}{flag} rebuilds the carved branches on it (the carve runs before the branches open)")
         else:
             print(f"next: pr carve reads the branch checked out in {path} ({current or 'a detached HEAD'}): check out {branch} "
                   f"there, then {WORKFLOW_CMD} pr carve {args.phase}{flag} rebuilds the carved branches on it")
@@ -99,7 +100,7 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
 
 
 def _pre_pr_working(args: argparse.Namespace, target: dict, path, mine: list, current):
-    """P144: the carve runs before the drafts open. While the repo has carved branches and none has a PR (`url`; no
+    """The carve runs before the branches open. While the repo has carved branches and none has a PR (`url`; no
     remote state is read), the base goes to the branch the carve reads -- `--branch` when it is the one checked out
     there or holds the head last carved, else the one checked out when it holds that head -- and the next `pr carve`
     rebuilds the carved branches on it: returns that branch as an entry `{branch, base}` (the base its bottom carved
@@ -125,7 +126,7 @@ def _pre_pr_working(args: argparse.Namespace, target: dict, path, mine: list, cu
                else f"{wanted} is neither checked out in {path} (where pr carve reads) nor holds {head[:7]}, the head last carved"
                if args.branch else f"{wanted or 'the detached HEAD'} does not hold {head[:7]}, the head last carved")
         raise SystemExit(f"pr base-in {args.phase}: {why}, and no carved branch of {target['label']} has a PR yet: the carve runs "
-                         f"before the drafts open, so the base goes to the working branch -- {WORKFLOW_CMD} pr base-in {args.phase}{flag} "
+                         f"before the branches open, so the base goes to the working branch -- {WORKFLOW_CMD} pr base-in {args.phase}{flag} "
                          f"--branch {work}, then {WORKFLOW_CMD} pr carve {args.phase}{flag} rebuilds them on it -- nothing was changed")
     return {"branch": wanted, "base": base}
 
@@ -279,8 +280,9 @@ def _base_in_merge(path: Path, repo, branch: str, ref: str, mb: str, head: str, 
 
 
 def cmd_pr_record(args: argparse.Namespace) -> None:
-    """Record the draft PR opened when the review passed (`--url`, on the matching branch entry), or
-    waive the phase's PR (`--waive --note`): a phase with no product change worth a PR."""
+    """Record the PR opened on the operator's word (`--url`, on the matching branch entry; a phase from before previews
+    recorded the draft its pass opened), or waive the phase's PR (`--waive --note`): a phase with no product change
+    worth a PR."""
     pdir = require_phase(args.phase)
     data = read_json(pdir / "phase.json")
     if args.waive:
@@ -294,12 +296,12 @@ def cmd_pr_record(args: argparse.Namespace) -> None:
         append_event("pr_waived", phase=args.phase)
         rebuild_index_and_state()
         print(f"pr_waived={_one_line(args.note)}")
-        print(f"pr record: phase {args.phase}'s PR waived -- review --verdict pass no longer waits on a draft PR")
+        print(f"pr record: phase {args.phase}'s PR waived -- review --verdict pass no longer waits on a preview or a PR")
         return
     if args.note:
         raise SystemExit("pr record --note belongs to --waive -- nothing was written")
     if not _pr_url_ok(args.url):
-        raise SystemExit(f"pr record needs --url <the draft PR's http(s) URL> (or --waive --note \"why\"); got {args.url!r} -- nothing was written")
+        raise SystemExit(f"pr record needs --url <the PR's http(s) URL> (or --waive --note \"why\"); got {args.url!r} -- nothing was written")
     repos = nested_repos()
     if args.repo and not repos:
         raise SystemExit("pr record --repo: refused -- a multi-repo host only; a single-repo host or a root install has one repo: drop --repo")
@@ -320,19 +322,19 @@ def cmd_pr_record(args: argparse.Namespace) -> None:
     url = args.url.strip()
     unpassed = (data.get("review") or {}).get("status") != "pass"
     if unpassed:
-        # P125: a PR recorded before the pass (mid-phase, or the drafts the review opens) needs a fresh-eyes read of
-        # the tip with every finding ruled: R0's head check (a read or a review record) and R1.
+        # A PR recorded before the pass (mid-phase, or one opened on a required gate's cleared word) needs a
+        # fresh-eyes read of the tip with every finding ruled: R0's head check (a read or a review record) and R1.
         refusals = pass_record_refusals(args.phase, data, "pr")
         if refusals:
             raise SystemExit(f"pr record {args.phase} --url: refused -- {_pr_label(entry)} is recorded before {args.phase}'s review "
                              f"passed, and no read of its tip holds ({wf_record.RECORD_REL}): run read-code on the branch, fix "
                              f"what it upholds, then record it:\n" + "\n".join(f"  {r}" for r in refusals) + "\nnothing was written")
-    # The draft's state (v102), the one read close compares the PR against; re-run on the same URL after a fix
-    # round's push re-records it. gh missing or failing records the URL alone, with advice.
+    # The PR's state (v102), the one read close compares the PR against; re-run on the same URL after a fix round's
+    # push re-records it. gh missing or failing records the URL alone, with advice. A plain PR is open before a
+    # gated phase's pass (it opens on the cleared word), so no warning; the state gh read is recorded too, so the
+    # phase page reads a plain PR as open (ready) and a draft as a draft.
     out, why = _gh(["pr", "view", url, "--json", PR_DRAFT_FIELDS + ",isDraft,state"], cwd=_pr_entry_path(entry, data))
     view = _json_or_none(out) if why is None else None
-    ready_early = (unpassed and data.get("pass_record") and isinstance(view, dict)
-                   and view.get("state") == "OPEN" and view.get("isDraft") is False)
     if entry.get("url") != url or not entry.get("opened_at"):
         entry["opened_at"] = now_iso()
     if entry.get("url") != url:  # P52: a new PR -- the old one's synced lifecycle no longer describes it
@@ -341,6 +343,8 @@ def cmd_pr_record(args: argparse.Namespace) -> None:
     entry["url"] = url
     if isinstance(view, dict) and view.get("headRefOid"):
         entry.update(_pr_draft_state(view))
+        if _pr_gh_state(view):
+            _pr_apply_view(entry, view, now_iso())
     else:
         for key in PR_DRAFT_KEYS:
             entry.pop(key, None)
@@ -351,14 +355,11 @@ def cmd_pr_record(args: argparse.Namespace) -> None:
     if entry.get("head"):
         print(f"pr_draft_state={_pr_label(entry)} head={entry['head'][:7]} updated_at={entry.get('updated_at') or 'none'} comments={entry.get('comments')}")
     else:
-        print(f"advice: the draft's state was not read ({why or 'gh answered no PR head'}); close {args.phase} asks for a read by hand "
+        print(f"advice: the PR's state was not read ({why or 'gh answered no PR head'}); close {args.phase} asks for a read by hand "
               f"until it is: re-run this once gh answers")
-    if ready_early:
-        print(f"warning: {_pr_label(entry)} is Ready on GitHub before {args.phase}'s review passed; a PR stays a draft until the "
-              f"pass (close {args.phase} flips it): gh pr ready --undo {url}")
     left = [e for e in entries if not e.get("url")]
     if left:
-        print(f"pr record: {len(left)} recorded branch(es) still have no draft PR: {', '.join(_pr_label(e) for e in left)}")
+        print(f"pr record: {len(left)} recorded branch(es) still have no PR: {', '.join(_pr_label(e) for e in left)}")
 
 
 def _phase_scope_product_files(phase_id: str):
@@ -469,36 +470,38 @@ def require_pass_record(phase_id: str, data: dict, what: str, legacy_line: bool 
                          + "\n".join(f"  {r}" for r in refusals) + "\nnothing was written")
 
 
-def _pr_draft_advice(phase_id: str, data: dict) -> None:
-    """At a pass, advice (v102: never a refusal) when the phase's PR is not opened: a recorded branch has no URL,
-    or the block records no branch while `phase scope` lists product files; silent when waived or with no block."""
+def _pr_preview_advice(phase_id: str, data: dict) -> None:
+    """At a pass, advice (v102: never a refusal) when a branch is not previewed: a recorded branch has no URL
+    and no preview, or the block records no branch while `phase scope` lists product files; silent when waived or with
+    no block. Nothing is pushed or opened at a pass: each branch opens on the operator's word, at close's reread."""
     block = phase_pr(data) if "pr" in data else None
     if block is None:
         if "pr" in data:
             print(f"pr: phase {phase_id} has a malformed pr block -- treated as absent (run: {WORKFLOW_CMD} check --no-rebuild)")
         return
     if isinstance(block.get("waived"), dict):
-        print(f"pr: waived ({_one_line(block['waived'].get('note') or '')}) -- pass recorded without a draft PR")
+        print(f"pr: waived ({_one_line(block['waived'].get('note') or '')}) -- pass recorded without a PR")
         return
     repo_flag = " --repo <name>" if nested_repos() else ""
-    how = (f"once it is open, {WORKFLOW_CMD} pr record {phase_id}{repo_flag} --branch <branch> --url <url>; "
-           f"or {WORKFLOW_CMD} pr record {phase_id} --waive --note \"why\"")
-    for e in block["branches"]:
-        if not e.get("url"):
-            print(f"advice: pr_draft=due -- {_pr_label(e)} (base {_pr_shown_base(e, data)}) has no draft PR: "
-                  f"the draft opens when the review passes (pr skill: Open the drafts); {how}")
+
+    def how(line: str) -> str:
+        return (f"preview it (pr skill: Preview the branches: {line}) and show the operator; nothing is pushed or opened "
+                f"before their word (close {phase_id}: Open on the word); or {WORKFLOW_CMD} pr record {phase_id} --waive --note \"why\"")
+    for e in block["branches"]:  # each branch's own line: running it re-saves no other branch's preview
+        if not e.get("url") and latest_preview(data, e) is None:
+            print(f"advice: pr_preview=due -- {_pr_label(e)} (base {_pr_shown_base(e, data)}) has no preview: {how(preview_line(phase_id, e))}")
     if not block["branches"]:
         files = _phase_scope_product_files(phase_id)
         if files:
-            print(f"advice: pr_draft=due -- phase {phase_id} changed {len(files)} product file(s) (phase scope {phase_id}) but records "
-                  f"no PR branch: {WORKFLOW_CMD} pr branch {phase_id}{repo_flag} --name <branch>, then {how}")
+            print(f"advice: pr_preview=due -- phase {phase_id} changed {len(files)} product file(s) (phase scope {phase_id}) but records "
+                  f"no PR branch: {WORKFLOW_CMD} pr branch {phase_id}{repo_flag} --name <branch>, then {how(f'{WORKFLOW_CMD} pr preview {phase_id}')}")
 
 
-def _pr_draft_due(phase: dict) -> bool:
+def _pr_preview_due(phase: dict) -> bool:
     """True while the phase is at its review: its REVIEW slice is in_progress or in_review, the phase is
     in_review, or its acceptance gate is open (`phase` may carry `slices`, as all_active_phases builds it). The
-    drafts open when the review would pass, before the gate opens or the pass is recorded (P51-b1.F3). A REVIEW
-    slice that is `pending` (e.g. a refused draft's plain|waive stop) is not due: its typed stop governs, and no
+    branches are previewed when the review would pass, before the gate opens or the pass is recorded (the drafts
+    opened there before previews). A REVIEW slice that is `pending` (a typed stop) is not due: its stop governs, and no
     replacement line prints (D120)."""
     if phase.get("status") == "in_review" or (phase.get("status") == "pending" and acceptance_gate_is_open(phase)):
         return True
@@ -517,7 +520,8 @@ def _pr_draft_due(phase: dict) -> bool:
 
 def pr_lines(phase: dict) -> list:
     """`next`'s PR lines for a phase with a `pr` block (silent without one): one `pr_branch=` per entry,
-    `pr_waived=` when waived, and `pr_draft=due` while the phase is at its review with a branch unopened."""
+    `pr_waived=` when waived, and `pr_preview=due` while the phase is at its review with a branch neither opened nor
+    previewed."""
     block = phase_pr(phase)
     if block is None:
         return []
@@ -525,8 +529,8 @@ def pr_lines(phase: dict) -> list:
     waived = block.get("waived")
     if isinstance(waived, dict):
         lines.append(f"pr_waived={_one_line(waived.get('note') or '')}")
-    elif any(not e.get("url") for e in block["branches"]) and _pr_draft_due(phase):
-        lines.append(PR_DRAFT_DUE)
+    elif any(not e.get("url") and latest_preview(phase, e) is None for e in block["branches"]) and _pr_preview_due(phase):
+        lines.append(PR_PREVIEW_DUE)
     return lines
 
 

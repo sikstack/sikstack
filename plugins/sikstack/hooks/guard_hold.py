@@ -1,5 +1,7 @@
 """The guard's pass-record hold (P125), below guard.py: a held phase's PR branch is not pushed or opened before
-scripts/wf_record.py finds its read, and its PR is not made Ready or merged before the pass; it fails open."""
+scripts/wf_record.py finds its read, and its PR is not made Ready or merged before the pass; and an unopened
+branch of a phase whose acceptance gate is required is not pushed or opened before the operator's cleared word,
+whatever a read says. It fails open."""
 from __future__ import annotations
 
 import fnmatch
@@ -105,6 +107,54 @@ def _held_phases(ws: str) -> list:
     return out
 
 
+def _unopened_phases(ws: str) -> list:
+    """[(id, folder, phase.json, unopened PR branches)] of every active phase whose acceptance gate is required and not
+    cleared, with its recorded PR branches that have no URL: nothing reaches GitHub before the operator's word,
+    so their push and their gh pr create wait for `gate clear`, whatever a read says. A waived gate records no word:
+    there the pass-record hold (_held_phases) lifts at the pass. Its own list, never a longer _held_phases, so the
+    workspace-wide ready and merge hold keeps its scope. A phase.json that cannot be read is skipped (fail open)."""
+    active = os.path.join(ws, "works", "phases", "active")
+    out = []
+    for name in sorted(os.listdir(active)):
+        data = _read_json(os.path.join(active, name, "phase.json"))
+        acceptance = data.get("acceptance") if data is not None else None
+        if not (isinstance(acceptance, dict) and acceptance.get("required") is True and not acceptance.get("cleared_at")):
+            continue
+        pr = data.get("pr")
+        entries = [e for e in (pr.get("branches") or []) if isinstance(e, dict) and isinstance(e.get("branch"), str)
+                   and not e.get("url")] if isinstance(pr, dict) and isinstance(pr.get("branches"), list) else []
+        if entries:
+            out.append((data.get("id") if isinstance(data.get("id"), str) else name, os.path.join(active, name), data, entries))
+    return out
+
+
+def _preview_line(ws: str, pid: str, e: dict) -> str:
+    """The engine's own re-preview line for the branch (wf_pr_preview.preview_line, the one the reread prints). The
+    engine's store finds its root at import (and exits when there is none), so SIKSTACK_ROOT names `ws` first and is
+    put back after; if the engine cannot be read, the pr skill's step is named instead."""
+    saved = os.environ.get("SIKSTACK_ROOT")
+    try:
+        os.environ["SIKSTACK_ROOT"] = ws
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+        from wf_pr_preview import preview_line
+        return preview_line(pid, e)
+    except BaseException:  # noqa: BLE001 - a SystemExit from the store's import too: the deny still stands
+        return "pr skill: Preview the branches"
+    finally:
+        if saved is None:
+            os.environ.pop("SIKSTACK_ROOT", None)
+        else:
+            os.environ["SIKSTACK_ROOT"] = saved
+
+
+def _word_reason(ws: str, pid: str, label: str, e: dict) -> tuple:
+    return "deny", (f"sikstack guard: {label} is {pid}'s recorded PR branch, not opened yet, and {pid}'s acceptance gate "
+                    f"is required and not cleared: nothing reaches GitHub before the operator's word. Preview it "
+                    f"({_preview_line(ws, pid, e)}) and show the operator; once they accept (sikstack gate {pid} clear "
+                    f"--words \"<their words>\"), close {pid}'s reread says how to push it and open it (pr skill: Open "
+                    f"on the word). {OUTSIDE}")
+
+
 def _entry_path(entry: dict, host: str, repos: dict):
     """Where a recorded branch's repo lives (the host on a single-repo install), or None when the registry names none."""
     repo = entry.get("repo")
@@ -207,6 +257,16 @@ def _push_targets(args: list, location):
     return out
 
 
+def _read_tip(e: dict, tip):
+    """The commit a read of this branch's tip covers: a carved branch still at the tip `pr carve` wrote is read as the
+    working head it was carved from (the commit the review read); any other tip as itself."""
+    carved = e.get("carved_from")
+    if isinstance(carved, dict) and tip and carved.get("tip") == tip and isinstance(carved.get("work"), str) \
+            and re.fullmatch(r"[0-9a-f]{40}", carved["work"]):
+        return carved["work"]
+    return tip
+
+
 def _hold_reason(pid: str, label: str, tip: str, refusals: list, verb: str) -> tuple:
     more = f" (+{len(refusals) - 1} more)" if len(refusals) > 1 else ""
     first = " ".join(str(refusals[0]).split())
@@ -216,31 +276,44 @@ def _hold_reason(pid: str, label: str, tip: str, refusals: list, verb: str) -> t
                     f"review write its record (kind: review), then {verb}. {OUTSIDE}")
 
 
+def _push_hits(e: dict, targets) -> list:
+    """[(branch, source)] of this push's targets that update the recorded branch `e` (ALL_BRANCHES: it; a glob holds
+    when either side matches it)."""
+    pairs = [(e["branch"], f"refs/heads/{e['branch']}")] if targets is ALL_BRANCHES else targets
+    out = []
+    for branch, src in pairs:
+        if "*" in branch or "*" in src:
+            names = (e["branch"], f"refs/heads/{e['branch']}")
+            if not any(fnmatch.fnmatchcase(n, p) for p in (branch, src) if "*" in p for n in names):
+                continue
+            branch, src = e["branch"], f"refs/heads/{e['branch']}"
+        if branch == e["branch"]:
+            out.append((branch, src))
+    return out
+
+
 def _hold_push(args: list, location):
     if location is None or not os.path.isdir(location):
         return None
     ws = _workspace(location)
+    unopened = _unopened_phases(ws) if ws else []
     held = _held_phases(ws) if ws else []
-    if not held:
+    if not held and not unopened:
         return None
     host, repos = _host_and_repos(ws)
     top = _toplevel(location)
     targets = _push_targets(args, location)
+    for pid, _pdir, _data, entries in unopened:  # before the operator's word, whatever a read says
+        for e in entries:
+            if _same(_entry_path(e, host, repos), top) and _push_hits(e, targets):
+                return _word_reason(ws, pid, f"git push of {e['branch']}", e)
     for pid, pdir, data, entries in held:
         for e in entries:
             if not _same(_entry_path(e, host, repos), top):
                 continue
-            pairs = [(e["branch"], f"refs/heads/{e['branch']}")] if targets is ALL_BRANCHES else targets
-            for branch, src in pairs:
-                if "*" in branch or "*" in src:  # a glob holds when either side matches the phase branch
-                    names = (e["branch"], f"refs/heads/{e['branch']}")
-                    if not any(fnmatch.fnmatchcase(n, p) for p in (branch, src) if "*" in p for n in names):
-                        continue
-                    branch, src = e["branch"], f"refs/heads/{e['branch']}"
-                if branch != e["branch"]:
-                    continue
+            for branch, src in _push_hits(e, targets):
                 tip = _git_out(["rev-parse", "--verify", "-q", f"{src}^{{commit}}"], location)
-                refusals = _read_refusals(ws, pid, pdir, data, top, tip) if tip else None
+                refusals = _read_refusals(ws, pid, pdir, data, top, _read_tip(e, tip)) if tip else None
                 if refusals:
                     return _hold_reason(pid, f"git push of {branch}", tip, refusals, "push it")
     return None
@@ -369,9 +442,9 @@ def _ready_reason(verb: str, held: list) -> tuple:
     prs = "; ".join(f"{pid}'s {e['url'] if isinstance(e.get('url'), str) and e['url'] else 'branch'} ({e['branch']})"
                     for pid, _pdir, _data, entries in held for e in entries)
     closes = ", ".join(f"close {pid}" for pid, *_ in held)
-    return "deny", (f"sikstack guard: gh pr {verb} waits while a phase's review has not passed: {prs} stays a draft "
-                    f"until the pass, and every gh pr ready and merge in this workspace waits with it, whatever PR it "
-                    f"names -- run the review, then {closes} flips it Ready and lands it. A passed phase's own close "
+    return "deny", (f"sikstack guard: gh pr {verb} waits while a phase's review has not passed: {prs} waits for its "
+                    f"pass, and every gh pr ready and merge in this workspace waits with it, whatever PR it names -- "
+                    f"run the review, then {closes} lands it (a draft is made Ready there). A passed phase's own close "
                     f"line still passes: exactly `gh pr ready <url>` or `gh pr merge <url>` with its method flag, as the "
                     f"whole command (no redirect, pipe, cd, -R or other option). For an unrelated PR: {OUTSIDE}")
 
@@ -380,8 +453,9 @@ def _hold_gh(tokens: list, location, session=None, close_line=None):
     """`gh pr ready` / `gh pr merge`: any call while the workspace holds a phase, whatever it selects (only `--undo` /
     `--disable-auto` given as flags, bare or `=true`, pass, and a whole command that is a close line, _close_line, of a
     passed or unstamped phase's recorded PR URL, _closable). `gh pr create` of a held branch (its -H/--head, else the
-    current branch) with no read of its tip. The workspace is the nearest above the command's folder, else the
-    session's (`cd /tmp && ...`)."""
+    current branch) with no read of its tip, and of an unopened branch of a phase whose required gate is not
+    cleared, whatever a read says. The workspace is the nearest above the command's folder, else the session's
+    (`cd /tmp && ...`)."""
     verb, verb_at = _gh_verb(tokens)
     if verb not in ("create", "ready", "merge"):
         return None
@@ -392,17 +466,24 @@ def _hold_gh(tokens: list, location, session=None, close_line=None):
     if ws is None and session is not None and os.path.isdir(session):
         ws = _workspace(session)
     held = _held_phases(ws) if ws else []
-    if not held:
-        return None
     if verb != "create":
+        if not held:
+            return None
         if close_line is not None and close_line[0] == verb and _url(close_line[1]) in _closable(ws, held):
             return None
         return _ready_reason(verb, held)
+    unopened = _unopened_phases(ws) if ws else []
+    if not held and not unopened:
+        return None
     host, repos = _host_and_repos(ws)
     top = _toplevel(location) if inside else None
     heads, certain = _gh_heads(tokens, verb_at)
     current = None if certain or not inside else _branch_at(location)
     named = [h.split(":", 1)[-1] for h in heads]
+    for pid, _pdir, _data, entries in unopened:  # before the operator's word, whatever a read says
+        for e in entries:
+            if e["branch"] in named or (e["branch"] == current and _same(_entry_path(e, host, repos), top)):
+                return _word_reason(ws, pid, f"gh pr create of {e['branch']}", e)
     for pid, pdir, data, entries in held:
         for e in entries:
             branch, at = e["branch"], _entry_path(e, host, repos)
@@ -413,15 +494,16 @@ def _hold_gh(tokens: list, location, session=None, close_line=None):
                 continue
             tip = (_git_out(["rev-parse", "--verify", "-q", f"refs/heads/{branch}^{{commit}}"], repo_at)
                    or _git_out(["rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}^{{commit}}"], repo_at))
-            refusals = _read_refusals(ws, pid, pdir, data, _toplevel(repo_at), tip) if tip else None
+            refusals = _read_refusals(ws, pid, pdir, data, _toplevel(repo_at), _read_tip(e, tip)) if tip else None
             if refusals:
-                return _hold_reason(pid, f"gh pr create of {branch}", tip, refusals, "open its draft")
+                return _hold_reason(pid, f"gh pr create of {branch}", tip, refusals, "open it")
     return None
 
 
 def decide_hold(command: str, cwd):
-    """("deny", reason) when the command pushes or opens a held phase's PR branch with no read of its tip, or makes its
-    PR Ready or merges it before the pass (every session); else None. Never raises: any failure passes."""
+    """("deny", reason) when the command pushes or opens a held phase's PR branch with no read of its tip, pushes or opens
+    an unopened branch before a required gate's cleared word, or makes a PR Ready or merges it before the pass (every
+    session); else None. Never raises: any failure passes."""
     try:
         if not re.search(r"\b(push|gh)\b", command):
             return None

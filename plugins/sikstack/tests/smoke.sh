@@ -48,6 +48,8 @@
 #   Test 63 (the engine's origin, P131: in a linked checkout an engine Claude Code did not install writes nothing over a
 #   stamp of another version; the installed one, or SIKSTACK_ENGINE_RAISE=1, raises it; local workspaces unchanged).
 #   Test 69 (mirror, P131: a local, unlinked copy of every record, local and linked; tests/mirror_test.py).
+#   Tests 79-81 (the private PR preview: a pass pushes nothing, pr preview, close's reread match, the guard's hold
+#   before the word; tests/smoke/44-pr-preview.sh).
 #   Tests 5b, 22b and 33b are the second halves of 5, 22 and 33, cut off when the suite was split into
 #   area files (P126); Test 33c, Test 33's upload limits, was cut off later to keep its area file under the warning line.
 #
@@ -62,7 +64,7 @@
 # SMOKE_NEEDS names what a test reads that only an earlier test leaves (a workspace, a helper, a variable):
 # "<id>:<id>,<id>". Every run assembles one script -- lib.sh sourced, the chosen blocks with their needs (closed
 # over) in suite order, then smoke_end -- and runs it; no arguments chooses every test.
-SMOKE_NEEDS="9:5 10:5,9 10b:5 10d:5 10e:5 10f:5,10e 11:5 41:40 5b:5 33b:33 33c:33 29b:29"
+SMOKE_NEEDS="9:5 10:5,9 10b:5 10d:5 10e:5 10f:5,10e 11:5 41:40 5b:5 33b:33 33c:33 29b:29 80:79"
 _smk_dir=$(mktemp -d) || exit 2
 python3 - "$(cd "$(dirname "$0")" && pwd)" "$SMOKE_NEEDS" "$_smk_dir/smoke.sh" "$@" <<'PY'
 import glob, os, re, shlex, sys

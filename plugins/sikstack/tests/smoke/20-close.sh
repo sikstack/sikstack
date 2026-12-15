@@ -57,7 +57,7 @@ else bad "close: the uncleared gate was not refused first (rc $c_gate_rc/$c_nw_r
 cl gate P1 clear --words "accept" > /dev/null
 cpr OPEN true $H2 2026-11-20T02:00:00Z '{"body":"details"}'; c_chg=$(cl close P1); c_chg_rc=$?; CLHP=$(cd "$CLH" && pwd -P)
 if [ "$c_chg_rc" = 0 ] && [ "$(clj acceptance.words)" = '"accept"' ] && printf '%s\n' "$c_chg" | grep -qx 'step=gate state=done -- cleared with the words '"'accept'" \
-    && printf '%s\n' "$c_chg" | grep -qx 'step=reread state=stop' && printf '%s\n' "$c_chg" | grep -q '^stop=reread do=host:feat/close changed since its draft: read it (gh pr view https://github.com/acme/close/pull/1 --json title,body,commits,reviews,comments)' \
+    && printf '%s\n' "$c_chg" | grep -qx 'step=reread state=stop' && printf '%s\n' "$c_chg" | grep -q '^stop=reread do=host:feat/close changed since pr record read it: read it (gh pr view https://github.com/acme/close/pull/1 --json title,body,commits,reviews,comments)' \
     && printf '%s\n' "$c_chg" | grep -qF "new commits on it: git -C $CLHP fetch origin; git -C $CLHP merge --ff-only origin/feat/close (a non-fast-forward stops); sikstack pr check P1;" \
     && printf '%s\n' "$c_chg" | grep -qx 'step=pass state=due' && [ "$(clj status)" != '"done"' ]; then
   ok "close: gate clear --words records the words; a PR whose head moved since its draft stops at the re-read (the pass not recorded, the read, pull-new-commits (fetch, merge --ff-only, pr check) and re-record steps printed)"

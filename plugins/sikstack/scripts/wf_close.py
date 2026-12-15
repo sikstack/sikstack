@@ -24,6 +24,7 @@ from wf_repo_base import _is_ancestor, _repo_default_branch
 from wf_pr import phase_pr, _pr_branch_tip, _pr_entry_path, _pr_label, _pr_one_repo, _pr_read_base, _pr_shown_base
 from wf_pr_rules import pr_team_mode
 from wf_pr_sync import _pr_apply_view, _pr_since_draft, _pr_view
+from wf_pr_preview import pr_body_file, preview_line, preview_match
 from wf_merge import _close_merge_precheck, _close_mid_merge, _close_new_commits, parallel_merge_finish, _pr_checkout_of
 from wf_discard import TEARDOWN_DISCARD_ADVICE
 from wf_teardown import leave_worktree
@@ -61,6 +62,29 @@ def close_feedback_line() -> str:
     if value is not True:
         return f"{on}; warning: [feedback] at_close = {value!r} is not true, false or \"send\", so it reads as on"
     return on
+
+
+def _close_open_line(P: str, pdir: Path, data: dict, e: dict) -> str:
+    """What the reread stop says for one unopened branch (one stop, three texts): no preview yet; a match (its
+    body file's sha256 and its tip are the ones its latest `previews` entry recorded: open it, on the operator's word,
+    with the title the preview showed, shell-quoted); or a body or tip changed since the preview (preview it again:
+    the word was on the old one). A printed preview line names its one branch: running it re-saves no other."""
+    label, branch = _pr_label(e), e.get("branch")
+    state, changed, latest = preview_match(pdir, data, e)
+    if state == "none":
+        return (f"{label} has no preview: preview it (pr skill: Preview the branches: {preview_line(P, e)}) and show the "
+                f"operator before anything is pushed (a phase that needs no PR: {WORKFLOW_CMD} pr record {P} --waive --note \"why\")")
+    if state == "changed":
+        return (f"{label}: {' and '.join(changed)} changed since its preview: preview it again ({preview_line(P, e)}) "
+                f"and show the operator; their word on the new preview opens it")
+    at = _pr_entry_path(e, data)
+    where = f"in {shown(at)}: " if e.get("repo") and at is not None else ""
+    body = shlex.quote(str(pr_body_file(pdir, data, e).resolve()))
+    return (f"{label} matches its preview: on the operator's word (pr skill: Open on the word), {where}push it "
+            f"(git push -u origin {branch}, never --force), open it (gh pr create --base {_pr_shown_base(e, data)} "
+            f"--head {branch} --title {shlex.quote(latest['title'])} --body-file {body}: a plain PR, "
+            f"never a draft), then {WORKFLOW_CMD} pr record {P}"
+            f"{' --repo ' + e['repo'] if e.get('repo') else ''} --branch {branch} --url <url>")
 
 
 # --- close <P> (v102): the close's fixed order, step by step ----------------------------------------
@@ -184,9 +208,8 @@ def cmd_close(args: argparse.Namespace) -> int:
              else ("waived" if acceptance else "no gate (legacy)"))
         entries = entries_of(data)
         unopened = [e for e in entries if not e.get("url")]
-        if unopened:
-            stop("reread", f"{', '.join(map(_pr_label, unopened))} has no draft PR: open it (pr skill: Open the drafts), or "
-                           f"{WORKFLOW_CMD} pr record {P} --waive --note \"why\"; {rerun}")
+        if unopened:  # nothing opens before the word; a branch opens only while it matches its preview
+            stop("reread", "; ".join(_close_open_line(P, pdir, data, e) for e in unopened) + f"; {rerun}")
         views, now, before = {}, now_iso(), mark(data)
         for e in entries:
             view, why = _pr_view(e, data)
@@ -202,13 +225,13 @@ def cmd_close(args: argparse.Namespace) -> int:
         changed = [e for e in entries if e.get("state") != "merged"
                    and _pr_since_draft(e, views[(e.get("repo"), e.get("branch"))], e.get("state") == "draft") != "yes"]
         if changed:
-            stop("reread", "; ".join(f"{_pr_label(e)} {'has no recorded draft state' if not e.get('head') else 'changed since its draft'}: "
+            stop("reread", "; ".join(f"{_pr_label(e)} {'has no recorded state' if not e.get('head') else 'changed since pr record read it'}: "
                                      f"read it (gh pr view {e['url']} --json title,body,commits,reviews,comments) by the pr skill's "
                                      f"close.md; {_close_new_commits(P, e, data)}; "
                                      f"when nothing there stops the close, re-record it: {WORKFLOW_CMD} pr record {P}"
                                      f"{' --repo ' + e['repo'] if e.get('repo') else ''} --branch {e.get('branch')} --url {e['url']}"
                                      for e in changed) + f"; {rerun}")
-        done("reread", "done" if entries else "skipped", "unchanged since the draft" if entries else "no PR")
+        done("reread", "done" if entries else "skipped", "unchanged since pr record read it" if entries else "no PR")
         if passed:
             done("pass")
         elif dry:

@@ -19,6 +19,18 @@
   paragraph: a `bash drive` fence's command, a typed `diagram` fence's body, a skill's fenced command, the first line
   of a two-line Setext heading, an indented code line, a table row, a link reference definition; front matter holding
   a blank line (exact, opened by ` ---`, behind a BOM);
+- JS/TS and YAML: words: a `.ts` `//` line and `/** */` block, a `.tsx` `//` line in component code, blank
+  lines between code, a workflow `.yml` and a `compose.yml` `#` line, a `.test.ts` `describe` and `it` title, a JSDoc
+  description beside its `@param`; code, each its own check: a `//` line in a `String.raw` template or in JSX text, a
+  comment after code, a `#` line in a `run: |` block or a multi-line quoted scalar, a `--- |` document, a Go-templated
+  YAML file, a `${}`, `.each` or `@tag` title, a title in a `toMatchSnapshot` file, in any test file of a repo calling it, or in a non-test file, an assertion string, a Python `def test_` name,
+  a smoke `== Test N:` title, a file the reader cannot follow (a `<T,>` generic, an open template), a shebang and a
+  comment line above it (in Python too), each
+  directive (`/// <reference>`, `@jsx`, `eslint-disable-next-line` and a line under it, `prettier-ignore`,
+  `biome-ignore`, `istanbul`, `c8 ignore`, `webpackChunkName:`, `#__PURE__`, a JSDoc `@param`, `@ts-expect-error`,
+  `//# sourceMappingURL`, `yamllint`, `yaml-language-server:`, a first-line `#cloud-config`, a `%YAML` directive), an
+  added `.ts` and a deleted `.yml` file (tests/diff_kind_js_test.py: an ambiguous `/`, a title something else names,
+  a tool-read comment);
 - surfaces: `--json` carries the same answer; with no --base/--head no diff= line is printed; on a multi-repo host
   `--repo <name> --base/--head` prints the line inside that repo's block, its paths prefixed.
 
@@ -121,6 +133,37 @@ BASE_FILES = {
     "fm-blank.md": "---\ntitle: old\n\ntags: [a]\n---\n\nBody.\n",
     "fm-space-blank.md": " ---\ntitle: old\n\ntags: [a]\n---\n\nBody.\n",
     "fm-bom-blank.md": "﻿---\ntitle: old\n\ntags: [a]\n---\n\nBody.\n",
+    "web/lib/util.ts": "// Helpers for the toy.\n/**\n * Add two numbers.\n * The sum is exact.\n */\nexport function add(a: number, "
+                       "b: number): number {\n  return a + b; // the sum\n}\n\nexport const prog = String.raw`\n// a line of "
+                       "the program\nrun();\n`;\n",
+    "web/ui/card.tsx": "// A card.\nexport function Card() {\n  // the body\n  return (\n    <div>\n      // JSX text, shown\n"
+                       "      <span>{1}</span>\n    </div>\n  );\n}\n",
+    "web/tests/add.test.ts": 'import { add } from "../lib/util";\n\ndescribe("the adder", () => {\n  it(\'sums two numbers\', () => {\n'
+                             '    expect(String(add(1, 2))).toBe("3");\n  });\n  it(`sums ${1} and ${2}`, () => {\n'
+                             '    expect(add(1, 2)).toBe(3);\n  });\n  it.each([[1, 2]])("sums %i and %i", (a, b) => {\n'
+                             '    expect(add(a, b)).toBe(3);\n  });\n});\n',
+    "web/lib/label.ts": 'const describe = (s: string) => s;\nexport const label = describe("a label");\n',
+    "web/lib/generic.tsx": "export const id = <T,>(x: T) => x;\n// the identity\n",
+    "web/lib/open.ts": "export const a = `open\n// a note\n",
+    "web/cli.mjs": "#!/usr/bin/env node\n// the cli\nrun();\n",
+    "web/lib/dir.ts": '/// <reference types="node" />\n/** @jsx h */\n// eslint-disable-next-line no-console\nconsole.log(1);\n'
+                      "// prettier-ignore\nconst m = [1,0,\n           0,1];\n// biome-ignore lint: reason\nlet x = 1;\n"
+                      "/* istanbul ignore next */\nfunction a() {}\n/* c8 ignore start */\nfunction b() {}\n/* c8 ignore stop */\n"
+                      'const lazy = () => import(\n  /* webpackChunkName: "lazy" */\n  "./lazy");\nconst p =\n  /*#__PURE__*/\n'
+                      "  make();\n/**\n * Make a thing.\n * @param n the count\n */\nfunction make(n?: number) { return n; }\n"
+                      '// @ts-expect-error wrong on purpose\nconst bad: number = "x";\n//# sourceMappingURL=dir.js.map\n',
+    ".github/workflows/ci.yml": "# CI for the toy.\nname: ci\non: push\njobs:\n  # the one job\n  test:\n    runs-on: ubuntu-latest\n"
+                                "    steps:\n      - run: |\n          echo start\n          # a shell comment in the block\n"
+                                '          echo done\n      - name: quoted\n        run: "echo one\n          # inside the quoted '
+                                'scalar\n          two"\n',
+    "compose.yml": "# yamllint disable rule:line-length\nservices:\n  # the api service\n  api:\n    image: toy\n",
+    "schema.yml": "# yaml-language-server: $schema=toy.json\nname: toy\n",
+    "cloud.yaml": "#cloud-config\npackages: [git]\n",
+    "doc.yml": "--- |\n  text\n# a line\n",
+    "version.yml": "%YAML 1.1\n---\nname: toy\n",
+    "chart/deploy.yaml": "# the name\nname: {{ .Values.name }}\n",
+    "tests/smoke.sh": 'echo "== Test 1: a toy =="\n',
+    "bin/tool.py": "#!/usr/bin/env python3\nprint(1)\n",
 }
 
 
@@ -282,6 +325,72 @@ try:
          "code", ["fm-space-blank.md"])
     case("front matter behind a BOM, a blank line", {"fm-bom-blank.md": BASE_FILES["fm-bom-blank.md"].replace("old", "new")},
          "code", ["fm-bom-blank.md"])
+
+    # JS/TS and YAML: whole-line comments and a JS/TS test file's plain-string titles are words; what the
+    # reader cannot be sure of (a template, JSX text, a block or quoted scalar, a directive, an unreadable file) is code
+    def edit(rel, *pairs):
+        text = (repo / rel).read_text()
+        for old, new in zip(pairs[0::2], pairs[1::2]):
+            assert text.count(old) == 1, (rel, old)
+            text = text.replace(old, new)
+        return {rel: text}
+
+    case("a .ts // line and a /** */ block", edit("web/lib/util.ts", "Helpers for the toy.", "The toy's helpers.",
+                                                  " * The sum is exact.\n", " * The sum is exact,\n * always.\n"), "words")
+    case("a .tsx // line in component code", edit("web/ui/card.tsx", "// the body", "// the card's body\n\n  // in one block"), "words")
+    case("blank lines between TS code", edit("web/lib/util.ts", "}\n\nexport const prog", "}\n\n\n\nexport const prog"), "words")
+    case("a workflow .yml and a compose.yml # line", {**edit(".github/workflows/ci.yml", "# the one job", "# the only job\n\n  # (one)"),
+                                                     **edit("compose.yml", "# the api service", "# the API service")}, "words")
+    case("a .test.ts describe and it title", edit("web/tests/add.test.ts", 'describe("the adder"', 'describe("the adder, exactly"',
+                                                  "'sums two numbers'", "'adds two numbers'"), "words")
+    for name, rel, old, new in (
+            ("a // line inside a String.raw template", "web/lib/util.ts", "// a line of the program", "// one line of the program"),
+            ("a // line in JSX text", "web/ui/card.tsx", "// JSX text, shown", "// JSX text, still shown"),
+            ("a comment after code on its line", "web/lib/util.ts", "// the sum", "// the total"),
+            ("a # line inside a run: | block", ".github/workflows/ci.yml", "# a shell comment in the block", "# a shell comment"),
+            ("a # line inside a multi-line quoted scalar", ".github/workflows/ci.yml", "# inside the quoted", "# in the quoted"),
+            ("a document-level --- | block scalar", "doc.yml", "# a line", "# another line"),
+            ("a ${...} test title", "web/tests/add.test.ts", "`sums ${1} and ${2}`", "`adds ${1} and ${2}`"),
+            ("an .each test title", "web/tests/add.test.ts", '"sums %i and %i"', '"adds %i and %i"'),
+            ("a test title holding an @tag", "web/tests/add.test.ts", "'adds two numbers'", "'adds two numbers @smoke'"),
+            ("a # line in a Go-templated YAML file", "chart/deploy.yaml", "# the name", "# the chart's name"),
+            ("a describe(...) string in a non-test file", "web/lib/label.ts", '"a label"', '"one label"'),
+            ("an assertion string in a test file", "web/tests/add.test.ts", 'toBe("3")', 'toBe("03")'),
+            ("a Python def test_ name", "tests/test_app.py", "def test_greet", "def test_greets"),
+            ("a smoke echo \"== Test N: ...\" title", "tests/smoke.sh", "a toy", "the toy"),
+            ("a <T,> generic the reader cannot follow", "web/lib/generic.tsx", "// the identity", "// identity"),
+            ("an unclosed template", "web/lib/open.ts", "// a note", "// one note"),
+            ("a shebang (.mjs)", "web/cli.mjs", "#!/usr/bin/env node", "#!/usr/local/bin/node"),
+            ("a comment line above a shebang", "web/cli.mjs", "#!/usr/local/bin/node", "// the cli\n#!/usr/local/bin/node"),
+            ("a comment line above a Python shebang", "bin/tool.py", "#!/usr/bin/env", "# the tool\n#!/usr/bin/env"),
+            ("/// <reference> changed", "web/lib/dir.ts", 'types="node"', 'types="bun"'),
+            ("an @jsx pragma changed", "web/lib/dir.ts", "@jsx h", "@jsx React.createElement"),
+            ("a comment line under eslint-disable-next-line", "web/lib/dir.ts", "console.log(1);", "// why\nconsole.log(1);"),
+            ("// eslint-disable-next-line removed", "web/lib/dir.ts", "// eslint-disable-next-line no-console\n", ""),
+            ("// prettier-ignore removed", "web/lib/dir.ts", "// prettier-ignore\n", ""),
+            ("// biome-ignore changed", "web/lib/dir.ts", "lint: reason", "lint: another reason"),
+            ("/* istanbul ignore next */ removed", "web/lib/dir.ts", "/* istanbul ignore next */\n", ""),
+            ("/* c8 ignore start */ removed", "web/lib/dir.ts", "/* c8 ignore start */\n", ""),
+            ("a /* webpackChunkName: */ comment", "web/lib/dir.ts", '"lazy" */', '"lazier" */'),
+            ("a /*#__PURE__*/ annotation removed", "web/lib/dir.ts", "  /*#__PURE__*/\n", ""),
+            ("a JSDoc @param line", "web/lib/dir.ts", "@param n the count", "@param n the number"),
+            ("// @ts-expect-error removed", "web/lib/dir.ts", "// @ts-expect-error wrong on purpose\n", ""),
+            ("//# sourceMappingURL changed", "web/lib/dir.ts", "dir.js.map", "dir.map"),
+            ("# yamllint disable removed", "compose.yml", "# yamllint disable rule:line-length\n", ""),
+            ("# yaml-language-server: changed", "schema.yml", "toy.json", "other.json"),
+            ("a first-line #cloud-config removed", "cloud.yaml", "#cloud-config\n", ""),
+            ("a % directive", "version.yml", "%YAML 1.1", "%YAML 1.2")):
+        case(name, edit(rel, old, new), "code", [rel])
+    # a JS/TS file calling a runner key (here toMatchSnapshot) makes every title in the repo code, its own file's first
+    write(repo, "web/tests/snap.test.ts", 'describe("snap", () => {\n  it("renders", () => {\n    expect("x").toMatchSnapshot();\n  });\n});\n')
+    commit(repo, "test: a snapshot test")
+    case("a title in a file using toMatchSnapshot", edit("web/tests/snap.test.ts", '"renders"', '"draws"'), "code", ["web/tests/snap.test.ts"])
+    case("a title in another test file, toMatchSnapshot called in the repo", edit("web/tests/add.test.ts", 'describe("the adder, exactly"',
+                                                                                 'describe("the adder"'), "code", ["web/tests/add.test.ts"])
+    case("an added .ts file", {"web/lib/new.ts": "// only a comment\n"}, "code", ["web/lib/new.ts"])
+    case("a deleted .yml file", {"schema.yml": None}, "code", ["schema.yml"])
+    case("a JSDoc description line beside its @param stays words", edit("web/lib/dir.ts", " * Make a thing.", " * Make one thing."),
+         "words")
 
     # a range holding a merge: an md-only branch merged with --no-ff is still code, naming the merge
     base_m = git(repo, "rev-parse", "HEAD")

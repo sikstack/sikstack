@@ -15,13 +15,42 @@ from another module, say) can still count as words:
   program may read it;
 - a Python file is words when its token stream is equal with comments, blank lines and docstrings left out; kept as
   code: a string literal, a docstring holding `>>>` or in a file naming `__doc__`, `getdoc` or `get_docstring`, a
-  comment after code on its line or led by a directive (`word:` or `word key=`), and a shebang or coding line;
+  comment after code on its line or led by a directive (`word:` or `word key=`), a first-line shebang and a coding
+  line (a comment line put above a shebang is code);
 - a shell file (`.sh`, `.bash`) is words when only its comment lines (not a directive's) and blank lines differ, read
   outside quotes (`$'...'` with its escapes) and here-documents (a line continued by `\\` is kept);
+- a JS/TS file (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`) is words when only its whole-line
+  comments (a `//` line, a block comment's lines with nothing else on them) and blank lines between code tokens differ,
+  read by one pass that follows strings, template literals, regexes and JSX (a `//` line in a template or in JSX text
+  is code; `wf_diffkind_js`), and, in a test file by name (`*.test.*`, `*.spec.*`, under `__tests__/`), a plain-string
+  title: the first argument of `describe`, `it`, `test` or `suite` (`.only`, `.skip`, `.todo`, `.concurrent`,
+  `.sequential`, `.fails`), a quoted string or a template with no `${`, that nothing else names. A changed title is
+  code when, at the base for its old text or the head for its new, any tracked JS/TS file calls a runner key
+  (a call whose name starts `to` or `match` and ends `Snapshot` or `Screenshot`, `snapshotPathTemplate`,
+  `customSnapshot...`, `currentTestName`, `testInfo`, `.info()`, `task.name`, `this.test`, `this.currentTest`: one
+  `git grep` per commit), another tracked
+  file holds its text (`git grep -F -i`, as a whole word where it starts and ends with one: a stored snapshot, a
+  `grep:` config, a `-t` script), or the title is twice among its file's titles or holds a `\\`; a pattern that names
+  only part of a title, one outside the repo, and a path holding a title in a repo calling no runner key are not
+  seen. Kept as code: a `${...}` or `.each` title, one holding `@` (a `--grep` tag), every title in a file naming
+  `snapshot` (any case) or a runner key, a comment after code on its line, a directive (`@ts-...`, a JSDoc `@tag` line
+  to its comment's end, `eslint-...`, `prettier-ignore`, `biome-ignore`, `istanbul` or `c8 ignore`, `/// <reference`,
+  `//# sourceMappingURL`, `/* webpack...: */`, `#__PURE__`, `/*!`, `renovate:`, `pragma:`, a `tool:word`) and the
+  comment and blank lines right after one, a shebang, and the whole file on a `<` the pass cannot place, a `/` after
+  `)`, `}`, `of`, `yield`, `await`, a TS `x!`, in TS an operand across a line break, or a `.`, `?.` or `#` (right
+  after it, or after a word there that leads apart as a name and as a keyword: a member's dot or a number's, `1. in`),
+  whose regex and division readings end its line in different states (or either cannot finish it, or meets a second
+  such `/`), an HTML-like comment, a `c8 ignore next N` or a line ending other than `\\n`;
+- a YAML file (`.yml`, `.yaml`) is words when only its whole-line `#` comments (not a directive's: `yamllint`,
+  `# yaml-language-server:`, `word:` or `word key=`, a first-line `#cloud-config`) and blank lines differ outside a
+  block, quoted or plain scalar's lines and a flow collection (a `#` line in a `run: |` block is code); a node on a
+  `---` line (`--- |`), a complex key, a tab in an indent, a scalar it cannot place or a Go or Jinja template (`{{`
+  not after `$`, `{%`) makes the file code;
 - anything else is code: another file kind, an added or deleted file, a mode or type change (a symlink, a submodule),
   a file that is not UTF-8 or does not parse, and any range holding a merge commit.
 
-Fail closed: whatever cannot be read is code. Pure: it runs read-only `git` only.
+Fail closed: a file a reader cannot follow is code, and so is a title whose checks `git` cannot run. Pure: it runs
+read-only `git` only.
 """
 from __future__ import annotations
 
@@ -30,6 +59,8 @@ import io
 import re
 import subprocess
 import tokenize
+
+from wf_diffkind_js import JS_EXTS, RUNNER_KEYS, js_view
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 CODE_DIRS = {"test", "tests", "fixtures", "__tests__", "spec", "specs", "e2e", "testdata", "templates", "commands"}
@@ -47,6 +78,8 @@ REF_RE = re.compile(r"\[(?:[^\]\\]|\\.)*(?:\]:|\\?$)")  # a link definition, or 
 TABLE_DELIM_RE = re.compile(r"\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")
 LABEL_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?\*\*(.*?(?:\*\*|$))")
 HEREDOC_RE = re.compile(r"<<(-?)[ \t]*(?:'([^']*)'|\"([^\"]*)\"|\\?([^\s;&|<>()]+))")
+YAML_EXTS = (".yml", ".yaml")
+YAML_DIRECTIVE_RE = re.compile(r"#\s*(?:yamllint|yaml-language-server|prettier-ignore|nosemgrep|noqa|nosec|kics|trunk-|c?spell|@|\$)")
 
 
 def _git_read(cwd, *args, binary=False):
@@ -225,7 +258,7 @@ def python_code(text):
     out, skip_newline = [], False
     for t in toks:
         if t.type == tokenize.COMMENT and not t.line[:t.start[1]].strip() and not DIRECTIVE_RE.match(t.string) \
-                and not (t.start[0] <= 2 and (t.string.startswith("#!") or CODING_RE.match(t.string))):
+                and not (t.start[0] == 1 and t.string.startswith("#!")) and not (t.start[0] <= 2 and CODING_RE.match(t.string)):
             continue
         if t.type == tokenize.NL:
             continue
@@ -300,12 +333,214 @@ def shell_code(text):
     return out
 
 
+def _yaml_quote_end(s, i, q):
+    """Index past the quote closing a `q` scalar scanned from `i` (inside it), or None when the line ends first."""
+    while i < len(s):
+        if q == '"' and s[i] == "\\":
+            i += 2
+            continue
+        if s[i] == q:
+            if q == "'" and s[i + 1:i + 2] == "'":
+                i += 2
+                continue
+            return i + 1
+        i += 1
+    return None
+
+
+def _yaml_flow(s, i, depth, quote):
+    """Scan a flow collection's text from `i` (`depth` brackets open, inside quote `quote` or None): (depth, quote,
+    end) where `end` is the index past the bracket closing it, or None when the line ends first."""
+    while i < len(s):
+        if quote:
+            j = _yaml_quote_end(s, i, quote)
+            if j is None:
+                return depth, quote, None
+            quote, i = None, j
+            continue
+        c = s[i]
+        if c in "\"'":
+            quote = c
+        elif c in "[{":
+            depth += 1
+        elif c in "]}":
+            depth -= 1
+            if depth == 0:
+                return 0, None, i + 1
+        elif c == "#" and (i == 0 or s[i - 1] in " \t"):
+            break
+        i += 1
+    return depth, quote, None
+
+
+def _yaml_rest_clear(s):
+    return not s.strip() or s.strip().startswith("#")
+
+
+def yaml_code(text):
+    """A YAML file's code view: its lines but whole-line `#` comments (not a directive's) and blank lines outside a
+    scalar or flow collection (and between the lines of no plain scalar); None when the reader cannot follow it."""
+    keep = _yaml_kept(text)
+    return None if keep is None else [ln for k, ln in enumerate(text.split("\n")) if k in keep]
+
+
+def _yaml_kept(text):
+    """The indices of the lines `yaml_code` keeps, or None."""
+    if text.startswith("﻿") or re.search("\r(?!\n)|[\x85  ]|(?<!\\$)\\{\\{|\\{%", text):
+        return None  # another line ending; a Go or Jinja template (a GitHub `${{ }}` is YAML text)
+    lines = text.split("\n")
+    keep, pend = set(), []  # pend: the comment and blank lines since the last content line
+    mode = None  # ("block", parent indent) | ("quote", q) | ("flow", depth, quote): lines inside a scalar or flow
+    plain = opener = None  # the indent a plain scalar's next line passes to continue it; an empty value's indent
+    after_directive = False
+    for k, line in enumerate(lines):
+        line = line[:-1] if line.endswith("\r") else line
+        ind = len(line) - len(line.lstrip(" "))
+        bare = line.strip()
+        if "\t" in line[:len(line) - len(line.lstrip(" \t"))]:
+            return None
+        if mode and mode[0] == "block":
+            if not bare or ind > mode[1]:
+                keep.add(k)
+                continue
+            mode = None
+        elif mode:
+            keep.add(k)
+            if mode[0] == "quote":
+                j = _yaml_quote_end(line, 0, mode[1])
+                if j is not None and not _yaml_rest_clear(line[j:]):
+                    return None
+                mode = None if j is not None else mode
+            else:
+                depth, quote, j = _yaml_flow(line, 0, mode[1], mode[2])
+                if j is not None and not _yaml_rest_clear(line[j:]):
+                    return None
+                mode = None if j is not None else ("flow", depth, quote)
+            continue
+        if not bare or bare.startswith("#"):
+            if bare and (DIRECTIVE_RE.match(bare) or YAML_DIRECTIVE_RE.match(bare) or (k == 0 and bare[1:2] not in ("", " "))):
+                after_directive = True
+            if after_directive:
+                keep.add(k)
+            else:
+                pend.append(k)
+            continue
+        after_directive = False
+        keep.add(k)
+        if plain is not None and ind > plain:  # a plain scalar's next line: the lines between are inside it
+            keep.update(pend)
+            pend = []
+            continue
+        pend, plain, was_opener, opener = [], None, opener, None
+        if line.startswith(("---", "...")) and line[3:4] in ("", " ", "\t"):
+            if not _yaml_rest_clear(line[3:]):
+                return None  # a document's own node on its marker line (`--- |`)
+            continue
+        if line.startswith("%"):
+            continue
+        pos, dash, key = ind, None, None
+        while line.startswith("-", pos) and line[pos + 1:pos + 2] in ("", " "):
+            dash, pos = pos, pos + 1
+            pos += len(line) - pos - len(line[pos:].lstrip(" "))
+        m = re.compile(r"(?:[&!]\S*[ \t]*)*").match(line, pos)
+        pos = m.end()
+        rest = line[pos:]
+        if rest[:1] in ("?", ":") and rest[1:2] in ("", " "):
+            return None  # a complex key or an explicit value
+        if rest[:1] in "\"'" and rest:
+            j = _yaml_quote_end(line, pos + 1, rest[0])
+            if j is None:
+                mode = ("quote", rest[0])
+                continue
+            km = re.compile(r"[ \t]*:(?=[ \t]|$)").match(line, j)
+            if not km:
+                if not _yaml_rest_clear(line[j:]):
+                    return None
+                continue
+            key, pos = pos, km.end()
+        elif rest[:1] not in ("[", "{", "") and not _yaml_rest_clear(rest):
+            km = re.compile(r":(?=[ \t]|$)|[ \t]#").search(line, pos)
+            if km and km.group() == ":":
+                key, pos = pos, km.end()
+        if key is not None:
+            pos = re.compile(r"[ \t]*(?:[&!]\S*[ \t]*)*").match(line, pos).end()
+            rest = line[pos:]
+        if _yaml_rest_clear(rest):
+            if key is None and dash is None:
+                return None  # an anchor or tag alone
+            opener = key if key is not None else dash
+            continue
+        parent = key if key is not None else dash if dash is not None else was_opener
+        if parent is None or (key is None and dash is None and ind <= parent):
+            return None  # a scalar we cannot place
+        if rest[0] in "|>":
+            if not re.match(r"[|>][-+0-9]*[ \t]*(?:#.*)?$", rest):
+                return None
+            mode = ("block", min(ind, parent))
+        elif rest[0] in "\"'":
+            j = _yaml_quote_end(line, pos + 1, rest[0])
+            if j is None:
+                mode = ("quote", rest[0])
+            elif not _yaml_rest_clear(line[j:]):
+                return None
+        elif rest[0] in "[{":
+            depth, quote, j = _yaml_flow(line, pos, 0, None)
+            if j is None:
+                mode = ("flow", depth, quote)
+            elif not _yaml_rest_clear(line[j:]):
+                return None
+        else:
+            plain = parent
+    return None if mode and mode[0] != "block" else keep
+
+
 def _in_code_dir(path):
     return any(part in CODE_DIRS for part in path.split("/")[:-1])
 
 
-def classify_file(cwd, path, old_mode, new_mode, old_sha, new_sha):
-    """(`words` | `code`, why) for one changed file of a raw diff."""
+def _runner_keyed(cwd, commit):
+    """True unless no tracked JS/TS file at `commit` calls a runner key (RUNNER_KEYS: a call that stores or reads a
+    test's title): one `git grep`. True as well when the grep cannot run."""
+    rc, _ = _git_read(cwd, "grep", "-q", "-E", "-e", RUNNER_KEYS, commit, "--", *(f":(top,icase)*{x}" for x in JS_EXTS))
+    return rc != 1
+
+
+def _title_named(cwd, commit, literal, full):
+    """True unless the title `literal` (quotes included) is named nowhere else at `commit`: its text is in no other
+    tracked file (`git grep`, case folded, as a whole word where it starts and ends with one). True as well when the
+    grep cannot run."""
+    inner = literal[1:-1]
+    if not inner.strip() or "\\" in inner:
+        return True  # an escape: the text a runner stores is not the literal's
+    whole = ["-w"] if re.match(r"\w", inner) and re.search(r"\w$", inner) else []
+    rc, out = _git_read(cwd, "grep", "-l", "-z", "--full-name", "-F", "-i", *whole, "-e", inner, commit, "--", ":/")
+    if rc not in (0, 1):
+        return True
+    return any(hit[len(commit) + 1:] != full for hit in out.split("\0") if hit)
+
+
+def _titles_free(cwd, path, old, new, base, head, keyed):
+    """True when each changed title of a test file is free text: no tracked JS/TS file calls a runner key, and
+    neither the old nor the new title is named twice in its file or by another tracked file (at the base for the old,
+    the head for the new). `keyed` holds each commit's `_runner_keyed`, one grep per commit."""
+    rc, prefix = _git_read(cwd, "rev-parse", "--show-prefix")
+    if rc != 0 or not base or not head:
+        return False
+    full, old_text, new_text = prefix.strip() + path, [t[1:-1] for t in old], [t[1:-1] for t in new]
+    changed = [(x, y) for x, y in zip(old, new) if x != y]
+    if any(old_text.count(x[1:-1]) > 1 or new_text.count(y[1:-1]) > 1 for x, y in changed):
+        return False
+    for commit, side in ((base, 0), (head, 1)):
+        if commit not in keyed:
+            keyed[commit] = _runner_keyed(cwd, commit)
+        if keyed[commit] or any(_title_named(cwd, commit, pair[side], full) for pair in changed):
+            return False
+    return True
+
+
+def classify_file(cwd, path, old_mode, new_mode, old_sha, new_sha, base=None, head=None, keyed=None):
+    """(`words` | `code`, why) for one changed file of a raw diff in base..head; `keyed` caches each commit's runner
+    key grep across the range's files."""
     if set(old_mode) == {"0"} or set(new_mode) == {"0"}:
         return "code", "added" if set(old_mode) == {"0"} else "deleted"
     if old_mode != new_mode:
@@ -333,6 +568,20 @@ def classify_file(cwd, path, old_mode, new_mode, old_sha, new_sha):
         if ca is None or cb is None:
             return "code", "an open quote or here-document"
         return ("words", "comment or blank lines") if ca == cb else ("code", "command lines changed")
+    if low.endswith(JS_EXTS):
+        ca, cb = js_view(a, path), js_view(b, path)
+        if ca is None or cb is None:
+            return "code", "a template, JSX, / or line the reader cannot follow"
+        if ca[0] != cb[0]:
+            return "code", "code lines changed"
+        if ca[1] != cb[1] and not _titles_free(cwd, path, ca[1], cb[1], base, head, {} if keyed is None else keyed):
+            return "code", "a test title named twice or by another file, or a repo whose JS/TS calls a runner key"
+        return "words", "comments, test titles or blank lines"
+    if low.endswith(YAML_EXTS):
+        ca, cb = yaml_code(a), yaml_code(b)
+        if ca is None or cb is None:
+            return "code", "a scalar or node the reader cannot place"
+        return ("words", "comment or blank lines") if ca == cb else ("code", "content lines changed")
     return "code", "no words rule for this file kind"
 
 
@@ -349,12 +598,12 @@ def diff_kind(base, head, *, cwd=None, pathspec=(".",)):
     if rc != 0:
         code.append({"path": "(the range)", "why": "git diff failed"})
     else:
-        parts = raw.split("\0")
+        parts, keyed = raw.split("\0"), {}
         for meta, path in zip(parts[0::2], parts[1::2]):
             fields = meta.lstrip(":").split()
             if len(fields) < 5:
                 continue
-            kind, why = classify_file(cwd, path, *fields[:4])
+            kind, why = classify_file(cwd, path, *fields[:4], base=base, head=head, keyed=keyed)
             files.append({"path": path, "kind": kind, "why": why})
             if kind == "code":
                 code.append({"path": path, "why": why})
@@ -367,7 +616,7 @@ def diff_line(result, prefix="", indent=""):
     if result["kind"] == "none":
         return f"{indent}diff=none (no product file changed)"
     if result["kind"] == "words":
-        return f"{indent}diff=words (prose, comments, docstrings and blank lines only: the light check)"
+        return f"{indent}diff=words (prose, comments, docstrings, JS/TS test titles and blank lines only: the light check)"
     named = [f"{prefix}{c['path']}" for c in result["code"]]
     merges = [f"merge {m[:8]}" for m in result["merges"]]
     return f"{indent}diff=code (the full check): {', '.join(named + merges)}"

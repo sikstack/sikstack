@@ -12,6 +12,34 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.65.0 — 2026-12-15
+
+Words-only fixes take one light check, not a chain of review rounds.
+
+- **Comments in JS/TS and YAML read as words.** `phase scope --base/--head` prints `diff=words` for a range that
+  changes only whole-line `//` and `/* */` comments in `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`
+  files, or whole-line `#` comments in `.yml` and `.yaml` files (blank lines in code count too). Kept as code: a
+  template, JSX text, a YAML block or multi-line scalar, a directive comment (`@ts-expect-error`,
+  `eslint-disable-next-line`, a JSDoc tag, `renovate:`, `yamllint disable`, ...) and the lines right after it, a
+  shebang, and a file the reader cannot follow, such as one with a `/` after `)`, `}`, `of`, `yield` or `await` (in
+  TS, after an operand across a line break) whose regex and division readings end its line apart. After a `.`, `?.`
+  or `#` the reader makes no claim (a member's dot or a number's, as in `1. in /re/`): a `/` right after it, or after
+  a word there that leads apart as a name and as a keyword (`o.new`, `1. in`), is read both ways too, and a `<` there
+  makes the file code. A `#!` line in Python now counts as a shebang only on line 1.
+- **A test title alone reads as words.** A JS/TS test file whose only change is a plain-string `describe`, `it`,
+  `test` or `suite` title reads as words when, at the base and the head, no tracked JS/TS file calls a runner key
+  (a call whose name starts `to` or `match` and ends `Snapshot` or `Screenshot`, `snapshotPathTemplate`,
+  `customSnapshot…`, `currentTestName`, `testInfo`, `.info()`, `task.name`, `this.test`, `this.currentTest`), no
+  other tracked file holds the title's text (a stored
+  snapshot, a `grep:` config, a `-t` script) and no twin title is in its file. A title holding `${…}` or `@`, or in a
+  file whose text says `snapshot` (any case), stays code, as does a Python test's name.
+- **A wording mistake is found everywhere at once.** A review finding for a wording mistake lists every place it sits
+  on the branch, across the whole phase range and every repo, with the search that found them, so one fix covers all.
+- **A words-only suggestion carries its checked text.** The suggestion gives its replacement text, checked against
+  the engine by a run it names; the fix applies it verbatim, and the light check confirms it landed as given with no
+  new hunt.
+- **A passing review's words-only suggestions take the shortcut.** A review that passes with only words-only suggestions (its first run, the suggestion check or a closing run) gets one path: a `fix` slice the orchestrator runs, `diff=words` from `phase scope` (else a round), the light check, `heads` at the tip and the pass recorded, with no further review dispatch.
+
 ## 0.64.0 — 2026-12-15
 
 A team's one-component-per-PR rule, opted into per repo; every other repo sees only two new advice lines.

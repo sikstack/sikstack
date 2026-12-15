@@ -12,7 +12,23 @@ The record (each review dispatch, or an in-phase read-code, overwrites it whole)
     rulings      [{file, id, ruling: upheld|rejected, why, lines: changed|pre-existing,
                    outcome: fix|agenda|drop|decision|out-of-model, by: <fix slice id>, change, run, class, model}];
                  an upheld finding in lines the phase changed takes only fix (by a done fix slice) or, on a required
-                 gate, decision (the operator's call); agenda, drop and out-of-model are for pre-existing lines
+                 gate, decision (the operator's call); agenda, drop and out-of-model are for pre-existing lines.
+                 An upheld ruling's `run` is its kept reproduction: a command run from the phase folder, naming the
+                 reader's probe file the review copied to `topics/repro/<findings-file stem>/` (the findings file's
+                 `repro/C01.py` is `topics/repro/<its stem>/C01.py`), with `{<repo>}` (a `heads` key, `{host}` on a
+                 single-repo install) where that repo's checkout path goes, so it holds no machine path:
+                 `python3 topics/repro/code-read-1a2b3c4/C01.py {host}`. Whoever reruns it puts each checkout's path
+                 in its `{<repo>}` (and, where it cannot `cd`, the phase folder's path before `topics/`; the probe
+                 reads no working folder). It exits 0 when the problem is gone, 1 while it shows, 2 when it cannot
+                 run, its own failure (a crash, a missing tool or file) included; any other exit reads as 2. A read
+                 at a head where a findings file of that name is already kept replaces that read whole: its
+                 findings file, its `topics/repro/<stem>/` folder and its rulings. Every rewrite of the record
+                 carries each other earlier ruling, its `run` verbatim. The rerun runs each `run` naming
+                 `topics/repro/` (an older one names a scratch path: skipped); a ruling `fix` expects 0 once its fix
+                 slice has made the fix (that slice's own rerun included) and 1 before, any other upheld one 1 (its
+                 problem stays by design); 2 is reported, never a failure. An upheld finding no probe can show (an
+                 instruction gap with no code path) has no `run`; its `why` says so. Nothing here reads `run` beyond
+                 its type: a missing or failing one is advice, not a refusal.
     kind         review (the default) | read (read-code's)
     code_reader  optional: {"files": [<file>, ...]} or {"skipped": "operator: "<words>""}; a <file> is its path
                  ("topics/code-read-<sha7>.md") or {path, repo, head, full}. With none, the findings files are every

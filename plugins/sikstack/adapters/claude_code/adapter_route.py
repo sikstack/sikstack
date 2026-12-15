@@ -353,7 +353,7 @@ def slice_route(kind, risk, retry: bool) -> tuple:
 # The executor's playbook per slice kind (0.24.0): `route <slice>` prints it as `playbook=`, the absolute path in the
 # plugin this adapter runs from (an executor's Bash has no ${CLAUDE_PLUGIN_ROOT}), and the orchestrator pins it under
 # ## Dispatch with the other lines. A co-work slice runs inline on the orchestrator (the design-cowork skill), never
-# on an executor; implementation and docs have none (an ablation found the plan the whole brief). A plan.md carrying
+# on an executor; implementation and docs have none (an ablation found they need no playbook). A plan.md carrying
 # `## Wave` adds wave.md beside it.
 PLAYBOOK_DIR = ADAPTER.parents[2] / "skills" / "do-whole-phase" / "playbooks"
 PLAYBOOKS = {"implementation": None, "docs": None, "fix": "fix.md", "research": "investigation.md",
@@ -376,7 +376,7 @@ def slice_plan_lines(kind, sdir: Path) -> list:
     elif PLAYBOOKS.get(kind):
         lines = [f"playbook={PLAYBOOK_DIR}/{PLAYBOOKS[kind]}"]
     elif kind in PLAYBOOKS:
-        lines = [f"playbook=none ({kind}: the plan is the whole brief)"]
+        lines = [f"playbook=none ({kind}: no playbook; the plan and its phase are the brief)"]
     else:
         lines = [f"playbook=none (unknown kind {kind if kind not in (None, '') else 'unset'})"]
     if WAVE_RE.search(plan):

@@ -15,7 +15,7 @@ disable-model-invocation: true
 
 **First, a `planned` phase starts in its own worktree** (`reference/worktree.md`), unless the operator kept it on this checkout.
 
-1. **Plan** the slice into its `plan.md`, free-form: the goal, what to read, the claims to prove, how to validate. Pull context through `section`; never pre-fill another slice's `plan.md`. An `implementation` or `fix` plan names the claims a check can fail and how each is validated, in any form. A plan's ban on real calls covers paid or quota calls only: a zero-cost probe of real behaviour is allowed, and expected when a claim rests on it.
+1. **Plan** the slice into its `plan.md`, free-form: the goal and what must hold; the how is the executor's, which also reads `intent.md` and the walkthrough. Pull context through `section`; never pre-fill another slice's `plan.md`. An `implementation` or `fix` plan names what must hold as the claims a check can fail and how each is validated, in any form. A plan's ban on real calls covers paid or quota calls only: a zero-cost probe of real behaviour is allowed, and expected when a claim rests on it.
 2. **Dispatch** one executor in the background (`reference/dispatch.md`).
 3. **Read the verdict** and the head of `result.md`, then act on it (`reference/verdicts.md`).
 4. Then `section <P> Now` and only the sections the next plan needs.

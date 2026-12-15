@@ -10,7 +10,7 @@ passed at the checkout's own `fetch-depth`, in scratch repos (nothing leaves thi
 - dispatch: by hand it publishes; root: a commit with no parent publishes; a run sha that is not the checkout stops.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Where the plugin has no `.github/` two folders up (the
-public tree), it prints SKIP and exits 0. Run by smoke.sh's Test 66, or alone:
+public tree), it prints SKIP and exits 0. Run by smoke.sh's Test 66d, or alone:
 
     python3 plugins/sikstack/tests/publish_gate_test.py [<plugin folder>]"""
 from __future__ import annotations

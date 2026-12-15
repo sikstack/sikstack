@@ -35,7 +35,7 @@ of 0.44.0 whose verify found a duplicate `## 0.44.0` injected on main (land_test
 - edit: a branch adding one entry and editing an older heading is the hand's (one count of added entries): `land`
   stops with the hand text, nothing pushed; `pr base-in` aborts on the changelog as before.
 
-Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 66, or alone:
+Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 66b, or alone:
 
     python3 plugins/sikstack/tests/land_merged_test.py [<plugin folder>] [<case>...]"""
 from __future__ import annotations

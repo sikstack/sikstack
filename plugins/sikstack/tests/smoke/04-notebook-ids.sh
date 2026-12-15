@@ -164,6 +164,25 @@ line = "1. **Alpha:** the first decision, short enough to be its own gist."
 assert old.count(line) == 1 and new == old.replace(line, "1. the **Alpha** decision, replaced", 1), "bytes outside the entry changed"
 ENTRY
 [ $? -eq 0 ] && ok "--entry K --replace swaps only that entry (its marker kept) and leaves every other byte identical" || bad "--entry --replace touched bytes outside the entry"
+# Inline text: each form writes what its stdin form writes (output and bytes); the two refusals write nothing.
+cp "$PE" "$PSW/i0.md"; same=yes
+for form in "Decisions --append" "Now --replace" "Decisions --entry 2 --replace"; do
+  # shellcheck disable=SC2086
+  set -- $form; o1=$(printf -- '- inline line\n' | ps P9 "$@" 2>&1); cp "$PE" "$PSW/i1.md"; cp "$PSW/i0.md" "$PE"
+  o2=$(ps P9 "$@" '- inline line' 2>&1); { cmp -s "$PSW/i1.md" "$PE" && [ "$o1" = "$o2" ] && ! cmp -s "$PSW/i0.md" "$PE"; } || same="$form: $o1 / $o2"; cp "$PSW/i0.md" "$PE"
+done
+[ "$same" = yes ] && ok "section --append/--replace/--entry K --replace \"<text>\" write what the stdin form writes" || bad "inline text differs from stdin -- $same"
+o1=$(ps P9 Now --append x --file "$PSW/dec.txt" 2>&1); r1=$?; o2=$(ps P9 Now --append -x 2>&1 </dev/null); r2=$?; d=$(cmp -s "$PSW/i0.md" "$PE" && echo same)
+o3=$(ps P9 Now --append=-x 2>&1); r3=$?; o4=$(printf 'after\n' | ps P9 --append Now 2>&1); cp "$PSW/i0.md" "$PE"; dash=yes
+for form in "Decisions --replace -" "Now --append -" "Decisions --entry 2 --replace -" "Decisions --replace=-" "--replace - Decisions" "--append - Now" "--replace -" "Now --pointer -"; do
+  # shellcheck disable=SC2086
+  set -- $form; o=$(printf 'x\n' | ps P9 "$@" 2>&1); r=$?; { [ $r -eq 1 ] && cmp -s "$PSW/i0.md" "$PE" && printf '%s\n' "$o" | grep -q "^a lone '-' argument is refused"; } || dash="$form: $r $o"; cp "$PSW/i0.md" "$PE"
+done
+[ "$r1" -eq 1 ] && [ "$r2" -eq 1 ] && [ "$d" = same ] && printf '%s\n' "$o1" | grep -qx -- '--append TEXT and --file are two sources of the text: give one (nothing was written)' \
+  && printf '%s\n' "$o2" | grep -q -- "^--append -x: .*--append=-x, with --file <path>, or on stdin$" && [ "$r3" -eq 0 ] && [ "$o3" != "${o3#appended=Now }" ] \
+  && [ "$o4" != "${o4#appended=Now }" ] && [ "$dash" = yes ] \
+  && ok "inline text with --file, as an option (--append -x) or a lone - (--replace -, =-) is refused, nothing written; --append=-x and a name after the flag (stdin) write" \
+  || bad "inline refusals wrong -- $r1 $o1 / $r2 $o2 / $r3 $o3 / $o4 / $dash"
 cp "$PE" "$PSW/e1.md"
 for refusal in "Decisions --to-topic decisions --entry 3" "Decisions --to-topic breakdown --entry 1" "Now --to-topic now" \
                "Doc_impact --to-topic notes"; do

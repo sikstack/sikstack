@@ -38,22 +38,29 @@ def cloud_run(args: argparse.Namespace, tokens: list):
     then the commit (also after a refusal). A failed begin refuses before the command runs; a failed commit
     exits 1 even when the command succeeded, and a refusal's own line is kept. The session hook
     (CLOUD_FAIL_OPEN) never fails on the cloud: any cloud stop becomes a note and it runs on the disk, and its
-    whole cloud time (the lock wait and every request) stays inside CLOUD_HOOK_BUDGET."""
+    whole cloud time (the lock wait and every request) stays inside CLOUD_HOOK_BUDGET. Its rebuild after a pull never
+    refreshes the default checkout (wf_section.REFRESH_DEFAULT), so nothing outside that budget waits on another
+    checkout: the stream's next ordinary command refreshes it."""
     if args.cmd == "check" and os.environ.get(DEFAULT_REFRESH_ENV):
         return cloud_refresh(args)
     fail_open = args.cmd in CLOUD_FAIL_OPEN
     deadline = time.monotonic() + CLOUD_HOOK_BUDGET if fail_open else None
     lock = CloudLock(min(CLOUD_HOOK_LOCK_WAIT, CLOUD_HOOK_BUDGET) if fail_open else CLOUD_LOCK_WAIT)
+    refresh = wf_section.REFRESH_DEFAULT
+    wf_section.REFRESH_DEFAULT = refresh and not fail_open
     try:
-        lock.acquire()
-    except Exception as exc:  # noqa: BLE001 - one line, whatever stopped it
-        if fail_open:
-            return cloud_fail_open(args, cloud_stop_line(exc, "begin"))
-        raise SystemExit(cloud_stop_line(exc, "begin"))
-    try:
-        return cloud_boundary(args, tokens, fail_open, deadline)
+        try:
+            lock.acquire()
+        except Exception as exc:  # noqa: BLE001 - one line, whatever stopped it
+            if fail_open:
+                return cloud_fail_open(args, cloud_stop_line(exc, "begin"))
+            raise SystemExit(cloud_stop_line(exc, "begin"))
+        try:
+            return cloud_boundary(args, tokens, fail_open, deadline)
+        finally:
+            lock.release()
     finally:
-        lock.release()
+        wf_section.REFRESH_DEFAULT = refresh
 
 
 def cloud_refresh(args: argparse.Namespace):

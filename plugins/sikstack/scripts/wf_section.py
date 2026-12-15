@@ -40,7 +40,9 @@ SEAMS = {
 
 
 def _phase_section_body(args: argparse.Namespace) -> str:
-    """The text for --replace / --append: `--file`, else stdin."""
+    """The text for --replace / --append: given inline, else `--file`, else stdin."""
+    if getattr(args, "inline", None) is not None:
+        return args.inline
     if args.file:
         try:
             body = Path(args.file).read_text(encoding="utf-8")
@@ -298,6 +300,11 @@ def phase_section(args: argparse.Namespace) -> None:
     A write happens only when the text changes; an archived phase is read-only.
     """
     pdir, archived = _find_phase_dir(args.phase)
+    inline = next((v for v in (args.replace, args.append) if isinstance(v, str)), None)
+    # each flag is None when absent, True bare, TEXT inline ("" too, refused later as empty text)
+    args.replace, args.append, args.inline = args.replace not in (None, False), args.append not in (None, False), inline
+    if inline is not None and args.file:
+        raise SystemExit(f"{'--replace' if args.replace else '--append'} TEXT and --file are two sources of the text: give one (nothing was written)")
     name = " ".join(args.name).strip().lstrip("#").strip() if args.name else ""
     modes = [flag for flag, on in (("--replace", args.replace), ("--append", args.append), ("--resolve", bool(args.resolve)),
                                    ("--remove", args.remove), ("--to-topic", args.to_topic is not None)) if on]
@@ -495,8 +502,13 @@ def rebuild_index_and_state() -> None:
     for p in phases:  # only the marker-delimited ## Slices block; archived phases are never touched
         if p["id"] not in elsewhere:
             refresh_phase_md_slices(ROOT / p["path"], p)
-    if stream:  # a parallel stream's state just changed: the default checkout's dashboards follow it live
+    if stream and REFRESH_DEFAULT:  # a parallel stream's state just changed: the default checkout's dashboards follow it live
         refresh_default_checkout()
+
+
+# False while a fail-open hook command runs (wf_cloud_boundary.cloud_run, wf_cloud.CLOUD_FAIL_OPEN): the session hook
+# never waits on the default checkout's `check`; the stream's next ordinary command refreshes it.
+REFRESH_DEFAULT = True
 
 
 def _default_checkout_root():

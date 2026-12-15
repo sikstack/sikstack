@@ -195,8 +195,8 @@ PY
 then ok "the SubagentStart hook gives slice-executor, code-reader, design-drafter and design-critic (sikstack: or bare) contract.md as additionalContext (0.27.0's bytes outside a worktree; under .claude/worktrees/ the four worktree rules after it), and nothing to Explore, other agents or the main session"
 else bad "the SubagentStart hook gave the wrong agents the contract, or none to the executor class (above)"; fi
 # (e) the shipped text (C3): no skill, agent, contract or template line names the engine by a workflow/scripts path or a
-# script path, a sync-agents step, or a plugin agent without its sikstack: prefix (a bare Explore reaches the
-# built-in one); the bin/ commands exist and run.
+# script path, a sync-agents step, a plugin agent without its sikstack: prefix, or the retired sikstack:Explore (the
+# lookups run on Claude Code's built-in Explore, named bare); the bin/ commands exist and run.
 # The templates `init` seeds (docs, works, config.toml, gitattributes) get the engine-path and old-layout checks too: a
 # planted `python3 scripts/workflow.py` line in a copy's templates fails the scan.
 shipped_scan() { python3 - "$1" <<'PY'
@@ -206,7 +206,7 @@ root = Path(sys.argv[1])
 texts = sorted(list((root / "skills").rglob("*.md")) + list((root / "agents").glob("*.md")) + [root / "contract.md"])
 templates = sorted(f for f in (root / "templates").rglob("*") if f.is_file())
 agents = sorted(p.stem for p in (root / "agents").glob("*.md"))
-assert agents == ["Explore", "code-reader", "design-critic", "design-drafter", "slice-executor"], agents
+assert agents == ["code-reader", "design-critic", "design-drafter", "slice-executor"], agents
 assert len(templates) >= 9, [str(t) for t in templates]
 hyph = "|".join(a for a in agents if "-" in a)
 problems = []
@@ -225,17 +225,17 @@ for f in texts + templates:
             continue
         if re.search(r"(?<![\w:/.-])(" + hyph + r")(?![\w-]|\.md)", line):
             problems.append(f"{where}: unprefixed agent: {line.strip()[:120]}")
-        if re.search(r"`Explore`|subagent_type[:=]\s*`?(Explore|" + hyph + r")\b", line):
-            problems.append(f"{where}: unprefixed Explore or subagent_type: {line.strip()[:120]}")
+        if re.search(r"sikstack:Explore|subagent_type[:=]\s*`?(" + hyph + r")\b", line):
+            problems.append(f"{where}: retired sikstack:Explore or unprefixed subagent_type: {line.strip()[:120]}")
 assert not problems, "\n".join(problems)
 PY
 }
 newtmp SCW; cp -R "$PLUGIN" "$SCW/plugin"; printf 'Run `python3 scripts/workflow.py next` first.\n' >> "$SCW/plugin/templates/docs/qa.md"
 sc_plant=$(shipped_scan "$SCW/plugin" 2>&1); sc_plant_rc=$?
 if shipped_scan "$PLUGIN" && [ "$sc_plant_rc" -ne 0 ] && printf '%s\n' "$sc_plant" | grep -q 'templates/docs/qa.md:[0-9]*: engine path: Run `python3 scripts/workflow.py next`'; then
-  ok "no shipped skill, agent, contract or template line names workflow/scripts, a script path, sync-agents, executors.toml or the old workflow/ layout, nor (outside templates) a plugin agent without its sikstack: prefix; a planted template line fails the scan"
+  ok "no shipped skill, agent, contract or template line names workflow/scripts, a script path, sync-agents, executors.toml or the old workflow/ layout, nor (outside templates) a plugin agent without its sikstack: prefix or the retired sikstack:Explore; a planted template line fails the scan"
 else bad "a shipped line names an engine path, the old layout or an unprefixed plugin agent, or the planted template line passed (rc=$sc_plant_rc) -- $sc_plant"; fi
-bin_out=$( cd "$FDW/outer/b/c" && "$SK" next 2>&1 | grep -x 'current_phase=P1'; cd "$FDW/outer/b/c" && "$SKA" route --explore 2>&1 | grep -x 'subagent_type=sikstack:Explore' )
+bin_out=$( cd "$FDW/outer/b/c" && "$SK" next 2>&1 | grep -x 'current_phase=P1'; cd "$FDW/outer/b/c" && "$SKA" route --explore 2>&1 | grep -x 'subagent_type=Explore' )
 [ -x "$SK" ] && [ -x "$SKA" ] && [ "$(printf '%s\n' "$bin_out" | wc -l | tr -d ' ')" = 2 ] \
   && ok "bin/sikstack and bin/sikstack-adapter run the engine and the adapter as bare commands" || bad "the bin/ commands did not run -- $bin_out"
 # (g) the friction offer: a refused or failed command (exit 1 or 2) ends with one line naming /sikstack:feedback, once,

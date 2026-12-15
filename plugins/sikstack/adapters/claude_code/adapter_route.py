@@ -33,7 +33,7 @@ RETIRED_ROUTES = ("cheap",)
 # resolved row for a slice; the plugin agent's frontmatter is only the fallback. Each row is overridable, key by
 # key, under [claude.<row>] in .sikstack/config.toml. There is no Haiku slice row: v83 retired `cheap`
 # (docs and qa rated low ran on Haiku); every slice rated low runs on the mid row.
-# `explore` is the read-only lookup agent (.claude/agents/Explore.md), not a slice route.
+# `explore` is the read-only lookup agent, Claude Code's built-in Explore (the plugin's own retired), not a slice route.
 # `design` is the design subagent's own row (.claude/agents/design-drafter.md, workspace v60): never
 # a slice's route -- only `route --drafter` dispatches on it.
 # `critic` owns .claude/agents/design-critic.md and judges one design build when the operator asks for a critic.
@@ -83,6 +83,7 @@ SLICE_AGENT = "slice-executor"
 ROUTE_AGENT = {"high": SLICE_AGENT, "research": SLICE_AGENT, "design": "design-drafter", "critic": "design-critic",
                "code": "code-reader", "mid": SLICE_AGENT,
                "explore": "Explore"}
+BUILTIN_AGENTS = ("Explore",)  # Claude Code's own agents a row dispatches to bare, never under the plugin's namespace
 # The executor pair v66 retired (last shipped in v65): old transcripts still name them, so the meter
 # keeps reading them (`_meter_route`, `_meter_collect`'s canon map).
 RETIRED_AGENTS = ("slice-executor-high", "slice-executor-mid")
@@ -246,6 +247,11 @@ def plugin_agent(name: str) -> str:
     """The `subagent_type` a dispatch names: the plugin's namespace, then the agent (`sikstack:slice-executor`). A bare
     name would reach a built-in agent of that name (`Explore`) or none."""
     return f"{PLUGIN_NAME}:{name}"
+
+
+def subagent_type(agent: str) -> str:
+    """The `subagent_type` a row's dispatch names: a built-in agent bare (`Explore`), a plugin agent namespaced."""
+    return agent if agent in BUILTIN_AGENTS else plugin_agent(agent)
 
 
 def _loopback_base_url():
@@ -431,7 +437,7 @@ def cmd_executor_route(args: argparse.Namespace) -> None:
         print(f"attempt={attempt}")
         print(f"route={row}")
         print(f"reason={reason}")
-        print(f"subagent_type={plugin_agent(ROUTE_AGENT[row])}")
+        print(f"subagent_type={subagent_type(ROUTE_AGENT[row])}")
         print("\n".join(lines))
         print("\n".join(slice_plan_lines(kind, sdir)))
         extra = [fallback] if fallback else []
@@ -443,12 +449,12 @@ def cmd_executor_route(args: argparse.Namespace) -> None:
         print(f"route={row}")
         if args.drafter:
             print(f"drafter_source={'phase ' + args.phase + ' Drafter: ' + drafter if drafter else 'design row'}")
-        print(f"subagent_type={plugin_agent(agent)}")
+        print(f"subagent_type={subagent_type(agent)}")
         print("\n".join(lines))
         extra = [fallback] if fallback else []
     else:
         table = [("route", "agent", "model", "effort", "source")] + [
-            (row, plugin_agent(ROUTE_AGENT[row]), routes[row]["model"], routes[row]["effort"] or "(no effort line)", route_source(routes[row]))
+            (row, subagent_type(ROUTE_AGENT[row]), routes[row]["model"], routes[row]["effort"] or "(no effort line)", route_source(routes[row]))
             for row in EXECUTOR_ROUTES
         ]
         widths = [max(len(r[i]) for r in table) for i in range(4)]

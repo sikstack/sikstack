@@ -355,7 +355,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--phase", help="with --drafter: the phase whose intent.md `## Design Style` may name the drafter's model (`Drafter: fable`); its effort stays the design row's, and an absent line is the design row. Behind a loopback proxy (no Fable) a Fable drafter falls back to opus")
     p.add_argument("--critic", action="store_true", help="the design-critic's dispatch (the critic row, [claude.critic]); it may share the drafter's model")
     p.add_argument("--code", action="store_true", help="the code-reader's dispatch (the code row, [claude.code]): the blind code reader, which reads one code change cold (the diff over the product pathspec and the files at head, never the workspace's records), reproduces each suspicion and writes the findings file its caller names (the review names it by head)")
-    p.add_argument("--explore", action="store_true", help="the read-only Explore lookup agent's dispatch (the explore row)")
+    p.add_argument("--explore", action="store_true", help="the read-only lookup's dispatch (the explore row, Claude Code's built-in Explore)")
     p.set_defaults(func=cmd_executor_route)
 
     p = sub.add_parser("meter", help="Read-only: what a phase really cost -- the main thread beside its subagent spans per slice and per phase (requests, context, output, list-price $, minutes, limit hits, verdicts) metered from Claude Code's transcripts, the means a DECOMP estimates time from, then each slice's verdict from its result.md (status:) or slice.json; no transcripts found prints one line and the verdicts")

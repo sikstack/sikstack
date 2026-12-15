@@ -145,9 +145,9 @@ er_out=$(er)
   && printf '%s\n' "$er_out" | grep -qE '^critic +sikstack:design-critic +opus +high +default$' \
   && printf '%s\n' "$er_out" | grep -qE '^high +sikstack:slice-executor +opus +high +default$' && printf '%s\n' "$er_out" | grep -qE '^research +sikstack:slice-executor +opus +high +default$' \
   && printf '%s\n' "$er_out" | grep -qE '^mid +sikstack:slice-executor +opus +medium +default$' \
-  && printf '%s\n' "$er_out" | grep -qE '^explore +sikstack:Explore +haiku +xhigh +default$' \
+  && printf '%s\n' "$er_out" | grep -qE '^explore +Explore +haiku +xhigh +default$' \
   && ! printf '%s\n' "$er_out" | grep -q '^warning=fairness' && ! printf '%s\n' "$er_out" | grep -q 'tier' && ! printf '%s\n' "$er_out" | grep -q '^fallback=' \
-  && ok "route (bare) prints the seven-row route table with its agent column, no tier and no cheap row (v80 defaults: every opus row @high, mid opus@medium, explore haiku@xhigh; v83) and proxy=none" || bad "route bare table wrong: $er_out"
+  && ok "route (bare) prints the seven-row route table with its agent column, no tier and no cheap row (v80 defaults: every opus row @high, mid opus@medium, explore haiku@xhigh; v83) and proxy=none; explore names Claude Code's built-in Explore, bare" || bad "route bare table wrong: $er_out"
 er_out=$(er P1.DECOMP)
 printf '%s\n' "$er_out" | grep -qx 'route=high' && ! printf '%s\n' "$er_out" | grep -q '^tier=' \
   && printf '%s\n' "$er_out" | grep -qx 'subagent_type=sikstack:slice-executor' && printf '%s\n' "$er_out" | grep -qx 'model=opus' \
@@ -188,7 +188,7 @@ er_out=$(er)
 printf '%s\n' "$er_out" | grep -q '^override=mid opus@medium same as the default ' \
   && ok "a row set to its default prints override=... same as the default" || bad "route same-as-default override wrong: $er_out"
 er_out=$( cd "$F" && env -u CLAUDE_CODE_EFFORT_LEVEL -u CLAUDE_CODE_SUBAGENT_MODEL_FORCE ANTHROPIC_BASE_URL=http://127.0.0.1:10100 python3 "$ADP" route --explore 2>&1 )
-printf '%s\n' "$er_out" | grep -qx 'model=sonnet' && printf '%s\n' "$er_out" | grep -qx 'subagent_type=sikstack:Explore' \
+printf '%s\n' "$er_out" | grep -qx 'model=sonnet' && printf '%s\n' "$er_out" | grep -qx 'subagent_type=Explore' \
   && ok "behind the same proxy route --explore falls back to sonnet" || bad "route --explore proxy fallback wrong: $er_out"
 er_out=$(er --drafter)
 printf '%s\n' "$er_out" | grep -qx 'agent=design-drafter' && printf '%s\n' "$er_out" | grep -qx 'route=design' \

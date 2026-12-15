@@ -4,7 +4,6 @@
   "descriptions": 64
  },
  "files": {
-  "agents/Explore.md": 1792,
   "agents/code-reader.md": 3840,
   "agents/design-critic.md": 5376,
   "agents/design-drafter.md": 8448,
@@ -57,7 +56,6 @@
   "skills/sik-mode/SKILL.md": 3072
  },
  "descriptions": {
-  "agents/Explore.md": 192,
   "agents/code-reader.md": 256,
   "agents/design-critic.md": 192,
   "agents/design-drafter.md": 256,

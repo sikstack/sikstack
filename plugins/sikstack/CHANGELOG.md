@@ -12,6 +12,20 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.60.0 — 2026-12-15
+
+Lookups run on Claude Code's own Explore.
+
+- **`sikstack:Explore` is retired.** The explore row dispatches Claude Code's built-in `Explore`, which is read-only
+  (no Edit, Write or NotebookEdit) and starts without CLAUDE.md and the git status snapshot, as the plugin's agent
+  did. `route --explore` and the bare route table name it bare (`subagent_type=Explore`); the row's model and effort
+  (haiku @ xhigh, sonnet behind a loopback proxy) and its `[claude.explore]` override are unchanged. The built-in
+  runs on Opus when no model is passed, so the orchestrator always passes the row's model and effort; it does not
+  know the workspace's read commands, so a past-work question names `sikstack find` or `sikstack cold fetch`.
+- **The guard no longer limits a lookup's Bash.** The rule that let `sikstack:Explore` run only `sikstack find` and
+  `sikstack cold fetch` went with the agent; the built-in's Bash is read-only by its own instructions, as it already
+  was for every main-session lookup. The meter still reads old `sikstack:Explore` spans as the explore row.
+
 ## 0.59.0 — 2026-12-15
 
 Run-loop and tool rough edges.

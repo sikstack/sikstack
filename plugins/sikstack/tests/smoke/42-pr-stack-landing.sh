@@ -7,7 +7,7 @@
 echo "== Test 76: a stack's landing (P144) -- scratch monorepo hosts (api/ and web/ release folders, a local bare origin, a stub gh answering from it, pr team solo, the gate waived and the pass faked), the phase's PR branches checked out nowhere while the working checkout sits on its own branch with a dirty tree: with web stacked on api a real close lands api onto main first and stops on web with its pr_stack= retarget as one command a line (a temporary worktree added and removed, never a switch), and after those lines a second close lands web onto main; with a release moved only on web nothing lands web onto api's branch (api is the hand's, web waits); pr base-in on the not-checked-out web merges in a temporary worktree and leaves none behind, its conflict abort too; two independent entries land in recorded order; the working checkout's branch, HEAD and status never change and git worktree list ends as it began =="
 newtmp SLT; SLT=$(cd "$SLT" && pwd -P)
 sl_bad=""
-# The stub gh: logs every call; answers pr view / checks / edit --base from prs.json and the origin (a PR reads MERGED once its
+# The stub gh: logs every call; answers pr view / checks / edit --base / run list (none) from prs.json and the origin (a PR reads MERGED once its
 # head is in its base on the origin); refuses the rest (pr merge among them: no landing here goes through GitHub).
 cat > "$SLT/gh.py" <<'STUB'
 #!/usr/bin/env python3
@@ -25,6 +25,8 @@ key = args[2] if len(args) > 2 else ""
 pr = next((p for u, p in cfg["prs"].items() if key in (u, str(p["number"]))), None)
 if args[:2] == ["pr", "checks"] and pr:
     print(json.dumps([{"name": "ci", "bucket": "pass"}]))
+elif args[:2] == ["run", "list"]:  # no runs: main's tip reads as a repo with no CI (wf_ci)
+    print("[]")
 elif args[:2] == ["pr", "edit"] and pr and "--base" in args:
     pr["base"] = args[args.index("--base") + 1]
     json.dump(cfg, open(cfg_path, "w"))
@@ -38,7 +40,7 @@ elif args[:2] == ["pr", "view"] and pr:
             "title": pr["title"], "headRefName": pr["branch"], "headRefOid": head,
             "headRepositoryOwner": {"id": "O_x", "login": "acme"}, "baseRefName": pr["base"],
             "mergeCommit": {"oid": mc} if mc else None, "mergedAt": "2026-12-14T10:00:00Z" if merged else None,
-            "updatedAt": "2026-12-14T09:00:00Z", "comments": [], "reviewDecision": None}
+            "updatedAt": "2026-12-14T09:00:00Z", "comments": [], "reviewDecision": None, "mergeable": "MERGEABLE"}
     fields = args[args.index("--json") + 1].split(",") if "--json" in args else list(view)
     print(json.dumps({k: view.get(k) for k in fields}))
 else:
@@ -128,7 +130,7 @@ while IFS= read -r line; do [ -n "$line" ] || continue; ( cd "$SLT/s1/mono" && P
 s1_2=$(slsig s1)
 s1_b=$(slw s1 close P1 2>&1)
 s1_3=$(slsig s1); s1_top2=$(sltop s1 2)
-s1_writes=$(grep -v -E '^pr (view|checks) https://github\.com/acme/mono/pull/[0-9]+( |$)' "$SLT/s1/gh/gh.log")
+s1_writes=$(grep -v -E '^(pr (view|checks) https://github\.com/acme/mono/pull/[0-9]+( |$)|run list --branch main )' "$SLT/s1/gh/gh.log")
 if [ "$s1_rc" = 0 ] && [ -n "$s1_T" ] && [ ! -e "$s1_T" ] && printf '%s\n' "$s1_b" | grep -q '^step=land state=done -- landed host:feat/p1-web as 2.1.0 (merge [0-9a-f]\{7\} on main)$' \
     && [ "$s1_top2" = "Merge pull request #2 from acme/feat/p1-web|Merge pull request #1 from acme/feat/p1-api|" ] && [ "$(slver s1 web)" = 2.1.0 ] && [ "$(slver s1 api)" = 1.1.0 ] \
     && [ "$(phase_field "$SLT/s1/mono" P1 pr.branches.1.state)" = '"merged"' ] && [ "$(phase_field "$SLT/s1/mono" P1 pr.branches.1.base)" = '"main"' ] \

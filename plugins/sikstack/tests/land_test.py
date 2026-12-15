@@ -40,13 +40,7 @@ FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 66, or alone:
 
     python3 plugins/sikstack/tests/land_test.py [<plugin folder>] [<case>...]
 
-`--drive <plugin> <patch> <arg> -- <engine args>` (the cases' own use) runs the engine in-process with one function
-of scripts/wf_land.py wrapped: `slow` (the settle holds the lock until another landing's own lock file shows, at most
-<arg> seconds), `race` (before the first push
-to main, run the JSON argv <arg> to completion), `dup` (before the verify, push a second heading of the landed number
-to main from the clone <arg>), `kill` / `killdup` (before the verify, exit 9 at once; `killdup` after `dup`'s push),
-`prekill` (exit 9 at the first push to main, after the pending record is written), `wait` (the lock wait bounded at
-<arg> seconds), `fetches` (each landing fetch printed as `fetch: origin <base>`)."""
+`--drive` (tests/land_stub.py) runs the engine in-process with one landing function wrapped."""
 from __future__ import annotations
 
 import json
@@ -55,128 +49,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-STUB = r'''#!/usr/bin/env python3
-import json, os, subprocess, sys
-D = os.path.dirname(os.path.abspath(__file__))
-args = sys.argv[1:]
-with open(os.path.join(D, "gh.log"), "a") as f:
-    f.write(" ".join(args) + "\n")
-cfg = json.load(open(os.path.join(D, "prs.json")))
-def g(*a):
-    return subprocess.run(["git", "--git-dir", cfg["origin"], *a], capture_output=True, text=True)
-def sha(ref):
-    p = g("rev-parse", "-q", "--verify", ref + "^{commit}")
-    return p.stdout.strip() if p.returncode == 0 else None
-pr = cfg["prs"].get(args[2]) if len(args) > 2 else None
-if args[:2] == ["pr", "checks"] and pr:
-    print(json.dumps([{"name": "ci", "bucket": "pass"}]))
-elif args[:2] == ["pr", "view"] and pr:
-    head, tip = sha("refs/heads/" + pr["branch"]), sha("refs/heads/" + pr["base"])
-    merged = bool(head and tip and g("merge-base", "--is-ancestor", head, tip).returncode == 0)
-    mc = next((ln.split()[0] for ln in g("rev-list", "--first-parent", "--parents", tip).stdout.splitlines()
-               if head in ln.split()[2:]), None) if merged else None
-    view = {"state": "MERGED" if merged else "OPEN", "isDraft": False, "number": pr["number"],
-            "url": pr.get("url") or args[2], "title": pr["title"],
-            "headRefName": pr["branch"], "headRefOid": head, "headRepositoryOwner": {"id": "O_x", "login": "acme"},
-            "baseRefName": pr["base"], "mergeCommit": {"oid": mc} if mc else None,
-            "mergedAt": "2026-12-11T10:00:00Z" if merged else None, "updatedAt": "2026-12-11T09:00:00Z",
-            "comments": [], "reviewDecision": None}
-    view.update(pr.get("view") or {})
-    fields = args[args.index("--json") + 1].split(",") if "--json" in args else list(view)
-    print(json.dumps({k: view.get(k) for k in fields}))
-elif args[:2] == ["pr", "merge"] and pr and cfg.get("merge"):
-    head, tip = sha("refs/heads/" + pr["branch"]), sha("refs/heads/" + pr["base"])
-    if "--match-head-commit" not in args or args[args.index("--match-head-commit") + 1] != head:
-        print("Head branch was modified", file=sys.stderr); sys.exit(1)
-    if g("merge-base", "--is-ancestor", tip, head).returncode != 0:
-        print("Pull request is not mergeable", file=sys.stderr); sys.exit(1)
-    msg = "Merge pull request #%d from acme/%s\n\n%s\n" % (pr["number"], pr["branch"], pr["title"])
-    new = subprocess.run(["git", "--git-dir", cfg["origin"], "commit-tree", head + "^{tree}", "-p", tip, "-p", head,
-                          "-m", msg], capture_output=True, text=True).stdout.strip()
-    g("update-ref", "refs/heads/" + pr["base"], new, tip)
-    print("merged")
-else:
-    print("stub: refused " + " ".join(args), file=sys.stderr); sys.exit(9)
-'''
-
-
-def hand_push(other: Path, base: str, changelog: str, v: str, drop=False, heading=None) -> None:
-    """From the clone `other`: push to `base` a second `## <v> — by hand` heading, or the heading line `## <heading>`
-    when given (or, `drop`, remove it again)."""
-    subprocess.run(["git", "-C", str(other), "pull", "-q", "--ff-only", "origin", base], check=True)
-    cl = other / changelog
-    text = cl.read_text(encoding="utf-8")
-    entry = f"## {heading or v + ' — by hand'}\n\n- Taken by a hand push.\n\n"
-    at = text.index("\n## ") + 1
-    cl.write_text(text.replace(entry, "", 1) if drop else text[:at] + entry + text[at:], encoding="utf-8")
-    subprocess.run(["git", "-C", str(other), "commit", "-qam", "docs: a hand fix" if drop else "docs: a hand push"], check=True)
-    subprocess.run(["git", "-C", str(other), "push", "-q", "origin", f"HEAD:{base}"], check=True)
-
-
-def drive(argv: list) -> int:
-    """`--drive <plugin> <patch> <arg> -- <engine args>`: the engine in-process with one wf_land function wrapped."""
-    plugin, patch, arg = Path(argv[0]), argv[1], argv[2]
-    engine_args = argv[argv.index("--") + 1:]
-    sys.path.insert(0, str(plugin / "scripts"))
-    import workflow  # noqa: E402 -- finds the workspace from the cwd, binds the seams
-    import wf_land  # noqa: E402
-    if patch == "slow":
-        real = wf_land._settle
-        def slow(checkout, *a, **k):  # hold the lock until another landing waits on it (its own lock file shows), at most <arg> s
-            common = Path(checkout, subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=str(checkout),
-                                                   capture_output=True, text=True).stdout.strip())
-            try:  # only the first holder waits: the second, once it holds the lock, finds the mark
-                os.close(os.open(common / "land-test-first", os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            except FileExistsError:
-                return real(checkout, *a, **k)
-            end = time.monotonic() + float(arg)
-            while time.monotonic() < end and not [p for p in common.glob(f"{wf_land.LAND_LOCK}.*.new")
-                                                  if p.name != f"{wf_land.LAND_LOCK}.{os.getpid()}.new"]:
-                time.sleep(0.1)
-            time.sleep(1)
-            return real(checkout, *a, **k)
-        wf_land._settle = slow
-    elif patch == "race":
-        real, ran = wf_land._push_main, []
-        def race(*a, **k):
-            if not ran:
-                spec = json.loads(arg)
-                ran.append(subprocess.run(spec["argv"], cwd=spec["cwd"], capture_output=True, text=True))
-                print("race: " + " / ".join(ran[0].stdout.strip().splitlines()[-1:]))
-            return real(*a, **k)
-        wf_land._push_main = race
-    elif patch == "prekill":
-        def prekill(*a, **k):  # the holder killed after its record is written, before its push to the base
-            os._exit(9)
-        wf_land._push_main = prekill
-    elif patch in ("dup", "kill", "killdup"):
-        real = wf_land._verify
-        def dup(checkout, base, merge, plans, *rest):
-            if patch != "kill":
-                hand_push(Path(arg), base, plans[0]["changelog"], plans[0]["new"])
-            if patch != "dup":  # the holder killed between its push to main and the verify
-                os._exit(9)
-            return real(checkout, base, merge, plans, *rest)
-        wf_land._verify = dup
-    elif patch == "wait":
-        wf_land.LAND_LOCK_WAIT = float(arg)
-    elif patch == "fetches":
-        real = wf_land._c_fetch
-        def logged(path, base):
-            print(f"fetch: origin {base}")
-            return real(path, base)
-        wf_land._c_fetch = logged
-    sys.argv = [str(plugin / "scripts" / "workflow.py"), *engine_args]
-    return workflow.with_offer(workflow.main, engine_args)
-
-
-if __name__ == "__main__" and sys.argv[1:2] == ["--drive"]:
-    raise SystemExit(drive(sys.argv[2:]))
+from land_stub import DRIVER, hand_push, STUB  # noqa: E402,F401 -- hand_push: the other land tests' import
 
 from base_in_check import (  # noqa: E402
     add_entry, CHANGELOG, check, commit, ENG, entry_of, ENV, FAILS, git, make, PLUGIN, PLUGIN_JSON, set_version, sik,
@@ -195,14 +72,15 @@ def alias(env, spelled, n=1) -> None:
     cfg.write_text(json.dumps(data), encoding="utf-8")
 
 
-def stub(base: Path, origin: Path, prs: dict, merge=False) -> dict:
+def stub(base: Path, origin: Path, prs: dict, merge=False, runs=()) -> dict:
     """The stub gh in `base/gh` for `prs` ({number: (branch, title)}): the env to run the engine with. Each PR's `url`
-    is GitHub's (`URL<n>`); an entry with none (another spelling added by hand) answers the URL asked."""
+    is GitHub's (`URL<n>`); an entry with none (another spelling added by hand) answers the URL asked. `runs`: what
+    `gh run list` answers (land_stub; none by default)."""
     d = base / "gh"
     d.mkdir()
     (d / "gh").write_text(STUB, encoding="utf-8")
     (d / "gh").chmod(0o755)
-    (d / "prs.json").write_text(json.dumps({"origin": str(origin), "merge": merge, "prs": {
+    (d / "prs.json").write_text(json.dumps({"origin": str(origin), "merge": merge, "runs": list(runs), "prs": {
         f"{URL}{n}": {"number": n, "url": f"{URL}{n}", "branch": b, "base": "main", "title": t}
         for n, (b, t) in prs.items()}}))
     return dict(ENV, PATH=f"{d}{os.pathsep}{ENV.get('PATH', '')}")
@@ -210,7 +88,7 @@ def stub(base: Path, origin: Path, prs: dict, merge=False) -> dict:
 
 def run(cwd, env, *args, patch=None, arg=""):
     cmd = [sys.executable, str(ENG), *args] if patch is None else \
-        [sys.executable, __file__, "--drive", str(PLUGIN), patch, arg, "--", *args]
+        [sys.executable, DRIVER, "--drive", str(PLUGIN), patch, arg, "--", *args]
     proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, env=env)
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
@@ -263,7 +141,11 @@ def solo(repo, env):
 
 def case_serial(base):
     repo, _other = make(base, start="0.43.0")
-    env = stub(base, base / "origin.git", {1: ("feat/x", "feat: one"), 2: ("feat/y", "feat: two"), 3: ("feat/z", "feat: three")})
+    green = [dict(databaseId=i, headSha=sha, headBranch="main", event=ev, workflowName=wf, status="completed",
+                  conclusion="success") for i, (sha, ev, wf) in enumerate((("refs/heads/main", "push", "ci"),
+                  ("refs/heads/main", "workflow_run", "publish"), ("e" * 40, "push", "ci"), ("e" * 40, "workflow_run", "publish")))]
+    env = stub(base, base / "origin.git", {1: ("feat/x", "feat: one"), 2: ("feat/y", "feat: two"), 3: ("feat/z", "feat: three")},
+               runs=green)  # main's tip reads green each time (wf_ci): its earlier tip's set ran and passed on it
     solo(repo, env)
     bump(repo, "0.44.0", "Branch one.")
     for p, b, to, text in (("P2", "feat/y", "0.44.0", "Branch two."), ("P3", "feat/z", "0.49.0", "Branch three, reserved.")):
@@ -302,9 +184,10 @@ def case_serial(base):
           and [h.split(" ")[0] for h in hs] == ["0.46.0", "0.45.0", "0.44.0", "0.43.0"],
           f"two={two!r} subjects={subjects} body={body!r} headings={hs}")
     log = gh_log(env)
-    writes = [ln for ln in log if not ln.startswith(("pr view https://", "pr checks https://"))]
-    check("serial: the close made no GitHub write -- every call the stub gh saw is a read (pr view, pr checks)",
-          not writes and len(log) >= 6, f"writes={writes}")
+    writes = [ln for ln in log if not ln.startswith(("pr view https://", "pr checks https://", "run list --branch main "))]
+    check("serial: the close made no GitHub write -- every call the stub gh saw is a read (pr view, pr checks, run list "
+          "of main's tip, read once per event per landing)",
+          not writes and len(log) >= 6 and sum(ln.startswith("run list ") for ln in log) == 6, f"writes={writes} {log}")
     pj = json.loads((repo / ".sikstack/works/phases/active/P1/phase.json").read_text(encoding="utf-8"))
     entry = pj["pr"]["branches"][0]
     check("serial: the landed PR's entry records merged with GitHub's merge commit (the landing's); no pending landing "
@@ -432,15 +315,16 @@ def case_concurrent(base):
     env = stub(base, base / "origin.git", {1: ("feat/a", "feat: a"), 2: ("feat/b", "feat: b")})
     solo(repo, env)
     worktrees(base, repo, env, ["feat/a", "feat/b"])
-    procs = [subprocess.Popen([sys.executable, __file__, "--drive", str(PLUGIN), "slow", "30", "--", "pr", "land", f"{URL}{n}"],
+    procs = [subprocess.Popen([sys.executable, DRIVER, "--drive", str(PLUGIN), "slow", "30", "--", "pr", "land", f"{URL}{n}"],
                               cwd=str(repo), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env) for n in (1, 2)]
     outs = [p.communicate(timeout=240)[0] for p in procs]
     waiter = [i for i, o in enumerate(outs) if "land: waited " in o]
     holder = procs[1 - waiter[0]].pid if len(waiter) == 1 else None
     landed = sorted(ln.split(" version=")[1].split(" ")[0] for o in outs for ln in o.splitlines() if ln.startswith("landed="))
     check("concurrent: two landings started together from two worktrees of one repo: one waits on the lock in the shared "
-          "git dir (naming the other's pid), both land, 0.44.0 and 0.45.0, the lock gone after",
-          all(p.returncode == 0 for p in procs) and len(waiter) == 1
+          "git dir (naming the other's pid) while the other holds it (the slow patch's mark), both land, 0.44.0 and 0.45.0, "
+          "the lock gone after",
+          all(p.returncode == 0 for p in procs) and len(waiter) == 1 and (repo / ".git/land-test-overlap").is_file()
           and f"waiting on the landing lock held by pid {holder} on " in outs[waiter[0]]
           and landed == ["0.44.0", "0.45.0"] and main_version(repo) == "0.45.0"
           and not list((repo / ".git").glob("sikstack-land.lock*")) and not pending(repo), "\n---\n".join(outs))
@@ -507,7 +391,7 @@ def case_fallback(base):
     hook.write_text('#!/bin/sh\nwhile read o n r; do [ "$r" = refs/heads/main ] && { echo "protected branch" >&2; exit 1; }; done\nexit 0\n')
     hook.chmod(0o755)
     rc, out = run(repo, env, "pr", "land", f"{URL}1")
-    writes = [ln for ln in gh_log(env) if not ln.startswith("pr view ")]
+    writes = [ln for ln in gh_log(env) if not ln.startswith(("pr view ", "run list "))]
     check("fallback: a push to main refused for another reason (a protected branch) falls back to gh pr merge --merge "
           "--match-head-commit, said; the one GitHub write; verified 0.44.0, no pending record left",
           rc == 0 and "[remote rejected]" in out and "falling back to gh pr merge" in out

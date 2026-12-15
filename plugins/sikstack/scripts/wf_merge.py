@@ -248,8 +248,20 @@ def _close_new_commits(P: str, entry: dict, data: dict) -> str:
     where = (_pr_checkout_of(path, branch) if path is not None and branch else None) or path
     git = f"git -C {shlex.quote(str(where))}" if where is not None else "git"
     repo_flag = f" --repo {entry['repo']}" if entry.get("repo") else ""
-    return (f"new commits on it: {git} fetch origin; {git} merge --ff-only origin/{branch} (a non-fast-forward stops); "
+    text = (f"new commits on it: {git} fetch origin; {git} merge --ff-only origin/{branch} (a non-fast-forward stops); "
             f"{WORKFLOW_CMD} pr check {P}{repo_flag}")
+    import wf_pr_check  # read here, at the reread: wf_pr_check sits above this module's imports
+    from wf_pr import _pr_branch_tip, _pr_diff_ref
+    base = _pr_diff_ref(path, entry.get("base"))[0] if path is not None and branch else None
+    tip = _pr_branch_tip(path, branch) if base else None
+    own = wf_pr_check.pr_check_self(path, base, tip) if tip else None
+    if own is None:
+        return text
+    argv = ["pr", "check", P] + (["--repo", entry["repo"]] if entry.get("repo") else []) + ["--branch", branch]
+    held = _pr_checkout_of(path, branch) is not None
+    return (f"{text}, and as it changes this engine's own pr check rules ({', '.join(own[1])}), also by the branch's own "
+            f"rule{'' if held else f' ({branch} checked out there first)'}: "
+            f"{wf_pr_check.pr_check_self_cmd(where, own[0], argv)} (its pr_check=pass counts for this close)")
 
 
 def _close_mid_merge(P: str, branch: str, message: str, dry: bool, rerun: str) -> tuple:

@@ -2,14 +2,17 @@
 `nested_next_lines`."""
 from __future__ import annotations
 
+import json
 import os
 import posixpath
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
 import wf_release
-from wf_store import HOST_ROOT, NESTED, ROOT, WORKFLOW_CMD
+import wf_setup
+from wf_store import HOST_ROOT, NESTED, PLUGIN_ROOT, ROOT, WORKFLOW_CMD
 from wf_model import _one_line, nested_repos, read_json
 from wf_gitio import _git, _rev_parse
 from wf_phases import require_phase
@@ -187,6 +190,52 @@ def pr_commit_lines(path: Path, base: str, tip: str, branch: str, trailers) -> t
                      "-- the workspace never enters a product branch")
         failed = True
     return lines, failed
+
+
+# A branch changing this engine's own pr check rules (P148) is judged here by the installed, older rules: these files,
+# under a plugin folder whose .claude-plugin/plugin.json names the running plugin, make pr check print pr_check_self=
+# (information: the verdict and exit stay the installed run's) with the branch's own engine and the same arguments.
+PR_CHECK_RULE_FILES = ("scripts/wf_pr_check.py", "scripts/wf_components.py")
+
+
+def pr_check_self(path: Path, base: str, tip: str):
+    """`(plugin folder, [rule files])` when `<base>...<tip>` changes a rule file (PR_CHECK_RULE_FILES) of a plugin
+    folder whose `.claude-plugin/plugin.json` at `tip` names the running plugin ('' is the repo root), else None.
+    Read-only; no repo or plugin name is written here."""
+    name = wf_setup.plugin_meta().get("name")
+    names = _git(["diff", "--name-only", "-z", "-M", f"{base}...{tip}"], cwd=path, check=False)
+    if not name or names.returncode != 0:
+        return None
+    found = {}
+    for n in (t for t in names.stdout.split("\0") if t):
+        for rule in PR_CHECK_RULE_FILES:
+            if n == rule or n.endswith("/" + rule):
+                found.setdefault(n[:-len(rule)].rstrip("/"), []).append(n)
+    for folder in sorted(found):
+        meta = _git(["show", f"{tip}:{folder + '/' if folder else ''}.claude-plugin/plugin.json"], cwd=path, check=False)
+        try:
+            ok = meta.returncode == 0 and json.loads(meta.stdout).get("name") == name
+        except (ValueError, AttributeError):
+            ok = False
+        if ok:
+            return folder, sorted(found[folder])
+    return None
+
+
+def pr_check_self_cmd(where: Path, folder: str, argv: list) -> str:
+    """The command running the branch's own engine (`<where>/<folder>/scripts/workflow.py`) with `argv`."""
+    engine = Path(where) / folder / "scripts" / "workflow.py" if folder else Path(where) / "scripts" / "workflow.py"
+    return shlex.join(["python3", str(engine), *argv])
+
+
+def _pr_check_argv(entry: dict, data: dict, body_arg, limit, title, by_hand) -> list:
+    """This run's `pr check` arguments, for one entry, as the branch's engine takes them."""
+    argv = ["pr", "check"] + ([] if by_hand else [data.get("id") or ""])
+    for flag, value in (("--repo", entry.get("repo")), ("--branch", entry.get("branch")), ("--body", body_arg),
+                        ("--base", entry.get("base") if by_hand else None), ("--limit", limit), ("--title", title)):
+        if value is not None:
+            argv += [flag, str(value)]
+    return argv
 
 
 def _pr_repo_trailers(repo):
@@ -428,6 +477,18 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None, title=Non
         lines += got
         if commit_failed:
             mark("fail")
+    if size is not None and diff_full is not None:
+        own = pr_check_self(path, diff_full, size["tip"])
+        from wf_merge import _pr_checkout_of  # read here: wf_merge sits above this module (wf_git's order)
+        where = _pr_checkout_of(path, entry.get("branch")) if own is not None else None
+        if own is not None and (where is None or (where / own[0]).resolve() != PLUGIN_ROOT.resolve()):  # not the branch's own run
+            name, version = wf_setup.plugin_meta().get("name"), wf_setup.plugin_version()
+            cmd = pr_check_self_cmd(where or path, own[0], _pr_check_argv(entry, data, body_arg, limit, title, pdir is None))
+            lines.append(f"pr_check_self={entry.get('branch')} changes this engine's own pr check rules ({', '.join(own[1])}), "
+                         f"which this engine ({name} {version}) judges by its older ones: keep a case the fix accepts "
+                         f"out of commit messages and the body, or judge it by the branch's own rule"
+                         f"{'' if where else ' (check ' + str(entry.get('branch')) + ' out there first)'}: {cmd} -- that "
+                         "command's pr_check=pass counts for this close")
     # Body
     key = branch_key(data, entry)  # P144: a repo recording two or more branches reads one body per branch
     body = Path(body_arg) if body_arg else topic_file(pdir, "pr-body", repo, key)

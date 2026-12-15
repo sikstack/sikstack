@@ -186,11 +186,14 @@ def _base_in_renumber(path: Path, repo, branch: str, ref: str, head: str, theirs
     return 0, {"result": "renumbered", "plans": plans, "theirs": theirs}
 
 
-def base_in(path: Path, repo, label: str, branch: str, base: str, declared: list, fetch: bool = True) -> tuple:
+def base_in(path: Path, repo, label: str, branch: str, base: str, declared: list, fetch: bool = True,
+            tip: str | None = None) -> tuple:
     """`(exit code, info)` of taking `base` into `branch`, checked out in `path` (the caller checked that): the fetch,
     the merge and the release settle `cmd_pr_base_in` describes. `info`: `result` (merged, up-to-date, renumbered,
     fast-forward, aborted or refused), `plans` (the releases the branch moved, as settled) and `theirs` (the base's sha
-    taken in). Prints its lines; raises SystemExit before anything is changed."""
+    taken in). `tip` (the landing's: the base's sha it confirmed) is what is taken in, by sha, whatever the base's ref
+    reads by then; `pr base-in` passes none and takes the ref. Prints its lines; raises SystemExit before anything is
+    changed."""
     if _git_operation_in_progress(cwd=path):
         raise SystemExit(f"pr base-in: {path} is mid-{_git_operation_in_progress(cwd=path)}; finish it first -- nothing was changed")
     dirty = _pr_tracked_changes(path, repo)
@@ -206,13 +209,16 @@ def base_in(path: Path, repo, label: str, branch: str, base: str, declared: list
     full, ref = _pr_diff_ref(path, base)
     if full is None:
         raise SystemExit(f"pr base-in: base {base} is neither origin/{base} nor a local branch in {path} -- nothing was changed")
-    head, theirs = _rev_parse("HEAD", cwd=path), _rev_parse(full, cwd=path)
-    print(f"base_in={label}:{branch} base={ref}")
+    head, theirs = _rev_parse("HEAD", cwd=path), tip or _rev_parse(full, cwd=path)
+    # by sha with the message the ref's merge gets: a ref moved since the landing's read is never taken in
+    what = [theirs, "-m", f"Merge {'remote-tracking ' if full.startswith('refs/remotes/') else ''}branch '{ref}' into "
+                          f"{branch}"] if tip else [ref]
+    print(f"base_in={label}:{branch} base={ref}" + (f" at {tip[:7]}" if tip else ""))
     pairs, missed = (declared, {}) if declared else wf_release.survey(path, head)
     if _is_ancestor(path, theirs, head):
         return _base_in_renumber(path, repo, branch, ref, head, theirs, pairs)
     if _is_ancestor(path, head, theirs):
-        _git(["merge", "--ff-only", "-q", ref], cwd=path)
+        _git(["merge", "--ff-only", "-q", what[0]], cwd=path)
         print(f"result=fast-forward head={_rev_parse('HEAD', cwd=path)[:7]} -- {branch} had no commits of its own")
         return 0, {"result": "fast-forward", "plans": [], "theirs": theirs}
     mb = _git(["merge-base", head, theirs], cwd=path).stdout.strip()
@@ -221,14 +227,16 @@ def base_in(path: Path, repo, label: str, branch: str, base: str, declared: list
         print(f"conflict={bad.file}")
         print(f"result=refused -- {bad.why}; nothing was changed")
         return 1, {"result": "refused", "plans": [], "theirs": theirs}
-    code = _base_in_merge(path, repo, branch, ref, mb, head, theirs, plans, missed)
+    code = _base_in_merge(path, repo, branch, ref, mb, head, theirs, plans, missed, what)
     return code, {"result": "merged" if code == 0 else "aborted", "plans": plans, "theirs": theirs}
 
 
-def _base_in_merge(path: Path, repo, branch: str, ref: str, mb: str, head: str, theirs: str, plans: list, missed: dict) -> int:
-    """The merge `base_in` starts and commits, or aborts (exit 1) with the tree as it was."""
+def _base_in_merge(path: Path, repo, branch: str, ref: str, mb: str, head: str, theirs: str, plans: list, missed: dict,
+                   what: list) -> int:
+    """The merge `base_in` starts (`git merge` of `what`: the ref, or base_in's tip by sha) and commits, or aborts
+    (exit 1) with the tree as it was."""
     engine_mutation()  # the merge, the settled release files and the commit: an older engine than the stamp writes none
-    proc = _git(["merge", "--no-ff", "--no-commit", ref], cwd=path, check=False)
+    proc = _git(["merge", "--no-ff", "--no-commit", *what], cwd=path, check=False)
     if _git_operation_in_progress(cwd=path) != "merge":
         print(f"result=refused -- git merge {ref} did not start: {(proc.stderr or proc.stdout).strip()}")
         return 1

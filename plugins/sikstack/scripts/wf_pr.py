@@ -44,7 +44,8 @@ PR_BLOCK_KEYS = ("branches", "waived")
 PR_BRANCH_KEYS = ("repo", "branch", "base", "url", "recorded_at", "opened_at")
 # P52: the PR's lifecycle after the draft opened, read from GitHub by `pr sync` (the engine's only network
 # read) and by nothing else: an entry without them (P51-era, or never synced) reads `unsynced`. `state=merged`
-# alone releases the archive hold (`_phase_blocker_kinds`' kind "pr"); `ready_at` is stamped once, never cleared.
+# alone releases the archive hold (`_phase_blocker_kinds`' kind "pr"); `ready_at` is stamped by the first read
+# seeing it Ready (or merged), cleared by one seeing it a draft again.
 # P144: `pr carve` writes `carved_from` on each branch it cut from the repo's one working branch: `{"component": <name>,
 # "work": <the working head it carved>, "tip": <the branch tip it wrote>}` (a re-carve rebuilds every carved branch from
 # scratch, and refuses only a commit on one that the working branch does not hold).

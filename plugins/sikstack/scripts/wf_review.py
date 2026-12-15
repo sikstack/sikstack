@@ -80,7 +80,7 @@ def review_phase(args: argparse.Namespace) -> None:
     # Gate check first, before anything is written: a refused pass must leave no trace.
     if args.verdict == "pass":
         _require_acceptance_cleared(args.phase, data)
-        require_pass_record(args.phase, data, f"review {args.phase} --verdict pass", legacy_line=True)  # P125: R0-R4
+        require_pass_record(args.phase, data, f"review {args.phase} --verdict pass", legacy_line=True)  # P125: R0, R1
         _pr_draft_advice(args.phase, data)  # advice only (v102): a pass with no draft PR prints advice: pr_draft=due
     if args.verdict == "changes_requested" and data.get("status") == "done" and _pr_open_entries(data):
         # P52: a done phase with an open PR reopens through phase reopen (any change request, the team's or the

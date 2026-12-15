@@ -1,5 +1,5 @@
-"""The pass record's git reads, below wf_record: a diff's added lines, the base rule (resolve_base, the guard hook
-calls it too), a phase's scope ranges and the product files a finding may name. Stdlib only: no engine module."""
+"""The pass record's git reads, below wf_record: a diff's added lines and patch-id, the base rule (resolve_base, the
+guard hook calls it too), a phase's scope ranges and the product files a finding may name. Stdlib only: no engine module."""
 from __future__ import annotations
 
 import re
@@ -10,6 +10,7 @@ from pathlib import Path
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # `git hash-object -t tree /dev/null`
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 HEX_RE = re.compile(r"[0-9a-f]{7,40}")
+SHA_HEX_RE = re.compile(r"[0-9a-f]{4,64}")  # a rev handed to git from a record: hex only, so never an option
 
 
 def _head_matches(recorded, actual) -> bool:
@@ -49,13 +50,39 @@ def git_added_spans(cwd, base: str, head: str, paths=None) -> dict:
     return added_spans(proc.stdout) if proc.returncode == 0 else None
 
 
-def git_commit_time(cwd, sha: str):
+def diff_patch_id(cwd, base: str, head: str):
+    """`git diff --binary <base> <head> | git patch-id --verbatim` in `cwd` (default context; --verbatim is --stable
+    that keeps whitespace, so an indentation change is a change), or None: a rev that is not a hex sha (never passed
+    on, so a record cannot inject an option), an empty diff or any git error."""
+    if not all(isinstance(x, str) and SHA_HEX_RE.fullmatch(x) for x in (base, head)):
+        return None
     try:
-        proc = subprocess.run(["git", "show", "-s", "--format=%ct", sha], cwd=str(cwd), capture_output=True, text=True, timeout=30)
+        diff = subprocess.run(["git", "diff", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", base, head, "--"],
+                              cwd=str(cwd), capture_output=True, timeout=120)
+        if diff.returncode != 0 or not diff.stdout:
+            return None
+        pid = subprocess.run(["git", "patch-id", "--verbatim"], cwd=str(cwd), input=diff.stdout, capture_output=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    out = proc.stdout.strip()
-    return int(out) if proc.returncode == 0 and out.isdigit() else None
+    parts = pid.stdout.split()
+    return parts[0].decode("ascii", "replace") if pid.returncode == 0 and parts else None
+
+
+def own_diff_at(r: dict, head: str):
+    """R0 across a merge: the full sha of `head` when it is a strict ancestor of range `r`'s tip and the phase's own
+    diff there (from merge-base(the tip's base, head), as `range_at` reads it) has the tip's own diff's patch-id; else
+    None (fail closed: a non-sha head, a git error, another diff)."""
+    cwd, tip, tip_base = r["cwd"], r["head"], r["base"]
+    if not (isinstance(head, str) and SHA_HEX_RE.fullmatch(head)):
+        return None
+    full = rev_parse(head, cwd)
+    if full is None or full == tip or not is_ancestor(cwd, full, tip):
+        return None
+    base = tip_base if tip_base == EMPTY_TREE else merge_base(cwd, tip_base, full)
+    if base is None or base == full:
+        return None
+    mine = diff_patch_id(cwd, base, full)
+    return full if mine and mine == diff_patch_id(cwd, tip_base, tip) else None
 
 
 def git_has_path(cwd, sha: str, path: str) -> bool:
@@ -196,13 +223,12 @@ def resolve_base(path, created, default_branch=None, label: str = "created", bra
 
 def scope_ranges(entries: list) -> list:
     """Each repo range the caller read from `phase scope` (`{name, cwd, base, head, files, prefix}`, files
-    repo-relative), completed with its added spans (None when the diff cannot be read) and head time."""
+    repo-relative), completed with its added spans (None when the diff cannot be read)."""
     out = []
     for e in entries:
         r = dict(e)
         r.setdefault("prefix", "")
         r["added"] = git_added_spans(r["cwd"], r["base"], r["head"]) if r.get("files") else {}
-        r["head_time"] = git_commit_time(r["cwd"], r["head"])
         out.append(r)
     return out
 

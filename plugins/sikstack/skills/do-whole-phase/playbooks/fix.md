@@ -8,7 +8,7 @@
 - Change nothing beyond the class. A problem the base already had is one line in `result.md`, never work you take on.
 - Ship no reason or number no run measured: a shrink deletes one.
 - A user-visible case is driven in `playwright-cli` in the runtime `## Operator Runtime` names.
-- The plan's `Unchanged:` case gives the same result on the base and your head; `result.md` shows both.
+- An unchanged case the plan names gives the same result on the base and your head.
 - A plan's ban on real calls covers paid or quota calls only: a zero-cost probe of real behaviour is allowed, and expected when a claim rests on it.
 
 **What done proves.** Every case of each class, each with its result in `result.md`; a case still failing is not `done`.

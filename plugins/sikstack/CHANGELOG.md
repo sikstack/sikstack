@@ -12,6 +12,26 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.56.0 — 2026-12-14
+
+- **The engine refuses only for an invariant or valid workflow state; the rest is advice.** `contract.md` says so in
+  one line, and each row of its rules table names what it protects.
+- **The pass record keeps R0 and R1 only.** A record of `heads` and `rulings` is enough (`kind` and `code_reader` are
+  optional; with no `code_reader` every `topics/code-read*.md` is read). R2-R7, L1 and L2 are gone: a plan or result
+  states its claims in any form, or none. An upheld finding in changed lines is still `fix` (or, on a required gate,
+  `decision`). The `[review]` table in `config.toml` is no longer read, so an unreadable one refuses nothing. `pr
+  check` prints no `claims=` line. The review skill is about half its size and keeps those checks as suggestions.
+- **A clean merge of main keeps a review current.** R0 holds when the recorded head's own diff matches the tip's
+  (`git patch-id --verbatim`): a merge that touches only other files keeps the record, and so does the guard's hold
+  on an unpassed phase's PR branch. A phase commit, a merge commit's own edit or a main change inside the phase hunk's
+  context still re-stales it.
+- **Guessed commands answer.** `worktree list` runs `worktree status`, and `agenda-list` and `agenda list` run
+  `agenda`. `phase list`, `phase show <P>`, `phase status <P>` with no status and `sikstack route <slice>` print the
+  right command (exit 2). `slice deps` on a done slice and an `agenda-split` naming every item print `advice:` instead
+  of refusing. `task` is an agenda item kind.
+- **The engine is held per file.** No line total: each engine `.py`, like every plugin file, stays under the file cap
+  (`tests/text_budget.py`: a warning above 40,960 B, a failure above 61,440 B).
+
 ## 0.55.0 — 2026-12-14
 
 Parallel phases land without fighting over the changelog archive.

@@ -248,9 +248,9 @@ def agenda_item_change(args: argparse.Namespace) -> None:
 def agenda_split(args: argparse.Namespace) -> None:
     """Split an agenda (0.6.0): a new agenda holding the named items of `<A>`, each file moved whole with its state,
     the rest left on `<A>`. The new agenda lands as agenda-add's would (`_agenda_new`: Open first for a person,
-    Proposed for an agent; `--id` minted elsewhere, or by the engine). Refused, nothing written: an unknown item, a
-    split that would take none or every item of `<A>`. `<A>` keeps its status; when the items left on it are none
-    open it closes itself (`_agenda_auto_close`), as after an item command."""
+    Proposed for an agent; `--id` minted elsewhere, or by the engine). Refused, nothing written: an unknown item or
+    none named. Every item named prints advice and splits. `<A>` keeps its status; when items stay on it and none is
+    open it closes itself (`_agenda_auto_close`), as after an item command; emptied, it stays as it was."""
     title = agenda_title(args.title)
     author = _entry_value(args.author, ENTRY_AUTHOR_RE, ENTRY_AUTHOR_FORM, "--author")
     (source,), every = _agenda_named(args.agenda_ids)
@@ -273,9 +273,10 @@ def agenda_split(args: argparse.Namespace) -> None:
     held = [name for name, _data in agenda_entries(aid)]
     if not names:
         raise SystemExit(f"agenda-split takes at least one item of {aid}")
-    if len(names) == len(held):
-        raise SystemExit(f"agenda-split would take every item of {aid}: leave one on it, or rename {aid} instead "
-                         f"({WORKFLOW_CMD} agenda-edit {aid} --title ...)")
+    took_all = len(names) == len(held)  # it splits; the emptied agenda stays as it was (it held items, none closed)
+    if took_all:
+        print(f"advice: agenda-split takes every item of {aid}, which stays with none (agenda-drop it if done); "
+              f"a rename keeps items in place: {WORKFLOW_CMD} agenda-edit {aid} --title ...")
     item, writes, renumbered, proposed = _agenda_new(args, title, author, every)
     new, stamp = item["id"], item["created_at"]
     for each in writes:
@@ -287,7 +288,7 @@ def agenda_split(args: argparse.Namespace) -> None:
     append_event("agenda_added", agenda=new, author=author, split_from=aid, **({"proposed": True} if proposed else {}),
                  **({"renumbered": True} if renumbered else {}))
     append_event("agenda_split", agenda=aid, into=new, entries=names, author=author)
-    closed = _agenda_auto_close(source, stamp)
+    closed = None if took_all else _agenda_auto_close(source, stamp)
     rebuild_index_and_state()
     print(f"split {_plural(len(names), 'item')} of {aid} into {new}: {title}"
           + (" (Proposed: agenda-accept or agenda-drop it)" if proposed else ""))

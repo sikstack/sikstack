@@ -150,7 +150,7 @@ def _read_refusals(ws: str, pid: str, pdir: str, data: dict, top, tip: str):
         return [f"R0: {wf_record.RECORD_REL} {bad}"]
     acceptance = data.get("acceptance")
     return wf_record.check(rec, phase=pid, pdir=Path(pdir), ranges=wf_record_git.scope_ranges(entries),
-                           slices=wf_record.phase_slices(Path(pdir)), config={}, rules=("R0", "R1"), any_kind=True,
+                           slices=wf_record.phase_slices(Path(pdir)), any_kind=True,
                            required_gate=isinstance(acceptance, dict) and acceptance.get("required") is True)
 
 

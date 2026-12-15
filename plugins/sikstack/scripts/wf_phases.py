@@ -184,7 +184,7 @@ def new_phase(args: argparse.Namespace) -> None:
         "review": {"status": "pending", "reviewed_at": None, "reviewer": None, "note": None},
         "acceptance": new_acceptance(),
         "pr": new_pr_block(),  # P51: the phase's PR branches (pr branch / pr record); the pass guard reads it
-        "pass_record": 2,  # P125: its pass, gate open and pre-pass pr record need topics/review-record.json (wf_record); 2: R6's class, R7
+        "pass_record": 2,  # P125: its pass, gate open and pre-pass pr record need topics/review-record.json (wf_record: R0, R1)
         "paths": {"phase_md": "phase.md", "intent_md": "intent.md", "slices_dir": "slices"},
         "archive": {"archived": False, "archived_at": None, "archive_path": None},
     }
@@ -266,14 +266,15 @@ def new_slice(args: argparse.Namespace) -> None:
 
 def set_slice_deps(args: argparse.Namespace) -> None:
     """Declare an existing slice (v77): write its `depends_on` and the declared marker, under the same rules
-    as `slice new --depends-on`. Refused for a barrier kind (it runs alone) and a `done` slice (no effect)."""
+    as `slice new --depends-on`. Refused for a barrier kind (it runs alone); a `done` slice gets advice and nothing is written (no effect)."""
     sdir = require_slice(args.slice)
     data = read_json(sdir / "slice.json")
     phase_id = sdir.parents[1].name
     if data.get("kind") in BARRIER_KINDS:
         raise SystemExit(f"slice deps {args.slice}: kind {data.get('kind')} is a barrier that runs alone; refused, nothing was written")
     if data.get("status") == "done":
-        raise SystemExit(f"slice deps {args.slice}: the slice is done, so a declaration has no effect; refused, nothing was written")
+        print(f"advice: slice deps {args.slice}: the slice is done, so a declaration has no effect; nothing was written")
+        return
     deps = declared_dependencies(phase_id, args.slice, _order_of(data), args.depends_on)
     if data.get(DEPENDS_DECLARED) is True and (data.get("depends_on") or []) == deps:
         print(f"unchanged {args.slice}")

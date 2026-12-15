@@ -15,7 +15,6 @@ from wf_select import acceptance_gate_is_open, phase_acceptance
 from wf_section import rebuild_index_and_state
 from wf_phases import require_phase
 import wf_record
-import wf_record_config
 import wf_record_git
 
 from wf_repo_base import _is_ancestor, _phase_repo_path, _repo_current_branch
@@ -330,7 +329,7 @@ PASS_RECORD_LEGACY = "pass_record: legacy phase -- pass recorded without the rec
 
 def _pass_record_ranges(phase_id: str, data: dict):
     """(ranges, None) for the repos `phase scope <P>` lists committed product files in (wf_record_git.scope_ranges:
-    name, cwd, base, head, files repo-relative, deleted, prefix, added, head_time), or (None, why)."""
+    name, cwd, base, head, files repo-relative, deleted, prefix, added), or (None, why)."""
     import contextlib
     import io
     ns = argparse.Namespace(phase=phase_id, base=None, head=None, json=True, repo=None, pathspec=False)
@@ -369,19 +368,10 @@ def _pass_record_ranges(phase_id: str, data: dict):
     return wf_record_git.scope_ranges(entries), None
 
 
-def _pass_record_config():
-    """config.toml's [review] table (wf_record_config.read_review_config), or raises ValueError naming the problem."""
-    try:
-        text = (ROOT / "config.toml").read_text(encoding="utf-8")
-    except OSError:
-        text = ""
-    return wf_record_config.read_review_config(text)
-
-
 def pass_record_refusals(phase_id: str, data: dict, mode: str = "pass"):
-    """None when the record does not apply (a legacy phase, or no product file in phase scope); else the refusal
-    lines (empty: it holds). `mode` pass: R0-R4 on a kind-review record (review --verdict pass, gate open, the close's
-    pass step); `pr`: R0 with any kind, and R1 (pr record before the pass)."""
+    """None when the record does not apply (a legacy phase, or no product file in phase scope); else R0's and R1's
+    refusal lines (empty: it holds). `mode` pass: a kind-review record (review --verdict pass, gate open, the close's
+    pass step); `pr`: any kind (pr record before the pass)."""
     if not data.get("pass_record"):
         return None
     pdir = require_phase(phase_id)
@@ -390,18 +380,12 @@ def pass_record_refusals(phase_id: str, data: dict, mode: str = "pass"):
         return [f"R0: {why}"]
     if not ranges:
         return None
-    rules = ("R0", "R1", "R2", "R3", "R4") if mode == "pass" else ("R0", "R1")
-    try:
-        config = _pass_record_config() if "R2" in rules else {}  # only R2 reads [review]
-    except ValueError as exc:
-        return [f"R2: config.toml {exc}"]
     rec, bad = wf_record.load(pdir / wf_record.RECORD_REL)
     if bad:
         return [f"R0: {wf_record.RECORD_REL} {bad}"]
     acceptance = phase_acceptance(data)
     return wf_record.check(rec, phase=phase_id, pdir=pdir, ranges=ranges, slices=wf_record.phase_slices(pdir),
-                           required_gate=bool(acceptance and acceptance.get("required") is True), config=config,
-                           rules=rules, any_kind=(mode == "pr"))
+                           required_gate=bool(acceptance and acceptance.get("required") is True), any_kind=(mode == "pr"))
 
 
 def pass_record_shape_problems(pdir: Path) -> list:

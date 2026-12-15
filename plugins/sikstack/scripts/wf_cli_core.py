@@ -48,7 +48,7 @@ def add_core_parsers(sub: argparse._SubParsersAction) -> None:
 
     p = sub.add_parser("check", help="Rebuild the generated files (works/backlog.md, works/state.json, index.json, the dashboards, each phase.md's ## Slices block), then validate the workflow state; exit 1 on an invalid record. --no-rebuild validates only (CI, read-only callers)")
     p.add_argument("--no-rebuild", action="store_true", dest="no_rebuild", help="validate only: write nothing")
-    p.add_argument("--record", metavar="PHASE", default=None, help="also run the pass-record rules (R0-R4) that "
+    p.add_argument("--record", metavar="PHASE", default=None, help="also run the pass-record rules (R0, R1) that "
                    "review --verdict pass and gate open run for this phase, and print each broken rule; exit 1 when "
                    "one breaks. Read-only with --no-rebuild: a review checks its record before it hands back")
     p.set_defaults(func=cmd_check)

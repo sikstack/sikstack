@@ -78,7 +78,7 @@ def add_agenda_parsers(sub) -> None:
     _one_line_usage_errors(p)
     p.set_defaults(func=agenda_show)
 
-    p = sub.add_parser("agenda-split", help="Split an agenda: a new agenda (Open for a person, Proposed for an agent, as agenda-add) holding the named items, their files moved whole with their state; the rest stay; refused when it would take none or every item; all or none")
+    p = sub.add_parser("agenda-split", help="Split an agenda: a new agenda (Open for a person, Proposed for an agent, as agenda-add) holding the named items, their files moved whole with their state; the rest stay; all or none")
     p.add_argument("agenda_ids", nargs=1, metavar="AGENDA", help="the agenda to split; " + AGENDA_ID_HELP)
     p.add_argument("item_refs", nargs="+", metavar="ITEM", help="its items to move: each a 4-symbol tail as agenda-show prints it, or the item's full file name")
     p.add_argument("--title", required=True, help="the new agenda's title: one line of 1 to 200 characters")

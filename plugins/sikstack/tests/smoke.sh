@@ -34,14 +34,15 @@
 #   Test 48 (a slice start starts its phase, 0.20.0: planned to in_progress once, never backward, its readers) and
 #   Test 49 (one project on two machines, 0.23.0: one phase per linked default stream, a leased-elsewhere phase's local
 #   divergence put back, worktree teardown --lost) and
-#   Test 50 (the lines that hold the cards' rules, 0.24.0: worktree hints, barrier advice, stop lines, route's playbook=
-#   and claims advice, a decomposition's end, pr check's commit scan) and
+#   Test 50 (the lines that hold the cards' rules, 0.24.0: worktree hints, barrier advice, stop lines, route's playbook=,
+#   a decomposition's end, pr check's commit scan) and
 #   Test 51 (the move notice, 0.25.0: the SessionStart hook of an installed copy on an old GitHub marketplace) and
 #   Test 52 (the writer, 0.30.0: sikstack-adapter write against a fake agy, and [writer] beside the route rows) and
 #   Test 53 (the pass record, P125: topics/review-record.json refuses the pass, gate open, the close's pass and a pre-pass
-#   pr record; pr check's claims=; route's unchanged and unread-contract advice; the findings parser on P124's findings) and
+#   pr record on R0 and R1 only; pr check prints no claims=; the findings parser on P124's findings) and
 #   Test 54 (the guard's pass-record hold, P125: no push or draft of an unread PR branch, no Ready or merge before the pass).
-#   Test 55 (pr base-in, 0.33.0: a branch takes its base in and a release-version clash settles itself).
+#   Test 55 (pr base-in, 0.33.0: a branch takes its base in and a release-version clash settles itself; a clean merge
+#   keeps the hold's read current, a merge that renumbers the release does not).
 #   Test 57 (find, 0.40.0: past work as ranked record cards, local and linked; tests/find_test.py).
 #   Test 62 (words or code, 0.47.0: phase scope --base/--head prints diff=words or diff=code; tests/diff_kind_test.py).
 #   Test 63 (the engine's origin, P131: in a linked checkout an engine Claude Code did not install writes nothing over a

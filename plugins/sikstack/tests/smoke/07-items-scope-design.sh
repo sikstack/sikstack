@@ -84,21 +84,28 @@ ik_ev=$(grep -cE '"agenda_(solved|dropped)"' "$IK/works/events.jsonl")
   && ok "the last open item dismissed after one done closes A1-ab Solved (all items dealt with: 1 done, 2 dismissed; agenda --json says so); a new item leaves it Solved with 1 open; dismiss then delete closes A2-cd Dropped (every item dismissed or deleted); A3-ef with no items stays Open; one event per close" \
   || bad "the auto-close is wrong -- $ik_s / $ik_sj / $ik_sl / $ik_dr / $(agenda_key "$IK" A3-ef status) events=$ik_ev"
 # (f) walkthrough 6: agenda-split moves exactly the named items, files whole with their state, into a new agenda (Open
-# for a person); refused for every item and for none; the agenda split from keeps the rest.
+# for a person); refused for none; the agenda split from keeps the rest. A split of every item (P141) prints advice:
+# and runs, the emptied agenda staying Open with none.
 ik agenda-add --id A4-gh --title "to split" --author person:smoke >/dev/null 2>&1
 ik_p1=$(ik_add A4-gh p); ik_p2=$(ik_add A4-gh q); ik_p3=$(ik_add A4-gh r)
 ik agenda-item done "$ik_p2" --author agent:smoke >/dev/null 2>&1
 ik_f2=$(ik_file "$ik_p2"); ik_f3=$(ik_file "$ik_p3"); ik_sha2=$(sha "$IK/works/agenda/A4-gh/entries/$ik_f2")
-ik_t4=$(ik_tree); ik_all=$(ik agenda-split A4-gh "${ik_p1##*/}" "${ik_p2##*/}" "${ik_p3##*/}" --title all --author person:smoke 2>&1); ik_all_rc=$?
+ik_t4=$(ik_tree)
 ik_none=$(ik agenda-split A4-gh zzzz --title none --author person:smoke 2>&1); ik_none_rc=$?; ik_t5=$(ik_tree); ik_n5=$(ls "$IK/works/agenda" | tr '\n' ' ')
 ik_sp=$(ik agenda-split 4 "${ik_p2##*/}" "$ik_f3" --title "split out" --author person:smoke --id A5-jk 2>&1); ik_sp_rc=$?
-[ "$ik_all_rc" -eq 1 ] && [ "$(printf '%s\n' "$ik_all" | grep -c '')" = 1 ] && printf '%s\n' "$ik_all" | grep -q 'would take every item of A4-gh' \
+ik_a5=$(ls "$IK/works/agenda/A5-jk/entries" | tr '\n' ' '); ik_a5sha=$(sha "$IK/works/agenda/A5-jk/entries/$ik_f2")
+ik_a5st=$(agenda_key "$IK" A5-jk status)/$(agenda_key "$IK" A5-jk proposed)
+ik_all=$(ik agenda-split A5-jk "${ik_p2##*/}" "${ik_p3##*/}" --title all --author person:smoke --id A6-mn 2>&1); ik_all_rc=$?
+[ "$ik_all_rc" -eq 0 ] && [ "$(printf '%s\n' "$ik_all" | grep -c '')" = 2 ] && printf '%s\n' "$ik_all" | head -1 | grep -q '^advice: agenda-split takes every item of A5-jk' \
+  && printf '%s\n' "$ik_all" | tail -1 | grep -qx 'split 2 items of A5-jk into A6-mn: all' \
+  && [ "$(ls "$IK/works/agenda/A6-mn/entries" | tr '\n' ' ')" = "$ik_f2 $ik_f3 " ] && [ -z "$(ls "$IK/works/agenda/A5-jk/entries")" ] \
+  && [ "$(agenda_key "$IK" A5-jk status)" = open ] \
   && [ "$ik_none_rc" -eq 1 ] && [ "$ik_t4" = "$ik_t5" ] && [ "$ik_n5" = "A1-ab A2-cd A3-ef A4-gh " ] || ik_split_bad=1
 [ -z "${ik_split_bad:-}" ] && [ "$ik_sp_rc" -eq 0 ] && [ "$ik_sp" = "split 2 items of A4-gh into A5-jk: split out" ] \
-  && [ "$(ls "$IK/works/agenda/A5-jk/entries" | tr '\n' ' ')" = "$ik_f2 $ik_f3 " ] && [ "$(ls "$IK/works/agenda/A4-gh/entries")" = "$(ik_file "$ik_p1")" ] \
-  && [ "$(sha "$IK/works/agenda/A5-jk/entries/$ik_f2")" = "$ik_sha2" ] && [ "$(agenda_key "$IK" A5-jk status)" = open ] && [ "$(agenda_key "$IK" A5-jk proposed)" = "<absent>" ] \
+  && [ "$ik_a5" = "$ik_f2 $ik_f3 " ] && [ "$(ls "$IK/works/agenda/A4-gh/entries")" = "$(ik_file "$ik_p1")" ] \
+  && [ "$ik_a5sha" = "$ik_sha2" ] && [ "$ik_a5st" = "open/<absent>" ] \
   && [ "$(agenda_key "$IK" A4-gh status)" = open ] && ik check >/dev/null 2>&1 \
-  && ok "agenda-split moves exactly the named items (a tail and a full name) into A5-jk, Open for a person, each file whole with its state (byte-equal); A4-gh keeps the rest and stays Open; a split of every item or of none is refused in one line, nothing written" \
+  && ok "agenda-split moves exactly the named items (a tail and a full name) into A5-jk, Open for a person, each file whole with its state (byte-equal); A4-gh keeps the rest and stays Open; a split of none is refused in one line, nothing written; a split of every item of A5-jk prints advice: and moves both to A6-mn, A5-jk staying Open with none" \
   || bad "agenda-split wrong -- all rc=$ik_all_rc $ik_all / none rc=$ik_none_rc $ik_none / rc=$ik_sp_rc $ik_sp / $(ls "$IK/works/agenda/A5-jk/entries" 2>&1 | tr '\n' ' ')"
 # (g) walkthrough 2: an Open agenda proposed back reads Proposed (stored open + proposed, out of the open order) and
 # accept returns it; an older engine's stored `deferred` lists as Proposed and check passes, leaving it stored; no

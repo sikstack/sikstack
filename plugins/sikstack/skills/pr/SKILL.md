@@ -7,7 +7,7 @@ user-invocable: false
 
 # pr
 
-A phase that changes product files ships as **one branch per repo it changed, one draft PR each**. This skill writes and checks the bodies; `reference/close.md` is **the close**: the drafts opening when the review passes, then the engine's `close <P>` at the operator's accept, step by step to the last commit. Callers read this file by path:
+A phase that changes product files works on **one branch per repo it changed**, carved into **one per component** where the repo has a `pr components` record (`reference/stack.md`), **one draft PR each**. This skill writes and checks the bodies; `reference/close.md` is **the close**: the drafts opening when the review passes, then the engine's `close <P>` at the operator's accept, step by step to the last commit. Callers read this file by path:
 
 - the review's executor: *Write and check* below, then it hands back;
 - the orchestrator: `reference/close.md`, from the review's would-pass to the phase's end;
@@ -17,10 +17,10 @@ A phase that changes product files ships as **one branch per repo it changed, on
 
 ## Write and check (the review's body step)
 
-1. **Find the branches** (`next`'s `pr_branch=` lines); write one body per branch.
-2. **Read the team rules live**, every time: PR templates (`.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE/`, the root and `docs/` copies), `CONTRIBUTING*` and `CODEOWNERS`, tracked `AGENTS.md` / `CLAUDE.md` lines and agent skills about PRs (`.agents/skills/*/SKILL.md`, the repo's own `.claude/skills/*/SKILL.md`), `gh api repos/<owner>/<repo>/community/profile`, and the decided conflicts (`pr rules`, bare). **The team wins where it speaks** (headings, title, language, trailers, merge method, a size limit); ours fills the gaps (the budgets, `## Review`, draft-first, the series line). An undecided conflict goes on the "decided as drawn" list; the operator's answer is recorded with `pr rules --rule … --choice team|ours`.
-3. **Write the body** to `topics/pr-body.md` (`-<repo>` on a multi-repo host), depth to `topics/pr-details.md`, from the walkthrough as it ran, the final diff and the phase's decisions, by `reference/body.md`.
-4. **Check it.** `sikstack pr check <P> [--repo <name>] [--branch <b>] [--limit <n>]` until `pr_check=pass`. Only a `warn` the body causes (`leak_warn=`, `review_heading=`) or `size_over=`, each justified, may end at `warn`; `body=missing` never does. Never pad, abbreviate or game the counts.
+1. **Find the branches** (`next`'s `pr_branch=` lines, the carved ones once `pr carve` ran); write one body per branch. Until the drafts open, fixes and the base go on the working branch, then a re-carve; after, on the carved branches (`reference/stack.md`).
+2. **Read the team rules live**: PR templates (`.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE/`, the root and `docs/` copies), `CONTRIBUTING*` and `CODEOWNERS`, tracked `AGENTS.md` / `CLAUDE.md` lines and agent skills about PRs (`.agents/skills/*/SKILL.md`, the repo's own `.claude/skills/*/SKILL.md`), `gh api repos/<owner>/<repo>/community/profile`, and the decided conflicts (`pr rules`, bare). **The team wins where it speaks** (headings, title, language, trailers, merge method, a size limit); ours fills the gaps (the budgets, `## Review`, draft-first, the series line). An undecided conflict goes on the "decided as drawn" list; the operator's answer is recorded with `pr rules --rule … --choice team|ours`.
+3. **Write the body** to `topics/pr-body[-<repo>].md` (`--<branch slug>` added once a repo records two branches), depth to `topics/pr-details…`, from the walkthrough as run, the final diff and the decisions, by `reference/body.md`.
+4. **Check it.** `sikstack pr check <P> [--repo <name>] [--branch <b>] [--limit <n>] [--title <t>]` until `pr_check=pass`. Only a `warn` the body causes (`leak_warn=`, `review_heading=`), `size_over=`, `component_warn=` or `scope_warn=`, each justified, may end at `warn`; `body=missing` never does. Never pad, abbreviate or game the counts.
 
 ## Beyond the body
 

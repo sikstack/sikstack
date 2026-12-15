@@ -219,7 +219,8 @@ def nested_repo_path(repo: dict) -> Path:
     return (MAIN_HOST or HOST_ROOT) / repo["path"]
 
 
-# The project facts (0.14.0): in a linked checkout the marker's `commit_convention`, `repos` and `pr_rules` (what every
+# The project facts (0.14.0): in a linked checkout the marker's `commit_convention`, `repos`, `pr_rules` and (P144)
+# `components` (what every
 # checkout of the project shares) are mirrored to works/project.json, a truth file sikstack holds, so a second checkout
 # (a worktree phase's own, or another machine's) starts with the conventions the operator confirmed once. Every command
 # that writes those keys writes the file too (project_facts_mirror), and the begin step folds sikstack's copy back into
@@ -227,7 +228,7 @@ def nested_repo_path(repo: dict) -> Path:
 # and the marker has a fact to share (a confirmed convention, a registry, a PR rules record). `schema`, `host_root`,
 # `renames`, `installed` and `converted_from` stay per checkout. Local mode neither reads nor writes the file.
 PROJECT_FACTS_REL = "works/project.json"
-PROJECT_FACT_KEYS = ("commit_convention", "repos", "pr_rules")
+PROJECT_FACT_KEYS = ("commit_convention", "repos", "pr_rules", "components")
 
 
 def project_facts(marker: dict) -> dict:
@@ -236,7 +237,8 @@ def project_facts(marker: dict) -> dict:
 
 def _project_facts_worth(marker: dict) -> bool:
     conv = marker.get("commit_convention")
-    return bool((isinstance(conv, dict) and conv.get("confirmed") is True) or marker.get("repos") or marker.get("pr_rules"))
+    return bool((isinstance(conv, dict) and conv.get("confirmed") is True) or marker.get("repos") or marker.get("pr_rules")
+                or marker.get("components"))
 
 
 def _git_work_tree_root(path: Path) -> bool:

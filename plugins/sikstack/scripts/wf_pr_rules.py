@@ -2,16 +2,13 @@
 written and decided (`pr rules-decide`)."""
 from __future__ import annotations
 
-import json
-
 from wf_store import NESTED, NESTED_MARKER, nested_marker_problems, NESTED_REPO_NAME, ROOT, shown, WORKFLOW_CMD
-from wf_model import _one_line, nested_repos, now_iso, read_json, WORKS
+from wf_model import _one_line, nested_repos, now_iso, read_json
 from wf_stamp import project_facts_mirror, write_json
 from wf_ids import append_event
 
 from wf_pr import (
     PR_OWNERSHIP_KEYS, PR_OWNERSHIP_MODES, _pr_registry_names, PR_RULE_CHOICES, PR_RULE_KEYS, PR_RULE_OPTIONAL_KEYS,
-    PR_RULES_FILE,
 )
 
 
@@ -88,25 +85,18 @@ def _pr_ownership_problems(ownership, label: str) -> list:
 
 
 def _pr_rules_source():
-    """`(raw, where)`: the nested marker's `pr_rules` value, or at root works/pr-rules.json's parsed
-    content; raw is None when absent, and the string "unreadable" names a root file that is not JSON."""
-    if NESTED is not None:
-        return NESTED.get("pr_rules"), shown(ROOT / NESTED_MARKER)
-    path = WORKS / PR_RULES_FILE
-    if not path.is_file():
-        return None, shown(path)
-    try:
-        return json.loads(path.read_text(encoding="utf-8")), shown(path)
-    except (OSError, ValueError):
-        return "unreadable", shown(path)
+    """`(raw, where)`: the nested marker's `pr_rules` value (None when absent) and the marker's shown path. Every
+    install has the marker (`init` writes it), so there is no other store."""
+    where = shown(ROOT / NESTED_MARKER)
+    return (NESTED.get("pr_rules") if isinstance(NESTED, dict) else None), where
 
 
 def load_pr_rules() -> list:
-    """The operator's decided team-rule conflicts: the nested marker's `pr_rules.decided`, or at root
-    works/pr-rules.json's. `[]` when absent or malformed (validate reports a malformed record). The team's
+    """The operator's decided team-rule conflicts: the nested marker's `pr_rules.decided`.
+    `[]` when absent or malformed (validate reports a malformed record). The team's
     rules themselves are never recorded: the `pr` skill reads them live from the repo each time."""
     raw, _where = _pr_rules_source()
-    if raw is None or raw == "unreadable" or pr_rules_problems(raw):
+    if raw is None or pr_rules_problems(raw):
         return []
     return list(raw["decided"])
 
@@ -114,7 +104,7 @@ def load_pr_rules() -> list:
 def load_pr_ownership() -> list:
     """The record's `ownership` list (`pr team --record`); `[]` when absent or the record is malformed."""
     raw, _where = _pr_rules_source()
-    if raw is None or raw == "unreadable" or pr_rules_problems(raw):
+    if raw is None or pr_rules_problems(raw):
         return []
     return list(raw.get("ownership") or [])
 
@@ -131,24 +121,18 @@ def pr_team_mode(repo=None):
 
 
 def _pr_rules_write(record: dict, cmd: str):
-    """Write the PR rules record where it lives (the nested marker's `pr_rules` key, or at root
-    works/pr-rules.json) after checking it; SystemExit (nothing written) when it would be malformed.
-    Returns the path written."""
-    if NESTED is not None:
-        path = ROOT / NESTED_MARKER
-        marker = read_json(path)
-        marker["pr_rules"] = record
-        problems = nested_marker_problems(marker) + pr_rules_problems(record)
-        if problems:
-            raise SystemExit(f"{cmd}: refused -- the marker would be malformed: {'; '.join(problems)}")
-        write_json(path, marker)
-        project_facts_mirror(marker)
-        return path
-    problems = pr_rules_problems(record)
+    """Write the PR rules record where it lives (the nested marker's `pr_rules` key) after checking it;
+    SystemExit (nothing written) when it would be malformed. Returns the path written."""
+    if NESTED is None:
+        raise SystemExit(f"{cmd}: refused -- the record lives in the nested marker, and this install has none -- nothing was written")
+    path = ROOT / NESTED_MARKER
+    marker = read_json(path)
+    marker["pr_rules"] = record
+    problems = nested_marker_problems(marker) + pr_rules_problems(record)
     if problems:
-        raise SystemExit(f"{cmd}: refused -- the record would be malformed: {'; '.join(problems)}")
-    path = WORKS / PR_RULES_FILE
-    write_json(path, record)
+        raise SystemExit(f"{cmd}: refused -- the marker would be malformed: {'; '.join(problems)}")
+    write_json(path, marker)
+    project_facts_mirror(marker)
     return path
 
 
@@ -157,9 +141,6 @@ def pr_rules_validate(errors: list) -> None:
     malformed record must not stop every other command, it only empties `load_pr_rules`."""
     raw, where = _pr_rules_source()
     if raw is None:
-        return
-    if raw == "unreadable":
-        errors.append(f"{where} cannot be read as JSON")
         return
     errors.extend(f"{where}: {p}" for p in pr_rules_problems(raw))
 
@@ -185,7 +166,7 @@ def cmd_pr_rules_decide(args: argparse.Namespace) -> None:
     if not args.rule.strip() or args.choice is None:
         raise SystemExit("pr rules needs --rule \"<what the team rule says>\" and --choice team|ours")
     raw, where = _pr_rules_source()
-    if raw == "unreadable" or (raw is not None and pr_rules_problems(raw)):
+    if raw is not None and pr_rules_problems(raw):
         raise SystemExit(f"pr rules: {where} is malformed; fix it first (run: {WORKFLOW_CMD} check --no-rebuild) -- nothing was written")
     record = dict(raw) if raw is not None else {"decided": []}  # keeps `ownership` (P52) as it stands
     record["decided"] = list(record["decided"])

@@ -12,6 +12,45 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.57.0 — 2026-12-15
+
+PRs per component: a phase that changes two components of a monorepo opens one branch, one body and one PR for each.
+
+- **A confirmed component record.** `pr components [--repo <name>]` proposes a repo's components (top-level folders
+  holding `pyproject.toml`, `go.mod` or `package.json`; the root a component when it holds one, else shared) and
+  compares them with the record; the orchestrator's `--record` stores the operator's list in the marker's optional
+  `components` key (`repo: null` on a single-repo host); a nested package is named with `--component NAME=PATH`. A
+  repo with no record works as before.
+- **Two warnings, never a fail.** `pr check` names the components a branch touches (from the record, else by the
+  proposal's one rule: a component is a top-level folder with a build file; a nested manifest names none) and prints
+  `component_warn=` at two or more; with a record,
+  `scope_warn=` when the `--title`'s `type(scope)` names a component the diff does not touch or leaves out one it
+  does. Both end at `pr_check=warn`, exit 0.
+- **The carve.** `pr carve <P> [--repo <name>] [--stack <upper>=<lower>] [--name <component>=<branch>]` turns the
+  repo's one working branch into one branch per component its commits touched, with no checkout moved: each run
+  rebuilds them from scratch by path (a temporary index and `commit-tree`, git 2.40 or later) from a working branch
+  that holds its base, each starting at the base's tip (an upper one at its lower's), so a base merged on the working
+  branch, conflicts resolved there included, needs nothing more. A commit crossing components splits by path; a stack
+  is only what you declare; the carved tops must equal the working tree. It records each branch's PR entry. The carve
+  runs before the drafts open, never after: until then, fixes and the base go on the working branch (`pr base-in`
+  takes the base there, on the branch the carve reads only), and a commit made on a carved branch stops the carve,
+  naming it; once they open, fixes, `pr base-in` and `phase reopen --branch` go on the carved branches (another carved
+  repo is left out of that reopen, on a `reopen_left=` line), and `pr carve` refuses once one has a recorded PR.
+- **One body per branch.** Once a repo records two or more branches, each reads its own
+  `topics/pr-body[-<repo>]--<branch slug>.md` and details file; an upper branch's body opens with the series line the
+  carve prints. Carved branches' drafts open after the pass (the guard holds a carved tip's push until then), and
+  their CI is read before `close`.
+- **A stack lands bottom-up.** The close lands an entry stacked on another of the same phase only after its lower
+  merges, then prints the retarget and `pr record`, one command per line. Landing, `pr base-in` and the `pr_stack=`
+  steps run in the worktree holding the branch, else in a temporary `git worktree add` removed after: the working
+  checkout never switches.
+- The guard denies an executor `pr components --record` and `pr carve`. The commit, pr, create-phase and decomposition
+  texts say: commit by component, then topic; name one working branch per repo plus its stacks ("web on api") in
+  `Branches:`; carve before the review writes the bodies.
+- **Migration notes:** a phase in flight that records two branches in one repo (a stack through `pr branch`) now
+  reads `topics/pr-body[-<repo>]--<branch slug>.md` and its details file: rename them. The dead `works/pr-rules.json`
+  root-install path is gone (no install reached it).
+
 ## 0.56.1 — 2026-12-14
 
 - **The smoke suite's slow-link checks hold under parallel load.** Test 22b's slow pull, push and resend rows judge

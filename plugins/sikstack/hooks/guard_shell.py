@@ -34,8 +34,8 @@ GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec
 STATE_COMMANDS = ("review", "gate", "close", "mark-committed", "task", "design-sign", "design-publish", "design-feedback",
                   "design-delete", "link", "sign-in", "unlink", "sync")
 STATE_VERBS = {"slice": ("start", "finish", "status"), "phase": ("new", "status", "reopen", "archive", "rotate"),
-               "pr": ("branch", "base-in", "record", "sync", "land"), "worktree": ("start", "add-repo", "merge-finish", "teardown"),
-               "repo": ("add", "remove")}
+               "pr": ("branch", "base-in", "record", "sync", "land", "carve"),
+               "worktree": ("start", "add-repo", "merge-finish", "teardown"), "repo": ("add", "remove")}
 READ_AGENDA = ("agenda-show",)
 # The temp folders, and their macOS real paths written out: a path the session gives on a Mac (/private/tmp/...) is
 # judged the same on a host where /tmp is not a symlink.
@@ -597,8 +597,8 @@ def _state_command(args: list):
         return cmd
     if verb in STATE_VERBS.get(cmd, ()):
         return f"{cmd} {verb}"
-    if cmd == "pr" and verb == "team" and "--record" in flags:
-        return "pr team --record"
+    if cmd == "pr" and verb in ("team", "components") and "--record" in flags:
+        return f"pr {verb} --record"
     if cmd == "pr" and verb == "rules" and flags & {"--rule", "--choice"}:
         return "pr rules --rule"
     if cmd == "repo" and verb == "convention" and flags & {"--confirm", "--inherit"}:

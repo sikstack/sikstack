@@ -1,12 +1,12 @@
 # The review: the orchestrator's side
 
-**Base in first**, before each dispatch (closing runs too), so the reviewed tip holds the base: `sikstack pr base-in <P> [--repo <name>] --branch <b>` where `<b>` is checked out; `result=aborted`: merge by hand.
+**Base in first**, before each dispatch (closing runs too), so the reviewed tip holds the base: `sikstack pr base-in <P> [--repo <name>] --branch <b>`, in a temporary worktree when `<b>` is checked out nowhere; `result=aborted`: merge by hand. A repo with a component record: `pr carve` before the dispatch that writes the bodies; until the drafts open, base in on the working branch only (a carved branch is refused), then `pr carve` again to rebuild on it (`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/stack.md`).
 
 **Plan it** (`sikstack-adapter route <P>.REVIEW`) naming: `phase scope <P>`'s output, `topics/walkthrough.md` to run line by line, `next`'s `pr_branch=` lines and the `pathspec=` line(s), and the code reader: dispatched by the review executor, or `code reader: n/a (0 product files)`, or `code reader: skipped (operator: "<their words>")` for this round. A walkthrough line running the branch's engine on real records runs on a `sikstack mirror` copy, never a hand-built copy or the linked checkout.
 
 ## On its verdict
 
-- **A would-pass with PR bodies:** open the drafts by `${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`, *Open the drafts*, with no stop and no word, after the suggestion check when the pass carries suggestions.
+- **A would-pass with PR bodies:** open the drafts by `${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`, *Open the drafts* (carved branches only after the pass), with no stop and no word, after the suggestion check when the pass carries suggestions.
 - **A words-only suggestion the suggestion check lists:** no round. Apply it in a `fix` slice you run; once `phase scope` over it prints `diff=words` (else a round), run the light check, set the record's `heads` to the tip, and record the pass.
 - **A pass on a gated phase:** `gate <P> open --walkthrough "<the walkthrough as run, opened by the draft URLs and CI>"`; write its `agenda_items` (fixed items done; each new one on its agenda, a new Proposed one only when none is close); `check`, commit, report by the stop rules, and STOP. The operator's `accept` clears it (their words, or yours on their word). On the resume run `close <P>` by `close.md`; it records the pass **without re-dispatching the review**. A waived gate records the pass once the drafts are open; the PR stays a draft until the operator's `close`.
 - **The record:** the pass and `gate open` refuse until the review writes `topics/review-record.json` for the tip; a refusal goes to the review or a fix slice.

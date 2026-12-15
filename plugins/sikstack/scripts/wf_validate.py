@@ -32,6 +32,9 @@ SEAMS = {
     "wf_pr_rules": (
         'pr_rules_validate',
     ),
+    "wf_components": (
+        'components_validate',
+    ),
     "wf_repo_base": (
         '_repo_anchor_problems',
     ),
@@ -224,7 +227,8 @@ def validate() -> int:
                     errors.append(f"nested install: the host {HOST_ROOT} is not a git work tree (phase scope and the host product commits need one)")
         if nested_repos() and HOST_ROOT is not None and HOST_ROOT.is_dir():
             nested_repo_checks(errors, warnings)
-    pr_rules_validate(errors)  # P51: the marker's pr_rules key, or at root works/pr-rules.json, where present
+    pr_rules_validate(errors)  # P51: the marker's pr_rules key, where present
+    components_validate(errors)  # P144: the marker's components key, where present
     for w in warnings:
         print(f"warning: {w}")
     if errors:

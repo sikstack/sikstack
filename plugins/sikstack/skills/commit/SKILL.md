@@ -7,7 +7,7 @@ user-invocable: false
 
 # commit
 
-Inspect pending changes and make one focused commit per group: split by component first (the repo's `pr components` record), then by topic. A change to shared files only is its own commit. A carved phase commits to its working branch until its drafts open, then to its component's carved branch.
+Inspect pending changes and make one focused commit per group: split by component first (the repo's `pr components` record), then by topic. A change to shared files only is its own commit. A carved phase commits to its working branch until its branches open, then to its component's carved branch.
 
 **The convention:** `type(scope): summary`, imperative, no trailing period; the types are `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `ci`, `build`, `perf`, `revert`. Attribute each commit to the model that did the work: `Co-Authored-By: <its name> <noreply@anthropic.com>`, never another session's trailer.
 

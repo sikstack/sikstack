@@ -1,6 +1,6 @@
 """`pr carve` (P144): turn a repo's one working branch into one branch per component it touched, with no checkout.
 
-The phase works on one branch per repo. Before the drafts open, `pr carve` rebuilds every component branch from
+The phase works on one branch per repo. Before the branches open, `pr carve` rebuilds every component branch from
 scratch from it, by path, through git plumbing alone (a temporary index, then `git commit-tree` with each commit's own
 author, committer, dates and message), so the working checkout's branch, HEAD and status never move and `phase scope`
 keeps reading it. The same working head gives the same tips.
@@ -24,15 +24,16 @@ keeps reading it. The same working head gives the same tips.
   merged against the base's tip, equal the working tree.
 - It records its own `pr` entries (base: the default branch or the lower branch; `carved_from`: the component, the
   working head it carved and the tip it wrote), never through `pr branch`, and drops the working branch's own entry
-  while it has no PR: the working branch is never a PR branch.
+  while it has no PR, with its preview (its `previews` entry and local file): the working branch is never a PR branch.
 - Refused, writing nothing: a carved branch holding a commit the carve did not write (fixes go on the working branch
-  before the drafts open), and any carve once a carved branch of the repo has a recorded PR (they are ordinary PR
+  before the branches open), and any carve once a carved branch of the repo has a recorded PR (they are ordinary PR
   branches then). It reads no remote state: the workflow's order keeps it before the open step's push (pr skill,
   reference/stack.md); a carve run after a push anyway rebuilds local branches only, and a plain push of one rebuilt
   off its pushed tip is refused non-fast-forward.
 Needs git 2.40 or later (the check's merge-tree --write-tree --merge-base)."""
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shlex
@@ -47,8 +48,9 @@ from wf_gitio import _git, _rev_parse
 from wf_section import rebuild_index_and_state
 from wf_phases import require_phase
 from wf_repo_base import _repo_current_branch, _repo_default_branch
-from wf_pr import (_ensure_pr, phase_pr, pr_block_problems, _pr_default_base, _pr_diff_ref, _pr_label, _pr_registry_names,
-                   _pr_target)
+from wf_pr import (_ensure_pr, phase_pr, phase_previews, pr_block_problems, _pr_default_base, _pr_diff_ref, _pr_label,
+                   _pr_registry_names, _pr_target)
+from wf_pr_preview import preview_files
 import wf_components
 
 GIT_MIN = (2, 40)
@@ -255,9 +257,9 @@ def cmd_pr_carve(args) -> int:
     by_branch = {e["branch"]: c for c, e in carved.items()}
     opened = next((e for e in carved.values() if e.get("url")), None)
     if opened is not None:
-        _refuse(f"{_pr_label(opened)} has a PR ({opened['url']}): the carve runs before the drafts open, so {target['label']} "
-                f"is carved no more -- its carved branches are ordinary PR branches now: open the drafts still unopened, and "
-                f"fixes, pr base-in and phase reopen go on them (pr skill: reference/stack.md)")
+        _refuse(f"{_pr_label(opened)} has a PR ({opened['url']}): the carve runs before the branches open, so {target['label']} "
+                f"is carved no more -- its carved branches are ordinary PR branches now: open the ones still unopened "
+                f"on the operator's word after their preview, and fixes, pr base-in and phase reopen go on them (pr skill: reference/stack.md)")
     if work in by_branch:
         _refuse(f"{work} is a carved branch; the carve reads the working branch: check that out")
     work_entry = next((e for e in mine if e.get("branch") == work), None)
@@ -298,7 +300,7 @@ def cmd_pr_carve(args) -> int:
             take = ([f"git -C {q} cherry-pick {' '.join(plain)}"] if plain else []) + (
                 [f"a merge: {WORKFLOW_CMD} pr base-in {args.phase}{flag} --branch {work}"] if len(plain) < len(foreign) else [])
             _stop(f"branch={b} holds {foreign[-1]}, a commit the carve did not write (its tip is {tip[:7]}, the carve wrote "
-                  f"{wrote[:7]}): fixes go on the working branch {work} before the drafts open -- take it there ({'; '.join(take)}), "
+                  f"{wrote[:7]}): fixes go on the working branch {work} before the branches open -- take it there ({'; '.join(take)}), "
                   f"put {b} back (git -C {q} branch -f {b} {wrote[:7]}), then pr carve again")
     if not _ancestor(path, base_full, work_head):
         _refuse(f"{work} does not hold {base_shown}'s tip {base_tip[:7]}, and the carve rebuilds from a working branch that "
@@ -402,6 +404,9 @@ def cmd_pr_carve(args) -> int:
     blk = _ensure_pr(new)
     dropped = [e for e in blk["branches"] if e.get("repo") == repo and e.get("branch") == work]
     blk["branches"] = [e for e in blk["branches"] if not (e.get("repo") == repo and e.get("branch") == work)]
+    gone = [x for x in phase_previews(new) if x.get("repo") == repo and x.get("branch") == work]
+    if gone:  # a preview of the working branch goes with its entry (every previews entry names a recorded branch)
+        new["previews"] = [x for x in new["previews"] if not any(x is g for g in gone)]
     for c in order:
         e = next((x for x in blk["branches"] if x.get("repo") == repo and x.get("branch") == branch[c]), None)
         if e is None:
@@ -426,6 +431,9 @@ def cmd_pr_carve(args) -> int:
                     f"{(p.stderr or p.stdout).strip()}")
         moved.append((f"refs/heads/{branch[c]}", old, tips[c]))
     write_json(pdir / "phase.json", new)
+    for stale in (p for x in gone for p in preview_files(pdir, x)):
+        with contextlib.suppress(OSError):
+            stale.unlink()
     append_event("pr_carved", phase=args.phase, repo=repo, work=work_head,
                  branches=[{"component": c, "branch": branch[c], "tip": tips[c]} for c in order])
     rebuild_index_and_state()
@@ -434,7 +442,8 @@ def cmd_pr_carve(args) -> int:
         print(f"carved={branch[c]} base={branch[stack[c]] if c in stack else base} commits={counts[c]}{state}")
     print(f"tree_equal=yes work={trees[0][:7]} carved={trees[1][:7]}")
     for e in dropped:
-        print(f"dropped={_pr_label(e)}: the working branch is never a PR branch (its entry had no PR)")
+        print(f"dropped={_pr_label(e)}: the working branch is never a PR branch (its entry had no PR"
+              f"{'; its preview went with it' if gone else ''})")
     for c in order:
         print(f"pr_branch={target['label']}:{branch[c]} base={branch[stack[c]] if c in stack else base}")
     for c in order:

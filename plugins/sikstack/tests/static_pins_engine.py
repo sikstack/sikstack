@@ -352,18 +352,18 @@ RETIRED_TERMS = [
 ]
 
 
-# P144: per-component PRs: the commit grouping, the carve before the body-writing dispatch, the carve before the drafts
+# Per-component PRs: the commit grouping, the carve before the body-writing dispatch, the carve before the branches
 # open and never after (fixes and the base on the working branch until then, then on the carved branches), one body per branch,
-# carved drafts opened after the pass (the guard holds a carved tip's push until it) and their CI read before close,
-# the carved branch built alone only by its PR's CI, the bottom-up landing the orchestrator walks.
+# carved branches previewed with the rest and opened bottom-up on the word (the guard reads a carved tip as its working head), their CI
+# read by close, the carved branch built alone only by its PR's CI, the bottom-up landing the orchestrator walks.
 for _rel, _req in (("skills/commit/SKILL.md", ("split by component first", "A change to shared files only is its own commit",
-                                               "working branch until its drafts open")),
-                   ("skills/pr/SKILL.md", ("Until the drafts open, fixes and the base go on the working branch",
+                                               "working branch until its branches open")),
+                   ("skills/pr/SKILL.md", ("Until the branches open, fixes and the base go on the working branch",
                                            "`--<branch slug>` added once a repo records two")),
-                   ("skills/pr/reference/stack.md", ("`sikstack pr carve <P>", "**The carve runs before the drafts open.**", "**Nothing carves after that push**",
-                                                     "built only by its PR's CI", "denies an executor", "**Their drafts open after the pass**")),
-                   ("skills/pr/reference/close.md", ("**A stack lands bottom-up:**", "**Carved branches** (`stack.md`) open after the pass",
-                                                     "that branch's own body", "(`gh pr checks <n> --watch --fail-fast`) before `close`")),
+                   ("skills/pr/reference/stack.md", ("`sikstack pr carve <P>", "**The carve runs before the branches open.**", "**Nothing carves after that push**",
+                                                     "built only by its PR's CI", "denies an executor", "**They are previewed with the rest and open on the word**")),
+                   ("skills/pr/reference/close.md", ("**A stack lands bottom-up:**", "(carved branches too, `stack.md`)",
+                                                     "bottom-up in a stack, series or carved repo", "a carved branch is built alone only there")),
                    ("skills/pr/reference/reopen.md", ("a carved repo: `--branch` the carved branch",)),
                    ("skills/do-whole-phase/reference/review.md", ("base in on the working branch only",)),
                    ("skills/pr/reference/body.md", ("One body per branch.",)),

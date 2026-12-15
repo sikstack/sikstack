@@ -27,7 +27,7 @@ SEAMS = {
         'pass_record_shape_problems',
     ),
     "wf_pr": (
-        'pr_block_problems', '_pr_registry_names',
+        'pr_block_problems', '_pr_registry_names', 'previews_problems',
     ),
     "wf_pr_rules": (
         'pr_rules_validate',
@@ -141,6 +141,9 @@ def validate() -> int:
         # P51: the PR block. Absent = a phase from before P51 = nothing to check, and no warning.
         if "pr" in p:
             errors.extend(f"phase {p['id']} {problem}" for problem in pr_block_problems(p["pr"], _pr_registry_names()))
+        # The previews `pr preview` writes (a top-level key: the strict pr block takes no new one). Absent = nothing.
+        if "previews" in p:
+            errors.extend(f"phase {p['id']} {problem}" for problem in previews_problems(p["previews"], p.get("pr")))
         # P125: the pass record. `pass_record` is phase new's stamp (1; 2 from 0.38.0, both read the same); the
         # record, when one exists, must hold its shape.
         if "pass_record" in p and p.get("pass_record") not in (1, 2):

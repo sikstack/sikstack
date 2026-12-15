@@ -130,6 +130,11 @@ PY2
 tree_sha() { ( cd "$1" && find . -path ./.git -prune -o -type f -print | LC_ALL=C sort | while read -r f; do printf '%s %s\n' "$f" "$(sha "$f")"; done ); }
 truth_tree() { ( cd "$1" && find works docs -type f 2>/dev/null | grep -v -x -e works/backlog.md -e works/index.json -e works/state.json -e works/events.jsonl | LC_ALL=C sort | while read -r f; do printf '%s %s\n' "$f" "$(sha "$f" | cut -c1-16)"; done ); }
 code_of() { sed -n 's/^code: \([A-Z0-9-]*\) .*/\1/p' "$1" | head -1; }
+# shot_copy <repo or ""> <branch> <file> [ext]: the name of pr preview's copy of that file's bytes for that branch in
+# topics (wf_pr_preview.preview_copy: pr-preview.<8 hex of sha256(repo NUL branch)>.<16 hex of the bytes' sha256>.<ext>,
+# png by default). pv_md <phase.json> <repo or ""> <branch>: the full path of the local preview its entry names ("" if none).
+shot_copy() { python3 -c 'import hashlib,sys; print("pr-preview.%s.%s.%s" % (hashlib.sha256((sys.argv[1] + "\0" + sys.argv[2]).encode()).hexdigest()[:8], hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest()[:16], sys.argv[4]))' "$1" "$2" "$3" "${4:-png}"; }
+pv_md() { python3 -c 'import json,os,sys; p=next((e["path"] for e in json.load(open(sys.argv[1])).get("previews") or [] if e["repo"] == (sys.argv[2] or None) and e["branch"] == sys.argv[3]), None); print(os.path.join(os.path.dirname(sys.argv[1]), p) if p else "")' "$@"; }
 # agenda_key <.sikstack> <AID> <key>: one key of the agenda's agenda.json (<absent> when it holds none).
 agenda_key() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], "<absent>"))' "$1/works/agenda/$2/agenda.json" "$3"; }
 # phase_field <host> <P> <a.b.0>: the JSON value at that dotted path of P's phase.json (null past its end).

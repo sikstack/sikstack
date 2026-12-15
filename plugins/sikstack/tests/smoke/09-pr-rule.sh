@@ -4,7 +4,7 @@
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
 
 # ---------------------------------------------------------------------------
-echo "== Test 19: P51 PR rule v1 -- the pr block and its commands, pr check's size/budgets/leaks/headings, the pass guard, validate and next, the drafts opening with no stop (a REVIEW stop halts a run), the pr skill and the PR reader's retirement, the team-rule banner, the symlinked skills exclude, the root linguist lines, the _is_ancestor regression; zero GitHub writes =="
+echo "== Test 19: P51 PR rule v1 -- the pr block and its commands, pr check's size/budgets/leaks/headings, the pass guard, validate and next, the preview at the would-pass and the open steps on the word (a REVIEW stop halts a run), the pr skill and the PR reader's retirement, the team-rule banner, the symlinked skills exclude, the root linguist lines, the _is_ancestor regression; zero GitHub writes =="
 # Tiny and core only. Every remote is local (a bare origin) and gh is a stub on PATH: nothing reaches GitHub.
 pr_t0=$(date +%s)
 newtmp PRW; PRR="$PRW/ws"
@@ -108,35 +108,36 @@ if [ "$a4" = 1 ] && pcl nobody "body=missing ($PRW/no-such-body.md)" && pcl nobo
     && [ "$a13" = 1 ] && [ "$(wc -l < "$PRW/check-limx.txt" | tr -d ' ')" = 1 ] && grep -q '^pr check --limit 4k: refused' "$PRW/check-limx.txt"; then
   ok "pr check: a missing --body file fails (exit 1); by hand with no phase, a clean --body on feat/a passes against the default branch main; no phase and no --body is refused in one line naming both forms, writing nothing; with no team limit a 1,000-line branch is size_status=info and passes; a team --limit warns over it (by hand and in a phase, with size_over=) and is ok within it; --limit 0 and 4k are refused in one line"
 else bad "pr check missing --body / by-hand route / size limit wrong (rc $a4/$a6/$a7/$a8/$a9/$a10/$a11/$a12/$a13) -- $(cat "$PRW/check-nobody.txt" "$PRW/check-hand.txt" "$PRW/check-none.txt" "$PRW/check-big.txt" "$PRW/check-lim.txt" "$PRW/check-limok.txt" "$PRW/check-limph.txt" "$PRW/check-lim0.txt" "$PRW/check-limx.txt")"; fi
-# (6a) the drafts open when the review passes, with no stop (F3): while the REVIEW runs with a branch unopened, next prints
-# pr_draft=due; while the REVIEW is pending (a decision on a waived gate, or an open failure's operator-action), next
-# prints no pr_draft=due (D120, P52).
+# (6a) the branches are previewed when the review would pass (the drafts opened there before): while the REVIEW runs
+# with a branch neither opened nor previewed, next prints pr_preview=due, never pr_draft=due; while the REVIEW is pending
+# (a decision on a waived gate, or an operator-action), next prints no due line (D120, P52).
 { pw slice finish P1.DECOMP --outcome cut && pw gate P1 waive --note toy && pw slice start P1.REVIEW \
   && : > "$PRR/.sikstack/works/phases/active/P1/slices/P1.REVIEW/result.md"; } >/dev/null 2>&1 \
   || bad "pr probe: could not bring P1 to its review"
 P1D="$PRR/.sikstack/works/phases/active/P1"; gsig() { cat "$P1D/phase.json" "$PRR/.sikstack/works/events.jsonl" "$P1D/slices/P1.REVIEW/slice.json" | sha_stdin; }
 plain=$(pw next 2>&1)
-if printf '%s\n' "$plain" | grep -q '^pr_draft=due -- when the review would pass: open the draft(s) (pr skill: Open the drafts' \
-    && printf '%s\n' "$plain" | grep -qx 'pr_branch=host:feat/a base=main url=none'; then
-  ok "while a waived gate's REVIEW runs with a branch unopened, next prints pr_branch= and pr_draft=due"
-else bad "the drafts' due line wrong -- next: $plain"; fi
+if printf '%s\n' "$plain" | grep -q '^pr_preview=due -- when the review would pass: preview each branch (pr skill: Preview the branches: pr preview <P>)' \
+    && ! printf '%s\n' "$plain" | grep -q '^pr_draft=' && printf '%s\n' "$plain" | grep -qx 'pr_branch=host:feat/a base=main url=none'; then
+  ok "while a waived gate's REVIEW runs with a branch unopened, next prints pr_branch= and pr_preview=due (never pr_draft=due)"
+else bad "the preview's due line wrong -- next: $plain"; fi
 
 pw slice status P1.REVIEW pending --stop-kind decision --on-words "an answer resumes it" >/dev/null 2>&1; nx_d=$(pw next 2>&1)
 pw slice status P1.REVIEW in_progress >/dev/null 2>&1
 pw slice status P1.REVIEW pending --stop-kind operator-action --on-words "gh auth login resumes the open" >/dev/null 2>&1; nx_o=$(pw next 2>&1)
 pw slice status P1.REVIEW in_progress >/dev/null 2>&1
 u_out=$(pw pr record P1 --url https://github.com/example/toy/pull/1 2>&1); nx_u=$(pw next 2>&1)
-if printf '%s\n' "$nx_d" | grep -qx 'waiting_on_operator=P1.REVIEW' && ! printf '%s\n' "$nx_d" | grep -q '^pr_draft=' \
-    && printf '%s\n' "$nx_o" | grep -qx 'waiting_on_operator=P1.REVIEW' && ! printf '%s\n' "$nx_o" | grep -q '^pr_draft=' \
-    && printf '%s\n' "$nx_u" | grep -qx 'pr_branch=host:feat/a base=main url=https://github.com/example/toy/pull/1' && ! printf '%s\n' "$nx_u" | grep -q '^pr_draft=\|^pr_push='; then
-  ok "a REVIEW stop on a waived gate (decision, or an open failure's operator-action) is a stop next waits on, and next prints no pr_draft=due while the REVIEW is pending (D120; it prints while in_progress and in_review); once pr record --url ran, next prints the url and no due line"
+if printf '%s\n' "$nx_d" | grep -qx 'waiting_on_operator=P1.REVIEW' && ! printf '%s\n' "$nx_d" | grep -q '^pr_draft=\|^pr_preview=' \
+    && printf '%s\n' "$nx_o" | grep -qx 'waiting_on_operator=P1.REVIEW' && ! printf '%s\n' "$nx_o" | grep -q '^pr_draft=\|^pr_preview=' \
+    && printf '%s\n' "$nx_u" | grep -qx 'pr_branch=host:feat/a base=main url=https://github.com/example/toy/pull/1' && ! printf '%s\n' "$nx_u" | grep -q '^pr_draft=\|^pr_push=\|^pr_preview='; then
+  ok "a REVIEW stop on a waived gate (decision, or an operator-action) is a stop next waits on, and next prints no due line while the REVIEW is pending (D120; it prints while in_progress and in_review); once pr record --url ran, next prints the url and no due line"
 else bad "REVIEW stop / url wrong -- decision: $nx_d / operator-action: $nx_o / url: $nx_u"; fi
 { pw slice status P1.REVIEW in_progress && pw review P1 --verdict pass; } > "$PRW/pass1.txt" 2>&1 \
-  && grep -q '^phase P1 review: pass' "$PRW/pass1.txt" && ! grep -q '^advice: pr_draft=due' "$PRW/pass1.txt" && printf '%s\n' "$u_out" | grep -q '^advice: the draft.s state was not read (gh pr failed: stub: no such PR)' \
-  && ok "with the draft's URL recorded the pass records with no pr_draft advice; gh answering no PR, pr record --url records the URL with an advice line" || bad "pass after pr record --url wrong -- $u_out / $(cat "$PRW/pass1.txt")"
+  && grep -q '^phase P1 review: pass' "$PRW/pass1.txt" && ! grep -q '^advice: pr_' "$PRW/pass1.txt" && printf '%s\n' "$u_out" | grep -q '^advice: the PR.s state was not read (gh pr failed: stub: no such PR)' \
+  && ok "with the PR's URL recorded the pass records with no pr_ advice; gh answering no PR, pr record --url records the URL with an advice line" || bad "pass after pr record --url wrong -- $u_out / $(cat "$PRW/pass1.txt")"
 ( cd "$PRR/.sikstack" && git add -A && git commit -q --allow-empty -m "p1 done" && cd .. && git add -A && git commit -q --allow-empty -m "p1 done" ) >/dev/null 2>&1
-# (6b) the draft PR before a pass is advice (v102; v101 refused both): a recorded branch unopened, and an empty block with
-# committed product files, each pass with one advice: pr_draft=due line; pr branch records the checked-out branch.
+# (6b) the preview before a pass is advice (v102; v101 refused both): a recorded branch neither opened nor previewed, and an
+# empty block with committed product files, each pass with one advice: pr_preview=due line (never pr_draft=due); pr branch
+# records the checked-out branch.
 pw phase new --phase P2 --name "PR probe 2" --objective "toy" >/dev/null 2>&1; ( cd "$PRR/.sikstack" && git add -A && git commit -q --allow-empty -m p2 && cd .. && git add -A && git commit -q --allow-empty -m p2 && git switch -qc feat/c \
   && echo more >> src/app.py && git add src && git commit -qm "feat: more" ) >/dev/null 2>&1
 { pw slice finish P2.DECOMP --outcome cut && pw gate P2 waive --note toy && pw slice start P2.REVIEW && : > "$PRR/.sikstack/works/phases/active/P2/slices/P2.REVIEW/result.md"; } >/dev/null 2>&1
@@ -147,11 +148,12 @@ pw phase new --phase P5 --name "PR probe 5" --objective "toy" >/dev/null 2>&1; (
   && echo five >> src/app.py && git add src && git commit -qm "feat: five" ) >/dev/null 2>&1
 { pw slice finish P5.DECOMP --outcome cut && pw gate P5 waive --note toy && pw slice start P5.REVIEW && : > "$PRR/.sikstack/works/phases/active/P5/slices/P5.REVIEW/result.md"; } >/dev/null 2>&1
 mkrec "$PRR" P5; f_out=$(pw review P5 --verdict pass 2>&1); f_rc=$?
-if printf '%s\n' "$k_out" | grep -q '^pr branch: feat/c recorded (already checked out)' && printf '%s\n' "$nx2" | grep -q '^pr_draft=due ' \
-    && [ "$e_rc" -eq 0 ] && printf '%s\n' "$e_out" | grep -q '^phase P2 review: pass' && printf '%s\n' "$e_out" | grep -q '^advice: pr_draft=due -- host:feat/c (base main) has no draft PR: the draft opens when the review passes (pr skill: Open the drafts)' \
-    && [ "$f_rc" -eq 0 ] && printf '%s\n' "$f_out" | grep -q '^phase P5 review: pass' && printf '%s\n' "$f_out" | grep -q '^advice: pr_draft=due -- phase P5 changed 1 product file(s) (phase scope P5) but records no PR branch'; then
-  ok "the draft PR before a pass is advice: pr branch records a checked-out branch and next prints pr_draft=due (REVIEW in_review); the pass with that branch unopened, and a pass with an empty block over committed product files, each record with one advice: pr_draft=due line"
-else bad "the pr_draft advice at a pass wrong (rc $e_rc/$f_rc) -- $k_out / $nx2 / $e_out / $f_out"; fi
+if printf '%s\n' "$k_out" | grep -q '^pr branch: feat/c recorded (already checked out)' && printf '%s\n' "$nx2" | grep -q '^pr_preview=due ' \
+    && [ "$e_rc" -eq 0 ] && printf '%s\n' "$e_out" | grep -q '^phase P2 review: pass' && printf '%s\n' "$e_out" | grep -q '^advice: pr_preview=due -- host:feat/c (base main) has no preview: preview it (pr skill: Preview the branches: sikstack pr preview P2 --branch feat/c) and show the operator; nothing is pushed or opened before their word (close P2: Open on the word)' \
+    && [ "$f_rc" -eq 0 ] && printf '%s\n' "$f_out" | grep -q '^phase P5 review: pass' && printf '%s\n' "$f_out" | grep -q '^advice: pr_preview=due -- phase P5 changed 1 product file(s) (phase scope P5) but records no PR branch' \
+    && ! printf '%s\n' "$nx2" "$e_out" "$f_out" | grep -q 'pr_draft='; then
+  ok "the preview before a pass is advice: pr branch records a checked-out branch and next prints pr_preview=due (REVIEW in_review); the pass with that branch neither opened nor previewed, and a pass with an empty block over committed product files, each record with one advice: pr_preview=due line, never pr_draft=due"
+else bad "the pr_preview advice at a pass wrong (rc $e_rc/$f_rc) -- $k_out / $nx2 / $e_out / $f_out"; fi
 ( cd "$PRR/.sikstack" && git add -A && git commit -q --allow-empty -m "p5 done" && cd .. && git add -A && git commit -q --allow-empty -m "p5 done" ) >/dev/null 2>&1
 # (6c) an uncleared required gate still refuses with the PR waived; (6d) a phase with
 # no pr block (an older phase) passes as before and prints no pr line.
@@ -162,8 +164,8 @@ pw gate P3 open --walkthrough "probe" >/dev/null 2>&1
 [ "$q_rc" -ne 0 ] && printf '%s\n' "$q_out" | grep -q 'gate P3 open --walkthrough' && printf '%s\n' "$nx3" | grep -qx 'pr_waived=toy' \
   && ok "an uncleared required acceptance gate still refuses the pass with the PR waived (next prints pr_waived=)" || bad "required gate with a waived PR wrong (rc=$q_rc) -- $q_out / $nx3"
 w_out=$( { pw gate P3 clear --words accept && pw review P3 --verdict pass; } 2>&1 ); w_rc=$?
-[ "$w_rc" -eq 0 ] && printf '%s\n' "$w_out" | grep -q '^pr: waived (toy) -- pass recorded without a draft PR' && ! printf '%s\n' "$w_out" | grep -q '^advice: pr_draft' \
-  && ok "cleared with words, the waived PR's pass records with its pr: waived line and no pr_draft advice" || bad "the waived pass wrong (rc $w_rc) -- $w_out"
+[ "$w_rc" -eq 0 ] && printf '%s\n' "$w_out" | grep -q '^pr: waived (toy) -- pass recorded without a PR' && ! printf '%s\n' "$w_out" | grep -q '^advice: pr_' \
+  && ok "cleared with words, the waived PR's pass records with its pr: waived line and no pr_ advice" || bad "the waived pass wrong (rc $w_rc) -- $w_out"
 { pw phase new --phase P4 --name "Old phase" --objective "toy" && python3 - "$PRR/.sikstack/works/phases/active/P4/phase.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1])); d.pop("pr"); d.pop("pass_record"); json.dump(d, open(sys.argv[1], "w"), indent=2)
@@ -196,30 +198,33 @@ if [ "$vk" != 0 ] && [ "$vd" != 0 ] && [ "$vu" != 0 ] && [ "$vr" != 0 ] && [ "$v
     && grep -q "repo 'nosuch': this install has no repos registry" "$PRW/val-repo.txt" && grep -q '.agentic-nested.json: pr_rules.decided\[0\]: missing field' "$PRW/val-rules.txt" && pw check --no-rebuild >/dev/null 2>&1; then
   ok "validate flags a malformed pr block (unknown key, duplicate pair, non-http(s) URL, a repo with no registry) and a malformed pr_rules, and passes once restored"
 else bad "validate missed a malformed pr block or pr_rules (rc $vk/$vd/$vu/$vr/$vp) -- $(for k in key dup url repo rules; do printf '[%s] %s ' "$k" "$(grep -i 'pr' "$PRW/val-$k.txt" | head -2 | tr '\n' ' ')"; done)"; fi
-# (8 stub) the pr skill's two push commands, taken from its close checklist (reference/close.md), run against a local bare origin and a stub gh:
-# a --draft create with --body-file; a stub draft refusal is exactly one create call and a stop for the operator's plain|waive
-# (reference/open.md; never an automatic retry), and only on plain the same create runs without --draft and with no --reviewer.
+# (8 stub) the pr skill's open steps, parsed from its close checklist (reference/close.md, Open on the word), run against a
+# local bare origin and a stub gh: the push lands the branch, then exactly one gh pr create, a plain PR (no --draft) with
+# --body-file and no --reviewer, then pr record --url records the URL it printed.
 newtmp GHS; git init -q --bare "$GHS/origin.git"; pgit remote add origin "$GHS/origin.git"
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/gh.log"\ncase "$*" in *--draft*) [ -n "${GH_STUB_REFUSE_DRAFT:-}" ] && { echo "Draft pull requests are not supported in this repository" >&2; exit 1; };; esac\necho https://github.com/example/toy/pull/9\n' "$GHS" > "$GHS/gh"; chmod +x "$GHS/gh"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/gh.log"\necho https://github.com/example/toy/pull/9\n' "$GHS" > "$GHS/gh"; chmod +x "$GHS/gh"
 pr_cmds=$(python3 - "$PLUGIN/skills/pr/reference/close.md" <<'PY'
 import re, sys
-t = open(sys.argv[1]).read().split("## Open the drafts, when the review passes", 1)[1]
+t = open(sys.argv[1]).read().split("\n## Open on the word\n", 1)[1].split("\n## ", 1)[0]
 # 0.33.0: step 1 is the push alone (pr base-in runs before the review, do-whole-phase reference/review.md)
 push = re.search(r"^1\. [^\n]*?`(git push [^`]+)`", t, re.M).group(1); create = re.search(r"^2\. `(gh pr create [^`]+)`", t, re.M).group(1)
-for c in (push, create):
-    print(c.replace("<b>", "feat/c").replace("<base>", "main").replace('"<title>"', '"Toy change"').replace("<body>", "BODY"))
+record = re.search(r"^4\. \x60sikstack (pr record [^\x60]+)\x60", t, re.M).group(1)  # \x60: a backtick (bash 3.2 counts them in $(...))
+for c in (push, create, record):
+    print(c.replace("<b>", "feat/c").replace("<base>", "main").replace('"<the previewed title>"', '"Toy change"').replace("<body>", "BODY")
+          .replace("<P>", "P2").replace(" [--repo <name>]", ""))
 PY
 )
 pr_gitpush=$(printf '%s\n' "$pr_cmds" | sed -n 1p); pr_create=$(printf '%s\n' "$pr_cmds" | sed -n 2p | sed "s|BODY|$PRW/body-ok.md|")
+pr_rec=$(printf '%s\n' "$pr_cmds" | sed -n 3p)
 ( cd "$PRR" && eval "$pr_gitpush" ) >/dev/null 2>&1; s_push=$?
-( cd "$PRR" && export PATH="$GHS:$PATH" && eval "$pr_create" ) >/dev/null 2>&1; s_create=$?
-( cd "$PRR" && export PATH="$GHS:$PATH" GH_STUB_REFUSE_DRAFT=1 && eval "$pr_create" ) >/dev/null 2>&1; s_refused=$?; n_refused=$(wc -l < "$GHS/gh.log" | tr -d ' ')
-( cd "$PRR" && export PATH="$GHS:$PATH" GH_STUB_REFUSE_DRAFT=1 && eval "$(printf '%s' "$pr_create" | sed 's/ --draft//')" ) >/dev/null 2>&1; s_plain=$?
-if [ "$s_push" -eq 0 ] && git -C "$GHS/origin.git" rev-parse --verify --quiet refs/heads/feat/c >/dev/null && [ "$s_create" -eq 0 ] && [ "$s_refused" -ne 0 ] && [ "$n_refused" = 2 ] && [ "$s_plain" -eq 0 ] \
-    && [ "$(sed -n 1p "$GHS/gh.log")" = "pr create --draft --base main --head feat/c --title Toy change --body-file $PRW/body-ok.md" ] \
-    && [ "$(wc -l < "$GHS/gh.log" | tr -d ' ')" = 3 ] && sed -n 3p "$GHS/gh.log" | grep -q -- '--body-file' && ! sed -n 3p "$GHS/gh.log" | grep -q -- '--draft' && ! grep -q -- '--reviewer' "$GHS/gh.log"; then
-  ok "the pr skill's push commands push to the (local) origin and create a --draft PR with --body-file on a stub gh; a stub draft refusal is one create call and a stop for plain|waive (no automatic retry); plain creates without --draft and no --reviewer"
-else bad "pr skill push commands or refused-draft stop wrong (push $s_push, create $s_create, refused $s_refused/$n_refused, plain $s_plain) -- $pr_cmds / $(cat "$GHS/gh.log" 2>/dev/null)"; fi
+s_url=$( cd "$PRR" && export PATH="$GHS:$PATH" && eval "$pr_create" 2>/dev/null ); s_create=$?
+pr_rec_run=$(printf '%s' "$pr_rec" | sed "s|<url>|$s_url|"); pw $pr_rec_run > "$PRW/open-rec.txt" 2>&1; s_rec=$?   # unquoted: plain words, no spaces in a value
+if [ "$s_push" -eq 0 ] && git -C "$GHS/origin.git" rev-parse --verify --quiet refs/heads/feat/c >/dev/null && [ "$s_create" -eq 0 ] \
+    && [ "$(cat "$GHS/gh.log")" = "pr create --base main --head feat/c --title Toy change --body-file $PRW/body-ok.md" ] \
+    && [ "$pr_rec" = "pr record P2 --branch feat/c --url <url>" ] && [ "$s_rec" -eq 0 ] \
+    && [ "$(phase_field "$PRR" P2 pr.branches.0.url)" = '"https://github.com/example/toy/pull/9"' ]; then
+  ok "the pr skill's Open on the word steps push to the (local) origin, then one plain gh pr create (no --draft, no --reviewer) with --body-file on a stub gh, then pr record --url records the URL it printed"
+else bad "pr skill open steps wrong (push $s_push, create $s_create, record $s_rec) -- $pr_cmds / $(cat "$GHS/gh.log" 2>/dev/null) / $(cat "$PRW/open-rec.txt")"; fi
 # (S7) the pr skill: its name, an allowed-tools list with no remote write and no recording command, its two references, its core size.
 python3 - "$PLUGIN/skills/pr" <<'PY' && ok "the pr skill: name: pr, no git push / gh pr create|comment|edit|ready|merge / pr record / pr branch / pr sync / --record / bare Bash in allowed-tools (gh pr checks and the bare pr team read allowed), its core names exactly reference/body.md, close.md, open.md, reopen.md and stack.md (all shipped), core <= 8,192 B" || bad "the pr skill's frontmatter, references or core size changed"
 import re, sys

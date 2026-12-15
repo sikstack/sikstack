@@ -184,7 +184,7 @@ cp "$RH/.sikstack/config.toml" "$PRC/config.h"; printf '\n[review]\nsurfaces = *
 mkrec "$RH" P1 --kind read --merge "{$RCR, \"rulings\": [$(rej C01), $(rej C02), $(rej C03)]}"; o=$(r "$RH" pr record P1 --url https://github.com/acme/toy/pull/1); rc=$?
 cp "$PRC/config.h" "$RH/.sikstack/config.toml"
 [ "$rc" = 0 ] && printf '%s\n' "$o" | grep -qx 'pr_branch=host:feat/h base=main url=https://github.com/acme/toy/pull/1' \
-  && printf '%s\n' "$o" | grep -qx "warning: host:feat/h is Ready on GitHub before P1's review passed; a PR stays a draft until the pass (close P1 flips it): gh pr ready --undo https://github.com/acme/toy/pull/1" \
+  && ! printf '%s\n' "$o" | grep -q 'warning:\|--undo' && [ "$(phase_field "$RH" P1 pr.branches.0.state)" = '"ready"' ] \
   && ! printf '%s\n' "$o" | grep -q 'R2:' || q_bad="$q_bad [12/14 read: rc $rc $o]"
 pcc() { o=$(r "$RH" pr check P1); printf 'rc=%s\n%s\n' "$?" "$o"; }
 # (11) pr check reads no record: with none, with one, and with an old record's claims key, it passes with no claims= line
@@ -194,7 +194,7 @@ mkrec "$RH" P1 --merge '{"claims": [{"text": "The field is filled.", "proof": "n
 printf '%s\n' "$o" | grep -qx 'rc=0' && printf '%s\n' "$o" | grep -qx 'pr_check=pass' && ! printf '%s\n' "$o" | grep -q '^claim' || q_bad="$q_bad [11 old claims: $o]"
 o=$(r "$RH" pr check --body "$BODY" --branch feat/h); rc=$?
 [ "$rc" = 0 ] && ! printf '%s\n' "$o" | grep -q '^claim' && printf '%s\n' "$o" | grep -qx 'pr_check=pass' || q_bad="$q_bad [19 by hand: rc $rc $o]"
-[ -z "$q_bad" ] && ok "pr record before the pass is refused with no read of the tip or an unruled finding (nothing written) and records on a read (kind read) of the tip, an unreadable [review] table refusing nothing, warning gh pr ready --undo for a PR already Ready; pr check prints no claims= on a phase (no record, or an old record's claims) or by hand" \
+[ -z "$q_bad" ] && ok "pr record before the pass is refused with no read of the tip or an unruled finding (nothing written) and records on a read (kind read) of the tip, an unreadable [review] table refusing nothing, a plain PR (open before the pass, on the word) recorded with its state ready and no gh pr ready --undo warning; pr check prints no claims= on a phase (no record, or an old record's claims) or by hand" \
   || bad "pr record / pr check --$q_bad"
 # (16) a phase with no product file passes, opens its gate and closes with no record asked; (17) a legacy phase passes with one line.
 u_bad=""; RJ="$PRC/j"; rnew "$RJ" require nocommit

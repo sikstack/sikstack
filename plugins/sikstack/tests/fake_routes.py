@@ -160,6 +160,10 @@ def wire(store, key: str, log_path: str, TIME_SCALE: float):
             self.broken, self.drip, self.rate, self.raw, self.paced_t0 = None, 0, 0, None, None
             if self._blocked(method, url, parts):
                 return
+            if url.path == "/api/usage" or parts[:2] == ["api", "documents"]:  # the Library routes (fake_routes_more)
+                with store.lock:
+                    self.reply = self._library(method, url)
+                return
             if url.path == "/api/installs" and method == "POST":  # setup's registration: no key, logged whole
                 try:
                     body = self._body()
@@ -283,6 +287,8 @@ def wire(store, key: str, log_path: str, TIME_SCALE: float):
                         return self._send(200, store.source_set(self._body()))
                     if parts[1:] == ["triage"] and method == "POST":
                         return self._send(200, store.triage_set(self._body()))
+                    if parts[1:] == ["documents"] and method == "GET":
+                        return self._send(200, self._library_saved())
                     if parts[1:] == ["reports"] and method == "GET":
                         return self._send(200, {"reports": store.reports})
                     if parts[1:] == ["control"] and method == "POST":

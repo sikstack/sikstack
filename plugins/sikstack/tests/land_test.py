@@ -276,7 +276,7 @@ def case_rerun(base):
     check("rerun (c): a land stop after the engine pushed its settled branch (0.49.0 renumbered 0.44.0) records that head, "
           "so the rerun reads reread done and stops at land again, not at reread",
           land_line(out) == "step=land state=stop" and "its branch feat/x is pushed at" in out
-          and "step=reread state=done -- unchanged since the draft" in out2.splitlines()
+          and "step=reread state=done -- unchanged since pr record read it" in out2.splitlines()
           and land_line(out2) == "step=land state=stop" and "stop=reread" not in out2
           and pj["pr"]["branches"][0]["head"] == git(repo, "rev-parse", "origin/feat/x"), f"{out} / {out2}")
     repo, _other = make(base / "lower", start="0.43.0")

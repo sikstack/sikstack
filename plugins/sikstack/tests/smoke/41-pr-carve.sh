@@ -4,7 +4,7 @@
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
 
 # ---------------------------------------------------------------------------
-echo "== Test 78: pr carve (P144) -- a multi-repo host (mono: api/ and web/ recorded, a six-line README, docs/, deploy/; rootc: a root component beside api/): a six-commit working branch carved with no stack writes two independent branches whose merged tops equal the working tree, the README both touched at the working head's state on each; stacked web on api it writes feat/p1-api and feat/p1-web (web on api), routes the shared-only commits by scope else to the lowest, the top's tree equals the working tree, the checkout's branch, HEAD and dirty status are unchanged and next prints two pr_branch= lines, and a second carve is up-to-date with nothing written; non-adjacent edits carve independent and tree-equal, a commit crossing api/ and web/ splits by path; a fix rebuilds the branches (carved_from advances); a commit made on a carved branch makes the re-carve stop naming it; a working branch behind its base is refused naming base-in on it; before a carved PR a carved branch's base-in is refused naming the working branch, the working branch takes the base and the rebuild starts each branch at the base's tip (a conflicting merge with its resolution), base-in --branch on an unrelated branch is refused, and a carved PR makes the carve refuse and base-in on the working branch name the carved ones, while remote state changes nothing (a stale origin/<b>: the fix rebuilds; carved branches pushed with no PR, from a single-branch or a full clone, then a base taken in: the carve rebuilds the local branches and each plain push is refused non-fast-forward, the remote unchanged); git's output is read by NUL (no per-path argument, a leading-space path, a U+2028 subject); a root component's files go to its root branch; a --stack naming no component, a cycle, a bad name and an existing branch are refused with nothing written; git older than 2.40 is refused naming its version; a hand-written empty record is refused with one line; each carved branch reads its own body (body=missing (topics/pr-body-mono--feat-p1-api.md), then pr_check=pass) and its own title scope, a one-branch repo keeps today's name; the guard holds a carved tip's push before the pass (R0) and not after a faked pass =="
+echo "== Test 78: pr carve (P144) -- a multi-repo host (mono: api/ and web/ recorded, a six-line README, docs/, deploy/; rootc: a root component beside api/): a six-commit working branch carved with no stack writes two independent branches whose merged tops equal the working tree, the README both touched at the working head's state on each; stacked web on api it writes feat/p1-api and feat/p1-web (web on api), routes the shared-only commits by scope else to the lowest, the top's tree equals the working tree, the checkout's branch, HEAD and dirty status are unchanged and next prints two pr_branch= lines, and a second carve is up-to-date with nothing written; non-adjacent edits carve independent and tree-equal, a commit crossing api/ and web/ splits by path; a fix rebuilds the branches (carved_from advances); a commit made on a carved branch makes the re-carve stop naming it; a working branch behind its base is refused naming base-in on it; before a carved PR a carved branch's base-in is refused naming the working branch, the working branch takes the base and the rebuild starts each branch at the base's tip (a conflicting merge with its resolution), base-in --branch on an unrelated branch is refused, and a carved PR makes the carve refuse and base-in on the working branch name the carved ones, while remote state changes nothing (a stale origin/<b>: the fix rebuilds; carved branches pushed with no PR, from a single-branch or a full clone, then a base taken in: the carve rebuilds the local branches and each plain push is refused non-fast-forward, the remote unchanged); git's output is read by NUL (no per-path argument, a leading-space path, a U+2028 subject); a root component's files go to its root branch; a --stack naming no component, a cycle, a bad name and an existing branch are refused with nothing written; git older than 2.40 is refused naming its version; a hand-written empty record is refused with one line; each carved branch reads its own body (body=missing (topics/pr-body-mono--feat-p1-api.md), then pr_check=pass) and its own title scope, a one-branch repo keeps today's name; the guard reads a carved tip the carve wrote as its working head (its push goes before the pass when the record names that head), holds a commit past it by R0, and nothing after a faked pass =="
 newtmp PCV; PCV=$(cd "$PCV" && pwd -P); CV="$PCV/host"; M="$CV/mono"
 cvw() { ( cd "$CV" && python3 "$ENG" "$@" ); }
 mg() { git -C "$M" "$@"; }
@@ -113,10 +113,10 @@ cvw pr base-in P1 --repo mono --branch feat/p1 > "$PCV/bi2.txt" 2>&1; bi2=$?
 cvw pr carve P1 --repo mono > "$PCV/cb.txt" 2>&1; cb=$?
 A2=$(mg rev-parse feat/p1-api); A2f=$(mg rev-list --reverse feat/p1-api ^main | head -1)
 if [ "$cn" = 1 ] && cvr cn "^pr carve: refused -- feat/p1 does not hold main's tip [0-9a-f]\{7\}, and the carve rebuilds from a working branch that holds its base: take it in first (sikstack pr base-in P1 --repo mono --branch feat/p1), then pr carve again -- nothing was written$" \
-    && [ "$bi1" = 1 ] && cvr bi1 'feat/p1-api is a branch pr carve wrote, and no carved branch of mono has a PR yet: the carve runs before the drafts open' \
+    && [ "$bi1" = 1 ] && cvr bi1 'feat/p1-api is a branch pr carve wrote, and no carved branch of mono has a PR yet: the carve runs before the branches open' \
     && cvr bi1 'pr base-in P1 --repo mono --branch feat/p1, then sikstack pr carve P1 --repo mono rebuilds them on it -- nothing was changed' \
     && [ "$bi1r" = "$r5" ] && [ "$bi1p" = "$p5" ] && [ "$bi2" = 0 ] && cvr bi2 '^base_in=mono:feat/p1 base=main$' && cvr bi2 '^result=merged' \
-    && cvl bi2 'next: sikstack pr carve P1 --repo mono rebuilds the carved branches on it (the carve runs before the drafts open)' \
+    && cvl bi2 'next: sikstack pr carve P1 --repo mono rebuilds the carved branches on it (the carve runs before the branches open)' \
     && [ "$cb" = 0 ] && cvr cb "^route=[0-9a-f]\{7\} Merge branch 'main' into feat/p1 -> skipped (a merge of main: every branch starts at its tip)$" \
     && cvl cb 'carved=feat/p1-api base=main commits=4 rebuilt' && cvl cb 'carved=feat/p1-web base=feat/p1-api commits=3 rebuilt' \
     && cvr cb '^tree_equal=yes' && [ "$(mg rev-parse "$A2f^")" = "$(mg rev-parse main)" ] && [ "$(mg rev-list --merges main..feat/p1-web | wc -l | tr -d ' ')" = 0 ] \
@@ -128,7 +128,7 @@ mg branch -q other-wip main~1; mg switch -q other-wip; cvc "$M" "wip: other" oth
 ro=$(refs "$M"); cvw pr base-in P1 --repo mono --branch other-wip --no-fetch > "$PCV/bo.txt" 2>&1; bo=$?
 if [ "$bo" = 1 ] && cvr bo "other-wip is neither checked out in .* (where pr carve reads) nor holds [0-9a-f]\{7\}, the head last carved" \
     && cvr bo -- '--branch feat/p1, then sikstack pr carve P1 --repo mono rebuilds them on it -- nothing was changed' && [ "$(refs "$M")" = "$ro" ]; then
-  ok "before the drafts open, base-in --branch on an unrelated branch is refused naming the working branch, nothing merged"
+  ok "before the branches open, base-in --branch on an unrelated branch is refused naming the working branch, nothing merged"
 else bad "base-in on an unrelated branch not refused (rc=$bo) -- $(cat "$PCV/bo.txt")"; fi
 mg branch -qD other-wip
 mg switch -q main; cvc "$M" "fix(api): main's line" api/main.py=main-line; mg switch -q feat/p1
@@ -146,8 +146,8 @@ cvc "$M" "fix(web): after the PR" web/app.ts=late
 r6=$(refs "$M"); p6=$(sha "$PJ1")
 cvw pr carve P1 --repo mono > "$PCV/cu.txt" 2>&1; cu=$?
 cvw pr base-in P1 --repo mono --branch feat/p1 > "$PCV/bw.txt" 2>&1; bw=$?
-if [ "$cu" = 1 ] && cvr cu 'pr carve: refused -- mono:feat/p1-api has a PR (https://github.invalid/o/mono/pull/1): the carve runs before the drafts open' \
-    && cvr cu 'its carved branches are ordinary PR branches now: open the drafts still unopened, and fixes, pr base-in and phase reopen go on them' && [ "$(refs "$M")" = "$r6" ] && [ "$(sha "$PJ1")" = "$p6" ] \
+if [ "$cu" = 1 ] && cvr cu 'pr carve: refused -- mono:feat/p1-api has a PR (https://github.invalid/o/mono/pull/1): the carve runs before the branches open' \
+    && cvr cu 'its carved branches are ordinary PR branches now: open the ones still unopened on the operator.s word after their preview, and fixes, pr base-in and phase reopen go on them' && [ "$(refs "$M")" = "$r6" ] && [ "$(sha "$PJ1")" = "$p6" ] \
     && [ "$bw" = 1 ] && cvl bw 'pr base-in P1: no recorded PR branch feat/p1 in mono (its carved branches are its PR branches now: --branch feat/p1-api | feat/p1-web) -- nothing was changed'; then
   ok "once a carved branch has a PR the carve is refused, naming it, with nothing written; base-in on the working branch names the carved branches"
 else bad "carve after a carved PR not refused (rc=$cu bw=$bw) -- $(cat "$PCV/cu.txt" "$PCV/bw.txt")"; fi
@@ -263,12 +263,18 @@ if cvl k1 'repo=mono body=missing (topics/pr-body-mono--feat-p1-api.md)' && cvl 
     && [ "$v2" = 0 ] && cvl v2 'repo=mono scope=ok (the title from --title)' && cvl v2 'pr_check=pass' && cvl k5 'repo=plain body=missing (topics/pr-body-plain.md)'; then
   ok "one body per branch: body=missing names topics/pr-body-mono--<branch>.md, each ends pr_check=pass with its own body and its own title's scope; a one-branch repo keeps topics/pr-body-plain.md"
 else bad "one body per branch wrong (k3=$k3 k4=$k4 v1=$v1 v2=$v2) -- $(cat "$PCV/k1.txt" "$PCV/k3.txt" "$PCV/k4.txt" "$PCV/v1.txt" "$PCV/v2.txt" "$PCV/k5.txt" | grep -v '^repo=mono \(size\|diff_base\|first_screen\|visible\|whole\|template\|headings\|leaks\|commit\)')"; fi
-# (C8) the guard: a carved tip's push before the pass is held by R0; after a faked pass it is not
+# (C8) the guard: before the pass, a carved branch at the tip the carve wrote is read as the working head it was carved
+# from (the record names it), so its push and create go; a commit on it past the carve's tip is held by R0; after a faked
+# pass nothing is held
 gkc() { python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":sys.argv[1],"tool_input":{"command":sys.argv[2]}}))' "$M" "$1" \
   | python3 "$PLUGIN/hooks/guard.py" | python3 -c 'import json,sys; t=sys.stdin.read(); o=json.loads(t)["hookSpecificOutput"] if t.strip() else None; print(o["permissionDecision"] + " " + o["permissionDecisionReason"] if o else "pass")'; }
-g1=$(gkc 'git push -u origin feat/p1-api')
+g1=$(gkc 'git push -u origin feat/p1-api'); g1c=$(gkc 'gh pr create --base main --head feat/p1-api --title t --body-file b.md')
+ga=$(mg rev-parse feat/p1-api); gx=$(mg commit-tree "$ga^{tree}" -p "$ga" -m "fix(api): past the carve") && mg update-ref refs/heads/feat/p1-api "$gx" "$ga"
+g3=$(gkc 'git push -u origin feat/p1-api'); g3c=$(gkc 'gh pr create --base main --head feat/p1-api --title t --body-file b.md'); mg update-ref refs/heads/feat/p1-api "$ga" "$gx"
 python3 -c 'import json,sys; d = json.load(open(sys.argv[1])); d["review"] = dict(d.get("review") or {}, status="pass"); json.dump(d, open(sys.argv[1], "w"), indent=2)' "$PJ1"
 g2=$(gkc 'git push -u origin feat/p1-api')
-if printf '%s\n' "$g1" | grep -q "^deny sikstack guard: git push of feat/p1-api is P1's recorded PR branch and P1's review has not passed: .*R0" && [ "$g2" = pass ]; then
-  ok "the guard holds a carved tip's push before the pass (R0: the record names the working head) and lets it through after a faked pass"
-else bad "guard on a carved tip: before=$g1 after=$g2"; fi
+if [ "$g1" = pass ] && [ "$g1c" = pass ] && [ "$g2" = pass ] \
+    && printf '%s\n' "$g3" | grep -q "^deny sikstack guard: git push of feat/p1-api is P1's recorded PR branch and P1's review has not passed: .*R0" \
+    && printf '%s\n' "$g3c" | grep -q "^deny sikstack guard: gh pr create of feat/p1-api .*R0"; then
+  ok "the guard reads a carved tip the carve wrote as its working head (the record's): its push and create go before the pass; a commit past the carve's tip is held by R0 (push and create); after a faked pass it goes"
+else bad "guard on a carved tip: at the carve's tip=$g1 / $g1c, past it=$g3 / $g3c, after the pass=$g2"; fi

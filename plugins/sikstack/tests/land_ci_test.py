@@ -285,7 +285,7 @@ def case_push(base):
                                         (1, EARLIER, "ci", "push", "completed", "success", "main")))
         rc, out = run(repo, env, "close", "P1")
         check(f"push ({where}): main green, the rerun reads the head unchanged and its CI as before (no wait) and lands",
-              "step=reread state=done -- unchanged since the draft" in out.splitlines()
+              "step=reread state=done -- unchanged since pr record read it" in out.splitlines()
               and "step=ci state=done -- host:feat/x none" in out.splitlines()
               and land_line(out).startswith("step=land state=done -- landed host:feat/x as 0.44.0"), out)
     for name, how in (("up to date", "pr land"), ("merged", "pr land"), ("merged", "close")):
@@ -316,7 +316,7 @@ def case_push(base):
             set_cfg(env, runs=runs_of((2, m1, "ci", "push", "completed", "success", "main"), *runs[1:]))
             rc, out = run(repo, env, "close", "P1")
             check("push (retry, close): main green, the rerun reads the head that stop named unchanged and lands",
-                  "step=reread state=done -- unchanged since the draft" in out.splitlines()
+                  "step=reread state=done -- unchanged since pr record read it" in out.splitlines()
                   and land_line(out).startswith("step=land state=done -- landed host:feat/x as 0.44.0"), out)
 
 

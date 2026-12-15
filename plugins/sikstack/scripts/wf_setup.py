@@ -24,7 +24,7 @@ it imports no other engine module (wf_store finds the state at import, or exits 
   (`follow_installed`).
 
 `sikstack feedback [--data-dir <the plugin's data folder>] [--message TEXT]` (the `/sikstack:feedback` skill and the
-close's look-back, after the user's yes; the report from stdin when --message is not given; no --data-dir: the folder
+close's look-back, after the user's yes or unasked under `[feedback] at_close = "send"`; the report from stdin when --message is not given; no --data-dir: the folder
 `data_folder` finds, as `link`) lives here too: it needs the install id and no
 workspace. It posts `{install_id, message, plugin_version}` to `<server>/api/installs/feedback`, refuses a report
 holding an absolute path outside the plugin or the repo's folder name (the report carries no code, paths or repo

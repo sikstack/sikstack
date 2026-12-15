@@ -43,9 +43,10 @@ SEAMS = {
 
 
 def close_feedback_line() -> str:
-    """The `feedback=on|off -- ...` line a real `close=done` follows (P133): config.toml's `[feedback] at_close`. A missing
-    file, table or key is on; a value that is not a boolean, or a table that cannot be read, is on with a warning in
-    this same line, never a stop."""
+    """The `feedback=on|send|off -- ...` line a real `close=done` follows (P133): config.toml's `[feedback] at_close`.
+    A missing file, table or key is on (drafts sent on the operator's yes); "send" is the operator's standing word to
+    send the drafts unasked; any other value, or a table that cannot be read, is on with a warning in this same line,
+    never a stop."""
     on = "feedback=on -- look back over this phase's run by the pr skill's close.md (Look back)"
     try:
         value = (config_read_table(ROOT / "config.toml", "feedback") or {}).get("at_close", True)
@@ -53,8 +54,11 @@ def close_feedback_line() -> str:
         return f"{on}; warning: config.toml's [feedback] could not be read ({str(exc)[:160]}), so it reads as on"
     if value is False:
         return "feedback=off -- [feedback] at_close = false in config.toml: no look-back, ask nothing"
+    if value == "send":
+        return ("feedback=send -- look back over this phase's run by the pr skill's close.md (Look back) and send the "
+                "drafts without asking ([feedback] at_close = \"send\" in config.toml)")
     if value is not True:
-        return f"{on}; warning: [feedback] at_close = {value!r} is not true or false, so it reads as on"
+        return f"{on}; warning: [feedback] at_close = {value!r} is not true, false or \"send\", so it reads as on"
     return on
 
 
@@ -138,7 +142,7 @@ def _captured(fn, *args) -> tuple:
 def cmd_close(args: argparse.Namespace) -> int:
     """`close <P> [--dry-run]`: walk CLOSE_STEPS (a worktree phase: CLOSE_STEPS_WORKTREE) for an accepted phase; one
     `step=<name> state=done|due|skipped|stop` line each, then `stop=<name> do=<what>` or `close=done`; a real
-    `close=done` (not --dry-run) follows one `feedback=on|off` line (close_feedback_line). Refused (exit 1, nothing
+    `close=done` (not --dry-run) follows one `feedback=on|send|off` line (close_feedback_line). Refused (exit 1, nothing
     written): a required gate not cleared with the operator's words, or a waived or legacy gate's phase whose review
     has not passed. --dry-run reads and prints, and writes nothing (the engine's own steps print due)."""
     P, dry = args.phase, args.dry_run

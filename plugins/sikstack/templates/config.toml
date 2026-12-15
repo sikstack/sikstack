@@ -70,6 +70,7 @@
 #                                    # caller's wait)
 
 # [feedback]: at each phase's close, Claude looks back over the run and offers
-# a few short reports to sikstack, sent only on your yes. false turns it off.
+# a few short reports to sikstack, sent only on your yes. false turns it off;
+# "send" sends them without asking and lists what it sent.
 # [feedback]
 # at_close = true

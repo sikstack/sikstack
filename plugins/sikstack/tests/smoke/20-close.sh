@@ -4,7 +4,7 @@
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
 
 # ---------------------------------------------------------------------------
-echo "== Test 28: close -- the close's fixed order against a stub gh: an uncleared required gate is refused first, writing nothing; pr record --url stores the draft's head, updatedAt and comment count and pr sync says whether the PR is unchanged since; a PR changed since its draft stops at the re-read; an unchanged one records the pass and stops at Ready, then walks to the landing step; a red check stops at the CI step; merged, it stops for the one commit, then reads close=done; zero GitHub writes =="
+echo "== Test 28: close -- the close's fixed order against a stub gh: an uncleared required gate is refused first, writing nothing; pr record --url stores the draft's head, updatedAt and comment count and pr sync says whether the PR is unchanged since; a PR changed since its draft stops at the re-read; an unchanged one records the pass and stops at Ready, then walks to the landing step; a red check stops at the CI step; a tip with no checks reads none (no run anywhere, or past the 10 min bound) and stops pending while its branch's earlier tips had runs; merged, it stops for the one commit, then reads close=done; zero GitHub writes =="
 # A toy workspace (sikstack init) in its own repo (CLH; CLW is its .sikstack/); gh is a stub on PATH that answers canned files, logs every call and refuses the rest.
 newtmp CLT; CLW="$CLT/ws"; CLG="$CLT/gh"; mkdir -p "$CLG"
 mkws CLW > "$CLT/install.txt" 2>&1 || bad "close: the fresh install failed"
@@ -14,6 +14,7 @@ D=$(cd "$(dirname "$0")" && pwd); printf '%s\n' "$*" >> "$D/gh.log"
 case "$1 $2" in
   "pr view") cat "$D/pr-$(basename "$3").json" 2>/dev/null || { echo "GraphQL: Could not resolve to a PullRequest" >&2; exit 1; };;
   "pr checks") cat "$D/checks.json"; exit "$(cat "$D/checks.rc" 2>/dev/null || echo 0)";;
+  "run list") cat "$D/runs.json" 2>/dev/null || echo '[]';;
   *) echo "stub: refused $*" >&2; exit 9;;
 esac
 STUB
@@ -21,7 +22,7 @@ chmod +x "$CLG/gh"
 cl() { ( cd "$CLW" && PATH="$CLG:$PATH" python3 "$ENG" "$@" 2>&1 ); }
 clg() { git -C "$CLW" "$@"; }; CLH="$CLT/ws"; hg() { git -C "$CLH" "$@"; }
 # cpr <state> <isDraft> <head> <updatedAt> <comments>: the one PR's canned gh pr view answer.
-cpr() { printf '{"state":"%s","isDraft":%s,"mergedAt":%s,"baseRefName":"main","headRefOid":"%s","reviewDecision":null,"updatedAt":"%s","comments":[%s]}\n' \
+cpr() { printf '{"state":"%s","isDraft":%s,"mergedAt":%s,"baseRefName":"main","headRefOid":"%s","reviewDecision":null,"updatedAt":"%s","comments":[%s],"mergeable":"MERGEABLE"}\n' \
   "$1" "$2" "$([ "$1" = MERGED ] && echo '"2026-11-20T10:00:00Z"' || echo null)" "$3" "$4" "$5" > "$CLG/pr-1.json"; }
 cck() { printf '[{"name":"smoke","bucket":"%s"}]\n' "$1" > "$CLG/checks.json"; }
 clj() { python3 -c 'import json,sys
@@ -101,6 +102,28 @@ cck fail; c_red=$(cl close P1)
 printf '%s\n' "$c_red" | grep -qx 'step=ci state=stop' && printf '%s\n' "$c_red" | grep -q '^stop=ci do=CI is red on host:feat/close: the phase is done' \
   && printf '%s\n' "$c_red" | grep -qx 'step=land state=due' && [ "$(clj pr.branches.0.ci)" = '"red"' ] \
   && ok "close: a red check stops at the CI step (recorded ci=red) and names the reopen on the operator's word" || bad "close: a red check did not stop at CI -- $c_red"
+# (5b) no checks on the tip (wf_ci): no run anywhere reads none and goes on to land; runs on the branch's earlier tips
+# read pending while the Ready flip (4) recorded is fresh (CI on ready_for_review); with the clock (the latest of the
+# entry's updated_at and ready_at) long past, none past the 10 min bound, and it goes on; with updated_at fresh (a push
+# recorded), pending until the time the stop names.
+printf "no checks reported on the 'feat/close' branch\n" > "$CLG/checks.json"; echo 1 > "$CLG/checks.rc"; c_none=$(cl close P1)
+printf '[{"databaseId":7,"headSha":"%s","status":"completed","conclusion":"success","event":"pull_request","workflowName":"smoke"}]\n' $H2 > "$CLG/runs.json"
+c_ent() { python3 -c 'import json,math,sys,time
+from datetime import datetime
+p=sys.argv[1]; d=json.load(open(p)); e=d["pr"]["branches"][0]
+if sys.argv[2] == "at":
+    t=max(datetime.fromisoformat(e[k].replace("Z", "+00:00")).timestamp() for k in ("updated_at", "ready_at") if e.get(k))
+    print(datetime.fromtimestamp(math.ceil((t + 600) / 60) * 60).astimezone().isoformat(timespec="minutes")); sys.exit()
+e[sys.argv[2]]=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - int(sys.argv[3])))
+json.dump(d, open(p, "w"), indent=2)' "$CLW/works/phases/active/P1/phase.json" "$@"; }
+c_flip=$(cl close P1); c_ent ready_at 660; c_old=$(cl close P1); c_ent updated_at 0; c_new=$(cl close P1); c_at=$(c_ent at); rm -f "$CLG/runs.json" "$CLG/checks.rc"
+if printf '%s\n' "$c_none" | grep -qx 'step=ci state=done -- host:feat/close none' && printf '%s\n' "$c_none" | grep -qx 'step=land state=stop' \
+    && printf '%s\n' "$c_flip" | grep -qx 'step=ci state=stop' \
+    && printf '%s\n' "$c_old" | grep -qx 'step=ci state=done -- host:feat/close none (no run started in 10 min)' \
+    && printf '%s\n' "$c_new" | grep -qx 'step=ci state=stop' && [ "$(clj pr.branches.0.ci)" = '"pending"' ] \
+    && printf '%s\n' "$c_new" | grep -qx "stop=ci do=host:feat/close: no run on its tip 1111111 yet (its branch's earlier tips had runs): this stop clears at $c_at (10 min after the latest of its commit, its recorded push and its recorded Ready flip); a run GitHub lists before then is waited on: gh pr checks https://github.com/acme/close/pull/1 --watch --fail-fast (pending or unread); then sikstack close P1"; then
+  ok "close: a tip with no checks reads none and goes on with no run anywhere, pending while its recorded Ready flip is fresh, none past the 10 min bound (its recorded push and Ready flip), and pending (the time it clears and the watch named) while its branch's earlier tips had runs"
+else bad "close: the no-checks tip wrong -- $c_none / $c_flip / $c_old / $c_new / clears $c_at"; fi
 # (6) merged: the close records it, checks, and stops for the one commit; committed, it reads close=done.
 cpr MERGED false $H1 2026-11-20T04:00:00Z '{"body":"details"}'; c_mg=$(cl close P1); clg add -A >/dev/null 2>&1; clg commit -qm "chore: close" >/dev/null 2>&1; c_dn=$(cl close P1)
 if printf '%s\n' "$c_mg" | grep -qx 'step=land state=done' && printf '%s\n' "$c_mg" | grep -qx 'step=check state=done' && printf '%s\n' "$c_mg" | grep -q '^stop=commit do=' \
@@ -127,8 +150,8 @@ if [ "$fb_seed $fb_old $fb_none $fb_off $fb_on $fb_bad $fb_broken $fb_send" = "y
   ok "close: a real close=done follows one feedback= line -- on with the seed, an old config without the block, no config.toml and at_close = true; off with at_close = false; send with at_close = \"send\"; on with a warning for at_close = \"no\" and an unreadable [feedback] (still close=done, exit 0); none at a stop= or on --dry-run"
 else bad "close: the feedback line wrong -- seed $fb_seed / old $fb_old / none $fb_none / off $fb_off / on $fb_on / bad $fb_bad / broken $fb_broken / send $fb_send / stop: $c_mg / dry: $fb_dry"; fi
 # (7) zero GitHub writes: every call the stub saw is a read.
-c_w=$(grep -cvE '^(pr view https://github\.com/[^ ]+ --json [a-zA-Z,]+|pr checks https://github\.com/[^ ]+ --json name,bucket)$' "$CLG/gh.log")
-[ "$c_w" = 0 ] && [ "$(grep -c '' "$CLG/gh.log")" -ge 5 ] && ok "close: zero GitHub writes -- every one of the $(grep -c '' "$CLG/gh.log") calls the stub gh saw is a read (pr view --json, pr checks --json)" \
+c_w=$(grep -cvE '^(pr view https://github\.com/[^ ]+ --json [a-zA-Z,]+|pr checks https://github\.com/[^ ]+ --json name,bucket|run list (--branch [^ ]+|--event pull_request --limit 1) --repo [^ ]+ --json databaseId,headSha,status,conclusion,event,workflowName)$' "$CLG/gh.log")
+[ "$c_w" = 0 ] && [ "$(grep -c '' "$CLG/gh.log")" -ge 5 ] && grep -q '^run list --branch feat/close ' "$CLG/gh.log" && ok "close: zero GitHub writes -- every one of the $(grep -c '' "$CLG/gh.log") calls the stub gh saw is a read (pr view --json, pr checks --json, run list --json)" \
   || bad "close: the stub gh saw a call that is not a read -- $(grep -vE '^pr (view|checks) ' "$CLG/gh.log" | head -3)"
 # (8) a worktree phase: close in the worktree commits the pass on the branch itself (commit-pass: `--only` the phase folder
 # and the generated works/ files; the operator's tracked edit, staged file and untracked file stay as they were), so

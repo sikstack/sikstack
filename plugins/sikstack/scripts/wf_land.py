@@ -5,26 +5,38 @@ cannot, `unnumbered`, lands by the repo's custom) lands with no hand step, numbe
 pending record and the close's re-check compare only the PR a URL names, its key (`pr_key`: host, owner, repo and
 number, case-folded; http or https, a leading `www.` of the host dropped, any path tail after `/pull/<n>`, the query
 and the fragment ignored, percent-escapes not decoded, a number of at most 9 digits); a URL with no key names no PR
-and matches nothing.
+and matches nothing (`pr_key`, in wf_land_lock).
 
-1. The per-repo lock: a file in the repo's shared git dir (`git rev-parse --git-common-dir`, one for every worktree
+1. The per-repo lock (wf_land_lock): a file in the repo's shared git dir (`git rev-parse --git-common-dir`, one for every worktree
    of the repo), created exclusively and whole (an O_EXCL file of its own, hard-linked to the lock's name), holding
    the pid, host, PR URL and time. A live holder on this host is waited on (polled,
    at most LAND_LOCK_WAIT, then a stop naming it); a dead pid on this host is taken over with a line; another host's
    holder and a file that does not read as a lock count as live and are never deleted. Released in `finally`.
-2. Settle: `pr base-in`'s code in the worktree holding the PR's branch, else a temporary one (fetch origin <base>,
-   merge it, the release numbered by the branch's bump level applied to the base's version, wf_release.renumber), then
-   a non-force push of the branch, its new head handed to the caller (`on_push`: the close re-records the PR entry's
-   head, so its rerun reads the engine's own commits as unchanged).
-3. Merge without touching a checkout: `git commit-tree <settled tree> -p <the base read> -p <settled head>`, message
+2. Settle, in the worktree holding the PR's branch, else a temporary one. Each try first fetches origin <base> and
+   confirms the tip it read (wf_ci.base_tip, `gh run list` reads): a run of the set the base's earlier tip ran (`push`
+   and `workflow_run`, never `workflow_dispatch`) queued, in progress, failed or not started yet on it is a LandStop
+   naming each run and its command, before the settle: the try pushes nothing. On the first try nothing is pushed
+   anywhere, the PR branch and its recorded head stay as they were, so the rerun once the base is green reads the PR's
+   CI unchanged; on a later try (the base moved after an earlier try pushed the branch) the stop says this landing
+   pushed its settle onto a confirmed tip to the PR branch and names that head (the close re-recorded it, `on_push`),
+   and so does every later stop of the tries that does not name it; a stop, never a wait (the lock's is the land's only
+   wait). Then `pr base-in`'s code takes in that confirmed tip by its sha (`tip`: no fetch and no second read of
+   origin/<base>, so a ref another worktree's fetch moved meanwhile is never merged; the release numbered by the
+   branch's bump level applied to the base's version, wf_release.renumber), and a non-force push of
+   the branch hands its new head to the caller (`on_push`: the close re-records the PR entry's head, so its rerun reads
+   the engine's own commits as unchanged). After the first settle, once per landing: a pair at the base read whose
+   version file is a `.claude-plugin/plugin.json` naming the running plugin (its own plugin.json's `name`) above this
+   engine's version prints one `land: warning:` line to update the engine first; never a stop.
+3. Merge without touching a checkout: `git commit-tree <settled tree> -p <the tip confirmed and taken in> -p <settled
+   head>`, message
    `Merge pull request #<n> from <owner>/<branch>`, a blank line, the PR title (read with `gh pr view`; written to
    git on stdin, never into a shell string), then any roll (wf_release.roll_commit: the oldest releases moved
    to `changelog/` in a commit on top, never on the branch). The tip is pushed non-force with `--porcelain`
    under `LC_ALL=C` to `refs/heads/<base>`: a compare-and-swap. Refused as `fetch first` / `non-fast-forward`
    (main moved: another machine landed), it drops both, re-fetches, re-settles and re-pushes, at most LAND_TRIES
-   times, then stops; refused for any other reason (a protected branch) it falls back to `gh pr merge <url> --merge
-   --match-head-commit <settled head>`, the one GitHub write, and says so. GitHub marks a PR merged when its head reaches the base by a push. Before each
-   push to the base (and before the fallback) the pending record is written, under the lock: a file per PR number
+   times, then stops (where the base has push CI, the next try stops on the moved tip, not confirmed yet); refused
+   for any other reason (a protected branch) it falls back to `gh pr merge <url> --merge --match-head-commit <settled head>`, the one GitHub write, and says so. GitHub marks a PR merged when its head reaches the base by a push. Before each
+   push to the base (and before the fallback) the pending record (wf_land_lock) is written, under the lock: a file per PR number
    beside the lock (`sikstack-land.<n>.pending`) naming the number and gh's URL (together the PR: a record naming
    another PR's URL reads as no record of this one, never a stop and never removed), the base, the merge (None for
    the fallback: GitHub's) and the pairs it numbered (`version_file`, `changelog`, `new`). One a holder killed before
@@ -33,7 +45,9 @@ and matches nothing.
 4. Verify: fetch; the base's tip is the merge or descends from it; the version at the merge is the settled number,
    above its first parent's; the changelog set (wf_release.changelog_set) holds exactly one heading of it at the
    merge and at the tip; `gh pr view` reads MERGED within LAND_GH_POLLS. Any miss is a LandStop with the fix, the
-   record kept; when every check holds the record is removed.
+   record kept; when every check holds the record is removed. Then each plan's changelog above wf_release.WARN_LINE at
+   the pushed tip (the roll's, when it rolled; GitHub's merge for the fallback) prints one `land: warning:` line saying
+   why no roll moved it.
 5. A PR already merged (a rerun after a stop, or a holder killed before its verify): `verify_merged` finishes only a
    landing of this engine left unverified, the one with a pending record. No record (a hand merge, a verified
    landing, another clone's landing, a record naming another PR): nothing to check. With one, its base fetched (a
@@ -54,17 +68,17 @@ import contextlib
 import io
 import json
 import os
-import re
+import posixpath
 import shlex
-import socket
 import subprocess
 import time
-import urllib.parse
 from pathlib import Path
 
+import wf_ci
 import wf_release
+import wf_setup
 from wf_store import WORKFLOW_CMD
-from wf_model import _one_line, ACTIVE, now_iso, read_json
+from wf_model import _one_line, ACTIVE, read_json
 from wf_stamp import engine_mutation
 from wf_gitio import _git, _rev_parse
 from wf_repo_base import _is_ancestor
@@ -73,24 +87,14 @@ from wf_pr_rules import pr_team_mode
 from wf_pr_sync import _gh, _json_or_none
 from wf_pr_record import base_in
 import wf_tmp_checkout
+from wf_land_lock import (  # noqa: F401 -- the callers' names (wf_close: url_number, LandStop)
+    LandLock, LandStop, pr_identity, pr_key, read_record, record_path, SHA_RE, url_number, _drop_record, _write_record,
+)
 
-LAND_LOCK = "sikstack-land.lock"
-LAND_LOCK_WAIT = 90.0  # seconds a live holder on this host is waited on: below a caller's 120 s Bash default
-LAND_LOCK_POLL = 0.5
 LAND_TRIES = 3
 LAND_GH_POLLS = (6, 2.0)  # gh pr view reads after the merge, and the pause between them
 LAND_VIEW = "state,isDraft,number,url,title,headRefName,headRefOid,headRepositoryOwner,baseRefName,mergeCommit,mergedAt"
 MAIN_MOVED = ("(fetch first)", "(non-fast-forward)")
-SHA_RE = re.compile(r"[0-9a-f]{40}")
-
-
-class LandStop(Exception):
-    """A typed stop of the landing: `.do` is the exact fix (the caller adds its rerun); `.repush` when that fix pushes
-    to the PR's branch (the close adds its re-record)."""
-
-    def __init__(self, do: str, repush: bool = False):
-        super().__init__(do)
-        self.do, self.repush = do, repush
 
 
 def _c_env() -> dict:
@@ -110,26 +114,6 @@ def _c_fetch(path, base: str) -> subprocess.CompletedProcess:
 def _c_commit_tree(path, tree: str, first: str, second: str, message: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "commit-tree", tree, "-p", first, "-p", second, "-F", "-"], cwd=str(path),
                           capture_output=True, text=True, env=_c_env(), input=message)
-
-
-PR_PATH = re.compile(r"/([^/]+)/([^/]+)/pull/([0-9]{1,9})(?![0-9])")  # any tail after the number
-
-
-def pr_key(url):
-    """The PR `url` names (module text): `(host, owner, repo, number)` case-folded, else None (no control character or
-    space, an http(s) scheme, a host, a path `/<owner>/<repo>/pull/<n>` read undecoded, `n` 1 to 9 digits)."""
-    if not isinstance(url, str) or re.search(r"[\x00-\x20\x7f]", url):
-        return None
-    try:
-        parts = urllib.parse.urlsplit(url)
-        host = parts.hostname  # lowercased, the port and any user dropped
-    except ValueError:
-        return None
-    m = PR_PATH.match(parts.path)
-    if parts.scheme not in ("http", "https") or not host or not m or not _number_ok(int(m.group(3))):
-        return None
-    host = host[4:] if host.startswith("www.") else host
-    return (host.casefold(), m.group(1).casefold(), m.group(2).casefold(), int(m.group(3))) if host else None
 
 
 def held_by(url: str):
@@ -174,237 +158,6 @@ def moved_releases(path, branch, base, declared=()) -> list:
         return []
 
 
-# --- the lock and the pending record --------------------------------------------------------------------------------
-
-
-def _number_ok(n) -> bool:
-    return isinstance(n, int) and not isinstance(n, bool) and 0 < n < 10 ** 9
-
-
-def url_number(url) -> int | None:
-    """The PR number a recorded PR URL names (its pr_key's), else None: a URL with none was never landed by gh."""
-    key = pr_key(url)
-    return key[3] if key else None
-
-
-def pr_identity(view: dict, url: str) -> tuple:
-    """`(gh's URL, gh's number)` of the PR `gh pr view <url>` answered (module text), validated, else a LandStop: the
-    URL one with a pr_key whose number is gh's. `url` (as typed) is for the text."""
-    n, u = view.get("number"), view.get("url")
-    if not _number_ok(n):
-        raise LandStop(f"gh pr view {url} names no PR number ({_one_line(repr(n))[:40]}): fix gh, then rerun")
-    key = pr_key(u)
-    if key is None or key[3] != n:
-        raise LandStop(f"gh pr view {url} names no URL of its PR #{n} ({_one_line(repr(u))[:120]}): fix gh, then rerun")
-    return u.rstrip("/"), n
-
-
-def record_path(path, number):
-    """Where the pending record of PR `number`'s landing lives (module text, step 3), or None when `path` is no
-    checkout or `number` no PR number."""
-    if path is None or not Path(path).is_dir() or not _number_ok(number):
-        return None
-    proc = _git(["rev-parse", "--git-common-dir"], cwd=path, check=False)
-    if proc.returncode != 0 or not proc.stdout.strip():
-        return None
-    return (Path(path) / proc.stdout.strip()).resolve() / f"sikstack-land.{number}.pending"
-
-
-def _write_record(at: Path, url: str, number: int, base: str, merge, plans: list) -> None:
-    """The pending record, written whole (its own file, then renamed over the name)."""
-    engine_mutation()
-    rec = {"number": number, "url": url.rstrip("/"), "base": base, "merge": merge, "pid": os.getpid(),
-           "host": socket.gethostname(), "at": now_iso(),
-           "pairs": [{k: p[k] for k in ("version_file", "changelog", "new")} for p in plans]}
-    own = at.with_name(f"{at.name}.{os.getpid()}.new")
-    own.write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
-    os.replace(own, at)
-
-
-def _drop_record(at) -> None:
-    if at is None:
-        return
-    engine_mutation()
-    with contextlib.suppress(FileNotFoundError):
-        at.unlink()
-
-
-OTHER_PR = "it names another PR"
-
-
-def _record_why(rec, number: int, url: str):
-    """Why `rec` does not read as the pending record of PR `number` at `url` (gh's URL, or the close's recorded one),
-    else None; OTHER_PR when it is well formed up to its URL and that names another PR than `url` does (by pr_key; read
-    as no record)."""
-    if not isinstance(rec, dict):
-        return "not a JSON object"
-    if not _number_ok(rec.get("number")) or rec["number"] != number:
-        return f"it names PR {_one_line(repr(rec.get('number')))[:40]}, not #{number}"
-    key = pr_key(rec.get("url"))
-    if key is None or key[3] != number:
-        return f"its URL {_one_line(repr(rec.get('url')))[:80]} is not one of PR #{number}"
-    if key != pr_key(url):
-        return OTHER_PR
-    base = rec.get("base")
-    if (not isinstance(base, str) or not base or base.startswith("-")
-            or _git(["check-ref-format", f"refs/heads/{base}"], check=False).returncode != 0):
-        return "its base is not a branch name"
-    if rec.get("merge") is not None and not (isinstance(rec["merge"], str) and SHA_RE.fullmatch(rec["merge"])):
-        return "its merge is not a commit id"
-    pairs = rec.get("pairs")
-    if not isinstance(pairs, list) or not pairs:
-        return "it names no release pair"
-    for p in pairs:
-        if not (isinstance(p, dict) and all(isinstance(p.get(k), str) and p[k] and not p[k].startswith(("-", "/"))
-                                            for k in ("version_file", "changelog"))
-                and isinstance(p.get("new"), str) and wf_release.SEMVER_RE.match(p["new"])):
-            return "a pair is not {version_file, changelog, new}"
-    return None
-
-
-def read_record(at, url: str, number: int):
-    """The pending record of PR `number` at `url` (a dict), None when there is none or it names another PR (kept); a
-    LandStop naming the file when it does not read as one (never deleted here)."""
-    if at is None:
-        return None
-    try:
-        raw = at.read_bytes()
-    except FileNotFoundError:
-        return None
-    except OSError as exc:
-        why = _one_line(str(exc))
-    else:
-        try:
-            rec = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            rec = None
-        why = _record_why(rec, number, url) if rec is not None else "not JSON"
-        if why is None:
-            return rec
-        if why == OTHER_PR:
-            return None
-    raise LandStop(f"the pending landing record {at} does not read as {url}'s ({why}): read it; when no landing of it by "
-                   f"this engine is left to verify, remove it by hand (rm {shlex.quote(str(at))})")
-
-
-def _holder(lock: Path):
-    """`(raw bytes, holder)` of the lock file, holder a dict with an int pid and a str host or None when the file does
-    not read as one (then it is a live holder); None when there is no file."""
-    try:
-        raw = lock.read_bytes()
-    except FileNotFoundError:
-        return None
-    except OSError:
-        return b"", None
-    try:
-        data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        return raw, None
-    ok = (isinstance(data, dict) and isinstance(data.get("pid"), int) and not isinstance(data.get("pid"), bool)
-          and isinstance(data.get("host"), str))
-    return raw, data if ok else None
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:  # PermissionError: another user's live process
-        return True
-    return True
-
-
-def _shown(holder, lock: Path) -> str:
-    if holder is None:
-        return f"a file that does not read as a landing lock ({lock})"
-    return (f"pid {holder['pid']} on {_one_line(holder['host'])} ({_one_line(str(holder.get('what')))}, since "
-            f"{_one_line(str(holder.get('at')))})")
-
-
-class LandLock:
-    """The per-repo landing lock (module text, step 1)."""
-
-    def __init__(self, checkout: Path, what: str):
-        common = _git(["rev-parse", "--git-common-dir"], cwd=checkout).stdout.strip()
-        self.path = (Path(checkout) / common).resolve() / LAND_LOCK
-        self.what, self.held = what, False
-
-    def _take_over(self, raw: bytes) -> None:
-        """Move a dead holder's file aside and drop it; a fresh lock moved aside by a race with another taker is put back
-        (unless a third process created one in that instant: not guarded)."""
-        engine_mutation()
-        aside = self.path.with_name(f"{LAND_LOCK}.dead-{os.getpid()}")
-        try:
-            os.rename(self.path, aside)
-        except FileNotFoundError:
-            return
-        try:
-            same = aside.read_bytes() == raw
-        except OSError:
-            same = False
-        if not same:
-            with contextlib.suppress(OSError):
-                os.link(aside, self.path)
-        with contextlib.suppress(OSError):
-            aside.unlink()
-
-    def acquire(self) -> None:
-        """The lock is created whole: its text goes to this process's own file (O_EXCL), hard-linked to the lock's name
-        (exclusive like O_EXCL, and never seen empty by a waiter), then the own file is dropped."""
-        engine_mutation()
-        me = json.dumps({"pid": os.getpid(), "host": socket.gethostname(), "what": self.what, "at": now_iso()})
-        own = self.path.with_name(f"{LAND_LOCK}.{os.getpid()}.new")
-        with contextlib.suppress(FileNotFoundError):
-            own.unlink()
-        with os.fdopen(os.open(own, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644), "w", encoding="utf-8") as f:
-            f.write(me + "\n")
-        try:
-            self._acquire(own)
-        finally:
-            with contextlib.suppress(FileNotFoundError):
-                own.unlink()
-
-    def _acquire(self, own: Path) -> None:
-        start, waited = time.monotonic(), None
-        while True:
-            try:
-                os.link(own, self.path)
-            except FileExistsError:
-                got = _holder(self.path)
-                if got is None:
-                    continue
-                raw, holder = got
-                if holder and holder["host"] == socket.gethostname() and not _alive(holder["pid"]):
-                    print(f"land: took over the landing lock {self.path} from {_shown(holder, self.path)}: that process is gone")
-                    self._take_over(raw)
-                    continue
-                if waited is None:
-                    waited = _shown(holder, self.path)
-                    print(f"land: waiting on the landing lock held by {waited}")
-                if time.monotonic() - start >= LAND_LOCK_WAIT:
-                    raise LandStop(f"the landing lock {self.path} is still held by {_shown(holder, self.path)} after "
-                                   f"{int(LAND_LOCK_WAIT)}s: let that landing finish, then rerun; only when no landing runs "
-                                   f"(its process gone on another machine, or the file is not a lock's), remove it by hand "
-                                   f"(rm {shlex.quote(str(self.path))})")
-                time.sleep(LAND_LOCK_POLL)
-                continue
-            self.held = True
-            if waited is not None:
-                print(f"land: waited {time.monotonic() - start:.1f}s on the landing lock held by {waited}; it is this landing's now")
-            return
-
-    def release(self) -> None:
-        if not self.held:
-            return
-        engine_mutation()  # crossed already by acquire: a no-op, named here for the guard's lint
-        got = _holder(self.path)
-        if got is not None and got[1] and got[1]["pid"] == os.getpid() and got[1]["host"] == socket.gethostname():
-            with contextlib.suppress(FileNotFoundError):
-                self.path.unlink()
-        self.held = False
-
-
 # --- the steps --------------------------------------------------------------------------------------------------
 
 
@@ -416,12 +169,14 @@ def _view(url: str, cwd) -> dict:
     return view
 
 
-def _settle(checkout: Path, repo, label: str, branch: str, base: str, declared: list) -> dict:
-    """`pr base-in`'s code in the checkout (its lines printed `land: `-prefixed): the info of a settled branch."""
+def _settle(checkout: Path, repo, label: str, branch: str, base: str, declared: list, tip: str) -> dict:
+    """`pr base-in`'s code in the checkout (its lines printed `land: `-prefixed), taking in `tip` (the base's sha
+    _base_read read and _base_confirmed confirmed) by sha, never origin/<base> read again: the info of a settled
+    branch."""
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
-            code, info = base_in(checkout, repo, label, branch, base, declared, fetch=True)
+            code, info = base_in(checkout, repo, label, branch, base, declared, fetch=False, tip=tip)
     except SystemExit as exc:
         code, info = 1, {"result": "refused"}
         buf.write(f"{exc.code}\n")
@@ -444,6 +199,42 @@ def _push(checkout: Path, src: str, ref: str) -> tuple:
 
 def _push_main(checkout: Path, merge: str, base: str) -> tuple:
     return _push(checkout, merge, f"refs/heads/{base}")
+
+
+def _holds(base: str, branch: str, moved: str) -> str:
+    """The PR branch head `moved` this landing's own push gave origin (its settle onto a confirmed tip), as a stop
+    names it (step 2): what this landing did, never what the branch holds now (another push may have replaced it)."""
+    return f"this landing pushed its settle onto a confirmed {base} tip to the PR branch {branch} at {moved[:7]}"
+
+
+def _pushed(base: str, branch: str, moved) -> str:
+    """What this landing pushed, as a stop before a try's own push says it: `moved` (_holds), None while no push of
+    this landing changed the PR branch."""
+    return f"nothing was pushed to {base}" + (" or the PR branch" if moved is None else f"; {_holds(base, branch, moved)}")
+
+
+def _base_read(checkout: Path, base: str, said: str) -> str:
+    """Step 2's fetch of origin/<base> and its tip as fetched (the sha the settle takes in), or a LandStop saying
+    `said` (_pushed)."""
+    got = _c_fetch(checkout, base)
+    full, _shown = _pr_diff_ref(checkout, base)
+    tip = _rev_parse(full, cwd=checkout) if got.returncode == 0 and full else None
+    if not tip:
+        why = _one_line((got.stderr or got.stdout).strip()) or f"no origin/{base} after it"
+        raise LandStop(f"git fetch origin {base} failed in {checkout} ({why}): {said}; fix git or the network, then rerun")
+    return tip
+
+
+def _base_confirmed(checkout: Path, base: str, main_read: str, url: str, said: str) -> None:
+    """Step 2's read of the base's tip (wf_ci.base_tip): a LandStop, before this try pushes anything, while a run of
+    the set its earlier tip ran is queued, in progress, failed or not started yet on it, saying `said` (_pushed); a
+    stop, never a wait."""
+    waits, notes = wf_ci.base_tip(checkout, base, main_read, url)
+    for note in notes:
+        print(f"land: {note}")
+    if waits:
+        raise LandStop(f"{base}'s tip {main_read[:7]} is not confirmed green yet, so {said} (a landing onto it would "
+                       f"merge past an unchecked tip): {'; '.join(waits)}; then rerun")
 
 
 def _merge_commit(checkout: Path, view: dict, url: str, branch: str, main_read: str, settled: str) -> str:
@@ -613,6 +404,48 @@ def _verify(checkout: Path, base: str, merge, plans: list, url: str, settled: st
                    f"{url}) and rerun once it does; if it never does, ask the operator")
 
 
+def _engine_line(checkout: Path, base: str, main_read: str) -> None:
+    """Step 2's warning (module text): one line when a pair at `main_read` (origin/<base> as the settle read it) has a
+    `.claude-plugin/plugin.json` naming the running plugin above this engine's version. Never raises, never stops."""
+    try:
+        name, running = wf_setup.plugin_meta().get("name"), wf_setup.plugin_version()
+        if not isinstance(name, str) or not name or not wf_release.SEMVER_RE.match(running):
+            return
+        for p in wf_release.detect(checkout, main_read):
+            vf = p["version_file"]
+            if posixpath.basename(vf) != "plugin.json" or posixpath.basename(posixpath.dirname(vf)) != ".claude-plugin":
+                continue
+            text = wf_release.show(checkout, main_read, vf)
+            data, v = json.loads(text), wf_release.json_version(text)
+            if isinstance(data, dict) and data.get("name") == name and v and wf_release.semver_gt(v, running):
+                print(f"land: warning: this engine (sikstack {running}) is older than {vf} on {base} ({v}): {base} may "
+                      f"hold landing rules this engine lacks (a changelog roll); update it (claude plugin update "
+                      f"sikstack@sikstack), restart Claude Code, then land")
+                return
+    except Exception:  # noqa: BLE001 - a warning only: an unreadable file never stops a landing
+        return
+
+
+def _size_lines(checkout: Path, base: str, tip: str, plans: list, fallback: bool) -> None:
+    """Step 4's warning (module text): one line per plan whose changelog at the pushed `tip` is above WARN_LINE."""
+    for p in plans:
+        size = len(wf_release.blob(checkout, tip, p["changelog"]) or b"")
+        if size <= wf_release.WARN_LINE:
+            continue
+        d = wf_release._roll_dir(p)
+        if fallback:
+            why = "the gh pr merge fallback lands with no roll; the next landing's roll moves its oldest releases"
+        elif wf_release.archive_top(checkout, tip, p) is None:
+            why = (f"no roll moves its oldest releases: {d}/ " + ("does not read 01..N (a gap): renumber it without one"
+                   if len(wf_release.changelog_set(checkout, tip, p)) > 1 else f"is no archive: start it ({d}/01.md "
+                   f"holding the oldest releases)") + " in a follow-up PR")
+        else:
+            why = ("the roll left it there (its note above says why, or its newest release, which always stays, is "
+                   "that large)")
+        print(f"land: warning: {p['changelog']} is {size} B at {base} {tip[:7]}, above the {wf_release.WARN_LINE:,} B "
+              f"warning line: {why}")
+
+
 def land(path, repo, label: str, url: str, base_hint=None, declared=(), on_push=None) -> dict:
     """Land one PR (the module text): `{"version", "merge", "view", "base"}`, or a LandStop with the fix. `path` is the
     repo's checkout (any worktree of it), `repo` its registry name (None: the one repo), `label` the repo's label
@@ -648,23 +481,30 @@ def _land_in(checkout: Path, repo, label: str, url: str, view: dict, pr_url: str
     engine_mutation()
     lock = LandLock(checkout, url)
     lock.acquire()
+    moved = None  # the PR branch head this landing's own push gave origin (step 2): every later stop names it
     try:
         merge, at = None, record_path(checkout, number)
         if at.exists():  # read under the lock: the PR reads open, so that landing never reached its base
             print(f"land: the pending record {at} of an earlier landing of {url} (the PR still open) is replaced at "
                   f"this landing's push")
         for attempt in range(1, LAND_TRIES + 1):
-            info = _settle(checkout, repo, label, branch, base, list(declared))
+            said = _pushed(base, branch, moved)
+            main_read = _base_read(checkout, base, said)
+            _base_confirmed(checkout, base, main_read, pr_url, said)  # before the settle: this try pushes nothing
+            info = _settle(checkout, repo, label, branch, base, list(declared), main_read)
             plans, hand = info["plans"], [p for p in info["plans"] if p.get("hand")]
             if not plans or hand:
                 why = "; ".join(f"{p['folder']}: {p['hand']}" for p in hand) or f"none against origin/{base}"
                 raise LandStop(f"{branch} moves no detected release the engine numbers ({why}): land {url} by its repo's "
-                               f"custom (nothing was pushed)")
-            settled, main_read = _rev_parse("HEAD", cwd=checkout), info["theirs"]
+                               f"custom ({said})")
+            settled = _rev_parse("HEAD", cwd=checkout)
+            if attempt == 1:
+                _engine_line(checkout, base, main_read)
             pushed, line = _push(checkout, settled, f"refs/heads/{branch}")
             if not pushed:
                 raise LandStop(f"the push of {branch} to origin was refused ({line}): someone pushed to the PR branch; take "
                                f"it in (git -C {q} fetch origin; git -C {q} merge {qo}), then rerun")
+            moved = settled if settled != head else moved
             if on_push is not None:
                 on_push(settled)
             merge = _merge_commit(checkout, view, url, branch, main_read, settled)
@@ -694,8 +534,15 @@ def _land_in(checkout: Path, repo, label: str, url: str, view: dict, pr_url: str
         else:
             raise LandStop(f"{base} moved on every one of {LAND_TRIES} tries (each push refused: {line}): another landing "
                            f"keeps winning; rerun")
+        moved = None  # the tries are over: a stop of the verify names the merge, which holds the branch
+        fallback = merge is None
         view, merge = _verify(checkout, base, merge, plans, url, settled)
         _drop_record(at)
+        _size_lines(checkout, base, merge if fallback else tip, plans, fallback)
+    except LandStop as exc:
+        if moved is None or moved[:7] in exc.do:
+            raise
+        raise LandStop(f"{exc.do}; {_holds(base, branch, moved)}", exc.repush) from None
     finally:
         lock.release()
     return {"version": ", ".join(p["new"] for p in plans), "merge": merge, "view": view, "base": base}

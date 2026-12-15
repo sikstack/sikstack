@@ -12,6 +12,46 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.61.0 — 2026-12-15
+
+Land only onto checked tips: a tip with no run yet, on a ref whose earlier tips had runs, is unconfirmed, never "no CI".
+
+- **A fresh PR tip reads pending.** `gh pr checks` stays the close's `ci` verdict. When it reads no checks, one `gh
+  run list --branch <head>` read follows: a tip with no run, on a branch whose earlier tips had runs (or, with none
+  there, in a repo with `pull_request` runs), stops at `ci` with the watch command instead of landing. A PR GitHub
+  reads `CONFLICTING` (now read in the reread's `gh pr view`) gets no `pull_request` run at all, so its stop names the
+  conflict and `pr base-in`, never a wait. A runless tip waits until 10 minutes after the latest event the engine
+  recorded for it: its committer date, the `updated_at` `pr record` read (its push) and the Ready flip (`ready_at`,
+  stamped by the first read that sees the PR Ready, and stamped again after a read sees it a draft). The stop names
+  that time; then it reads `none (no run started in 10 min)` and goes on. The live `updatedAt` never counts, so a
+  comment, a label or a review restarts nothing, and a run a label starts is waited on only once GitHub lists it. A
+  repo with no runs reads `none` as before. When gh cannot read the CI (`gh pr checks` or that `gh run
+  list` fails), the `ci` stop names gh's error and says to fix gh, never a watch command that cannot wait.
+- **The land confirms main's tip first.** Each try fetches the base and reads its tip against the workflows its
+  earlier tip ran, before the settle: one `gh run list` read per event (`push`, `workflow_run`), so no number of
+  `schedule` or `workflow_dispatch` runs hides them, and a `workflow_dispatch` deploy is never waited on. A run of
+  that set queued, in progress, failed, or not started yet on the tip stops `close` and `pr land` before that try
+  pushes anything. On the first try the PR branch, its recorded head and the base stay as they were, so the rerun once
+  main is green reads the PR's CI unchanged; on a later try the stop says this landing pushed its settle onto a
+  confirmed tip to the PR branch and names that head (the close records it). The settle takes in the tip it confirmed by its
+  sha, so a fetch in another worktree meanwhile never lands an unread tip. The stop names each run and `gh run watch <id> --exit-status` (or the read to make; one
+  not started yet also says a `paths:` filter or `[skip ci]` may skip it and the time the stop clears). It is a stop,
+  never a wait; one not started 10 minutes after the tip's committer date (not its push) is not waited on (one
+  `land:` line). A green set, or a repo with no runs, lands as before. Where main has push CI, the retry after
+  another landing moved main stops on the moved tip. The land's own settle merge still lands unchecked: main's push
+  CI checks it, and the next landing waits on that.
+- **The land says two things it used to leave unsaid.** One `land: warning:` line when the changelog it pushed is
+  above the 40,960 B warning line, saying why no roll moved it (no `changelog/` archive, a gap, or the roll's own
+  note). One when the base's `.claude-plugin/plugin.json` names the running plugin at a version above this engine's,
+  with the update command. Both warn and never stop.
+- **A branch that changes `pr check` names its own rule.** On a branch changing the running engine's own pr-check
+  rule files (`scripts/wf_pr_check.py`, `scripts/wf_components.py`), `pr check` prints one `pr_check_self=` line.
+  The line names this engine's version and the files, says to keep a case the fix accepts out of commit messages and
+  the body, and gives the branch engine's exact command, whose `pr_check=pass` counts for this close. The verdict and
+  exit stay the installed run's, and the close's reread text names the same command.
+- `wf_land.py`'s lock and pending record moved to `wf_land_lock.py` (a pure move), and the landing tests' stub `gh`
+  moved to `tests/land_stub.py`.
+
 ## 0.60.1 — 2026-12-15
 
 - **The guard stops an EnterWorktree that would fail.** After a Bash `cd` moves the session into another repository

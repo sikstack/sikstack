@@ -23,11 +23,12 @@ from wf_cold import archived_phase_files as cold_archived_phase_files, linked as
 from wf_repo_base import _is_ancestor, _repo_default_branch
 from wf_pr import phase_pr, _pr_branch_tip, _pr_entry_path, _pr_label, _pr_one_repo, _pr_read_base, _pr_shown_base
 from wf_pr_rules import pr_team_mode
-from wf_pr_sync import _gh, _json_or_none, _pr_apply_view, _pr_since_draft, _pr_view
+from wf_pr_sync import _pr_apply_view, _pr_since_draft, _pr_view
 from wf_merge import _close_merge_precheck, _close_mid_merge, _close_new_commits, parallel_merge_finish, _pr_checkout_of
 from wf_discard import TEARDOWN_DISCARD_ADVICE
 from wf_teardown import leave_worktree
 from wf_reopen import parallel_teardown
+import wf_ci
 import wf_land
 import wf_tmp_checkout
 
@@ -64,10 +65,11 @@ def close_feedback_line() -> str:
 
 # --- close <P> (v102): the close's fixed order, step by step ----------------------------------------
 #
-# Each run computes every step's state from disk, git and gh (read-only: `gh pr view`, `gh pr checks`), records what
-# it read on the PR entries, runs the engine's own steps (the pass, merge-finish, teardown, check) and stops at the
-# first step that needs the agent or the operator. It never flips a PR Ready. Its one landing (0.51.0, wf_land): a
-# solo repo's PR whose branch moved a detected release is numbered above current main, its branch pushed and merged
+# Each run computes every step's state from disk, git and gh (read-only: `gh pr view`, `gh pr checks`, and wf_ci's
+# `gh run list` when a tip reads no checks), records what it read on the PR entries, runs the engine's own steps (the
+# pass, merge-finish, teardown, check) and stops at the first step that needs the agent or the operator. It never flips
+# a PR Ready. Its one landing (0.51.0, wf_land): a solo repo's PR whose branch moved a detected release is numbered
+# above current main (whose tip wf_ci confirms first), its branch pushed and merged
 # by a non-force push of a `Merge pull request` commit to the base, then verified; only a push refused for another
 # reason than a moved base falls back to `gh pr merge --match-head-commit`. Every other PR lands by the repo's custom.
 # Never `--delete-branch`, `--admin` or a force-push.
@@ -105,23 +107,6 @@ def _close_commit_pass(P: str, pdir: Path, branch: str, dry: bool) -> tuple:
                             f"{' '.join(map(q, paths))}")
     return "done", (f"committed {(_rev_parse('HEAD') or 'HEAD')[:7]} {subject} -- only {shown(pdir)}/ plus the generated works/ files; "
                     f"everything else dirty or staged stayed uncommitted")
-
-
-def _pr_ci(entry: dict, data: dict) -> tuple:
-    """`(ci, detail)` from one read-only `gh pr checks <url> --json name,bucket` (exit 8: pending): green, red (the
-    failed or cancelled checks), pending, none (no checks reported) or unknown (gh could not answer: the why)."""
-    out, why = _gh(["pr", "checks", entry["url"], "--json", "name,bucket"], cwd=_pr_entry_path(entry, data), ok=(0, 8))
-    if why is not None:
-        return ("none", "") if "no checks reported" in why.lower() else ("unknown", why)
-    checks = _json_or_none(out)
-    if not isinstance(checks, list):
-        return "unknown", "gh pr checks answered no list"
-    named = lambda buckets: [str(c.get("name")) for c in checks if isinstance(c, dict) and c.get("bucket") in buckets]
-    if named(("fail", "cancel")):
-        return "red", ", ".join(named(("fail", "cancel")))
-    if named(("pending",)):
-        return "pending", ", ".join(named(("pending",)))
-    return ("green" if checks else "none"), ""
 
 
 def _captured(fn, *args) -> tuple:
@@ -242,18 +227,32 @@ def cmd_close(args: argparse.Namespace) -> int:
             stop("ready", "run each line below alone, as its own command:\n"
                           + "\n".join(f"gh pr ready {e['url']}" for e in drafts) + f"\n{rerun}")
         done("ready", "done" if entries else "skipped")
-        live, before = [e for e in entries if e.get("state") != "merged"], mark(data)
-        for e in live:
-            e["ci"], _detail = _pr_ci(e, data)
+        live, before, detail = [e for e in entries if e.get("state") != "merged"], mark(data), {}
+        for e in live:  # wf_ci: a fresh tip on a branch with runs reads pending, never "no CI"
+            e["ci"], detail[id(e)] = wf_ci.pr_ci(e, data, views.get((e.get("repo"), e.get("branch"))))
         save(data, before)
         red = [e for e in live if e["ci"] == "red"]
         if red:
             stop("ci", f"CI is red on {', '.join(map(_pr_label, red))}: the phase is done, so on the operator's word: {WORKFLOW_CMD} "
                        f"phase reopen {P} --note \"operator-reported: CI red: <checks>\" (gh pr checks <url> names them)")
+        torn = [e for e in live if detail[id(e)] == wf_ci.CONFLICT]
+        if torn:  # GitHub starts no pull_request run on a conflicting PR: waiting would never end
+            stop("ci", "; ".join(f"{_pr_label(e)} conflicts with its base, so GitHub starts no pull_request run on its tip and "
+                                 f"no check confirms it: take the base in ({WORKFLOW_CMD} pr base-in {P}"
+                                 f"{' --repo ' + e['repo'] if e.get('repo') else ''} --branch {e.get('branch')}), push it, "
+                                 f"re-record it ({WORKFLOW_CMD} pr record {P}{' --repo ' + e['repo'] if e.get('repo') else ''} "
+                                 f"--branch {e.get('branch')} --url {e['url']})" for e in torn) + f"; {rerun}")
         waiting = [e for e in live if e["ci"] in ("pending", "unknown")]
-        if waiting:
-            stop("ci", "; ".join(f"gh pr checks {e['url']} --watch --fail-fast" for e in waiting) + f" (pending or unread); {rerun}")
-        done("ci", "done" if live else "skipped", ", ".join(f"{_pr_label(e)} {e['ci']}" for e in live))
+        if waiting:  # a runless tip first says why and when it clears: --watch exits at once while no run is listed
+            fresh = lambda e: (f"{_pr_label(e)}: {detail[id(e)]}; a run GitHub lists before then is waited on: "
+                               if detail[id(e)].startswith("no run on its tip") else "")
+            unread = lambda e: f"{_pr_label(e)}: its CI could not be read ({detail[id(e)]}): fix gh"
+            stop("ci", "; ".join(unread(e) if e["ci"] == "unknown" else
+                                 f"{fresh(e)}gh pr checks {e['url']} --watch --fail-fast (pending or unread)"
+                                 for e in waiting) + f"; {rerun}")
+        done("ci", "done" if live else "skipped",
+             ", ".join(f"{_pr_label(e)} {e['ci']}" + (f" ({detail[id(e)]})" if e["ci"] == "none" and detail[id(e)] else "")
+                       for e in live))
         modes = {id(e): pr_team_mode(e.get("repo")) for e in live}
         unknown = [e for e in live if modes[id(e)] is None]
         if unknown:

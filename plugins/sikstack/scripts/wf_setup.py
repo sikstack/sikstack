@@ -152,11 +152,17 @@ def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
-def plugin_version() -> str:
+def plugin_meta() -> dict:
+    """The running plugin's own plugin.json ({} when unreadable): the one reader of its name and version."""
     try:
-        version = json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")).get("version")
-    except (OSError, ValueError, AttributeError):
-        version = None
+        meta = json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def plugin_version() -> str:
+    version = plugin_meta().get("version")
     return version if isinstance(version, str) and version.strip() else "unknown"
 
 

@@ -240,7 +240,7 @@ q_mst=$(qm next 2>&1 | grep '^pr_stack=')
 q_mr0=$(qm phase reopen P1 --note "team-reported: x" 2>&1); q_mr0rc=$?
 q_mr=$(qm phase reopen P1 --note "team-reported: x" --host-branch hostfix 2>&1); q_mrrc=$?
 if [ "$q_msrc" -eq 0 ] && printf '%s\n' "$q_ms" | grep -qx 'pr_sync=api:feat/api state=ready base=main head=0123456 review=none merged_at=none' && ! printf '%s\n' "$q_ms" | grep -q 'web:' \
-    && [ "$q_mslog" = "pr view https://github.com/acme/api/pull/11 --json state,isDraft,mergedAt,mergeCommit,baseRefName,headRefOid,reviewDecision,updatedAt,comments" ] \
+    && [ "$q_mslog" = "pr view https://github.com/acme/api/pull/11 --json state,isDraft,mergedAt,mergeCommit,baseRefName,headRefOid,reviewDecision,updatedAt,comments,mergeable" ] \
     && [ "$q_mt0rc" -ne 0 ] && printf '%s\n' "$q_mt0" | grep -q 'needs --repo <name> (registered: api, web)' && printf '%s\n' "$q_mt" | grep -q '^pr_team=api recorded=none detected=solo ' \
     && printf '%s\n' "$q_mtr" | grep -q '^pr team: recorded -- api is solo' && printf '%s\n' "$q_mo" | grep -q "the close's merge is due" \
     && [ "$q_mst" = "pr_stack=P2 api:feat/api2 base=feat/api lower=merged -- git -C $QM/api fetch origin; git -C $QM/api worktree add $(stk "$QM/api" feat/api2) feat/api2; git -C $(stk "$QM/api" feat/api2) merge --no-ff origin/main; git -C $(stk "$QM/api" feat/api2) push; git -C $QM/api worktree remove $(stk "$QM/api" feat/api2); gh pr edit 12 --base main; sikstack pr branch P2 --repo api --name feat/api2 --base main" ] \

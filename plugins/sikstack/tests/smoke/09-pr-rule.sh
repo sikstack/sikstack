@@ -299,4 +299,27 @@ if printf '%s\n' "$o1" | grep -qx 'pr_branch=host:feat/o base=main' && printf '%
     && printf '%s\n' "$o_nx" | grep -qx 'pr_branch=host:feat/o base=main url=none' && [ "$o_vrc" -eq 0 ]; then
   ok "with an origin, pr branch records the PR base as a branch name (default main, --base origin/main as main, a stack part's feat/o) and refuses a sha; pr check prints diff_base=origin/main, or the local branch with no remote ref; an old base=origin/main record reads as main; a nested host keeps host: and a missing default body warns, never passes"
 else bad "PR base as a branch name wrong (sha rc $o4, validate rc $o_vrc) -- $o1 / $o2 / $o3 / $(cat "$PRO/o4.txt") / $oc1 / $oc3 / $oc_old / $(printf '%s\n' "$o_nx" | grep pr_) / $(printf '%s\n' "$o_val" | tail -3)"; fi
+# (S2) a repo holding a copy of this plugin (by name): a branch changing its leak rule gets one pr_check_self= line with
+# the installed verdict kept (its message names the fixed case: fail), and the branch command it prints passes; a branch
+# touching another plugin file, or a plugin.json naming another plugin, gets none.
+newtmp PSF; PS="$PSF/ws"; mkdir -p "$PS"; sg() { git -C "$PS" "$@"; }; psw() { ( cd "$PS" && python3 "$ENG" "$@" ); }
+{ sg init -q && sg symbolic-ref HEAD refs/heads/main && sg config user.email smoke@example.invalid && sg config user.name smoke && mkhost "$PS" \
+  && mkdir -p "$PS/tools/eng" && cp -R "$PLUGIN/scripts" "$PLUGIN/.claude-plugin" "$PS/tools/eng/" && printf '__pycache__/\n' > "$PS/.gitignore" \
+  && sg add -A && sg commit -qm "chore: vendor" && sg switch -q -c feat/fix \
+  && sed -i.bak 's/("phase_id", re.compile(r"\\bP\\d+/("phase_id", re.compile(r"\\bP(?!100\\b)\\d+/' "$PS/tools/eng/scripts/wf_pr_check.py" \
+  && rm "$PS/tools/eng/scripts/wf_pr_check.py.bak" && sg commit -qam "fix: accept the P100 model name" \
+  && sg switch -q -c feat/other main && echo "# x" >> "$PS/tools/eng/scripts/wf_land.py" && sg commit -qam "chore: note" \
+  && sg switch -q -c feat/name main && echo "# x" >> "$PS/tools/eng/scripts/wf_pr_check.py" \
+  && sed -i.bak 's/"name": "[^"]*"/"name": "other"/' "$PS/tools/eng/.claude-plugin/plugin.json" && rm "$PS/tools/eng/.claude-plugin/plugin.json.bak" \
+  && sg commit -qam "chore: rename"; } >/dev/null 2>&1 || bad "pr check self probe: setup failed"
+psc() { sg switch -q "feat/$1"; psw pr check --body "$PRW/body-ok.md" > "$PSF/c-$1.txt" 2>&1; printf '%s' "$?"; }
+ps_fix=$(psc fix); ps_oth=$(psc other); ps_nam=$(psc name); sg switch -q feat/fix
+ps_cmd=$(sed -n 's/^pr_check_self=.*: \(python3 .*\) -- that command.*/\1/p' "$PSF/c-fix.txt")
+( cd "$PS" && eval "$ps_cmd" ) > "$PSF/c-br.txt" 2>&1; ps_br=$?
+if [ "$ps_fix" = 1 ] && grep -q '^leak=phase_id:P100 ' "$PSF/c-fix.txt" && grep -qx 'pr_check=fail' "$PSF/c-fix.txt" && [ "$(grep -c '^pr_check_self=' "$PSF/c-fix.txt")" = 1 ] \
+    && grep -q "^pr_check_self=feat/fix changes this engine's own pr check rules (tools/eng/scripts/wf_pr_check.py), .*keep a case the fix accepts out of commit messages and the body.*: python3 .*/tools/eng/scripts/workflow.py pr check --branch feat/fix --body .* -- that command's pr_check=pass counts for this close$" "$PSF/c-fix.txt" \
+    && [ "$ps_br" = 0 ] && grep -qx 'pr_check=pass' "$PSF/c-br.txt" && ! grep -q '^pr_check_self=' "$PSF/c-br.txt" \
+    && [ "$ps_oth" = 0 ] && [ "$ps_nam" = 0 ] && ! grep -q '^pr_check_self=' "$PSF/c-other.txt" "$PSF/c-name.txt"; then
+  ok "pr check on a branch changing this plugin's own leak rule prints one pr_check_self= line (the installed fail kept), whose command passes by the branch's rule; another plugin file, or another plugin's name, prints none"
+else bad "pr_check_self wrong (rc $ps_fix/$ps_br/$ps_oth/$ps_nam) -- $(cat "$PSF/c-fix.txt" "$PSF/c-br.txt") / $(grep pr_check "$PSF/c-other.txt" "$PSF/c-name.txt")"; fi
 echo "pr rule test runtime: $(( $(date +%s) - pr_t0 ))s"

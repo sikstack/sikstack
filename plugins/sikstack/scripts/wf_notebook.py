@@ -6,7 +6,7 @@ import re
 
 from wf_store import WORKFLOW_CMD
 from wf_model import (
-    ACTIVE, GIST_MAX, LONG_ENTRY_BYTES, PAGE_BYTES, PHASE_MD_BUDGET, read_json, SECTION_BUDGET_DEFAULT,
+    ACTIVE, GIST_MAX, LONG_ENTRY_BYTES, PAGE_BYTES, PHASE_MD_BUDGET, PHASE_MD_TARGET, read_json, SECTION_BUDGET_DEFAULT,
     SECTION_BUDGETS, SECTION_REMEDIES,
 )
 from wf_stamp import write_text
@@ -349,7 +349,8 @@ def notebook_step(phase_id) -> dict:
     if moves:
         more = (f" (+{len(moves) - NOTEBOOK_STEP_MOVES} more moves: `section {phase_id}` lists them)"
                 if len(moves) > NOTEBOOK_STEP_MOVES else "")
-        lines = [head + "advice: move long entries to topics before the next dispatch (gists stay, nothing is lost)" + more]
+        lines = [head + f"advice: move long entries to topics before the next dispatch, down to {PHASE_MD_TARGET} B (gists "
+                         "stay, nothing is lost)" + more]
         lines.extend(f"notebook_move={m}" for m in moves[:NOTEBOOK_STEP_MOVES])
         return {"phase": phase_id, "bytes": report["bytes"], "form": "moves", "lines": lines}
     remains = []

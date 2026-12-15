@@ -10,7 +10,7 @@ __PROJECT_NAME__ is newly bootstrapped. This document should describe stable sys
 
 The sikstack workspace is `.sikstack/`, its own git repo, hidden from this repo's git (`sikstack --help` names the engine's commands):
 
-- `.sikstack/docs/current/`: the durable docs, plain files edited in place
+- `.sikstack/docs/current/`: the durable docs, plain files edited in place; a doc `check` warns is near one Read's cap keeps its addressed headings and newest text, and its older sections move byte for byte to `docs/current/<doc>/NN.md` (a higher number is newer), named in one line at the doc's head
 - `.sikstack/config.toml`: the executor routes and the cloud link
 - `.sikstack/works/backlog.md` and `.sikstack/works/agenda.md`: generated human dashboards (the work, and the agendas)
 - `.sikstack/works/state.json`: current/next pointer; `.sikstack/works/index.json`: generated machine index

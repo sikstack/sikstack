@@ -443,7 +443,7 @@ def _size_lines(checkout: Path, base: str, tip: str, plans: list, fallback: bool
             why = ("the roll left it there (its note above says why, or its newest release, which always stays, is "
                    "that large)")
         print(f"land: warning: {p['changelog']} is {size} B at {base} {tip[:7]}, above the {wf_release.WARN_LINE:,} B "
-              f"warning line: {why}")
+              f"near line: {why}")
 
 
 def land(path, repo, label: str, url: str, base_hint=None, declared=(), on_push=None) -> dict:

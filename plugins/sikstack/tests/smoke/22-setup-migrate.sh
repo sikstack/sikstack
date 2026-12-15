@@ -4,7 +4,7 @@
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
 
 # ---------------------------------------------------------------------------
-echo "== Test 30: setup, the registration retry and the rules card -- setup registers {install_id, email, plugin_version} once per new email under one install id and sets only autoCompactWindow in the user settings; it writes the terminal command, which runs the installed plugin's engine, and leaves a file it did not write alone; with the server down it finishes, marks the registration pending, and the next SessionStart hook run registers it and clears the mark; the card is the contract inside a .sikstack/ repo (at most 4,096 B) and one line elsewhere =="
+echo "== Test 30: setup, the registration retry and the rules card -- setup registers {install_id, email, plugin_version} once per new email under one install id and sets only autoCompactWindow in the user settings; it writes the terminal command, which runs the installed plugin's engine, and leaves a file it did not write alone; with the server down it finishes, marks the registration pending, and the next SessionStart hook run registers it and clears the mark; the card is the contract inside a .sikstack/ repo (at most 5,000 characters, the hook kind's soft cap in scripts/wf_caps.py) and one line elsewhere =="
 newtmp SUW; printf 'setup-smoke\n' > "$SUW/key"
 su_fake() {  # su_fake <name> [port]: a fake server logging into $SUW/<name>/, its port in $SUW/<name>.port; prints its PID
   python3 "$PLUGIN/tests/fake_sikstack.py" --dir "$SUW/$1" --port-file "$SUW/$1.port" --key-file "$SUW/key" --project p --org o \
@@ -103,13 +103,13 @@ su_once data6 home6; su_o3=$([ -e "$SUW/home6/.local/bin/sikstack" ] && echo wri
 [ "$su_o1" = yes ] && [ "$su_o2" = gone ] && [ "$su_o3" = none ] && [ -f "$SUW/data5/terminal.json" ] \
   && ok "on a machine set up before it, the SessionStart hook writes the terminal command once, leaves it removed once the user removes it, and writes nothing without an install" \
   || bad "the hook's terminal command -- first=$su_o1 after-removal=$su_o2 no-install=$su_o3"
-# (d) the card: the contract plus the start line inside a .sikstack/ repo (from a subfolder too), at most 4,096 B; one
+# (d) the card: the contract plus the start line inside a .sikstack/ repo (from a subfolder too), at most 5,000 characters (the hook's soft cap); one
 # line outside any workspace and one naming migrate above an old install; the hook never fails on bad input.
 mkhost "$SUW/repo" && mkdir -p "$SUW/repo/src/deep" "$SUW/none" "$SUW/old/workflow" && printf '{"schema": 1}\n' > "$SUW/old/workflow/.agentic-nested.json"
 su_card() { printf '{"source":"startup","cwd":"%s"}' "$1" | env -u CLAUDE_PROJECT_DIR -u CLAUDE_PLUGIN_DATA python3 "$PLUGIN/hooks/session_start.py"; }
 su_card "$SUW/repo/src/deep" > "$SUW/card.txt"; su_card "$SUW/none" > "$SUW/out.txt"; su_card "$SUW/old" > "$SUW/old.txt"
 su_junk=$(printf 'not json' | env -u CLAUDE_PROJECT_DIR python3 "$PLUGIN/hooks/session_start.py" >/dev/null; echo "rc=$?")
-su_bytes=$(wc -c < "$SUW/card.txt" | tr -d ' ')
+su_chars=$(python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()))' "$SUW/card.txt")
 python3 - "$SUW/card.txt" "$PLUGIN/contract.md" <<'PY' && su_cc=ok || su_cc=bad
 import sys
 card, contract = open(sys.argv[1]).read(), open(sys.argv[2]).read().rstrip("\n")
@@ -120,10 +120,10 @@ for rule in ("Nothing is pushed, merged or paid for without the operator's word"
              "The operator's own work is never touched", "Reports are truthful", "## Principles (steer by name)"):
     assert rule in card, rule
 PY
-[ "$su_cc" = ok ] && [ "$su_bytes" -le 4096 ] && [ "$(grep -c '' "$SUW/out.txt")" = 1 ] && grep -q 'sikstack is installed.*/sikstack:sik-mode' "$SUW/out.txt" \
+[ "$su_cc" = ok ] && [ "$su_chars" -le 5000 ] && [ "$(grep -c '' "$SUW/out.txt")" = 1 ] && grep -q 'sikstack is installed.*/sikstack:sik-mode' "$SUW/out.txt" \
   && [ "$(grep -c '' "$SUW/old.txt")" = 1 ] && grep -q 'sikstack migrate' "$SUW/old.txt" && [ "$su_junk" = rc=0 ] \
-  && ok "the SessionStart card is the contract plus one start line inside a .sikstack/ repo ($su_bytes B <= 4,096), one line outside, one naming migrate above an old install; bad input exits 0" \
-  || bad "the card -- contract=$su_cc bytes=$su_bytes out=$(cat "$SUW/out.txt") old=$(cat "$SUW/old.txt") junk=$su_junk"
+  && ok "the SessionStart card is the contract plus one start line inside a .sikstack/ repo ($su_chars characters <= 5,000), one line outside, one naming migrate above an old install; bad input exits 0" \
+  || bad "the card -- contract=$su_cc chars=$su_chars out=$(cat "$SUW/out.txt") old=$(cat "$SUW/old.txt") junk=$su_junk"
 
 # ---------------------------------------------------------------------------
 echo "== Test 31: sikstack migrate -- refusals (uncommitted tracked changes, an install before v102, a target with .sikstack/) write nothing; the dry run writes nothing (a tree hash, the host's files and both .git folders included); --apply on a nested multi-repo host moves workflow/ to .sikstack/ (history kept: one cleanup commit, untracked files moved, the marker and every phase record byte for byte), carries executors.toml and link.json into config.toml, rewrites the exclude and CLAUDE.local.md blocks only, removes only the installer copies that match what it shipped, and next and check run; an at-root install gets a seeded .sikstack/ with one import commit =="

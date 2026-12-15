@@ -4,13 +4,44 @@ The sikstack plugin's releases, newest first. A version is semver, in `.claude-p
 `plugins/sikstack/**` bumps it in the same pull request (CI checks it), and a user pulls an update only when it moves.
 Each entry says what changed and, when an install needs a manual step, a **Migration notes** line.
 
-Older releases are in `changelog/NN.md` (a higher number holds newer releases); the engine reads this file and then those in descending `NN` as one changelog. A branch never moves releases out of this file: the landing does, in one commit on top of its merge, when the landed file is above 32,768 B, moving its oldest releases, cut at a release heading, byte for byte, to the next `changelog/NN.md` until it is at most 20,480 B.
+Older releases are in `changelog/NN.md` (a higher number holds newer releases); the engine reads this file and then those in descending `NN` as one changelog. A branch never moves releases out of this file: the landing does, in one commit on top of its merge, when the landed file is above the read cap's near line (49,152 B, `scripts/wf_caps.py`), moving its oldest releases, cut at a release heading, byte for byte, to the next `changelog/NN.md` until it is at most the soft cap (30,720 B).
 
 Before 1.0.0 the same engine shipped as the agentic workspace's installer (`bootstrap_agentic_workspace.sh`), one
 integer version per release, `## v<N>` below; that history continues here.
 
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
+
+## 0.67.0 — 2026-12-15
+
+Every size cap comes from a limit Claude Code documents.
+
+- **One caps table.** `scripts/wf_caps.py` holds per kind Claude Code's documented limit as the hard cap, with its
+  source page: any file an agent reads 61,440 B (one Read, 25,000 tokens), a `SKILL.md` body 500 lines, a `CLAUDE.md`
+  or rules file 200 lines, a description plus `when_to_use` 1,536 characters, hook output 10,000 characters. The soft
+  cap is half of it and the near line 80%; both are derived there, and every cap below reads them.
+- **No per-file budget.** `tests/text_budget.json`, its `--write` ratchet and the review skill's own byte pin are
+  gone, so editing a skill no longer touches a budget file. `tests/text_budget.py` checks each kind: above the hard cap it fails naming file, size and
+  cap; above the near line it prints one line asking for a split or a cut to the soft cap, never a trim to just under
+  the line. The session-start card is held to the hook kind's soft cap, 5,000 characters (was 4,096 B).
+- **The changelog rolls at the table's numbers.** The landing moves the oldest releases when the landed
+  `CHANGELOG.md` is above the near line (49,152 B; was 32,768 B), down to at most the soft cap (30,720 B; was
+  20,480 B). `pr base-in` and the landing warn above the same near line (was 40,960 B), never below the roll's trigger.
+- **The notebook budget is the near line.** A phase notebook warns above 49,152 B (was 40,960 B), and the advice
+  names 30,720 B as where the moves should bring it.
+- **A durable doc near the cap gets one advice line.** `sikstack check` warns, in any workspace, for each
+  `docs/current/**/*.md` (a part file too) above the near line, naming its size, the soft cap and the split layout:
+  the doc keeps the headings readers address and its newest text, older whole sections move byte for byte to
+  `docs/current/<doc>/NN.md` (a higher number is newer), each at most the soft cap, named in one line at the doc's
+  head. The exit is unaffected.
+- **A product file near the cap gets one advice line.** `phase scope <P>` prints one `note: size:` line per changed
+  product file present at the head (a name git quotes by default included: a Korean name, a quote, a backslash, a control character) above the
+  near line or the hard cap (split it, or cut it to the soft cap), and one
+  for a file above the near line at the base left between the soft cap and the near line (trimmed, not cut); never a
+  failure. Lock files, files git marks `linguist-generated` or `linguist-vendored`, `*.min.*`, `*.map`, binaries and
+  deleted files get none. `--json` carries the lines in `notes`; `files` is unchanged.
+- **The skills read the parts.** The QA sweep and a gated review read `docs/current/qa/*.md` beside `qa.md`'s
+  `## Regression Checklist`; the template `architecture.md` names the layout.
 
 ## 0.66.0 — 2026-12-15
 

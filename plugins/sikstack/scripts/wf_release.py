@@ -45,12 +45,16 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from wf_caps import READ
+
 SEMVER = r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
 SEMVER_RE = re.compile(rf"^{SEMVER}$", re.ASCII)
 ENTRY_RE = re.compile(rf"^## \[?({SEMVER})\]?(?=\s|$)", re.ASCII)
 PLACEHOLDER = "@@sikstack-release-version@@"
 LOCKFILES = {"package-lock.json", "npm-shrinkwrap.json"}
-ROLL_ABOVE, ROLL_TO, WARN_LINE = 32768, 20480, 40960  # the landing's roll (module text); pr base-in's warning line
+# The landing's roll (module text): above the read kind's near line, down to its soft cap; pr base-in's warning line
+# is the same near line, so it never warns below the roll's trigger.
+ROLL_ABOVE, ROLL_TO, WARN_LINE = READ.near, READ.soft, READ.near
 ROLL_HEAD_RE = re.compile(rf"^## \[?(v[1-9]\d*|{SEMVER})\]?(?=\s|$)", re.ASCII)
 LINK_REF_RE = re.compile(r"^ {0,3}\[[^\]]+\]:")  # a Markdown link reference definition (`[1.0.0]: <url>`)
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")

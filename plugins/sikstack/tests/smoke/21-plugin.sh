@@ -94,7 +94,7 @@ iny=$( cd "$INW/nested" && python3 "$ENG" init 2>&1 ); iny_rc=$?
   && ok "init refuses outside git, and inside another workspace's tree, with one line and nothing written" \
   || bad "init's refusals wrong (rc=$inx_rc/$iny_rc) -- $inx / $iny"
 # (d) the SessionStart hook on every source: a fresh, resumed, cleared, compacted or forked session gets the card
-# (the contract, at most 4,096 B) inside a workspace; a compaction gets the card and then the resume card in one hook,
+# (the contract, at most CARD_MAX characters, wf_caps' hook soft cap) inside a workspace; a compaction gets the card and then the resume card in one hook,
 # within Claude Code's 10,000-character cap on a hook's stdout (an oversized resume card is cut, never the card);
 # outside any workspace one line, never a resume card. hooks.json's one SessionStart entry names all five sources,
 # so dropping one fails here. Each source runs as Claude Code would: every entry whose matcher matches it.
@@ -116,13 +116,14 @@ def session(source, cwd):
                 assert p.returncode == 0, (source, p.returncode, p.stderr)
                 out.append(p.stdout)
     return out
+sys.path.insert(0, str(plugin / "hooks")); import session_start as ss
 for source in ("startup", "resume", "clear", "compact", "fork"):
     out = session(source, inside)
     assert len(out) == 1, (source, len(out))  # one hook per source: the order inside it is the order the session sees
     text = out[0]
     assert text.startswith(contract + "\n\n"), (source, text[:200])
     card = text.split("\ncompaction=done source=compact\n")[0]
-    assert len(card.encode("utf-8")) <= 4096 and card.count("\n") == contract.count("\n") + 3, (source, len(card.encode()))
+    assert len(card) <= ss.CARD_MAX and card.count("\n") == contract.count("\n") + 3, (source, len(card.encode()))
     assert "Nothing is pushed, merged or paid for without the operator's word" in card, source
     if source == "compact":
         assert "\ncompaction=done source=compact\n" in text and re.search(r"^pointer: phase P7 ", text, re.M), text[-600:]
@@ -134,12 +135,11 @@ for source in ("startup", "compact", "clear"):
     out = "".join(session(source, outside))
     assert out.count("\n") == 1 and "no .sikstack/ workspace is here" in out and "compaction=done" not in out, (source, out)
 # the cap: an oversized resume card is cut to fit, the card kept whole
-sys.path.insert(0, str(plugin / "hooks")); import session_start as ss
 big = ss.fit("C" * 4000 + "\n", "".join(f"line {i} " + "x" * 90 + "\n" for i in range(200)))
 assert len(big) <= ss.HOOK_CAP and big.startswith("C" * 4000 + "\n") and big.rstrip("\n").endswith(ss.CUT_LINE), len(big)
 small = ss.fit("C\n", "r\n"); assert small == "C\n\nr\n", repr(small)
 PY
-then ok "the SessionStart hook prints the card (the contract, at most 4,096 B) on startup, resume, clear, compact and fork inside a workspace; on compact the card comes first and the resume card after it, within the 10,000-character cap (an oversized resume card is cut); outside a workspace one line and no resume card"
+then ok "the SessionStart hook prints the card (the contract, at most 5,000 characters) on startup, resume, clear, compact and fork inside a workspace; on compact the card comes first and the resume card after it, within the 10,000-character cap (an oversized resume card is cut); outside a workspace one line and no resume card"
 else bad "the SessionStart hook missed a source, an order or a cap (above)"; fi
 # (d2) the SubagentStart hook (0.24.0): a subagent never gets the SessionStart card, so the executor class gets the
 # contract as additionalContext. Each agent_type runs as Claude Code would (every entry whose matcher, a regex for a

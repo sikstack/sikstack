@@ -32,93 +32,79 @@ print(f"statements={total} failed={fails}")
 sys.exit(1 if fails else 0)
 PY
 ); t0_rc=$?
-if [ "$t0_rc" = 0 ]; then ok "the plugin's text pins hold ($(printf '%s\n' "$t0_out" | tail -1)): 16 skills and their invocation metadata, the skill directories (cores of 8,192 B or less, every named reference shipped), the playbooks, agents and contract wording, the contract's 4,096 B cap"
+if [ "$t0_rc" = 0 ]; then ok "the plugin's text pins hold ($(printf '%s\n' "$t0_out" | tail -1)): 16 skills and their invocation metadata, the skill directories (cores of 8,192 B or less, every named reference shipped), the playbooks, agents and contract wording (the card's size cap is Test 0b's)"
 else printf '%s\n' "$t0_out"; bad "a shipped text pin failed (lines above)"; fi
 
 # ---------------------------------------------------------------------------
-echo "== Test 0b: the shipped text budget -- tests/text_budget.py: every shipped text file and description under its cap and every plugin file under the 61,440 B file cap (bytes only; above 40,960 B a warning line, still green) at head; a copy red on growth, a new uncapped file, a stale cap and a file grown past 61,440 B, each naming file, size and cap, and green again when reverted; green with a warning at 41,000 B and silent on a 1,500-line file under 40,960 B =="
-tb_out=$(python3 "$PLUGIN/tests/text_budget.py" "$PLUGIN" 2>&1); tb_rc=$?
-[ "$tb_rc" = 0 ] && ok "the text budget holds at head ($(printf '%s\n' "$tb_out" | tail -1))" \
-  || { printf '%s\n' "$tb_out"; bad "the text budget fails at head (lines above)"; }
+echo "== Test 0b: the size caps -- tests/text_budget.py reads scripts/wf_caps.py (Claude Code's documented limits). One rule for every kind: a near line is advice, never a failure, so the head check reads the exit alone (CHANGELOG.md crosses its near line on a branch, which may not move releases out) and only a hard cap fails it; no per-file budget file. Over a copy, each case is read against the copy's own baseline lines: any file, CHANGELOG.md or another, at the read kind's near line plus one byte (49,153 B) prints its one line naming the split or the cut to the 30,720 B soft cap and passes the head check, and at 61,441 B fails naming file, size and cap (CHANGELOG.md's lines carrying the roll rule); a SKILL.md body past 400 lines warns and past 500 fails; a description plus when_to_use past 1,536 characters fails; a card past the hook's 5,000-character soft cap fails; each reverts to the baseline =="
+# tb_head <plugin folder>: the head check -- text_budget.py exits 0 (its near lines are advice) and no per-file budget file.
+tb_head() { python3 "$1/tests/text_budget.py" "$1" >/dev/null 2>&1 && [ ! -e "$1/tests/text_budget.json" ]; }
+tb_out=$(python3 "$PLUGIN/tests/text_budget.py" "$PLUGIN" 2>&1)
+if tb_head "$PLUGIN"; then
+  printf '%s\n' "$tb_out" | grep '^warning:'
+  ok "the size caps hold at head, no per-file budget file ($(printf '%s\n' "$tb_out" | grep -c '^warning:') near line(s) above, advice; $(printf '%s\n' "$tb_out" | tail -1))"
+else printf '%s\n' "$tb_out"; bad "the size caps fail at head, or tests/text_budget.json is back (lines above)"; fi
 newtmp TB
 cp -R "$PLUGIN" "$TB/p" && cp -R "$PLUGIN" "$TB/orig"
-tb_case() {  # tb_case <label> <python that changes the copy p> <expected line>: red naming it, then reverted and green
+tb_skill=$(cd "$TB/orig" && ls skills/*/SKILL.md | LC_ALL=C sort | head -1)
+tb_base=$(python3 "$TB/p/tests/text_budget.py" "$TB/p" 2>&1); tb_base_rc=$?
+# tb_cmp <output> [<expected line, or re:<ERE>>]: 0 when the output's flagged lines (`warning: <x> is <n>`, `over the
+# ... cap: <x> is <n>`) are the baseline's with the expected line in place of any baseline line about the same <x>;
+# with no expected line, exactly the baseline's.
+tb_cmp() {
+  python3 - "$1" "$tb_base" "${2:-}" <<'PY'
+import re, sys
+out, base, want = sys.argv[1:4]
+flag = re.compile(r"^(?:warning: |over the [a-z ]+ cap: )(.*?) is [0-9]")
+got, before = ([ln for ln in t.splitlines() if flag.match(ln)] for t in (out, base))
+if not want:
+    sys.exit(0 if got == before else 1)
+hit = [ln for ln in got if (re.fullmatch(want[3:], ln) if want.startswith("re:") else ln == want)]
+if len(hit) != 1:
+    sys.exit(1)
+x = flag.match(hit[0]).group(1)
+sys.exit(0 if [ln for ln in got if ln != hit[0]] == [ln for ln in before if flag.match(ln).group(1) != x] else 1)
+PY
+}
+tb_run() {  # tb_run <label> <python that changes the copy p> <want rc> <expected line, or re:<ERE>>: then reverted to the baseline
   python3 - "$TB/p" <<PY
-import json, pathlib, sys
+import pathlib, sys
 p = pathlib.Path(sys.argv[1])
 $2
 PY
-  local out rc; out=$(python3 "$TB/p/tests/text_budget.py" "$TB/p" 2>&1); rc=$?
-  if [ "$rc" = 1 ] && printf '%s\n' "$out" | grep -qxF "$3"; then ok "budget red on $1: $3"
-  else bad "budget did not name $1 (want: $3): rc=$rc $out"; fi
+  local out rc head=ok; out=$(python3 "$TB/p/tests/text_budget.py" "$TB/p" 2>&1); rc=$?
+  if [ "$3" = 0 ]; then tb_head "$TB/p" || head=red; fi  # a near line passes the head check, whichever file it names
+  if [ "$rc" = "$3" ] && [ "$head" = ok ] && tb_cmp "$out" "$4"; then ok "caps exit $3 on $1, one line beside the copy's baseline: $(printf '%s\n' "$out" | grep -E '^(warning|over the)' | grep -vxF "$(printf '%s\n' "$tb_base" | grep -E '^(warning|over the)')")"
+  else bad "caps did not name $1 (want rc=$3, head check $head: $4): rc=$rc $out"; fi
   python3 -c 'import shutil, sys; shutil.rmtree(sys.argv[1]); shutil.copytree(sys.argv[2], sys.argv[1], symlinks=True)' "$TB/p" "$TB/orig"
-  out=$(python3 "$TB/p/tests/text_budget.py" "$TB/p" 2>&1) && ok "budget green again after reverting $1" || bad "budget still red after reverting $1: $out"
+  out=$(python3 "$TB/p/tests/text_budget.py" "$TB/p" 2>&1); rc=$?
+  [ "$rc" = "$tb_base_rc" ] && tb_cmp "$out" && ok "caps back to the copy's baseline after reverting $1" \
+    || bad "caps not back to the copy's baseline (rc=$tb_base_rc, its lines) after reverting $1: rc=$rc $out"
 }
-tb_cap() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]][sys.argv[3]])' "$TB/orig/tests/text_budget.json" "$1" "$2"; }
-tb_csize=$(( $(wc -c < "$TB/orig/contract.md") + 1024 ))
-tb_dsize() { echo $(( $(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import text_budget, pathlib; print(len(text_budget.description(pathlib.Path(sys.argv[2])).encode()))' "$TB/orig/tests" "$TB/orig/$1") + 200 )); }
-tb_case "1 KB appended to contract.md" 'open(p / "contract.md", "a").write("x" * 1024)' \
-  "over budget: file contract.md is $tb_csize B, its cap is $(tb_cap files contract.md) B"
-# The 200 B go inside the value, after an opening quote: the first description, and the first quoted one.
-tb_desc=$(python3 -c 'import json,sys; print(sorted(json.load(open(sys.argv[1]))["descriptions"])[0])' "$TB/orig/tests/text_budget.json")
-tb_qdesc=$(cd "$TB/orig" && grep -l '^description: ["'"'"']' agents/*.md skills/*/SKILL.md | LC_ALL=C sort | head -1)
-[ -n "$tb_qdesc" ] || bad "budget: no quoted description to grow"
-for tb_d in "$tb_desc" "$tb_qdesc"; do
-  tb_case "200 B added to $tb_d's description" "import re; f = p / '$tb_d'; t = f.read_text(); f.write_text(re.sub(r'\ndescription: ([\"\x27]?)', lambda m: m.group(0) + 'y' * 200, t, count=1))" \
-    "over budget: description of $tb_d is $(tb_dsize "$tb_d") B, its cap is $(tb_cap descriptions "$tb_d") B"
-done
-# --write leaves every cap at least a set slack over its file (64 B) and its description (16 B): a one-word fix fits.
-tb_tight=$(python3 "$TB/p/tests/text_budget.py" "$TB/p" --write >/dev/null && python3 - "$TB/p" <<'PY' 2>&1
-import json, pathlib, sys
-root = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(root / "tests")); import text_budget
-b = json.loads((root / "tests/text_budget.json").read_text())
-sizes = dict(zip(("files", "descriptions"), text_budget.measure(root)))
-print(" ".join(f"{k}={n}/{b[g][k]}" for g, need in (("files", 64), ("descriptions", 16)) for k, n in sorted(sizes[g].items()) if b[g][k] < n + need))
-PY
-)
-[ -z "$tb_tight" ] && ok "budget --write leaves every cap at least 64 B over its file and 16 B over its description" || bad "budget --write left a cap with too little slack: $tb_tight"
-tb_case "an uncapped new file" '(p / "skills/new-skill").mkdir(); (p / "skills/new-skill/notes.md").write_text("new\n")' \
-  "uncapped file skills/new-skill/notes.md: 4 B, no cap in tests/text_budget.json (files)"
-tb_case "a stale cap" 'b = json.loads((p / "tests/text_budget.json").read_text()); b["files"]["skills/gone/SKILL.md"] = 512; (p / "tests/text_budget.json").write_text(json.dumps(b))' \
-  "stale cap: files skills/gone/SKILL.md (cap 512 B) names no shipped file"
-# The file cap, bytes only, over the copy's walk (it is outside git): above 40,960 B a warning line and still green,
-# above 61,440 B red; no line cap. tb_pad <file> <size>: python that sets the copy's file to exactly <size> B (cut to
-# <size> - 1 B when longer, else padded with '#', then a newline), so a file already past <size> B is set, not skipped.
+# tb_pad <file> <size>: python that sets the copy's file to exactly <size> B (cut to <size> - 1 B, else padded with
+# '#', then a newline).
 tb_pad() { echo "f = p / '$1'; d = f.read_bytes()[:$2 - 1]; f.write_bytes(d + b'#' * ($2 - len(d) - 1) + b'\n')"; }
+# tb_body <n>: the first skill's SKILL.md with its frontmatter kept and a body of exactly <n> lines.
+tb_body() { echo "f = p / '$tb_skill'; t = f.read_text(); e = t.index('\n---\n', 4) + 5; f.write_text(t[:e] + 'x\n' * $1)"; }
 tb_roll="; the landing moves its oldest releases to the next changelog/NN.md (a branch never does)"
-tb_warn() {  # tb_warn <label> <python that changes the copy p> <expected warning line|''>: green, the line printed or (empty) no line naming tests/run_smoke.py
-  python3 - "$TB/p" <<PY
-import json, pathlib, sys
-p = pathlib.Path(sys.argv[1])
-$2
-PY
-  local out rc; out=$(python3 "$TB/p/tests/text_budget.py" "$TB/p" 2>&1); rc=$?
-  if [ "$rc" = 0 ] && { if [ -n "$3" ]; then printf '%s\n' "$out" | grep -qxF "$3"; else ! printf '%s\n' "$out" | grep -qF "tests/run_smoke.py"; fi; }
-  then ok "budget green on $1${3:+, warning: $3}"
-  else bad "budget not green as wanted on $1 (want: ${3:-no line}): rc=$rc $out"; fi
-  python3 -c 'import shutil, sys; shutil.rmtree(sys.argv[1]); shutil.copytree(sys.argv[2], sys.argv[1], symlinks=True)' "$TB/p" "$TB/orig"
-}
-tb_warn "a file grown to 41,000 B" "$(tb_pad tests/run_smoke.py 41000)" \
-  "warning: tests/run_smoke.py is 41000 B, above the 40960 B warning line (the cap is 61440 B)"
-tb_case "a file grown past 61,440 B" "$(tb_pad tests/run_smoke.py 62000)" \
-  "over the file cap: tests/run_smoke.py is 62000 B, the cap is 61440 B"
-tb_warn "a 1,500-line file under 40,960 B (no line cap)" "f = p / 'tests/run_smoke.py'; f.write_bytes(f.read_bytes() + b'#\n' * 1500)" ""
-# CHANGELOG.md's warning and red lines say the roll rule: the landing moves its oldest releases to the next
-# changelog/NN.md. At 41,000 B it warns (green) whatever its size at head: a real CHANGELOG.md above 40,960 B is a warning.
-tb_warn "CHANGELOG.md grown to 41,000 B" "$(tb_pad CHANGELOG.md 41000)" \
-  "warning: CHANGELOG.md is 41000 B, above the 40960 B warning line (the cap is 61440 B)$tb_roll"
-tb_case "CHANGELOG.md grown past 61,440 B" "$(tb_pad CHANGELOG.md 62000)" \
-  "over the file cap: CHANGELOG.md is 62000 B, the cap is 61440 B$tb_roll"
-# scripts/wf_record.py at its size: green at head, with its warning line while it is above 40,960 B.
-tb_wr=$(wc -c < "$PLUGIN/scripts/wf_record.py" | tr -d ' ')
-if [ "$tb_wr" -gt 40960 ]; then
-  [ "$tb_rc" = 0 ] && printf '%s\n' "$tb_out" | grep -qxF "warning: scripts/wf_record.py is $tb_wr B, above the 40960 B warning line (the cap is 61440 B)" \
-    && ok "scripts/wf_record.py at $tb_wr B passes with its warning line" || bad "scripts/wf_record.py at $tb_wr B: no green head with its warning line: $tb_out"
-else
-  [ "$tb_rc" = 0 ] && ! printf '%s\n' "$tb_out" | grep -qF "scripts/wf_record.py" \
-    && ok "scripts/wf_record.py at $tb_wr B passes, silent" || bad "scripts/wf_record.py at $tb_wr B is not silent: $tb_out"
-fi
-
+tb_run "a file at 49,153 B" "$(tb_pad tests/run_smoke.py 49153)" 0 \
+  "warning: tests/run_smoke.py is 49153 B, above the 49152 B near line of the 61440 B hard cap: split it, or cut it to the 30720 B soft cap"
+tb_run "a file at 61,441 B" "$(tb_pad tests/run_smoke.py 61441)" 1 \
+  "over the hard cap: tests/run_smoke.py is 61441 B, the cap is 61440 B"
+tb_run "CHANGELOG.md at 49,153 B" "$(tb_pad CHANGELOG.md 49153)" 0 \
+  "warning: CHANGELOG.md is 49153 B, above the 49152 B near line of the 61440 B hard cap: split it, or cut it to the 30720 B soft cap$tb_roll"
+tb_run "CHANGELOG.md at 61,441 B" "$(tb_pad CHANGELOG.md 61441)" 1 \
+  "over the hard cap: CHANGELOG.md is 61441 B, the cap is 61440 B$tb_roll"
+tb_run "a SKILL.md body of 401 lines" "$(tb_body 401)" 0 \
+  "warning: $tb_skill body is 401 lines, above the 400 lines near line of the 500 lines hard cap: split it, or cut it to the 250 lines soft cap"
+tb_run "a SKILL.md body of 501 lines" "$(tb_body 501)" 1 \
+  "over the hard cap: $tb_skill body is 501 lines, the cap is 500 lines"
+# 1,000 characters of description and 536 of when_to_use, joined by one space: 1,537.
+tb_run "a description plus when_to_use of 1,537 characters" \
+  "import re; f = p / '$tb_skill'; t = f.read_text(); f.write_text(re.sub(r'\ndescription:.*?\n(?=[^ \t])', lambda m: '\ndescription: \"' + 'y' * 1000 + '\"\nwhen_to_use: ' + 'z' * 536 + '\n', t, count=1, flags=re.S))" 1 \
+  "over the hard cap: description of $tb_skill is 1537 characters, the cap is 1536 characters"
+tb_run "a contract card past 5,000 characters" 'f = p / "contract.md"; f.write_text(f.read_text() + "c" * 2000 + "\n")' 1 \
+  "re:over the card cap: the session-start card \(contract\.md\) is [0-9]+ characters, the cap is 5000 characters \(half the 10000-character hook output\)"
 # ---------------------------------------------------------------------------
 echo "== Test 0u: sikstack-adapter usage -- a fixture install's transcripts (a main session and its subagent, a repeated tool_use id, a slash command, a Skill call, Agent and Task dispatches, installed and development reads, a never-opened file) give exact counts and the never-opened list, outside any workspace, writing nothing =="
 newtmp UG

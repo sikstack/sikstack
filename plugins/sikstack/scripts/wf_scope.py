@@ -4,8 +4,10 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import subprocess
 from pathlib import Path
 
+from wf_caps import READ
 from wf_store import HOST_ROOT, NESTED, ROOT
 from wf_model import _git_work_tree_root, nested_repo_path, nested_repos, read_json
 from wf_ids import phase_execution
@@ -129,6 +131,7 @@ def phase_scope(args: argparse.Namespace) -> None:
     rng = head if base == EMPTY_TREE else f"{base}..{head}"
     count = _git(["rev-list", "--count", rng], check=False).stdout.strip() or "0"
     files = _diff_product_files(base, head, pathspec=spec)
+    out["notes"] += size_notes(base, head, files)
     uncommitted = _status_product_files(pathspec=spec) if head == _rev_parse("HEAD") else []
     out.update({"base": base, "base_kind": base_kind, "head": head, "head_kind": head_kind,
                 "range": f"{base[:7]}..{head[:7]}", "commits": int(count), "files": files, "uncommitted": uncommitted})
@@ -152,6 +155,126 @@ def phase_scope(args: argparse.Namespace) -> None:
         lines += [f"  {f['status']} {f['path']}" for f in uncommitted]
     lines += [f"note: {n}" for n in out["notes"]] + [SCOPE_HINT]
     emit(lines)
+
+
+# Size advice (P153): files a reader never splits by hand -- lock files by name, generated or vendored by git's
+# attributes, minified, source maps, binaries -- get no line.
+LOCK_FILES = frozenset({
+    "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "uv.lock",
+    "poetry.lock", "Pipfile.lock", "Cargo.lock", "Gemfile.lock", "composer.lock", "go.sum",
+})
+
+
+_C_ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
+BLOB_HEAD = 8000  # bytes read of a flagged blob to look for a NUL (a binary): never the whole blob
+
+
+def _unquote(path: str) -> str:
+    """A path as git prints it without -z back to the name itself: git C-quotes a name holding a byte above 0x7f
+    (core.quotePath), a quote, a backslash or a control character (`"src/\\355..."`); any other path is returned as is."""
+    if len(path) < 2 or path[0] != '"' or path[-1] != '"':
+        return path
+    body, raw, i = path[1:-1], bytearray(), 0
+    while i < len(body):
+        if body[i] == "\\" and i + 1 < len(body):
+            octal = body[i + 1:i + 4]
+            if body[i + 1] in _C_ESCAPES:
+                raw.append(_C_ESCAPES[body[i + 1]])
+                i += 2
+                continue
+            if len(octal) == 3 and all(c in "01234567" for c in octal):
+                raw.append(int(octal, 8) & 0xFF)
+                i += 4
+                continue
+        raw += body[i].encode("utf-8", "surrogateescape")
+        i += 1
+    return raw.decode("utf-8", "surrogateescape")
+
+
+def _blobs(ref: str, paths: list, cwd) -> dict:
+    """`{path: (oid, size)}` for each path that is a blob at `ref` (the names themselves, relative to `cwd`); others
+    are absent. Read by `git ls-tree -z -l` with literal pathspecs, so every character of a name is itself."""
+    if not paths or not ref or ref == EMPTY_TREE:
+        return {}
+    want, found = set(paths), {}
+    for at in range(0, len(paths), 500):  # a bounded command line
+        try:
+            proc = subprocess.run(["git", "--literal-pathspecs", "ls-tree", "-z", "-l", ref, "--", *paths[at:at + 500]],
+                                  cwd=str(cwd or ROOT), capture_output=True)
+        except FileNotFoundError:
+            return found
+        for rec in proc.stdout.split(b"\0") if proc.returncode == 0 else []:
+            meta, tab, name = rec.partition(b"\t")
+            parts, p = meta.split(), name.decode("utf-8", "surrogateescape")
+            if tab and len(parts) == 4 and parts[1] == b"blob" and parts[3].isdigit() and p in want:
+                found[p] = (parts[2].decode(), int(parts[3]))
+    return found
+
+
+def _blob_head(oid: str, cwd) -> bytes:
+    """The first BLOB_HEAD bytes of blob `oid` (empty on any failure): git is stopped there, never read whole."""
+    try:
+        proc = subprocess.Popen(["git", "cat-file", "blob", oid], cwd=str(cwd or ROOT), stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL)
+    except OSError:
+        return b""
+    try:
+        return proc.stdout.read(BLOB_HEAD)
+    finally:
+        proc.stdout.close()
+        proc.kill()
+        proc.wait()
+
+
+def _attr_marked(ref: str, paths: list, cwd) -> set:
+    """The paths git marks `linguist-generated` or `linguist-vendored` (read at `ref`, else the working tree)."""
+    if not paths:
+        return set()
+    attrs = ["linguist-generated", "linguist-vendored"]
+    raw = b""
+    for source in (["--source", ref], []):
+        proc = subprocess.run(["git", "check-attr", "-z", *source, *attrs, "--", *paths], cwd=str(cwd or ROOT), capture_output=True)
+        if proc.returncode == 0:
+            raw = proc.stdout
+            break
+    fields = raw.decode("utf-8", "surrogateescape").split("\0")
+    return {fields[i] for i in range(0, len(fields) - 2, 3) if fields[i + 2] in ("set", "true")}
+
+
+def size_notes(base: str, head: str, files: list, cwd=None, prefix: str = "") -> list:
+    """Advice, never a failure (P153): one line per changed product file present at `head` over the read cap's near
+    line (split it, or cut it to the soft cap) or its hard cap, and one for a file above near at `base` left between
+    the soft cap and near at `head` (trimmed, not cut). Deleted files and the excluded kinds (LOCK_FILES above) are
+    skipped; `files` is `_diff_product_files`' list (git's quoting kept: each name is unquoted here), its paths
+    relative to `cwd`; `prefix` goes before each printed path, the name itself when printable, else git's quoting."""
+    shown = {}
+    for f in files:
+        real = _unquote(f["path"])
+        name = real.rsplit("/", 1)[-1]
+        if f.get("status") != "D" and name not in LOCK_FILES and ".min." not in name and not real.endswith(".map"):
+            shown[real] = real if real.isprintable() else f["path"]
+    at_head = {p: v for p, v in _blobs(head, list(shown), cwd).items() if v[1] > READ.soft}
+    if not at_head:
+        return []
+    origin = {_unquote(f["path"]): _unquote(f.get("from", f["path"])) for f in files}
+    at_base = _blobs(base, [origin[p] for p in at_head], cwd)
+    flagged = {}
+    for p, (oid, size) in at_head.items():
+        before = at_base.get(origin[p], (None, 0))[1]
+        if size > READ.hard:
+            flagged[p] = f"over the hard cap {READ.hard:,} B of one Read: split it, or cut it to the soft cap {READ.soft:,} B"
+        elif size > READ.near:
+            flagged[p] = f"over the near line {READ.near:,} B: split it, or cut it to the soft cap {READ.soft:,} B"
+        elif before > READ.near:
+            flagged[p] = (f"{before:,} B at the base: trimmed under the near line {READ.near:,} B, not cut to the soft cap "
+                          f"{READ.soft:,} B: split it, or cut it to the soft cap")
+    marked = _attr_marked(head, list(flagged), cwd)
+    notes = []
+    for p in flagged:
+        if p in marked or b"\0" in _blob_head(at_head[p][0], cwd):
+            continue
+        notes.append(f"size: {prefix}{shown[p]} is {at_head[p][1]:,} B at the head, {flagged[p]} (advice, never a failure)")
+    return notes
 
 
 def _host_pathspec() -> list:
@@ -320,6 +443,7 @@ def _phase_scope_nested(args: argparse.Namespace, data: dict, out: dict, header:
     rng = head if base == EMPTY_TREE else f"{base}..{head}"
     count = _git(["rev-list", "--count", rng], cwd=host, check=False).stdout.strip() or "0"
     files = _diff_product_files(base, head, cwd=host, pathspec=spec)
+    out["notes"] += size_notes(base, head, files, cwd=host)
     uncommitted = _status_product_files(cwd=host, pathspec=spec) if head == host_head else []
     out.update({"base": base, "base_kind": base_kind, "head": head, "head_kind": head_kind,
                 "range": f"{base[:7]}..{head[:7]}", "commits": int(count), "files": files, "uncommitted": uncommitted})
@@ -480,6 +604,7 @@ def _phase_scope_multi(args: argparse.Namespace, data: dict, out: dict, header: 
         rng = head if base == EMPTY_TREE else f"{base}..{head}"
         count = int(_git(["rev-list", "--count", rng], cwd=path, check=False).stdout.strip() or "0")
         files = _diff_product_files(base, head, cwd=path, pathspec=REPO_PATHSPEC)
+        entry["notes"] += size_notes(base, head, files, cwd=path, prefix=prefix)
         uncommitted = _status_product_files(cwd=path, pathspec=REPO_PATHSPEC) if head == repo_head else []
         pfiles, punc = _prefixed(files, prefix), _prefixed(uncommitted, prefix)
         entry.update({"base": base, "base_kind": base_kind, "head": head, "head_kind": head_kind,
@@ -541,6 +666,7 @@ def _phase_scope_multi(args: argparse.Namespace, data: dict, out: dict, header: 
             rng = head if base == EMPTY_TREE else f"{base}..{head}"
             count = int(_git(["rev-list", "--count", rng], cwd=host, check=False).stdout.strip() or "0")
             files = _diff_product_files(base, head, cwd=host, pathspec=spec)
+            out["notes"] += size_notes(base, head, files, cwd=host)
             out.update({"base": base, "base_kind": base_kind, "head": head, "head_kind": head_kind, "range": f"{base[:7]}..{head[:7]}"})
         uncommitted = _status_product_files(cwd=host, pathspec=spec) if head == host_head else []
         union += files

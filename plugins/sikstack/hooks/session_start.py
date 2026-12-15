@@ -5,9 +5,9 @@ context.
 
 - Inside a repo with a `.sikstack/` (found from the session's `cwd`, the hook's stdin, else `$CLAUDE_PROJECT_DIR`,
   walking up the way the engine does): the card, which is the plugin's `contract.md` (the one copy of the contract)
-  plus one line on how to start, at most 4,096 bytes. After a compaction the adapter's resume card follows it (one
-  hook, so the order holds), and the two together stay within the HOOK_CAP characters Claude Code shows of a hook's
-  stdout.
+  plus one line on how to start, at most CARD_MAX characters (wf_caps: half the hook's output). After a compaction
+  the adapter's resume card follows it (one hook, so the order holds), and the two together stay within the HOOK_CAP
+  characters Claude Code shows of a hook's stdout.
 - After the card, when the workspace's engine stamp (`works/engine.json`, else an older engine's backlog line) names
   an older release than this plugin: the Migration notes of every release in between (the engine's
   `engine_session_notes`, at most about 2,000 characters), or one line when the stamp names a later release (update
@@ -35,8 +35,26 @@ CONTRACT = PLUGIN_ROOT / "contract.md"
 ADAPTER = PLUGIN_ROOT / "adapters" / "claude_code" / "adapter.py"
 STATE_DIR = ".sikstack"
 OLD_MARKER = Path("workflow") / ".agentic-nested.json"
-CARD_MAX = 4096  # bytes
-HOOK_CAP = 10_000  # characters: Claude Code shows a hook's plain stdout up to this, else a file path and a preview
+# The hook kind's (soft, hard) caps in characters when scripts/wf_caps.py cannot be imported (a copy holding only
+# hooks/ and contract.md): the same numbers as the table, pinned equal by smoke Test 51. The card never depends on it.
+FALLBACK_CAPS = (5_000, 10_000)
+
+
+def _hook_caps() -> tuple:
+    """(soft, hard) of the caps table's hook kind (scripts/wf_caps.py), else FALLBACK_CAPS: a failed import never
+    costs the card."""
+    try:
+        sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))
+        sys.dont_write_bytecode = sys.dont_write_bytecode or getattr(sys, "pycache_prefix", None) is None  # as workflow.py
+        from wf_caps import HOOK_OUTPUT
+        return HOOK_OUTPUT.soft, HOOK_OUTPUT.hard
+    except Exception:  # noqa: BLE001 - the hook never fails
+        return FALLBACK_CAPS
+
+
+# CARD_MAX: the card is at most half the hook's output (tests/text_budget.py checks it); HOOK_CAP: Claude Code shows a
+# hook's plain stdout up to this many characters, else a file path and a preview.
+CARD_MAX, HOOK_CAP = _hook_caps()
 RESUME_TIMEOUT = 13  # the hook's own timeout is 15 s
 CUT_LINE = "(resume card cut to fit the hook's limit: run `sikstack next` for the rest)"
 START_LINE = "This repo has a sikstack workspace: start or continue with `/sikstack:sik-mode` (it reads `sikstack next`)."

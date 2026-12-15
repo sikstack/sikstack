@@ -4,10 +4,10 @@
   "descriptions": 64
  },
  "files": {
-  "agents/code-reader.md": 3840,
+  "agents/code-reader.md": 4352,
   "agents/design-critic.md": 5376,
   "agents/design-drafter.md": 8448,
-  "agents/slice-executor.md": 1280,
+  "agents/slice-executor.md": 2304,
   "contract.md": 4096,
   "skills/agenda/SKILL.md": 3840,
   "skills/commit/SKILL.md": 2304,
@@ -49,8 +49,8 @@
   "skills/pr/reference/open.md": 1536,
   "skills/pr/reference/reopen.md": 1792,
   "skills/pr/reference/stack.md": 2816,
-  "skills/read-code/SKILL.md": 4096,
-  "skills/review-phase/SKILL.md": 5376,
+  "skills/read-code/SKILL.md": 4352,
+  "skills/review-phase/SKILL.md": 5632,
   "skills/rotate-backlog/SKILL.md": 1536,
   "skills/setup/SKILL.md": 2048,
   "skills/sik-mode/SKILL.md": 3072

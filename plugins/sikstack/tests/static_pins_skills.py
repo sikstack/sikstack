@@ -150,3 +150,67 @@ for required in ("`mktemp -d` prints `<dir>`, then `git -C <repo> worktree add -
                  "**Never** edit or check out in the repo (the one exception: that scratch worktree, added and removed),"):
     assert required in _cr, ("code-reader.md", required)
 assert "git archive <head>" not in _cr and "$(mktemp" not in _cr, "the reader's scratch copy is one it cannot remove, or one the guard denies"
+# Kept reproductions: the reader leaves each probe as a file in its own output folder's `repro/` (the checkout an
+# argument, exit 0 gone / 1 shows / 2 cannot run, no `.git`, no machine path); the review (and an in-phase read-code)
+# copies it to `topics/repro/<findings-file stem>/`, rules a confirmed finding by it, names it in the upheld ruling's
+# `run` (wf_record's docstring: `{<repo>}` for the checkout, carried verbatim on a rewrite) and reruns every kept `run`.
+# A second read at one head replaces that read whole (findings file, probes folder, rulings): the copy moves the old
+# folder into the reader's own temp folder, so no removal is needed.
+# The reader stays blind: it is never told where its probes are kept, and the review's dispatch hands it the same five.
+# The copy commands themselves run in tests/repro_copy_test.py (smoke Test 56): fresh, a second read, a retry, no
+# repro/, another stem, two readers.
+# A probe's own failure is 2; a fix slice's own target expects 0 once fixed; an upheld finding no probe can show has
+# no `run`; a rerun that misses its expected exit runs on the base too.
+for required in ("**Leave each probe as a file** in `repro/` beside your findings file (`repro/C01.py`, named in that finding's reproduction)",
+                 "the checkout its argument (its path, or `<repo>=<path>` per repo), exiting 0 when the problem is gone, 1 while it shows, 2 when it cannot run or no longer applies; it turns its own failure (a crash, a missing tool or file) into 2.",
+                 "It only reads that checkout: what it writes (a `git init` included) goes in a temp folder it makes and removes.",
+                 "No `.git` in `repro/`, no machine path in a file, no reliance on the working folder. Run it on the scratch checkout; exit 1 there is `confirmed`.",
+                 "Never open a `plan.md`, `result.md`, `intent.md`, `phase.md` or `slice.json`, other `topics/` files,"):
+    assert required in _cr, ("code-reader.md", required)
+assert "topics/repro" not in _cr and "review-record" not in _cr, "the reader is told where the review keeps its probes"
+_rv = " ".join((root / "skills/review-phase/SKILL.md").read_text(encoding="utf-8").split())
+for required in ("1. **Validate:** re-run each slice's validation, every kept `run` (step 10) and `check`;",
+                 "with only the repo path, `base` and `head` (the range `phase scope` reads), the `pathspec=` verbatim and an absolute output path outside every `.sikstack/`, in a fresh `mktemp -d` folder per reader, named by `head`",
+                 "never the plan, a result, the notebook or a phase id. On its return, copy the file into `topics/` under that name (missing or empty: failed) and its probes: `mkdir -p <tmp>/repro topics/repro/<stem>`, `mv topics/repro/<stem> <tmp>`, `cp -R <tmp>/repro/. topics/repro/<stem>/` (`<stem>`: that name less `.md`).",
+                 "re-run a `confirmed` one's kept probe, probe a `suspected` one; an upheld one with none gets one, written as the reader would, or no `run` and a `why` saying none can exist;",
+                 "until `check --no-rebuild --record <P>` holds; `run`s and carried rulings as that docstring says."):
+    assert required in _rv, ("review-phase/SKILL.md", required)
+_rc_raw = (root / "skills/read-code/SKILL.md").read_text(encoding="utf-8")
+_rc = " ".join(_rc_raw.split())
+for required in ("in a fresh `mktemp -d` folder per reader:",
+                 "which you copy into the phase's `topics/` when it returns, its probes by `mkdir -p <tmp>/repro topics/repro/<stem>`, `mv topics/repro/<stem> <tmp>` and `cp -R <tmp>/repro/. topics/repro/<stem>/` (`<stem>`: that name less `.md`).",
+                 "`rulings`, one per finding, each `run` as that docstring says;", "edit anything but those phase files;"):
+    assert required in _rc, ("read-code/SKILL.md", required)
+_rc_tools = [t.strip() for t in next(ln for ln in _rc_raw.split("\n---\n", 1)[0].splitlines() if ln.startswith("allowed-tools:")).split(":", 1)[1].split(",")]
+assert {"Bash(mkdir -p:*)", "Bash(mv topics/repro:*)", "Bash(cp -R:*)"} <= set(_rc_tools),("read-code cannot copy the reader's repro/", _rc_tools)
+assert "and its probes' `topics/repro/` copy" in (root / "skills/do-whole-phase/playbooks/review.md").read_text(encoding="utf-8"), "playbooks/review.md: the repro copy"
+_wr_doc = " ".join(_re.search(r'^"""(.*?)"""', (root / "scripts/wf_record.py").read_text(encoding="utf-8"), _re.S).group(1).split())
+for required in ("An upheld ruling's `run` is its kept reproduction: a command run from the phase folder, naming the reader's probe file the review copied to `topics/repro/<findings-file stem>/`",
+                 "with `{<repo>}` (a `heads` key, `{host}` on a single-repo install) where that repo's checkout path goes, so it holds no machine path",
+                 "Whoever reruns it puts each checkout's path in its `{<repo>}` (and, where it cannot `cd`, the phase folder's path before `topics/`; the probe reads no working folder).",
+                 "(the findings file's `repro/C01.py` is `topics/repro/<its stem>/C01.py`)",
+                 "It exits 0 when the problem is gone, 1 while it shows, 2 when it cannot run, its own failure (a crash, a missing tool or file) included; any other exit reads as 2.",
+                 "A read at a head where a findings file of that name is already kept replaces that read whole: its findings file, its `topics/repro/<stem>/` folder and its rulings.",
+                 "Every rewrite of the record carries each other earlier ruling, its `run` verbatim.",
+                 "a ruling `fix` expects 0 once its fix slice has made the fix (that slice's own rerun included) and 1 before, any other upheld one 1 (its problem stays by design); 2 is reported, never a failure.",
+                 "An upheld finding no probe can show (an instruction gap with no code path) has no `run`; its `why` says so."):
+    assert required in _wr_doc, ("wf_record.py's docstring", required)
+# Every slice works from the phase: the executor's body (every dispatch reads it, the code reader never does) names
+# intent.md and the walkthrough beside the plan, leaves the how to it, and reruns what runs through its change (the
+# kept reproductions by wf_record's `run` contract) before it returns; a side effect is fixed or reported, a reported
+# one routed by *Nothing parks*. The fix playbook's narrowing lines are gone; the executor text covers both.
+_se = " ".join((root / "agents/slice-executor.md").read_text(encoding="utf-8").split("\n---\n", 1)[1].split())
+for required in ("Work from its `intent.md` (*Confirmed Intent*) and `topics/walkthrough.md`, when they exist, as well as `plan.md`: the plan names the goal and what must hold; the how is yours.",
+                 "Before you return, find what runs through what you changed: its callers, the other states of that code, the walkthrough lines through it, and the kept reproductions",
+                 "(each `run` in `topics/review-record.json` naming `topics/repro/`, by the `run` contract in `${CLAUDE_PLUGIN_ROOT}/scripts/wf_record.py`'s docstring: a ruling your slice fixes expects 0 once you fixed it).",
+                 "Rerun them; one that fails (a kept `run`: misses that docstring's expected exit, not any non-zero exit), rerun on the base too, to tell a side effect from a problem the base had.",
+                 "Fix a side effect of your change in the slice, or report it when fixing it would leave your goal. A problem the base already had is one line, never work you take on.",
+                 "`rerun` (each run through your change, with its result), `side_effects` (each `fixed` or `reported`, or `none`)"):
+    assert required in _se, ("slice-executor.md", required)
+_fx = " ".join((root / "skills/do-whole-phase/playbooks/fix.md").read_text(encoding="utf-8").split())
+assert "nothing beyond the class" not in _fx and "unchanged case the plan names" not in _fx, "fix.md narrows a fix to its plan again"
+assert "A problem the base already had is one line in `result.md`, never work you take on." in _fx, "fix.md: the base's problem"
+assert "with the repo's fast check over what runs through its change (callers, the other states of that code, the walkthrough lines through it);" \
+    in " ".join((root / "skills/do-whole-phase/playbooks/decompose.md").read_text(encoding="utf-8").split()), "decompose.md: what runs through the change"
+assert "`check`, commit. A `reported` side effect does not park (*Nothing parks*): it becomes a fix slice or an agenda item." \
+    in " ".join((root / "skills/do-whole-phase/reference/verdicts.md").read_text(encoding="utf-8").split()), "verdicts.md: a reported side effect parks"

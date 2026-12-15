@@ -82,7 +82,7 @@ for _f in ("skills/do-whole-phase/SKILL.md", "skills/do-whole-phase/playbooks/fi
     assert _L3 in " ".join((root / _f).read_text(encoding="utf-8").split()), (_f, "L3")
 # P141: the plan step asks for the claims a check can fail and how to validate them, in any form; no claims template.
 _dwp = " ".join((root / "skills/do-whole-phase/SKILL.md").read_text(encoding="utf-8").split())
-assert "names the claims a check can fail and how each is validated, in any form." in _dwp, "the plan step's claims line"
+assert "the goal and what must hold; the how is the executor's" in _dwp and "names what must hold as the claims a check can fail and how each is validated, in any form." in _dwp, "the plan step's claims line"
 for _f in ("skills/do-whole-phase/SKILL.md", "skills/do-whole-phase/playbooks/fix.md", "skills/do-whole-phase/playbooks/review.md",
            "skills/do-whole-phase/reference/review.md"):
     _t = (root / _f).read_text(encoding="utf-8")

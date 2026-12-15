@@ -2,7 +2,7 @@
 
 **Trust the verdict.** Read the returned block and the head of `result.md` (its durable copy; read further only on a verdict other than `done`), then `sikstack check` (state only; never re-run the slice's tests).
 
-- `done` → `slice finish <slice_id> --outcome "<summary>"`, `check`, commit.
+- `done` → `slice finish <slice_id> --outcome "<summary>"`, `check`, commit. A `reported` side effect does not park (*Nothing parks*): it becomes a fix slice or an agenda item.
 - `needs_operator` → a typed `pending` stop carrying its `operator_need`, report, STOP. For a sign-in, run the hand-off first (`${CLAUDE_PLUGIN_ROOT}/skills/design-cowork/reference/build.md`, *The hand-off*).
 - `blocked` → record the blocker, report, STOP; a `blocker:` beginning `contract:` is no stop: back to DECOMP by `reference/ground.md`.
 - `escalate`, or a failed or empty return from the mid row → append `## Escalation: mid → high` to `plan.md` with its findings, `sikstack-adapter route <slice_id> --retry`, pin, re-dispatch. Once per slice; in `gate` mode the revised plan is approved first.

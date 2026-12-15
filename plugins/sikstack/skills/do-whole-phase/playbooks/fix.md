@@ -5,10 +5,9 @@
 - Reproduce first: each case runs red before your change, in the real runtime (CI's shell and flags, the real entry point). A case you cannot make fail is not yet understood.
 - Repair at the root, by the correction ladder: in product code first, then a type or lint, then a test or check, and only last in a rule file.
 - Then each case runs green. Keep one tiny test per class when it guards core behaviour.
-- Change nothing beyond the class. A problem the base already had is one line in `result.md`, never work you take on.
+- A problem the base already had is one line in `result.md`, never work you take on.
 - Ship no reason or number no run measured: a shrink deletes one.
 - A user-visible case is driven in `playwright-cli` in the runtime `## Operator Runtime` names.
-- An unchanged case the plan names gives the same result on the base and your head.
 - A plan's ban on real calls covers paid or quota calls only: a zero-cost probe of real behaviour is allowed, and expected when a claim rests on it.
 
 **What done proves.** Every case of each class, each with its result in `result.md`; a case still failing is not `done`.

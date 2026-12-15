@@ -208,7 +208,7 @@ for pair in P1.S2:fix P1.S3:investigation P1.S8:review P1.S4:verify P1.DECOMP:de
 done
 ec_cw=$(ec a route P1.S6); ec_fix=$(ec a route P1.S2); ec_s1=$(ec a route P1.S1); ec_rs=$(ec a route P1.S3); ec_qa=$(ec a route P1.S4)
 printf '%s\n' "$ec_cw" | grep -qx 'playbook=none (co-work runs inline on the orchestrator: the design-cowork skill)' || ec_bad="$ec_bad [co-work: $ec_cw]"
-for k in S1:implementation S5:docs; do o=$(ec a route "P1.${k%%:*}"); printf '%s\n' "$o" | grep -qx "playbook=none (${k#*:}: the plan is the whole brief)" || ec_bad="$ec_bad [${k#*:}: $o]"; done
+for k in S1:implementation S5:docs; do o=$(ec a route "P1.${k%%:*}"); printf '%s\n' "$o" | grep -qx "playbook=none (${k#*:}: no playbook; the plan and its phase are the brief)" || ec_bad="$ec_bad [${k#*:}: $o]"; done
 ec_wv=$(printf '%s\n' "$ec_fix" | sed -n 's/^playbook=//p' | tail -1)
 [ "$(printf '%s\n' "$ec_fix" | grep -c '^playbook=')" = 2 ] && case $ec_wv in /*/skills/do-whole-phase/playbooks/wave.md) test -f "$ec_wv" ;; *) false ;; esac || ec_bad="$ec_bad [wave: $ec_fix]"
 [ "$(printf '%s\n' "$ec_s1" | grep -c '^playbook=')" = 1 ] || ec_bad="$ec_bad [no wave, no writer: $ec_s1]"

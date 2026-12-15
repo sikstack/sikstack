@@ -8,13 +8,27 @@ from __future__ import annotations
 import base64
 import hmac
 import json
+import os
+import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
 
 def wire(store, key: str, log_path: str, TIME_SCALE: float):
     """The wire and dispatch methods, as a mixin class over this store."""
+    paced_path, paced_lock = os.path.join(os.path.dirname(log_path), "paced.jsonl"), threading.Lock()
+
     class Wire:
+        def _paced(self, way: str, nbytes: int) -> None:
+            """Only while the rate is on: one line in <dir>/paced.jsonl as a paced read or send ends, its ms counted
+            from the request's first paced byte on the fake's own clock. The pacing never runs ahead of the rate, so a
+            busy machine can only lengthen the span; a test judges a slow link's floor by it, not by its wall clock."""
+            entry = {"path": urlparse(self.path).path, "way": way, "bytes": nbytes,
+                     "ms": round((time.monotonic() - self.paced_t0) * 1000)}
+            with paced_lock:  # never store.lock: _send runs inside it
+                with open(paced_path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(entry) + "\n")
+
         def _send(self, status: int, payload: dict) -> None:
             data = json.dumps(payload).encode("utf-8")
             how = (self.broken or {}).get("how")
@@ -43,6 +57,7 @@ def wire(store, key: str, log_path: str, TIME_SCALE: float):
             if self.rate:
                 piece = max(1, int(self.rate) // 20)
                 start = time.monotonic()  # paced against the clock, so a late wake-up is made up, never added
+                self.paced_t0 = self.paced_t0 or start
                 try:
                     for i in range(0, len(data), piece):
                         self.wfile.write(data[i:i + piece])
@@ -50,6 +65,8 @@ def wire(store, key: str, log_path: str, TIME_SCALE: float):
                         time.sleep(max(0.0, start + min(i + piece, len(data)) / float(self.rate) - time.monotonic()))
                 except OSError:  # the client gave up
                     self.close_connection = True
+                    return
+                self._paced("send", len(data))
                 return
             if how == "truncate":
                 self.wfile.write(data[:max(1, len(data) // 2)])
@@ -140,7 +157,7 @@ def wire(store, key: str, log_path: str, TIME_SCALE: float):
         def _handle(self, method: str) -> None:
             url = urlparse(self.path)
             parts = url.path.strip("/").split("/")
-            self.broken, self.drip, self.rate, self.raw = None, 0, 0, None
+            self.broken, self.drip, self.rate, self.raw, self.paced_t0 = None, 0, 0, None, None
             if self._blocked(method, url, parts):
                 return
             if url.path == "/api/installs" and method == "POST":  # setup's registration: no key, logged whole
@@ -221,6 +238,7 @@ def wire(store, key: str, log_path: str, TIME_SCALE: float):
                 length = int(self.headers.get("Content-Length") or 0)
                 if self.rate and length:  # read ahead at the rate, outside the store's lock
                     got, piece, start, taken = [], max(1, int(self.rate) // 20), time.monotonic(), 0
+                    self.paced_t0 = start
                     while length > 0:
                         chunk = self.rfile.read(min(piece, length))
                         if not chunk:
@@ -230,6 +248,7 @@ def wire(store, key: str, log_path: str, TIME_SCALE: float):
                         taken += len(chunk)
                         time.sleep(max(0.0, start + taken / float(self.rate) - time.monotonic()))
                     self.raw = b"".join(got)
+                    self._paced("read", taken)
             with store.lock:
                 if parts[:1] == ["_fake"]:
                     if parts[1:] == ["state"] and method == "GET":

@@ -183,17 +183,38 @@ conn.request("GET", "/_fake/state")
 print(json.loads(conn.getresponse().read())[sys.argv[2]])
 PY
 }
-# sf_fixed hook|next: the command's wall clock in ms with sikstack answering at once and nothing to move: the part of
-# each timed command that no clock scale shortens (the interpreter's start, the imports, the disk scan, the card).
-# sf_in <ms> <fixed ms> <test> <seconds> [<cloud seconds>]: the timed command's wall clock less that fixed part, against
-# <seconds> on the suite's clock. A lower bound (-gt) stops there. An upper bound names the row's own cloud time at
-# the shipped clock and checks the whole command as its base did, on the unscaled clock where no scale shortens the
-# fixed part: the rest scaled against what <seconds> leaves beside the fixed part (at scale 1, exactly the wall clock
-# against <seconds>), and the fixed part against what <seconds> leaves beside <cloud seconds> (the hook: 15 - 9 = 6 s).
-sf_fixed() { local _t; _t=$(now_ms); if [ "$1" = hook ]; then echo '{}' | sf compact-resume >/dev/null; else sf next >/dev/null; fi
-  echo $(( $(now_ms) - _t )); }
-sf_in() { if [ $# -lt 5 ]; then [ $(( $1 - $2 )) "$3" "$(sc_ms "$4")" ]; return; fi
-  [ $(( $1 - $2 )) "$3" "$(awk -v l="$4" -v f="$2" -v s="$SMOKE_SCALE" 'BEGIN { printf "%d", (l * 1000 - f) * s + 0.5 }')" ] \
-    && [ "$2" "$3" $(( ($4 - $5) * 1000 )) ]; }
+# A timed command's upper bound is judged by its cloud time as the engine spent it, timed in-process
+# (tests/cloud_timed_run.py): the whole time from the cloud boundary's entry to its return (wf_cloud_boundary.cloud_run:
+# the lock wait, every request, the command's own run, and every wait, backoff or write around them). The process's
+# start-up, which a busy machine lengthens, is outside it (a wall clock less a start measured once crossed its limit
+# under a parallel run); the whole command is held under a real 15 s.
+# sf_timed <out> <command> [args]: one engine command (compact-resume: the adapter's, stdin {}); its output in <out>
+# (and SF_OUT); prints "<rc> <wall ms> <cloud ms|none> <requests>". sf_within <wall ms> <cloud ms> <seconds>: the cloud
+# time within <seconds> on the suite's clock (a lower bound is sf_moved's, below), the whole under 15,000 ms.
+sf_timed() { local _o=$1 _t _rc; shift; _t=$(now_ms); rm -f "$SFW/net.txt"
+  { if [ "$1" = compact-resume ]; then echo '{}'; fi; } | ( cd "$SF" && XDG_CONFIG_HOME="$SFX" python3 "$PLUGIN/tests/cloud_timed_run.py" "$SFW/net.txt" "$@" ) > "$_o" 2>&1; _rc=$?
+  cat "$_o" >> "$SF_OUT"; echo "$_rc $(( $(now_ms) - _t )) $(cat "$SFW/net.txt" 2>/dev/null || echo none 0)"; }
+sf_within() { [ "$2" != none ] && [ "$2" -le "$(sc_ms "$3")" ] && [ "$1" -lt 15000 ]; }
+# A slow link's floor (a request outlived the old whole-request limit and still finished) is judged by the fake's own
+# pacing, never by a wall clock less a start measured once: a load spike in that start pushed the net under the floor
+# though every byte moved at the rate. The pacing never runs ahead of its rate, so load can only lengthen its span.
+# sf_pmark: the fake's paced transfers so far (fake/paced.jsonl's lines), a mark for sf_moved. sf_moved <mark>
+# <seconds>: "ok <ms>" when one request since <mark> kept its paced bytes moving for over <seconds> on the suite's
+# clock, from its first paced byte to its last; else "too fast: ..." (the longest one, or none paced at all).
+sf_pmark() { if [ -f "$SFW/fake/paced.jsonl" ]; then grep -c '' "$SFW/fake/paced.jsonl"; else echo 0; fi; }
+sf_moved() { python3 - "$SFW/fake/paced.jsonl" "$1" "$(sc_ms "$2")" <<'PY'
+import json, sys
+from pathlib import Path
+log, mark, floor = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+rows = [json.loads(l) for l in (log.read_text().splitlines() if log.exists() else [])[mark:]]
+top = max(rows, key=lambda r: r["ms"], default=None)
+if top is None:
+    print(f"too fast: no request was paced, under the {floor} ms floor")
+elif top["ms"] > floor:
+    print(f"ok {top['ms']}")
+else:
+    print(f"too fast: the longest paced request ({top['way']} of {top['bytes']} B on {top['path']}) moved for {top['ms']} ms, not over the {floor} ms floor")
+PY
+}
 sf_m=$(fake_mark "$SFW"); sf next >/dev/null; sf_r=$(sf_check "$sf_m" first)
 [ "$sf_r" = ok ] || bad "cloud safety probe: the first sync failed -- $sf_r"

@@ -12,6 +12,24 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.56.1 — 2026-12-14
+
+- **The smoke suite's slow-link checks hold under parallel load.** Test 22b's slow pull, push and resend rows judge
+  their 10 s floor by the fake sikstack's own pacing (each paced transfer's span, which a busy machine can only
+  lengthen) instead of a wall clock less a start measured once, which a load spike inflated and so failed the rows
+  under `run_smoke.py` beside another suite. A new row shows the same judge calls a link too fast for the floor a
+  miss. Its upper bounds, and Test 22's held-lock hook row, judge the engine's whole cloud time, not its start-up:
+  timed in-process, the whole time from the cloud boundary's entry to its return (the lock wait, every request, the
+  command's own run and every wait or write around them), against the hook's 9 s (and 2 s), the stall rows' 22 s, or
+  behind the HTTPS proxy an ordinary command's 15 s (one set-up window, never two); the whole command is held under
+  the hook's real 15 s. Its in-process rows run on a 0.5 clock, not
+  the suite's 0.1 (limits of 0.1-0.2 s of wall time). Rows that judge no wait (22b's 9 MB split, Test 33b) run the
+  engine on the shipped clock, so a 1 s stall on a busy machine no longer refuses their requests. The plugin itself is
+  unchanged.
+- **Two test files are under the 40,960 B warning line again.** Test 29's guard-hook checks moved, byte for byte, to
+  Test 29b (`tests/smoke/43-guard.sh`, run after Test 29), and the skill and design-template pins from
+  `tests/static_pins.py` to `tests/static_pins_skills.py`, which Test 0 runs in the same namespace.
+
 ## 0.56.0 — 2026-12-14
 
 - **The engine refuses only for an invariant or valid workflow state; the rest is advice.** `contract.md` says so in

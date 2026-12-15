@@ -5,7 +5,7 @@
 
 # ---------------------------------------------------------------------------
 echo "== Test 22: cloud mode's safety half, against the local fake sikstack -- offline a command is refused with the one P8 line and the tree unchanged, and compact-resume fails open; a lost commit answer is resent with the same batch_id and lands once; a batch never sent goes at the next command; a command that dies midway leaves the journal running and the next command refuses naming sync; a pull killed at any step of an append-only file's merge (the event log, a local order of its own) leaves each line in sikstack once; a stale write (409) keeps the disk, writes nothing in sikstack and exits 1, then the mismatch refuses with nothing changed; two engine processes in one checkout are serialized by .hi2vi/lock =="
-echo "note: Test 22 runs on the clock scaled by $SMOKE_SCALE: each limit is named at its shipped length and checked at the scaled one, against each command's wall clock less its own start (the same command measured with sikstack answering at once); an upper limit also holds that start, unscaled, within what the limit leaves beside the row's own cloud time"
+echo "note: Test 22 runs on the clock scaled by $SMOKE_SCALE: each limit is named at its shipped length and checked at the scaled one; an upper limit holds the command's whole cloud time (its boundary's entry to its return, timed in-process) and the whole command under a real 15 s"
 . "$SMOKE_DIR/lib-cloud-safety.sh"   # SF (its .sikstack/ linked to a fresh fake at SFS), the sf_* helpers, the first sync
 # The test-only clock (the header's SIKSTACK_TEST_TIME_SCALE). Unset, or anything but a number in (0, 1), the engine's
 # limits are the shipped ones in value and type, so its lines are too; a valid scale multiplies each wait and keeps the
@@ -244,17 +244,16 @@ fake_post "$SFS" /_fake/control '{"gate": null}'; sf_r=$(sf_check "$sf_m" serial
   && ok "two agenda-add processes at once in one checkout are serialized by .hi2vi/lock: two batches, none resent, both items in sikstack, and the event log, every rev and base.json's head agree" \
   || bad "two engine processes were not serialized -- rc=$sf_rc/$sf_rc2 $sf_r / $(tail -1 "$SFW/f1.txt") / $(tail -1 "$SFW/f2.txt")"
 # compact-resume while another process holds the lock: it waits a bounded time, then fails open with the line as a note.
-# Its fixed part keeps the 6 s wf_cloud gives every hook beside its 9 s of cloud time (the lock wait is 5 of those 9).
-sf_fx=$(sf_fixed hook)
+# Its cloud time (sf_timed: the lock wait is 5 s of it) is held to the hook's 9 s and 2 s, as Test 22b's hook rows.
 python3 -c 'import fcntl, os, sys, time
 fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT); fcntl.flock(fd, fcntl.LOCK_EX); open(sys.argv[2], "w").close(); time.sleep(20)' \
   "$SF/.sikstack/.hi2vi/lock" "$SFW/held" & sf_hp=$!
 for _ in $(seq 1 100); do [ -e "$SFW/held" ] && break; sleep 0.1; done
-sf_s=$(now_ms); echo '{}' | sf compact-resume > "$SFW/f3.txt"; sf_rc=$?; sf_s=$(( $(now_ms) - sf_s ))
+read -r sf_rc sf_s sf_w sf_wn < <(sf_timed "$SFW/f3.txt" compact-resume)
 kill "$sf_hp" 2>/dev/null; wait "$sf_hp" 2>/dev/null
-[ "$sf_rc" = 0 ] && sf_in "$sf_s" "$sf_fx" -lt 15 9 && grep -q '^compaction=done' "$SFW/f3.txt" && grep -qF "note: another engine command has held this checkout's lock" "$SFW/f3.txt" \
-  && ok "compact-resume with the lock held elsewhere waits a bounded time ($(ms_s "$sf_s")s), then fails open: exit 0, the card, the lock line as a note" \
-  || bad "compact-resume did not fail open on a held lock -- rc=$sf_rc ${sf_s}ms (start ${sf_fx}ms) $(head -3 "$SFW/f3.txt")"
+[ "$sf_rc" = 0 ] && sf_within "$sf_s" "$sf_w" 11 && grep -q '^compaction=done' "$SFW/f3.txt" && grep -qF "note: another engine command has held this checkout's lock" "$SFW/f3.txt" \
+  && ok "compact-resume with the lock held elsewhere waits a bounded time ($(ms_s "$sf_w")s, $(ms_s "$sf_s")s in all), then fails open: exit 0, the card, the lock line as a note" \
+  || bad "compact-resume did not fail open on a held lock -- rc=$sf_rc cloud ${sf_w}ms, ${sf_s}ms in all $(head -3 "$SFW/f3.txt")"
 # (h) the key never reaches the tree (journal and outbox included), the output or the fake's request log.
 if grep -rqF "$SFK" "$SF" "$SF_OUT" "$SFW/fake" 2>/dev/null; then bad "the workspace key leaked into the tree, the output or the request log"
 else ok "the workspace key appears nowhere in the checkout (journal and outbox included), the output or the fake's request log"; fi

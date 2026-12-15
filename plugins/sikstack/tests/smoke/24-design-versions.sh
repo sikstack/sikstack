@@ -149,6 +149,10 @@ echo "== Test 33b: the design publish verbs' versions and the stop's batch, on T
 # slice's feedback.md: grouped by pin (page, state, element), each reviewer's words verbatim with their name, Guest
 # marked, a pin two reviewers wrote on listed as a decision, a note with no pin kept; the operator's own entries above
 # stay byte for byte; a second pull writes nothing; a later note is appended under its own heading.
+# No row here judges a wait, so the engine runs on the shipped clock (10 s idle limits), not the suite's (1 s): a
+# machine too busy to move a byte for 1 s refused a pull's begin step and failed a row on no fault of its own. Test
+# 33's fake keeps the suite's clock; the block puts the variable back at its end.
+dp_scale0=$SIKSTACK_TEST_TIME_SCALE; export SIKSTACK_TEST_TIME_SCALE=1
 dp_posts() { grep '"route": "design"' "$DPL" | grep -c '"method": "POST"'; }
 dp_revs() { python3 - "$DPL" <<'PY2'
 import json, sys
@@ -386,3 +390,4 @@ if grep -rqF "$DPK" "$DPH" "$DPW"/*.txt "$DPW/fake" 2>/dev/null || printf '%s\n'
   bad "the workspace key leaked into the tree, the output or the request log"
 fi
 kill "$DP_PID" 2>/dev/null; wait "$DP_PID" 2>/dev/null
+export SIKSTACK_TEST_TIME_SCALE="$dp_scale0"

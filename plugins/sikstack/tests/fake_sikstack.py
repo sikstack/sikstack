@@ -136,6 +136,8 @@ it) and POST /_fake/control {...} (the failure switches, merged into the current
 - rate: <bytes per second> -> a steady slow link, until set to 0: every API request's body is read, and every API
   answer's body sent, at that rate (in pieces, twenty a second), so a big transfer keeps moving but takes long. The
   listening socket's receive buffer is kept small (64 KiB), so an upload waits on the reader, not the kernel.
+  While the rate is on, each paced read and send that ends adds a line to <dir>/paced.jsonl (path, way, bytes, and
+  ms from the request's first paced byte): a span load can only lengthen, which a slow link's floor is judged by.
   hold's 15 s, slow, drip, rate and the gate's timeout run on the test-only clock (TIME_SCALE below).
 
 Every request is logged as one JSON line in <dir>/requests.jsonl: the route, both headers, whether
@@ -528,6 +530,7 @@ def make_handler(store: Store, key: str, log_path: str):
         drip = 0
         rate = 0
         raw = None  # the request's body, when it was read ahead at the rate
+        paced_t0 = None  # when this request's first paced byte moved (fake_routes.py's _paced)
 
     return Handler
 

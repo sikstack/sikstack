@@ -211,6 +211,8 @@ assert LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"].count("base-in
 _lb = LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"].split("\n## Look back", 1)[1]
 assert "--message" not in _lb and "<<" not in _lb, "close.md's Look back sends a report inside a shell argument or a heredoc"
 assert "written to a scratch file by Write and sent as the one command `sikstack feedback < <file>`" in _lb, "the look-back's send form"
+# 0.58.0: the engine's feedback=send line (at_close = "send") has a reading in the look-back: no question, the same form.
+assert "- **`feedback=send`** (`at_close = \"send\"`, the operator's standing word): no question; send every draft the same way" in _lb, "the look-back's unasked send"
 assert "`pr base-in` takes the base in where its branch is checked out, else in a temporary worktree" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/stack.md"]
 assert "`base` and `head` (the range `phase scope` reads)" in review
 # A closing run's or suggestion check's read stops at its last fix commit: a base-in merge above it would bring the

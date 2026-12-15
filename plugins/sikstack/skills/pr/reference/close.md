@@ -48,9 +48,10 @@ Each of these commands may ask once (a multi-repo host: once per repo). Report w
 
 ## Look back, after `close=done`
 
-`feedback=off`: nothing. `feedback=on`: look for what sikstack itself (plugin, engine, skills, rules) could do better.
+`feedback=off`: nothing. `feedback=on` or `feedback=send`: look for what sikstack itself (plugin, engine, skills, rules) could do better.
 
 - **Sources:** each slice's `result.md` (status not done, `deviations`, not checked), fix slices, review findings, `## Operator Questions`; then this session's relayed refusals, rules in the way, workarounds.
 - **Drafts:** at most 3 (the server takes 30 per install per 15 minutes), by `../../feedback/SKILL.md` step 1, naming no repo (host or product); the version line may go: the engine sends it.
 - **Ask once:** every draft as sent, numbered, under one question; send only the yes'd ones, each written to a scratch file by Write and sent as the one command `sikstack feedback < <file>`, never inside a shell argument (the shell would run a backtick and expand `$`); report its line. Never taken as recommended in `auto`.
+- **`feedback=send`** (`at_close = "send"`, the operator's standing word): no question; send every draft the same way, then list each as sent with its line.
 - **Nothing:** the one line "nothing to report to sikstack from this phase"; no question.

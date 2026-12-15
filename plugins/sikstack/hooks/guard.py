@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The plugin's guard, a PreToolUse hook on Bash, Read, Grep and Glob (a plugin's settings.json permissions are ignored,
-R5). For everyone it denies a force push (`--force`, `-f`, `--force-with-lease`, `--force-if-includes`, a `+refspec`)
-and an `rm -rf` / `rm -fr` (any rm with both a recursive and a force flag) that reaches outside a temp folder, each
-with a one-line reason, and allows `playwright-cli` and its pinned install when that is the whole command.
+"""The plugin's guard, a PreToolUse hook on Bash, Read, Grep, Glob and EnterWorktree (a plugin's settings.json
+permissions are ignored, R5). For everyone it denies a force push (`--force`, `-f`, `--force-with-lease`,
+`--force-if-includes`, a `+refspec`) and an `rm -rf` / `rm -fr` (any rm with both a recursive and a force flag) that
+reaches outside a temp folder, each with a one-line reason, and allows `playwright-cli` and its pinned install when
+that is the whole command.
 
 A recursive force delete passes when every path it names resolves strictly inside a temp folder (TEMP_ROOTS: `/tmp`,
 `/var/tmp`, `/var/folders` and their macOS real paths under `/private`, written out so a decision is the same on every
@@ -52,6 +53,10 @@ stamp), a branch no phase recorded and, for a push or a create, a phase with no 
 
 Out of scope, by decision (a backstop against honest mistakes, not a sandbox; the contract subagent_start.py injects covers these deliberate workarounds): `bash -c`/`sh -c` bodies, `eval`, a variable exported in one call and used in a later one, `env -u`, `python3 -I` on workflow.py; and, for the hold, `git push origin :` and `+:` (matching branches), a bare push under `push.default=matching`, and `gh pr new` (gh's alias of create).
 
+EnterWorktree with a `path` (decide_enter_worktree): denied, naming the folder to `cd` to, when the path is a worktree of
+another repository than the one the session's folder is in, and not of one nested inside it. Claude Code (2.1.347)
+asks its safety question for that call and then refuses it, and the same call from the owner's folder passes.
+
 Everything else passes through untouched (no output, exit 0). Reads the hook's JSON on stdin; prints at most one JSON
 object. Never fails: a bad input passes through. The command's reading is guard_shell.py's and the hold is
 guard_hold.py's, both beside this file."""
@@ -61,6 +66,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 
 # Bytecode only under a pycache prefix, as workflow.py sets it (never a __pycache__/ beside the hook), and this folder
@@ -134,6 +140,44 @@ def decide_blind(agent: str, tool_input: dict, tool: str = "Read"):
         if isinstance(value, str) and re.search(r"(?:^|/)\.sikstack(?:/|$)", value):
             return _blind_reason(agent)
     return None
+
+
+def _git_lines(at: str, *args: str):
+    """`git -C <at> <args>`'s output lines, or None when git cannot answer there."""
+    try:
+        run = subprocess.run(["git", "-C", at, *args], capture_output=True, text=True, timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return run.stdout.splitlines() if run.returncode == 0 else None
+
+
+def _worktrees(at: str):
+    """The real paths `git -C <at> worktree list` names, the main working tree first; None for a bare main or no git."""
+    lines = _git_lines(at, "worktree", "list", "--porcelain")
+    if not lines or "bare" in lines[:3]:
+        return None
+    return [os.path.realpath(line[len("worktree "):]) for line in lines if line.startswith("worktree ")] or None
+
+
+def decide_enter_worktree(path, cwd):
+    """("deny", reason) when EnterWorktree's `path` is a worktree of a repository the session's folder is not in nor
+    holds nested, else None: a name-only call, a relative cwd, a folder git cannot read or a path that is no
+    registered worktree (Claude Code's own error) pass."""
+    if not isinstance(path, str) or not path.strip() or not os.path.isabs(cwd):
+        return None
+    target = os.path.realpath(os.path.join(cwd, os.path.expanduser(path)))
+    here = _worktrees(cwd)
+    if here is None or target in here:
+        return None
+    top, owner = _git_lines(cwd, "rev-parse", "--show-toplevel"), _worktrees(target)
+    if not top or owner is None or target not in owner:
+        return None
+    home, top = owner[0], os.path.realpath(top[0])
+    if _inside(home, top) or _inside(target, top):  # a repository nested in this one: Claude Code enters it from here
+        return None
+    return "deny", (f"sikstack guard: {path} is a worktree of the repository at {home}, not of {top}, where this "
+                    f"session's folder is, so EnterWorktree would ask and then refuse it: run `cd {home}` in Bash, then "
+                    "call EnterWorktree again with the same path")
 
 
 def _decide(command: str, cwd, env: dict, depth: int = 0):
@@ -217,7 +261,10 @@ def main() -> int:
         tool, tool_input, agent = hook.get("tool_name"), hook.get("tool_input") or {}, _agent(hook)
         if not isinstance(tool_input, dict):
             return 0
-        if tool in ("Read", "Grep", "Glob"):
+        if tool == "EnterWorktree":
+            cwd = hook.get("cwd")
+            verdict = decide_enter_worktree(tool_input.get("path"), cwd) if isinstance(cwd, str) else None
+        elif tool in ("Read", "Grep", "Glob"):
             verdict = decide_blind(agent, tool_input, tool) if agent in BLIND else None
         elif tool != "Bash" or not isinstance(tool_input.get("command"), str):
             return 0

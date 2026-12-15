@@ -29,4 +29,4 @@ Turn an operator request into one or more phases, or an agenda or its item, with
 
 ## The QA-sweep route
 
-A review re-runs only its phase's `## Regression Checklist` lines; the whole list runs only on the operator's ask. An ordinary phase through the procedure; objective: *"re-run every `## Regression Checklist` line in the manifest runtime and report what no longer holds"*. Write into `intent.md` what its `DECOMP` will cut: `--kind qa --risk low` slices, one per checklist block; no product code, so its gate is normally waived.
+A review re-runs only its phase's `## Regression Checklist` lines; the whole list runs only on the operator's ask. The list is `docs/current/qa/*.md` in ascending order, then the lines under `qa.md`'s heading (its head line names the parts). An ordinary phase through the procedure; objective: *"re-run every `## Regression Checklist` line in the manifest runtime and report what no longer holds"*. Write into `intent.md` what its `DECOMP` will cut: `--kind qa --risk low` slices, one per checklist block; no product code, so its gate is normally waived.

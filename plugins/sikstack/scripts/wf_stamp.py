@@ -248,7 +248,7 @@ ENGINE_NOTE_RE = re.compile(r"^(- )?\*\*Migration notes(?::\*\*|\.\*\*|\*\*[:.])
 def changelog_text(plugin_root=None) -> str:
     """The plugin's whole changelog, newest first, the one reader of it: CHANGELOG.md, then its archive's
     changelog/NN.md in descending NN (the landing's roll moves the oldest releases there whole when the landed CHANGELOG.md
-    is above 32,768 B, down to at most 20,480 B).
+    is above the read kind's near line, down to at most its soft cap: wf_release.ROLL_ABOVE and ROLL_TO).
     Raises OSError or UnicodeDecodeError as a read does, and FileNotFoundError when the archive's NN.md are not
     numbered 01 up without a gap, or when the text does not reach v1, the first release (as with no archive)."""
     root = plugin_root or PLUGIN_ROOT

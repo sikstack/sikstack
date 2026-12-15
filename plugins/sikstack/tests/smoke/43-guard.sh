@@ -1,5 +1,5 @@
 # tests/smoke/43-guard.sh: the guard hook's decisions, cut off from Test 29 (21-plugin.sh) to keep that file under
-# the 40,960 B warning line. Test 29b, after Test 29 (smoke.sh's SMOKE_NEEDS): it reads $FDW/outer, Test 29's nested
+# the read cap's near line (scripts/wf_caps.py). Test 29b, after Test 29 (smoke.sh's SMOKE_NEEDS): it reads $FDW/outer, Test 29's nested
 # workspaces, as the session's checkout.
 # One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
 # tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;

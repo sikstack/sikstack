@@ -191,6 +191,10 @@ python3 "$PLUGIN/tests/diff_kind_test.py" "$PLUGIN" && ok "words or code: tests/
 python3 "$PLUGIN/tests/diff_kind_js_test.py" "$PLUGIN" && ok "words or code: tests/diff_kind_js_test.py (its lines above)" || bad "words or code: tests/diff_kind_js_test.py failed (its FAIL lines above)"
 
 # ---------------------------------------------------------------------------
+echo "== Test 62b: size advice (0.66.0) -- check warns once for a durable doc or part file over the read cap's near line (its size, the soft cap, the split layout), silent once split, exit 0; phase scope prints one note: size: line per changed product file over near or hard and one for a file trimmed under near, none for a lock, generated, vendored, minified, map, binary or deleted file, exit 0; --json carries them in notes, files unchanged; a multi-repo host names the repo path; a name git quotes (a Korean name, a quote, a backslash, a tab, a newline) gets its line in a single repo, a repo block and the host block (tests/size_advice_test.py) =="
+python3 "$PLUGIN/tests/size_advice_test.py" "$PLUGIN" && ok "size advice: tests/size_advice_test.py (its lines above)" || bad "size advice: tests/size_advice_test.py failed (its FAIL lines above)"
+
+# ---------------------------------------------------------------------------
 echo "== Test 13: design-sign, the one design command left (2.0.0) -- the ten canvas commands are gone from --help; an empty --words and a missing design folder refuse with nothing written; a real sign-off records the words verbatim, the product repo's HEAD, the folder's last commit and its uncommitted paths in the slice folder, and a second one is appended; the retired canvas record on disk is read by nothing (check passes over a broken one) =="
 newtmp DS
 mkhost "$DS/prod" || bad "design-sign probe: mkhost failed"

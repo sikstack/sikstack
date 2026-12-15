@@ -4,7 +4,7 @@
 # out-of-set rule, the grounding's every-copy line and the code reader's scratch checkout.
 # Not a script of its own: tests/smoke.sh's Test 0 runs it after tests/static_pins.py and tests/static_pins_engine.py,
 # one top-level statement at a time, in their namespace (root, LIVE, P, skills, _re, engine_src and skill_dir_text
-# are static_pins.py's names). Moved whole out of static_pins.py to keep that file under the 40,960 B warning line.
+# are static_pins.py's names). Moved whole out of static_pins.py to keep that file under the read cap's near line.
 # 0.5.0: review-phase alone carries both markers (path-only: its executor reads it by path); commit and pr stay model-invocable for the spoken ask.
 model_invocable = {"explain", "create-phase", "design-cowork", "sik-mode", "parallel-phase", "read-code", "executor-route", "commit", "pr"}
 # 0.5.0: the `/` menu holds the skills a person types (10 since 0.10.0's explain); these 7 are the agents' and carry `user-invocable: false`.

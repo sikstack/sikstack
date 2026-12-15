@@ -9,12 +9,13 @@ from wf_store import (
     NESTED_OPTIONAL_KEYS, NESTED_PROBLEMS, NESTED_SCHEMA, ROOT, shown,
 )
 from wf_model import (
-    ACTIVE, ARCHIVED, EXECUTION_MODES, HELD_MARKER, nested_repos, PHASE_ID_RE, PHASE_MD_BUDGET, PHASE_STATUSES,
-    PINNED_MODE, read_json, RETIRED_STOP_KINDS, SLICE_KINDS, SLICE_STATUSES, SLICE_STOP_KINDS, WORKS,
+    ACTIVE, ARCHIVED, EXECUTION_MODES, HELD_MARKER, nested_repos, PHASE_ID_RE, PHASE_MD_BUDGET, PHASE_MD_TARGET,
+    PHASE_STATUSES, PINNED_MODE, read_json, RETIRED_STOP_KINDS, SLICE_KINDS, SLICE_STATUSES, SLICE_STOP_KINDS, WORKS,
 )
 from wf_ids import all_active_phases, archived_phase_ids, _nested_execution_problems, _nested_execution_repo_problems
 from wf_select import declaration_checks
 from wf_notebook import dangling_pointers, notebook_report, notebook_section_line, notebook_sections_hint, phase_md_size
+from wf_caps import READ
 
 
 # The names this module calls in a module above it. It never imports that module: the entry (workflow.py) binds
@@ -48,6 +49,30 @@ SEAMS = {
         'validate_tasks',
     ),
 }
+
+
+def docs_size_warnings() -> list:
+    """One advice line per durable doc (`docs/current/**/*.md`, a part file too) over the read cap's near line: split
+    it to the soft cap. Advice only, in any workspace; `check`'s exit is unaffected (the caps: wf_caps.READ)."""
+    docs = ROOT / "docs" / "current"
+    if not docs.is_dir():
+        return []
+    out = []
+    for path in sorted(docs.rglob("*.md")):
+        size = path.stat().st_size if path.is_file() else 0
+        if size <= READ.near:
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        where = "over the hard cap" if size > READ.hard else "over the near line"
+        if path.parent == docs:
+            how = (f"split it: the doc keeps the headings readers address and its newest text; older whole H2 sections, or a "
+                   f"long list's oldest lines cut at a phase boundary, move byte for byte to docs/current/{path.stem}/NN.md "
+                   f"(a higher number is newer), each at most the soft cap, named in one line at the doc's head")
+        else:
+            how = "split it into another part file of its folder, each at most the soft cap, and name it in the doc's head line"
+        out.append(f"{rel} is {size:,} B, {where} ({READ.near:,} B; one Read holds {READ.hard:,} B): {how} "
+                   f"(soft cap {READ.soft:,} B), never trimmed to just under the line")
+    return out
 
 
 def validate() -> int:
@@ -158,7 +183,7 @@ def validate() -> int:
         notebook = ACTIVE / p["id"] / "phase.md"
         lines_n, bytes_n = phase_md_size(notebook.parent)
         if p["status"] != "done" and bytes_n > PHASE_MD_BUDGET:
-            warnings.append(f"phase {p['id']}: phase.md is {lines_n} lines / {bytes_n} bytes, over the notebook budget of {PHASE_MD_BUDGET} bytes; {notebook_sections_hint(notebook.parent)}")
+            warnings.append(f"phase {p['id']}: phase.md is {lines_n} lines / {bytes_n} bytes, over the notebook budget of {PHASE_MD_BUDGET} bytes (move it down to {PHASE_MD_TARGET}); {notebook_sections_hint(notebook.parent)}")
         if p["status"] != "done" and notebook.exists():  # per section (design §4): over its budget, or long entries
             for section in notebook_report(p["id"], notebook.read_text(encoding="utf-8"))["flagged"]:
                 warnings.append(f"phase {p['id']}: phase.md {notebook_section_line(section)}")
@@ -232,6 +257,7 @@ def validate() -> int:
             nested_repo_checks(errors, warnings)
     pr_rules_validate(errors)  # P51: the marker's pr_rules key, where present
     components_validate(errors)  # P144: the marker's components key, where present
+    warnings.extend(docs_size_warnings())
     for w in warnings:
         print(f"warning: {w}")
     if errors:

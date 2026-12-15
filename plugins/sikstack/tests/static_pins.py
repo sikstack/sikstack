@@ -61,7 +61,6 @@ for required in ("`topics/review-record.json`, `heads` at the tip and a ruling p
     assert required in (_review_flat if required[0] != "-" else review), required
 for _gone in ("`kind: review`", "`code_reader`", "out-of-model", "`change: shrink`", "`full: <its id>`", "The pass refuses without it"):
     assert _gone not in review, ("the review's record-format procedure is back", _gone)
-assert len(review.encode("utf-8")) <= 5888, "the review skill is over about 5 KB"  # raised from 5632: two phases' review rules (main's probe copy in step 2, 0.64.0's words-only clauses)
 # P141 (C02): every read's file names its head, so R1 places a first read at the head it saw after a fix shifts lines.
 _reader = (root / "agents/code-reader.md").read_text(encoding="utf-8")
 assert "named by `head` (`<tmp>/code-read-<sha7>.md`, `-<repo>-<sha7>` per repo)" in _review_flat, "a headless read"
@@ -271,7 +270,6 @@ for _f in sorted((root / "scripts").glob("*.py")):
         assert not [m for m in _mods if m.split(".")[0] in ("adapter", "wf_adapter", "adapters")], (_f.name, _mods)
 assert not (root / "scripts/wf_adapter.py").exists() and not (root / "adapters/claude_code/executors.toml").exists()
 assert (root / "adapters/claude_code/adapter.py").is_file() and (root / "templates/config.toml").is_file()  # the routes ship as init's config.toml
-assert len((root / "contract.md").read_bytes()) <= 4096, "the contract is over its 4,096 B cap"
 assert len(claude.splitlines()) <= 60, "the contract is over 60 lines"
 # 0.35.0: the writer runs only on the operator's ask (a [writer] table alone calls nothing), and a slice it is asked
 # for carries `## Writer` in its plan, which is what adds writer.md on route. What to do on a failure is said by the

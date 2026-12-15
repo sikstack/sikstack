@@ -2,8 +2,8 @@
 """The landing's roll (0.55.0), split from tests/land_test.py (its scratch repos, stub `gh` and `run_cases`; nothing
 leaves this machine):
 
-- roll: a landed changelog above 32,768 B beside `changelog/01.md` gets one commit on top of the merge
-  moving its oldest releases into `02.md` (at most 20,480 B left, byte for byte, every heading once, wf_stamp's reader
+- roll: a landed changelog above the read cap's near line (wf_caps: 49,152 B) beside `changelog/01.md` gets one commit on
+  top of the merge moving its oldest releases into `02.md` (at most the 30,720 B soft cap left, byte for byte, every heading once, wf_stamp's reader
   unchanged, none on the PR branch); a non-release or twice-held heading among them stops before any push; (noroll)
   no archive, or one with a gap, lands as before; (whole) a link reference definition or a fenced `## ` line in the text
   that would move: nothing moves, one note line, it lands; (rolltwo) two branches from one padded main land back to back with no
@@ -34,12 +34,17 @@ from base_in_check import (  # noqa: E402
 
 ROLL = "chore(release): move the oldest releases to "
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from wf_caps import READ  # noqa: E402
 
-def big(other, archive=("01.md",), tail=""):
-    """From the clone `other`: main's changelog padded past the roll's 32,768 B with 30 old releases (0.42.0 down to
-    0.13.0, about 1.2 KB each, then `tail`) beside `rel/changelog/` holding `archive` (`## v<i>` each), pushed."""
+ABOVE, TO = READ.near, READ.soft  # wf_release.ROLL_ABOVE, ROLL_TO
+
+
+def big(other, archive=("01.md",), tail="", reps=110):
+    """From the clone `other`: main's changelog padded past the roll's ABOVE with 30 old releases (0.42.0 down to
+    0.13.0, about 1.9 KB each, then `tail`) beside `rel/changelog/` holding `archive` (`## v<i>` each), pushed."""
     git(other, "pull", "-q", "--ff-only", "origin", "main")
-    old = "".join(f"\n## 0.{k}.0 — 2026-11-01\n\n- " + f"Release {k} text. " * 70 + "\n" for k in range(42, 12, -1))
+    old = "".join(f"\n## 0.{k}.0 — 2026-11-01\n\n- " + f"Release {k} text. " * reps + "\n" for k in range(42, 12, -1))
     (other / CHANGELOG).write_text((other / CHANGELOG).read_text(encoding="utf-8") + old + tail, encoding="utf-8")
     for i, name in enumerate(archive, 1):
         (other / "rel/changelog").mkdir(exist_ok=True)
@@ -76,12 +81,12 @@ def reader(repo, rev) -> str:
 
 
 
-def rolled(base, name, archive=("01.md",), tail=""):
+def rolled(base, name, archive=("01.md",), tail="", reps=110):
     """A repo whose main `big` padded, feat/x at 0.44.0 on its older main, landed by `pr land`: `(repo, rc, out)`."""
     repo, other = make(base / name, start="0.43.0")
     env = stub(base / name, base / name / "origin.git", {1: ("feat/x", "feat: one")})
     solo(repo, env)
-    big(other, archive, tail)
+    big(other, archive, tail, reps)
     bump(repo, "0.44.0", "Branch one.")
     rc, out = run(repo, env, "pr", "land", f"{URL}1")
     git(repo, "fetch", "-q", "origin")
@@ -93,12 +98,12 @@ def case_roll(base):
     tip, merge = git(repo, "rev-parse", "origin/main"), git(repo, "rev-parse", "origin/main^1")
     head, kept, moved = (blob_at(repo, r, p) for r, p in ((merge, CHANGELOG), (tip, CHANGELOG), (tip, "rel/changelog/02.md")))
     subjects = git(repo, "log", "--first-parent", "--format=%s", "-2", "origin/main").splitlines()
-    check("roll: a landing whose landed CHANGELOG.md is above 32,768 B pushes its merge and one commit on top moving the "
-          "oldest releases into rel/changelog/02.md: CHANGELOG.md at most 20,480 B, the two byte for byte the merge's "
+    check(f"roll: a landing whose landed CHANGELOG.md is above {ABOVE} B pushes its merge and one commit on top moving the "
+          f"oldest releases into rel/changelog/02.md: CHANGELOG.md at most {TO} B, the two byte for byte the merge's "
           "file, every heading once, wf_stamp's reader reading the same text at the merge and the tip; landed= names "
           "the merge; the PR branch holds no roll commit; no record left",
-          rc == 0 and f"landed=host:feat/x version=0.44.0 merge={merge[:7]} " in out and len(head) > 32768
-          and len(kept) <= 20480 and kept + moved == head and moved.startswith(b"## 0.")
+          rc == 0 and f"landed=host:feat/x version=0.44.0 merge={merge[:7]} " in out and len(head) > ABOVE
+          and len(kept) <= TO and kept + moved == head and moved.startswith(b"## 0.")
           and subjects[0].startswith(ROLL + "rel/changelog/02.md (0.13.0 to ") and subjects[1].startswith("Merge pull request #1")
           and git(repo, "rev-list", "--parents", "-n", "1", tip).split()[1:] == [merge]
           and f"; its roll {tip[:7]} moved rel/changelog/02.md (0.13.0 to " in out
@@ -126,13 +131,20 @@ def case_roll(base):
 
 
 def case_noroll(base):
+    repo, rc, out = rolled(base, "near", reps=75)
+    size = len(blob_at(repo, "origin/main", CHANGELOG))
+    check(f"noroll (near): a landed CHANGELOG.md of {size} B, above the {TO} B soft cap and under the {ABOVE} B near "
+          f"line, beside rel/changelog/01.md: nothing moves and no warning line prints",
+          rc == 0 and "landed=host:feat/x version=0.44.0" in out and TO < size <= ABOVE
+          and git(repo, "log", "-1", "--format=%s", "origin/main").startswith("Merge pull request #1")
+          and archive_at(repo, "origin/main") == ["01.md"] and "warning" not in out, out)
     for name, archive in (("none", ()), ("gap", ("01.md", "03.md"))):
         repo, rc, out = rolled(base, name, archive)
-        check(f"noroll ({name}): a landed CHANGELOG.md above 32,768 B beside {'no archive' if not archive else 'an archive not numbered 01..N'} "
+        check(f"noroll ({name}): a landed CHANGELOG.md above {ABOVE} B beside {'no archive' if not archive else 'an archive not numbered 01..N'} "
               f"lands as before: the merge is main's tip, no roll commit, the archive as it was",
               rc == 0 and "landed=host:feat/x version=0.44.0" in out
               and git(repo, "log", "-1", "--format=%s", "origin/main").startswith("Merge pull request #1")
-              and archive_at(repo, "origin/main") == list(archive) and len(blob_at(repo, "origin/main", CHANGELOG)) > 32768, out)
+              and archive_at(repo, "origin/main") == list(archive) and len(blob_at(repo, "origin/main", CHANGELOG)) > ABOVE, out)
 
 
 def case_whole(base):
@@ -147,7 +159,7 @@ def case_whole(base):
               f"one note line, and the landing lands (its merge main's tip, the archive as it was, no stop)",
               rc == 0 and "landed=host:feat/x version=0.44.0" in out and len(note) == 1 and why in note[0]
               and "stop=" not in out and git(repo, "log", "-1", "--format=%s", "origin/main").startswith("Merge pull request #1")
-              and archive_at(repo, "origin/main") == ["01.md"] and len(blob_at(repo, "origin/main", CHANGELOG)) > 32768, out)
+              and archive_at(repo, "origin/main") == ["01.md"] and len(blob_at(repo, "origin/main", CHANGELOG)) > ABOVE, out)
 
 
 def case_rolltwo(base):
@@ -165,12 +177,12 @@ def case_rolltwo(base):
         got.append((rc, out, len(blob_at(repo, "origin/main", CHANGELOG)), archive_at(repo, "origin/main"),
                     held_once(repo, "origin/main"), "## v1 — " in reader(repo, "origin/main")))
     subjects = git(repo, "log", "--first-parent", "--format=%s", "-3", "origin/main").splitlines()
-    check("rolltwo: two branches cut from one main, each past 32,768 B, land back to back through pr land with no "
-          "conflict= line: 0.44.0 then 0.45.0, the archive 01..02 with no gap, CHANGELOG.md under 40,960 B on main after "
+    check(f"rolltwo: two branches cut from one main, each past {ABOVE} B, land back to back through pr land with no "
+          f"conflict= line: 0.44.0 then 0.45.0, the archive 01..02 with no gap, CHANGELOG.md under {ABOVE} B on main after "
           "each, every heading once, the reader reading it",
-          all(c > 32768 for c in cut) and [g[0] for g in got] == [0, 0]
+          all(c > ABOVE for c in cut) and [g[0] for g in got] == [0, 0]
           and all("conflict=" not in g[1] for g in got) and "version=0.44.0" in got[0][1] and "version=0.45.0" in got[1][1]
-          and all(g[2] < 40960 and g[3] == ["01.md", "02.md"] and g[4] and g[5] for g in got)
+          and all(g[2] < ABOVE and g[3] == ["01.md", "02.md"] and g[4] and g[5] for g in got)
           and subjects[0] == "Merge pull request #2 from acme/feat/b" and subjects[1].startswith(ROLL + "rel/changelog/02.md")
           and subjects[2] == "Merge pull request #1 from acme/feat/a",
           f"cut={cut} {[(g[0], g[2], g[3], g[4], g[5]) for g in got]} {subjects} {got[0][1]} / {got[1][1]}")

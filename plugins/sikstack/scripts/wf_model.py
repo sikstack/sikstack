@@ -9,6 +9,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from wf_caps import READ
 from wf_store import HOST_ROOT, NESTED, NESTED_PROBLEMS, ROOT
 
 
@@ -106,10 +107,12 @@ SLICE_KINDS = {"implementation", "review", "decomposition", "research", "fix", "
 # Phase-notebook budget (v35; an index since v61): phase.md is read and written ONE SECTION at a
 # time (`section`), so it is an index of what the next slice needs, not a store. Long
 # material -- a contract, a signed-design summary -- lives in `topics/<slug>.md` beside it,
-# linked by one line. 40 KB is a soft cap: still a WARNING, never an error, because a hard cap
-# invites truncating exactly the notes that matter; the warning names the biggest sections
-# so the fix is a move to `topics/` or to the slice's `result.md`, never a deletion.
-PHASE_MD_BUDGET = 40 * 1024
+# linked by one line. The budget is the read kind's near line (wf_caps): still a WARNING, never an
+# error, because a hard cap invites truncating exactly the notes that matter; the warning names the
+# biggest sections so the fix is a move to `topics/` or to the slice's `result.md`, down to
+# PHASE_MD_TARGET (the read kind's soft cap), never a deletion.
+PHASE_MD_BUDGET = READ.near
+PHASE_MD_TARGET = READ.soft
 # Notebook entries: a section's entries are what `section --entry` reads and writes
 # and what `--to-topic` moves (`notebook_entries` is the one parser). An entry over
 # LONG_ENTRY_BYTES (or one with nested list lines) is long: the move's candidate. A moved entry

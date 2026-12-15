@@ -279,7 +279,7 @@ ec_c4=$(ec c pr check --body "$ECW/body.md" --branch feat/tracked); ec_c4_rc=$?
   && ok "pr check reads the branch's commits: a slice id and a .sikstack path in a commit are leak= lines naming it, a Co-Authored-By trailer fails only where the convention forbids it, a tree holding .sikstack is tracked_workspace=; a clean branch passes" \
   || bad "pr check's commit scan is wrong (rc $ec_c0_rc/$ec_c1_rc/$ec_c2_rc/$ec_c3_rc/$ec_c4_rc) -- $ec_c0 // $ec_c1 // $ec_c3 // $ec_c4"
 # ---------------------------------------------------------------------------
-echo "== Test 51: the move notice (0.25.0) -- the SessionStart hook of an installed copy prints the four move steps once when its sikstack marketplace is a GitHub repo other than sikstack/sikstack (a github source or a github.com git URL), and nothing for sikstack/sikstack (any case), a local path, no known_marketplaces.json, a compaction, or a dev checkout =="
+echo "== Test 51: the move notice (0.25.0) -- the SessionStart hook of an installed copy prints the four move steps once when its sikstack marketplace is a GitHub repo other than sikstack/sikstack (a github source or a github.com git URL), and nothing for sikstack/sikstack (any case), a local path, no known_marketplaces.json, a compaction, or a dev checkout; that copy holds only hooks/ and contract.md, and inside a workspace it prints the card, its caps falling back to numbers equal to the table's hook kind, while a full copy reads the table =="
 newtmp MV
 MVC="$MV/cfg"; MVP="$MVC/plugins/cache/sikstack/sikstack/0.25.0"
 mkdir -p "$MVP" "$MV/none" && cp -R "$PLUGIN/hooks" "$MVP/hooks" && cp "$PLUGIN/contract.md" "$MVP/contract.md"
@@ -304,6 +304,22 @@ mv_quiet=0; for o in "$mv_dev" "$mv_cmp" "$mv_home" "$mv_case" "$mv_ssh" "$mv_di
   && [ "$(printf '%s\n' "$mv_home" | grep -c '')" = 1 ] && [ "$(printf '%s\n' "$mv_dev" | grep -c '')" = 1 ] \
   && ok "the move notice: an installed copy on another GitHub marketplace (a github source, a github.com git URL; startup and resume) prints the four steps once after its line; sikstack/sikstack (github, any case, or its SSH URL), a local path, no known_marketplaces.json, a compaction and a dev checkout print nothing more" \
   || bad "the move notice -- old=[$mv_old] git=[$(mv_steps "$mv_git")] resume=[$(mv_steps "$mv_resume")] quiet-but-printed=$mv_quiet home=[$mv_home] dev=[$mv_dev]"
+# That copy holds only hooks/ and contract.md: a layout the hook survives (the card is the session's contract, and a
+# failed import never costs it). Inside a workspace it prints the card, its caps fall back to FALLBACK_CAPS, which
+# equal the table's hook kind; a full copy reads the table (a copy whose table says 12,000 moves its caps with it).
+mkdir -p "$MV/ws/.sikstack" "$MV/full/scripts" && cp -R "$PLUGIN/hooks" "$MV/full/hooks" && cp "$PLUGIN/contract.md" "$MV/full/contract.md"
+sed 's/^HOOK_OUTPUT = Cap("hook_output", "characters", 10_000,/HOOK_OUTPUT = Cap("hook_output", "characters", 12_000,/' "$PLUGIN/scripts/wf_caps.py" > "$MV/full/scripts/wf_caps.py"
+mv_card=$(printf '{"source":"startup","cwd":"%s"}' "$MV/ws" | env -u CLAUDE_PROJECT_DIR -u CLAUDE_PLUGIN_DATA CLAUDE_CONFIG_DIR="$MVC" python3 "$MVP/hooks/session_start.py" 2>&1); mv_card_rc=$?
+mv_caps() { (cd "$MV" && python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import session_start as s; print(*'"$2"')' "$1/hooks" 2>&1); }
+mv_table=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import wf_caps as c; print(c.HOOK_OUTPUT.soft, c.HOOK_OUTPUT.hard)' "$PLUGIN/scripts")
+mv_ho=$(mv_caps "$MVP" "(s.CARD_MAX, s.HOOK_CAP)"); mv_fb=$(mv_caps "$PLUGIN" s.FALLBACK_CAPS); mv_tdev=$(mv_caps "$PLUGIN" "(s.CARD_MAX, s.HOOK_CAP)")
+mv_full=$(mv_caps "$MV/full" "(s.CARD_MAX, s.HOOK_CAP)")
+[ "$mv_card_rc" = 0 ] && [ "$mv_card" = "$(cat "$PLUGIN/contract.md")
+
+$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import session_start as s; print(s.START_LINE)' "$PLUGIN/hooks")" ] \
+  && [ -n "$mv_table" ] && [ "$mv_fb" = "$mv_table" ] && [ "$mv_ho" = "$mv_table" ] && [ "$mv_tdev" = "$mv_table" ] && [ "$mv_full" = "6000 12000" ] \
+  && ok "a copy holding only hooks/ and contract.md prints the card inside a workspace (no traceback), its caps falling back to FALLBACK_CAPS ($mv_fb), equal to the table's hook kind ($mv_table); a full copy reads the table ($mv_tdev, and $mv_full from a table saying 12,000)" \
+  || bad "the hook without scripts/ -- rc=$mv_card_rc card=[$(printf '%s\n' "$mv_card" | tail -3)] table=[$mv_table] fallback=[$mv_fb] hooks-only=[$mv_ho] dev=[$mv_tdev] full=[$mv_full]"
 
 echo "== Test 52: the writer (0.30.0, on request since 0.35.0) -- sikstack-adapter write against a fake agy (tests/writer_test.py: success, no [writer], agy missing, empty, denied, cut, non-zero exit, a refused --model, the temp folder gone, a 200 KB input on stdin, a good reply that talks about models, agy's model-selection errors, a 503 beside a model note, a cut stdout line, context in order and an oversize one refused, a hung agy killed by the backstop, a SIGTERM'd caller leaving no agy); a workspace whose config.toml holds [writer] still routes with no warning and checks clean; init's config.toml documents the table =="
 python3 "$PLUGIN/tests/writer_test.py" "$PLUGIN" && ok "sikstack-adapter write: tests/writer_test.py (its lines above)" || bad "sikstack-adapter write: tests/writer_test.py failed (its FAIL lines above)"

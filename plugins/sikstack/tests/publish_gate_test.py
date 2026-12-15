@@ -33,6 +33,8 @@ ENV = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GITHUB_
 ENV.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="probe", GIT_COMMITTER_NAME="probe",
            GIT_AUTHOR_EMAIL="probe@example.invalid", GIT_COMMITTER_EMAIL="probe@example.invalid", LC_ALL="C")
 FAILED = []
+sys.path.insert(0, str(PLUGIN / "scripts"))
+from wf_caps import READ  # noqa: E402 - the roll's trigger: a scratch changelog is sized past READ.near
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
@@ -107,6 +109,13 @@ def land(repo: Path, branch: str, change, title: str) -> str:
     return git(repo, "rev-parse", "HEAD")
 
 
+def releases(versions: list, day: str, word: str, above: int) -> str:
+    """Changelog entries, one per version (newest first) dated `day`, together more than `above` bytes: the roll's
+    trigger is read from the caps table (READ.near), never typed here."""
+    unit, each = f"{word} text. ", above // len(versions) + 1
+    return "".join(f"## {v} — {day}\n\n- " + unit * (each // len(unit) + 1) + "\n\n" for v in versions)
+
+
 def roll_on(repo: Path, merge: str) -> str:
     """wf_release.roll_commit on `merge` (the engine's roll), main moved to it: the roll's sha."""
     sys.path.insert(0, str(PLUGIN / "scripts"))
@@ -134,8 +143,7 @@ def main() -> int:
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main")
     write(repo, PJ, json.dumps({"name": "sikstack", "version": "0.54.0"}, indent=2) + "\n")
-    old = "".join(f"## 0.{k}.0 — 2026-11-01\n\n- " + f"Release {k} text. " * 70 + "\n\n" for k in range(54, 14, -1))
-    write(repo, CL, "# Changelog\n\n" + old)
+    write(repo, CL, "# Changelog\n\n" + releases([f"0.{k}.0" for k in range(54, 14, -1)], "2026-11-01", "Release", READ.near))
     write(repo, f"{REL}/changelog/01.md", "## v1 — 2026-01-01\n\n- One.\n")
     write(repo, f"{REL}/scripts/x.py", "x = 1\n")
     git(repo, "add", "-A")
@@ -155,8 +163,9 @@ def main() -> int:
     merge = land(repo, "feat/b", lambda r: write(r, f"{REL}/scripts/x.py", "x = 2\n"), "fix: b")
     rc, pub, out = gate(repo, merge)
     check("none: a merge that changes no plugin.json publishes nothing", rc == 0 and pub == "false", out)
-    write(repo, f"{REL}/CHANGELOG.md", (repo / CL).read_text(encoding="utf-8") + "".join(
-        f"## 0.{k}.1 — 2026-11-02\n\n- " + f"Patch {k} text. " * 70 + "\n\n" for k in range(14, 0, -1)))
+    rolled = (repo / CL).read_text(encoding="utf-8")
+    write(repo, CL, rolled + releases([f"0.{k}.1" for k in range(14, 0, -1)], "2026-11-02", "Patch",
+                                      READ.near - len(rolled.encode("utf-8"))))
     git(repo, "commit", "-qam", "docs: older patches")
     merge = land(repo, "feat/c", lambda r: write(r, f"{REL}/scripts/x.py", "x = 3\n"), "fix: c")
     tip = roll_on(repo, merge)

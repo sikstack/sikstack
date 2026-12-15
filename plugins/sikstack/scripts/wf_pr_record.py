@@ -49,7 +49,8 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     wf_tmp_checkout): never a switch. The orchestrator runs it before each review dispatch (do-whole-phase
     reference/review.md). A carved repo whose carved branches have no PR yet takes it on the working branch only
     (`_pre_pr_working`; the next `pr carve` rebuilds them on it). It never moves releases into `changelog/` (the landing does,
-    wf_release's module text): a changelog it leaves above 40,960 B beside an archive gets one warning line."""
+    wf_release's module text): a changelog it leaves above wf_release.WARN_LINE (the read kind's near line, wf_caps) beside an archive gets one
+    warning line."""
     pdir = require_phase(args.phase)
     data = read_json(pdir / "phase.json")
     target = _pr_target(data, args.repo, "pr base-in")
@@ -87,7 +88,7 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     for pair in (declared or wf_release.detect(path, branch)) if code == 0 else []:
         size = len(wf_release.blob(path, branch, pair["changelog"]) or b"")
         if size > wf_release.WARN_LINE and wf_release.archive_top(path, branch, pair):
-            print(f"warning: {pair['changelog']} is {size} B, above the {wf_release.WARN_LINE} B warning line: the "
+            print(f"warning: {pair['changelog']} is {size} B, above the {wf_release.WARN_LINE} B near line: the "
                   f"landing moves its oldest releases to the next changelog/NN.md beside it; a branch never does")
     if working is not None and code == 0:
         flag = f" --repo {target['repo']}" if target["repo"] else ""

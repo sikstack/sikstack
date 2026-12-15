@@ -62,7 +62,7 @@
 # SMOKE_NEEDS names what a test reads that only an earlier test leaves (a workspace, a helper, a variable):
 # "<id>:<id>,<id>". Every run assembles one script -- lib.sh sourced, the chosen blocks with their needs (closed
 # over) in suite order, then smoke_end -- and runs it; no arguments chooses every test.
-SMOKE_NEEDS="9:5 10:5,9 10b:5 10d:5 10e:5 10f:5,10e 11:5 41:40 5b:5 33b:33 33c:33"
+SMOKE_NEEDS="9:5 10:5,9 10b:5 10d:5 10e:5 10f:5,10e 11:5 41:40 5b:5 33b:33 33c:33 29b:29"
 _smk_dir=$(mktemp -d) || exit 2
 python3 - "$(cd "$(dirname "$0")" && pwd)" "$SMOKE_NEEDS" "$_smk_dir/smoke.sh" "$@" <<'PY'
 import glob, os, re, shlex, sys

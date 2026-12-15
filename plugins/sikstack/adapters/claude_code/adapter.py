@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The Claude Code adapter: `sikstack-adapter <route|meter|usage|write|compact-resume> ...` (the plugin's bin/).
+"""The Claude Code adapter: `sikstack-adapter <route|meter|usage|write|keep-read|contract-patch|compact-resume> ...`
+(the plugin's bin/).
 
 - route: the executor route table (the adapter's defaults overlaid by the workspace's `.sikstack/config.toml`) and
   one dispatch's row, model, effort and plugin agent (`sikstack:<agent>`);
@@ -7,6 +8,8 @@
   result.md (its `status:` line) or slice.json;
 - usage: which shipped skills, agents and text files this install's sessions really open, from every project's
   transcripts; it needs no workspace, so it runs before the engine import;
+- keep-read and contract-patch: two recipes a skill names (adapter_recipes.py), no workspace needed, run before
+  the engine import;
 - compact-resume: run by the SessionStart hook after a compaction (hooks/session_start.py prints the rules card
   first), it prints the engine's resume card with the session's running spans.
 
@@ -256,6 +259,12 @@ if __name__ == "__main__" and sys.argv[1:2] == ["usage"]:  # before the engine's
     raise SystemExit(cmd_usage(_up.parse_args(sys.argv[2:])))
 
 
+from adapter_recipes import RECIPES, run_recipe  # noqa: E402 -- stdlib only: before the engine
+
+if __name__ == "__main__" and sys.argv[1:2] and sys.argv[1] in RECIPES:  # before the engine's finder: no workspace needed
+    raise SystemExit(run_recipe(sys.argv[1], sys.argv[2:]))
+
+
 sys.path.insert(0, str(ADAPTER.parents[2] / "scripts"))
 import workflow  # noqa: E402 -- the engine: it finds the workspace (or exits 2 with one line) and binds its seams
 from wf_model import (  # noqa: E402
@@ -345,7 +354,7 @@ def cmd_compact_resume(args: argparse.Namespace) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The adapter's five commands."""
+    """The adapter's commands."""
     parser = argparse.ArgumentParser(prog="sikstack-adapter", description="The Claude Code adapter of the sikstack engine.")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("route", help="Print the executor routing decision, one key=value per line, writing nothing: bare, the resolved route table (high, research, design, critic, code, mid, explore) and an override= line per row .sikstack/config.toml sets (its value against the default); with a slice id, the route, subagent_type (sikstack:slice-executor for every slice row), model, effort and attribution its dispatch uses (kind first, then risk, then attempt); --drafter / --critic / --code / --explore, a non-slice agent's dispatch; plus fallback= and warning= lines for the environment. The critic may share the design row's model")
@@ -372,6 +381,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("write", help=WRITE_HELP)  # run before the engine import (see the write section); listed here for --help
     _writer_add_args(p)
     p.set_defaults(func=cmd_write)
+
+    for name, (help_, add, cmd) in RECIPES.items():  # run before the engine import (see the recipes); listed for --help
+        p = sub.add_parser(name, help=help_)
+        add(p)
+        p.set_defaults(func=cmd)
 
     p = sub.add_parser("compact-resume", help="Run by the SessionStart hook after a compaction, below the rules card: print compaction=done source=compact and the engine's resume card with the running spans of the hook's transcript_path session, falling back to the plain pointer on any error; never fails, always exits 0")
     p.set_defaults(func=cmd_compact_resume)

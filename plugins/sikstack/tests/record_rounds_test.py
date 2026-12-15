@@ -29,6 +29,8 @@ import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+# the engine's bytecode: cached under the suite's PYTHONPYCACHEPREFIX (about a third of a start), none written without one
+NOBC = {} if os.environ.get("PYTHONPYCACHEPREFIX") else {"PYTHONDONTWRITEBYTECODE": "1"}
 
 PLUGIN = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent).resolve()
 ENG = PLUGIN / "scripts" / "workflow.py"
@@ -300,7 +302,7 @@ def main() -> int:
         (home / "gitconfig").write_text("[user]\n\temail = smoke@example.invalid\n\tname = smoke\n[init]\n\tdefaultBranch = main\n")
         ENV.update({k: v for k, v in os.environ.items() if k not in ("SIKSTACK_ROOT", "WORKFLOW_CMD", "CLAUDE_PLUGIN_DATA", "GIT_DIR", "GIT_WORK_TREE")})
         ENV.update(GIT_CONFIG_GLOBAL=str(home / "gitconfig"), GIT_CONFIG_NOSYSTEM="1", SIKSTACK_NO_OFFER="1",
-                   CLAUDE_CONFIG_DIR=str(home / "claude"), PYTHONDONTWRITEBYTECODE="1")
+                   CLAUDE_CONFIG_DIR=str(home / "claude"), **NOBC)
         for name, fn in (("gone", case_gone), ("out-of-model", case_out_of_model), ("clean-merge", case_clean_merge), ("whitespace", case_whitespace),
                          ("evil-merge", case_evil_merge), ("context-merge", case_context_merge),
                          ("headless", case_headless_after_merge), ("hex-only", case_hex_only)):

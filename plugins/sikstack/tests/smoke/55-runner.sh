@@ -1,0 +1,8 @@
+# tests/smoke/55-runner.sh: the smoke runner itself (tests/run_smoke.py): its store, its key and its selection. Test 93.
+# One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
+# tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
+# what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
+
+# ---------------------------------------------------------------------------
+echo "== Test 93: the smoke runner keys results by tree and selects by diff -- tests/run_smoke_test.py, a scratch repo of platform's shape with a toy suite: a repeat on an unchanged tree runs nothing, names its key and prints the pass line; after a failed, killed, early-exiting or interrupted unit only that unit runs again, and a tree edited mid-run stores no later pass; every edit under the key paths (staged, committed, untracked, deleted, a mode bit), another python3 for the units, another runner Python, another OS or a keyed variable runs every unit; a linked worktree shares the store, three writers at once lose no pass, a corrupt store reads as empty, --no-cache runs everything; --since selects by class (engine, release, runner and shared helpers: every unit; an area or test file: its units; prose: the text units and the prose readers; outside the key paths: nothing) and a new area file runs with no registry edit =="
+python3 "$PLUGIN/tests/run_smoke_test.py" "$PLUGIN" && ok "the runner: tests/run_smoke_test.py (its lines above)" || bad "the runner: tests/run_smoke_test.py failed (its FAIL lines above)"

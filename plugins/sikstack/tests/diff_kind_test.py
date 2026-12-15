@@ -47,6 +47,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+# the engine's bytecode: cached under the suite's PYTHONPYCACHEPREFIX (about a third of a start), none written without one
+NOBC = {} if os.environ.get("PYTHONPYCACHEPREFIX") else {"PYTHONDONTWRITEBYTECODE": "1"}
 
 PLUGIN = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent).resolve()
 ENG = PLUGIN / "scripts" / "workflow.py"
@@ -56,7 +58,7 @@ HOME.mkdir()
 (HOME / "gitconfig").write_text("[user]\n\temail = smoke@example.invalid\n\tname = smoke\n[init]\n\tdefaultBranch = main\n")
 ENV = {k: v for k, v in os.environ.items() if k not in ("SIKSTACK_ROOT", "WORKFLOW_CMD", "CLAUDE_PLUGIN_DATA", "GIT_DIR", "GIT_WORK_TREE")}
 ENV.update(GIT_CONFIG_GLOBAL=str(HOME / "gitconfig"), GIT_CONFIG_NOSYSTEM="1", SIKSTACK_NO_OFFER="1",
-           CLAUDE_CONFIG_DIR=str(HOME / "claude"), PYTHONDONTWRITEBYTECODE="1")
+           CLAUDE_CONFIG_DIR=str(HOME / "claude"), **NOBC)
 FAILED = []
 
 
@@ -73,6 +75,65 @@ def git(cwd, *args):
 
 def eng(cwd, *args):
     return run(cwd, sys.executable, ENG, *args)
+
+
+os.environ.update(ENV)  # the in-process classifier's git reads take the test's git config too
+sys.path.insert(0, str(ENG.parent))
+sys.dont_write_bytecode = "PYTHONDONTWRITEBYTECODE" in NOBC  # no scripts/__pycache__ beside the sources without a prefix
+import wf_diffkind  # noqa: E402
+from wf_diffkind import diff_kind, diff_line  # noqa: E402
+SCOPE_SPEC = [".", ":(exclude).sikstack"]  # phase scope's product pathspec in a repo holding its own .sikstack/
+
+
+class _Blobs:
+    """`wf_diffkind._blob` over one `git cat-file --batch` per repo: a blob's UTF-8 text, else None, as `_blob` reads it
+    with one `git cat-file blob` per file side (two thousand starts here, half of this test's time). The CLI cases,
+    and the cases whose answer hangs on the reader (a non-UTF-8 file, a mode change), run the engine's own `_blob`."""
+
+    def __init__(self):
+        self.procs = {}
+
+    def __call__(self, cwd, sha):
+        proc = self.procs.get(str(cwd))
+        if proc is None:
+            proc = self.procs[str(cwd)] = subprocess.Popen(["git", "cat-file", "--batch"], cwd=str(cwd),
+                                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        proc.stdin.write(sha.encode() + b"\n")
+        proc.stdin.flush()
+        head = proc.stdout.readline().split()
+        if len(head) != 3:  # `<sha> missing` (or ambiguous): git cat-file blob fails
+            return None
+        data = proc.stdout.read(int(head[2]))
+        proc.stdout.read(1)
+        if head[1] != b"blob":
+            return None
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+
+    def close(self):
+        for proc in self.procs.values():
+            proc.stdin.close()
+            proc.wait()
+
+
+ENGINE_BLOB = wf_diffkind._blob
+wf_diffkind._blob = BLOBS = _Blobs()
+
+
+def scope(cwd, base, head, engine_blob=False):
+    """`phase scope P1 --base <base> --head <head>`'s diff= line, its classifier called in-process (`wf_diffkind`, the
+    function phase scope calls with this pathspec): one engine start per case was most of this test's time. The
+    printing itself is checked through the CLI below (an empty range, a merge, --json, no range, a multi-repo host).
+    engine_blob: the engine's own `_blob` reads the blobs, not the batch reader."""
+    wf_diffkind._blob = ENGINE_BLOB if engine_blob else BLOBS
+    try:
+        return 0, diff_line(diff_kind(base, head, cwd=cwd, pathspec=SCOPE_SPEC))
+    except Exception as exc:  # noqa: BLE001 - a crash is a failed case, as the CLI's traceback was
+        return 1, repr(exc)
+    finally:
+        wf_diffkind._blob = BLOBS
 
 
 def check(name, ok, detail=""):
@@ -179,7 +240,7 @@ def commit(repo, msg):
     return git(repo, "rev-parse", "HEAD")
 
 
-def diff_line(out, prefix="diff="):
+def first_diff_line(out, prefix="diff="):
     lines = [ln.strip() for ln in out.splitlines() if ln.strip().startswith(prefix)]
     return lines[0] if len(lines) == 1 else f"<{len(lines)} diff= lines>"
 
@@ -195,8 +256,9 @@ try:
         rc, out = eng(repo, *args)
         assert rc == 0, (args, out)
 
-    def case(name, edits, want, names=(), absent=(), mode=None):
-        """One commit of `edits` ({path: text | None to delete | bytes}), then phase scope over it."""
+    def case(name, edits, want, names=(), absent=(), mode=None, engine_blob=False):
+        """One commit of `edits` ({path: text | None to delete | bytes}), then phase scope over it (engine_blob: read
+        by the engine's own `_blob`)."""
         base = git(repo, "rev-parse", "HEAD")
         for rel, text in edits.items():
             if text is None:
@@ -208,8 +270,8 @@ try:
         if mode:
             os.chmod(repo / mode, 0o755)
         head = commit(repo, f"test: {name}")
-        rc, out = eng(repo, "phase", "scope", "P1", "--base", base, "--head", head)
-        line = diff_line(out)
+        rc, out = scope(repo, base, head, engine_blob)
+        line = first_diff_line(out)
         ok = rc == 0 and line.startswith(f"diff={want}") and all(n in line for n in names) and not any(a in line for a in absent)
         check(f"{name}: {want}", ok, f"rc={rc} {line}")
         return base, head
@@ -224,7 +286,7 @@ try:
     case("blank lines in Python", {"near.py": BASE_FILES["near.py"] + "\n\n"}, "words")
     base_e = git(repo, "rev-parse", "HEAD")
     rc, out = eng(repo, "phase", "scope", "P1", "--base", base_e, "--head", base_e)
-    check("an empty range: none", rc == 0 and diff_line(out).startswith("diff=none"), out)
+    check("an empty range: none", rc == 0 and first_diff_line(out).startswith("diff=none"), out)
 
     app = (repo / "app.py").read_text()
     case("a code change", {"app.py": app.replace("import sys", "import os")}, "code", ["app.py"])
@@ -239,7 +301,7 @@ try:
          "code", ["config.json"], ["README.md"])
     case("a Python file that does not parse", {"broken.py": BASE_FILES["broken.py"].replace("# a comment", "# a new comment")}, "code", ["broken.py"])
     case("a deleted docstring beside changed code", {"near.py": "def f():\n    return 2\n"}, "code", ["near.py"])
-    case("a non-UTF-8 file", {"latin.md": "café au lait\n".encode("latin-1")}, "code", ["latin.md"])
+    case("a non-UTF-8 file", {"latin.md": "café au lait\n".encode("latin-1")}, "code", ["latin.md"], engine_blob=True)
     case("Markdown front matter", {"skills/x/SKILL.md": BASE_FILES["skills/x/SKILL.md"].replace("a toy skill", "a toy skill, renamed")},
          "code", ["skills/x/SKILL.md"])
     case("a Markdown test fixture", {"tests/fixtures/data.md": "# fixture\n\nrow two\n"}, "code", ["tests/fixtures/data.md"])
@@ -250,7 +312,7 @@ try:
     case("a docstring in a file that reads __doc__", {"helpdoc.py": BASE_FILES["helpdoc.py"].replace("[--x]", "[--y]")}, "code", ["helpdoc.py"])
     sh = (repo / "run.sh").read_text()
     case("a shebang", {"run.sh": sh.replace("#!/bin/sh", "#!/bin/bash")}, "code", ["run.sh"])
-    case("a mode change", {}, "code", ["run.sh"], mode="run.sh")
+    case("a mode change", {}, "code", ["run.sh"], mode="run.sh", engine_blob=True)
     case("an added Python file", {"new.py": "# only a comment\n"}, "code", ["new.py"])
     case("a deleted Markdown file", {"notes.md": None}, "code", ["notes.md"])
 
@@ -401,7 +463,7 @@ try:
     git(repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
     merge = git(repo, "rev-parse", "HEAD")
     rc, out = eng(repo, "phase", "scope", "P1", "--base", base_m, "--head", merge)
-    line = diff_line(out)
+    line = first_diff_line(out)
     check("a range holding a merge: code, naming it", rc == 0 and line.startswith("diff=code") and f"merge {merge[:8]}" in line, line)
 
     # the surfaces: --json carries the same answer; no --base/--head, no diff= line
@@ -440,6 +502,7 @@ try:
     rc, out = eng(host, "phase", "scope", "P1")
     check("multi-repo: no --base/--head, no diff= line", rc == 0 and "diff=" not in out, out)
 finally:
+    BLOBS.close()
     shutil.rmtree(TMP, ignore_errors=True)
 
 print(f"diff_kind_test: {'FAIL' if FAILED else 'PASS'} ({len(FAILED)} failed)")

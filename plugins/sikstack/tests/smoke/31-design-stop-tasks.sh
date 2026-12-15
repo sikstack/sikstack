@@ -234,12 +234,11 @@ t8=$(tk check --no-rebuild); t8_rc=$?
 [ "$t7_rc" = 0 ] && [ -z "$tk_chk_bad" ] && [ "$t8_rc" = 0 ] \
   && ok "check passes the good task files (a done task with no PR among them) and fails, naming works/tasks/<file>, an id that is not its file's name, an unknown status and empty words" \
   || bad "check's task validation broke (rc $t7_rc/$t8_rc)$tk_chk_bad -- $(printf '%s\n' "$t7" | tail -2)"
-# (7) the help names the verbs and next's line; sik-mode routes one commit of understood work to a task.
-t9=$(tk task --help); t10=$(tk --help)  # a command's help= is printed in the top-level listing
+# (7) the help names the verbs (next's open_task= line itself: (2)).
+t9=$(tk task --help)
 printf '%s\n' "$t9" | grep -q 'new' && printf '%s\n' "$t9" | grep -q 'done' && printf '%s\n' "$t9" | grep -q 'drop' \
-  && printf '%s\n' "$t10" | tr -s ' \n' ' ' | grep -q 'open_task=<T> <title>' \
-  && ok "task --help lists new, done and drop; next's help in sikstack --help names open_task=<T> <title>" \
-  || bad "the task help or sik-mode's rule is missing -- $(printf '%s\n' "$t9" | head -3) / $(printf '%s\n' "$t10" | tr -s ' \n' ' ' | grep -o 'open_task[^ ]*' | head -2)"
+  && ok "task --help lists new, done and drop" \
+  || bad "the task help is missing a verb -- $(printf '%s\n' "$t9" | head -3)"
 # (7b) the instructed form reaches the record through no shell: the agent writes the ask to a file with its file tool
 # (here python writes the bytes) and runs task new '<title>' --words-file <path> (or - for stdin), the title and --note
 # in single quotes. Each ask is stored byte for byte; an empty, blank, missing, undecodable source, or both sources, is
@@ -290,10 +289,8 @@ tk_refuse 1 task new 'a title' --words-file "$TKA"
 tk_refuse 1 task new 'a title' --words-file "$TKA/latin1"
 tk_refuse 2 task new 'a title' --words "the ask" --words-file "$TKA/dollar"
 tk_refuse 2 task new 'a title' --words-file
-tk_wf_skill=$(cat "$PLUGIN/skills/sik-mode/SKILL.md" "$PLUGIN/skills/create-phase/SKILL.md")
-[ -z "$tk_wf_bad" ] && [ -z "$tk_bad" ] && printf '%s\n' "$tk_wf_skill" | grep -q -- "--words-file <path>" \
-  && ! printf '%s\n' "$tk_wf_skill" | grep -qE -- 'task (new|done|drop)[^`]*"' \
-  && ok "the file form stores each ask byte for byte (\$5 and \$HOME, a backticked span not run, \$(...), both quotes, a newline, CRLF, Korean, edge whitespace, a dash-led ask; a relative path and - for stdin), the single-quoted title and --note keep their \$, backticks and apostrophe, and an empty, blank, missing, directory or non-UTF-8 source, or --words with --words-file, is refused in one line writing nothing; sik-mode and create-phase name the file form and no task command with a double-quoted title, --words or --note" \
+[ -z "$tk_wf_bad" ] && [ -z "$tk_bad" ] \
+  && ok "the file form stores each ask byte for byte (\$5 and \$HOME, a backticked span not run, \$(...), both quotes, a newline, CRLF, Korean, edge whitespace, a dash-led ask; a relative path and - for stdin), the single-quoted title and --note keep their \$, backticks and apostrophe, and an empty, blank, missing, directory or non-UTF-8 source, or --words with --words-file, is refused in one line writing nothing" \
   || bad "the words file form broke:$tk_wf_bad$tk_bad"
 # (8) a linked checkout: task new sends works/tasks/<T>.json in its batch at its bytes; drop --phase on a phase leased to
 # another checkout runs, where a write to that phase is refused.

@@ -45,10 +45,8 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -56,8 +54,9 @@ sys.dont_write_bytecode = True
 from land_stub import DRIVER, hand_push, STUB  # noqa: E402,F401 -- hand_push: the other land tests' import
 
 from base_in_check import (  # noqa: E402
-    add_entry, CHANGELOG, check, commit, ENG, entry_of, ENV, FAILS, git, make, PLUGIN, PLUGIN_JSON, set_version, sik,
+    add_entry, CHANGELOG, check, commit, ENG, entry_of, ENV, git, make, PLUGIN, PLUGIN_JSON, set_version, sik,
 )
+from base_in_check import run_cases as shared_run_cases  # noqa: E402
 
 URL = "https://github.com/acme/rel/pull/"
 SPELLINGS = (f"{URL}1/files", "http://github.com/acme/rel/pull/1", "https://www.github.com/acme/rel/pull/1",
@@ -501,29 +500,10 @@ def case_unchanged(base):
 
 
 def run_cases(cases) -> int:
-    """Run `cases` (`(name, fn)`; the ones named after the plugin folder in argv, else all), each in its own folder of
-    one temp dir under a private git config: exit 1 when any check failed. Each land_*_test.py runs its own."""
-    base = Path(tempfile.mkdtemp(prefix="land-test-"))
-    try:
-        home = base / "home"
-        home.mkdir()
-        (home / "gitconfig").write_text("[user]\n\temail = smoke@example.invalid\n\tname = smoke\n[init]\n\tdefaultBranch = main\n")
-        ENV.update({k: v for k, v in os.environ.items() if k not in ("SIKSTACK_ROOT", "WORKFLOW_CMD", "CLAUDE_PLUGIN_DATA", "GIT_DIR", "GIT_WORK_TREE")})
-        ENV.update(GIT_CONFIG_GLOBAL=str(home / "gitconfig"), GIT_CONFIG_NOSYSTEM="1", SIKSTACK_NO_OFFER="1",
-                   CLAUDE_CONFIG_DIR=str(home / "claude"), PYTHONDONTWRITEBYTECODE="1")
-        only = sys.argv[2:]
-        for name, fn in cases:
-            if only and name not in only:
-                continue
-            d = base / name
-            d.mkdir()
-            try:
-                fn(d)
-            except Exception as exc:  # noqa: BLE001 - a broken setup is a failed case, never a crash
-                check(f"case {name} ran", False, repr(exc))
-        return 1 if FAILS else 0
-    finally:
-        shutil.rmtree(base, ignore_errors=True)
+    """Run `cases` (`(name, fn)`; the ones named after the plugin folder in argv, else all) by base_in_check's
+    `run_cases`: each case in its own process and folder, under a private git config; exit 1 when any check failed.
+    Each land_*_test.py runs its own."""
+    return shared_run_cases(cases, prefix="land-test-")
 
 
 CASES = (("serial", case_serial), ("verify", case_verify), ("killed", case_killed), ("rerun", case_rerun),

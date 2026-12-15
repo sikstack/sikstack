@@ -12,6 +12,45 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.69.0 — 2026-12-15
+
+A tree that passed is never run again (a repeat on an unchanged tree runs nothing, in under a second), a diff runs
+only what it can affect, the slowest units are rebuilt, and the API suite runs in parallel. Measured on the Mac at
+this release's tree: the full smoke suite, 98 units, in 266.6 s with no cache (load 3 rising to 40, other suites
+running), and the API suite, 1,662 tests, in 86.3 s (load 29 falling to 18; 321 s serially before).
+
+- **The smoke runner runs a tree once.** `tests/run_smoke.py` stores each unit that passes, with its seconds, in the
+  clone's git folder (`sikstack-smoke/results.json`, shared by every worktree), under a key of the plugin's working
+  tree (staged, unstaged and untracked files count), the units' tools, the Python and the OS. A repeat on an
+  unchanged tree runs nothing and names its key; a rerun runs only the units that did not pass; `--no-cache` runs
+  them all. A new `tests/smoke/NN-<area>.sh` file is listed and run with no registry edit.
+- **`--since <ref>` runs only what a diff can affect**, and prints each path's class: engine, release, runner or
+  shared helper → every unit; an area or test file → its units; prose → the units that read prose; outside the
+  plugin's inputs → nothing.
+- **The slowest smoke units run in about a fifth of their old time**, with every case kept. The test helpers leave
+  the engine's bytecode cached under the suite's pycache prefix instead of turning it off; the landing and base-in
+  tests run their cases in parallel processes on a scratch repo built once per file (the landing test is now three
+  units, 66, 66e and 66f); the words-or-code tests call the classifier in-process, with a few `phase scope` CLI
+  cases kept, one of which compares the CLI with the in-process answer over the whole regex matrix.
+- **No test reads a skill's sentence**, so a reword never fails a check. `tests/static_pins*.py` keep only
+  structure: sizes, references that resolve (every `${CLAUDE_PLUGIN_ROOT}/` path, `sikstack:<agent>`, and
+  `reference/` or `playbooks/` file), frontmatter (new: each skill and agent names itself, and no plain scalar holds
+  an unquoted `: `), and the engine lints no run reaches whole. The stale-order walker is now branch-strict.
+- **`sikstack-adapter keep-read <file> <phase folder>`** copies a code reader's findings file and probes into the
+  phase, replacing an earlier read at the same stem whole and never nesting. It replaces read-code's and
+  review-phase's `mkdir`/`mv`/`cp` steps (read-code's allowed tools now allow it).
+- **`sikstack-adapter contract-patch --repo <repo> --slice-dir <slice folder> <files>`** saves a `contract:`
+  return's edits as `contract.patch` (or the next free `contract-<n>.patch`) and restores only those files. It
+  replaces ground.md's `git add -N` / `diff` / `reset` / `checkout` steps.
+- **A slice that adds shell commands to skill prose gets one test that runs them as written** (decompose.md).
+- **The close waits for the run after the Ready flip.** A draft head's run may run only the units its diff selected,
+  under the same check names, so right after `gh pr ready` the close's `ci` step no longer reads those checks as
+  green. With the flip recorded, it reads the runs on the tip (`gh run list --commit`): a run there not completed
+  reads pending (the run that cancelled the draft's included, never red), and with no run created after the flip
+  (GitHub's time: the PR's `updatedAt`, else its last ReadyForReviewEvent, `gh api graphql`) it reads pending until
+  10 min after the flip, naming that time, then as before. A tip none of whose workflows that ran on it names
+  `ready_for_review` (read locally with `git grep`) waits for nothing, and a PR recorded Ready reads as before.
+
 ## 0.68.0 — 2026-12-15
 
 The engine stops making you wait, and leaves nothing behind.

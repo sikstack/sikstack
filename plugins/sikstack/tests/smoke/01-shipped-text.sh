@@ -4,7 +4,7 @@
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
 
 # ---------------------------------------------------------------------------
-echo "== Test 0: the shipped text pins -- tests/static_pins*.py (static_pins.py, then static_pins_engine.py in its namespace) over the plugin's skills, agents, contract, templates and engine source, every failing pin reported =="
+echo "== Test 0: the plugin's structural pins -- tests/static_pins*.py (static_pins.py, then every static_pins_*.py in its namespace): sizes, references that resolve, frontmatter, skill names, and the engine lints no run reaches whole; no pin reads a sentence; every failing pin reported =="
 t0_out=$(python3 - "$PLUGIN" <<'PY' 2>&1
 import ast, pathlib, sys
 plugin = sys.argv[1]
@@ -32,8 +32,8 @@ print(f"statements={total} failed={fails}")
 sys.exit(1 if fails else 0)
 PY
 ); t0_rc=$?
-if [ "$t0_rc" = 0 ]; then ok "the plugin's text pins hold ($(printf '%s\n' "$t0_out" | tail -1)): 16 skills and their invocation metadata, the skill directories (cores of 8,192 B or less, every named reference shipped), the playbooks, agents and contract wording (the card's size cap is Test 0b's)"
-else printf '%s\n' "$t0_out"; bad "a shipped text pin failed (lines above)"; fi
+if [ "$t0_rc" = 0 ]; then ok "the plugin's structural pins hold ($(printf '%s\n' "$t0_out" | tail -1)): 16 skills and their frontmatter, the skill cores of 8,192 B or less, every reference resolving, the contract's 60 lines (its size cap is Test 0b's), the engine's stamp guard and stale-order lints"
+else printf '%s\n' "$t0_out"; bad "a structural pin failed (lines above)"; fi
 
 # ---------------------------------------------------------------------------
 echo "== Test 0b: the size caps -- tests/text_budget.py reads scripts/wf_caps.py (Claude Code's documented limits). One rule for every kind: a near line is advice, never a failure, so the head check reads the exit alone (CHANGELOG.md crosses its near line on a branch, which may not move releases out) and only a hard cap fails it; no per-file budget file. Over a copy, each case is read against the copy's own baseline lines: any file, CHANGELOG.md or another, at the read kind's near line plus one byte (49,153 B) prints its one line naming the split or the cut to the 30,720 B soft cap and passes the head check, and at 61,441 B fails naming file, size and cap (CHANGELOG.md's lines carrying the roll rule); a SKILL.md body past 400 lines warns and past 500 fails; a description plus when_to_use past 1,536 characters fails; a card past the hook's 5,000-character soft cap fails; each reverts to the baseline =="

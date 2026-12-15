@@ -9,11 +9,11 @@ The review would pass and every body passes `pr check`. With no stop and no word
 - **Screenshots**, only for a phase that changed a user surface: capture each with `playwright-cli` (`screenshot --filename=<dir>/<surface>-after.png`, a before where it helps) outside every repo; pass each as an `--asset`.
 - **A change the operator asks for** goes into the body file or the branch, never into the preview; then preview that branch again (its title and screenshots kept unless `--title`, `--asset` or `--no-assets` replaces them).
 
-Each branch's preview link (or local file) then leads `gate <P> open`'s walkthrough; a waived gate: record the pass, report the links, STOP for the word.
+Each branch's preview link (or local file) then leads `gate <P> open`'s walkthrough; a waived gate: record the pass (after the word when the accept question is open: `../../review-phase/reference/rounds.md`), report the links, STOP for the word.
 
 ## Open on the word
 
-The word is the operator's `accept` (`gate <P> clear --words "<their words>"`; after a waived gate's pass, their word in the session). At `close <P>`'s `reread` stop, each branch that `matches its preview` opens by these steps, bottom-up in a stack, series or carved repo (a changed one: preview, ask again):
+The word is the operator's `accept` (`gate <P> clear --words "<their words>"`; on a waived gate, their word in the session, its literal words onto each ruling the question listed; it files the suggestions it was asked about, a required gate's rulings left `decision`). At `close <P>`'s `reread` stop, each branch that `matches its preview` opens by these steps, bottom-up in a stack, series or carved repo (a changed one: preview, ask again):
 
 1. `git push -u origin <b>`, never `--force`.
 2. `gh pr create --base <base> --head <b> --title "<the previewed title>" --body-file <body>`: a plain PR, never a draft, from the previewed body file. `<base>` exactly as `pr_branch=` prints it (a branch name, never `origin/…`). A refusal: `open.md`.

@@ -10,9 +10,11 @@ The record (each review dispatch, or an in-phase read-code, overwrites it whole)
 
     heads        {repo: sha}: the product tip the review covered (`host` for a single-repo install)
     rulings      [{file, id, ruling: upheld|rejected, why, lines: changed|pre-existing,
-                   outcome: fix|agenda|drop|decision|out-of-model, by: <fix slice id>, change, run, class, model}];
-                 an upheld finding in lines the phase changed takes only fix (by a done fix slice) or, on a required
-                 gate, decision (the operator's call); agenda, drop and out-of-model are for pre-existing lines.
+                   outcome: fix|agenda|drop|decision|out-of-model, by: <fix slice id>, words, change, run, class, model}];
+                 an upheld finding in lines the phase changed takes only fix (by a done fix slice), on a waived gate
+                 agenda with `words` (`operator: "<their literal words>"`, the operator filing it), or on a required
+                 gate decision (the operator's call; their words live on the gate, `gate clear --words`, and a
+                 ruling's words settle nothing there); agenda without words, drop and out-of-model are for pre-existing lines.
                  An upheld ruling's `run` is its kept reproduction: a command run from the phase folder, naming the
                  reader's probe file the review copied to `topics/repro/<findings-file stem>/` (the findings file's
                  `repro/C01.py` is `topics/repro/<its stem>/C01.py`), with `{<repo>}` (a `heads` key, `{host}` on a
@@ -52,7 +54,8 @@ The rules (each refusal is one line naming its rule and the offending item):
         merge commit's own edit or a main change inside the phase hunk's context lines does not)
     R1  every findings file is placed and every finding of it ruled; an upheld finding in lines the phase changed (the
         diff decides; the ruling's `lines` only when no evidence path parses or names a file a repo holds) is `fix` by a
-        done fix slice of this phase, or on a required gate a `decision`, never `agenda`, `drop` or `out-of-model`
+        done fix slice of this phase, on a waived gate `agenda` with the operator's `words`, or on a required gate a
+        `decision`; never `agenda` without words (or with them on a required gate), `drop` or `out-of-model`, words or not
 """
 from __future__ import annotations
 
@@ -72,7 +75,7 @@ LINES = ("changed", "pre-existing")
 OUTCOMES = ("fix", "agenda", "drop", "decision", "out-of-model")
 CHANGES = ("shrink", "add")
 TOP_KEYS = ("kind", "heads", "code_reader", "rulings", "surfaces", "unchanged", "claims")  # the last three: unread
-RULING_KEYS = ("file", "id", "ruling", "why", "lines", "outcome", "by", "change", "run", "class", "model")
+RULING_KEYS = ("file", "id", "ruling", "why", "lines", "outcome", "by", "words", "change", "run", "class", "model")
 FILE_KEYS = ("path", "repo", "head", "full")
 OPERATOR_WORDS_RE = re.compile(r'operator:\s*".*\S.*"', re.S)
 SHA_RE = re.compile(r"[0-9a-f]{7,64}")
@@ -176,6 +179,8 @@ def _ruling_problems(r: dict) -> list:
     for key in ("by", "run", "why", "class", "model"):
         if key in r and r[key] is not None and not isinstance(r[key], str):
             out.append(f"{key}: expected a string")
+    if "words" in r and not operator_words(r["words"]):
+        out.append(f'words {r["words"]!r}: expected operator: "<their literal words>"')
     return out
 
 
@@ -333,7 +338,10 @@ def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate) -> l
     if outcome is None:
         return [f"R1: {name} is upheld with no outcome: fix, agenda, drop or decision"]
     out = _fix_slice(f, r, name, phase, slices) if outcome == "fix" else []
-    if not placed or outcome == "fix" or (outcome == "decision" and required_gate):
+    # The operator filed it (shape_problems held the words' form), on a waived gate only: a required gate keeps its one
+    # store of the operator's word, the gate's acceptance.words, so a ruling's words never stand in for them there.
+    filed = outcome == "agenda" and "words" in r and not required_gate
+    if not placed or outcome == "fix" or filed or (outcome == "decision" and required_gate):
         return out  # the lines decide nothing here
     lines, where = classify(f, ranges)
     said = r.get("lines")
@@ -343,14 +351,17 @@ def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate) -> l
     if lines is None:
         lines = said or "changed"
         where = f"{where}; the ruling's lines: {said or 'none, so changed'}"
+    filing = ', or file it on the agenda with the operator\'s words (outcome agenda, words: operator: "<their literal words>")'
     if lines == "changed" and outcome in ("agenda", "drop", "out-of-model"):
         note = " (the ruling says pre-existing; the diff decides)" if said == "pre-existing" and "added hunk" in where else ""
-        alt = " or, on this required gate, a decision for the walkthrough (the operator's call)" if required_gate else ""
-        out.append(f"R1: {name} is upheld in lines the phase changed, {where}{note}, and ruled {outcome}: "
+        alt = ", or, on this required gate, a decision for the walkthrough (the operator's call)" if required_gate else filing
+        words = ("" if "words" not in r else " with words, which file a finding only on a waived gate (a required gate "
+                 "keeps the operator's words on the gate)" if required_gate else " with words, which file only an agenda outcome")
+        out.append(f"R1: {name} is upheld in lines the phase changed, {where}{note}, and ruled {outcome}{words}: "
                    f"fix it in this round (outcome fix, by a done fix slice){alt}")
     elif lines == "changed" and outcome == "decision" and not required_gate:
         out.append(f"R1: {name} is upheld in lines the phase changed, {where}, and ruled decision, but the gate is not required: "
-                   f"fix it in this round (outcome fix, by a done fix slice)")
+                   f"fix it in this round (outcome fix, by a done fix slice){filing}")
     return out
 
 

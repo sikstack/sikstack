@@ -1,0 +1,8 @@
+# tests/smoke/49-record-words.sh: the operator's words on a pass-record ruling. Test 89.
+# One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
+# tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
+# what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
+
+# ---------------------------------------------------------------------------
+echo "== Test 89: the operator's words file a changed-line finding (P152) -- tests/record_words_test.py, scratch repos: an upheld finding in lines the phase changed ruled agenda with words: operator: \"...\" holds at check --record, review --verdict pass, pr record and the guard's push hold on a waived gate, the gate still waived; on a required gate it is refused at check --record and gate open before any word, and by pr record and the guard after the clear, naming fix and decision; agenda with no words (a re-read's finding in a fix's own lines too), drop or out-of-model with words and decision on a waived gate are refused naming fix and agenda with the words; a malformed words fails check in one line; a required gate's decision opens, clears and closes as before; a fix slice made inside the review and finished from todo holds, the guard denying an executor slice finish and git commit; the pass's lines agree with phase archive =="
+python3 "$PLUGIN/tests/record_words_test.py" "$PLUGIN" && ok "the operator's words on a ruling: tests/record_words_test.py (its lines above)" || bad "the operator's words on a ruling: tests/record_words_test.py failed (its FAIL lines above)"

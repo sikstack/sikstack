@@ -12,6 +12,34 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.66.0 — 2026-12-15
+
+Review rounds fix only what must be fixed, where it was found.
+
+- **Rounds run unasked only for a Must fix.** A review with at least one Must fix runs its fix round with no stop,
+  and that round takes the review's suggestions too. Suggestions are no longer fixed unasked on their own.
+- **A suggestion-only review passes with no round.** The operator is asked once, on the accept stop they already
+  get (the gate's walkthrough, or a waived gate's report, which now comes before the pass is recorded), whether to
+  fix the suggestions now or file them. "Fix them" runs one fix and its check, then asks again; an accept that says
+  nothing about them files them on the agenda.
+- **The operator's words file a finding on a waived gate.** A pass-record ruling may carry `words: operator:
+  "<their literal words>"`: on a waived gate an upheld finding in lines the phase changed then holds as `agenda`, so
+  the gate no longer has to be switched to required to file a suggestion. The accept's words, even a bare "accept",
+  go onto each ruling it settles. A required gate keeps the operator's words on the gate (`gate clear --words`): its
+  rulings stay `decision`, and `agenda` with words is refused there like `agenda` without them, so a ruling's words
+  never stand in for the gate's. `drop` or `out-of-model` with or without words are still
+  refused in changed lines; a malformed `words` fails `check`.
+- **A re-read reopens only what a fix broke.** A re-read of a fix opens another round only for a regression (its
+  probe passes at the round's start and fails at the tip) or a finding over the Must-fix bar, which the orchestrator
+  calls, not the fixer. Anything else it finds goes to the accept question.
+- **Small fixes run inside the review.** When a finding has a kept probe that fails before and passes after, the
+  blind reader reads the fix once, and the fix stays inside the files the phase already changed with no shared
+  contract touched, the review fixes it itself. Each class still gets its own fix-slice record and its own commit,
+  split by the recipe in `skills/review-phase/reference/rounds.md`. Anything else still gets its own fix slice.
+- **The full suite runs once per round,** at the round's final tip; a fix runs only its fast checks. The blind
+  reader is dispatched before validation, so the two run side by side.
+- **The pass agrees with `phase archive`:** its lines no longer say not to archive a single phase, and name archiving only when nothing is left to close (an unmerged PR branch, a PR still due or a worktree set names the close instead).
+
 ## 0.65.0 — 2026-12-15
 
 Words-only fixes take one light check, not a chain of review rounds.

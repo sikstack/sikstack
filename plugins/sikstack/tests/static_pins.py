@@ -88,10 +88,11 @@ for _f in ("skills/do-whole-phase/SKILL.md", "skills/do-whole-phase/playbooks/fi
     _t = (root / _f).read_text(encoding="utf-8")
     for _gone in ("## Claims and contracts", "`Unchanged:", "External contract:", "`Threat model:", "R6 holds"):
         assert _gone not in _t, (_f, "the claims template is back", _gone)
-# 0.30.0: the report keeps what must be fixed apart from what it only suggests; both become fix slices,
-# and fix rounds run unasked with no count (0.38.0: the engine prints the fix-slice hint on every changes_requested).
-for required in ("**fix now** (*Must fix*:", "**note** (*Suggested*,", "taken unasked in a fix slice;", "`findings` (*Must fix*, then *Suggested*)",
-                 "**The closing run** checks the round's fixes against their matrices", "**the suggestion check** runs step 2 once on its slice",
+# 0.30.0: the report keeps what must be fixed apart from what it only suggests, and fix rounds run unasked with no
+# count (0.38.0: the engine prints the fix-slice hint on every changes_requested). Since the review rounds change, a
+# suggestion rides a Must fix's round, else the accept question (reference/rounds.md); the blind read is step 1.
+for required in ("**fix now** (*Must fix*:", "**note** (*Suggested*:", "taken by a Must fix's round, else asked;", "`findings` (*Must fix*, then *Suggested*)",
+                 "**The closing run** checks the round's fixes against their matrices", "**the suggestion check** runs step 1 once on its slice",
                  "A closing run or suggestion check reads only its own diff"):  # both closing runs' reads found real defects
     assert required in _review_flat, required
 assert "no second code read" not in review, "the closing run's code reader is back to none"
@@ -108,7 +109,7 @@ _wh = "".join(_re.findall(r'"((?:[^"\\]|\\.)*)"', _wh.group(1))) if _wh else ""
 assert "run it with timeout: 600000; if it moves to the background, read its output only after its finish notice, and use it " \
        "only on exit 0 with the usage= line" in _wh, "write --help no longer states the wait-for-finish rule"
 _orch_review = (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
-for required in ("Suggestions are taken unasked (a words-only one's text verbatim): in this round's fix slices, or on a pass in one fix slice that rewrites the PR body; then dispatch the `REVIEW` slice once more as the suggestion check.", "with no stop and no word, after the suggestion check when the pass carries suggestions.", "**Rounds run unasked, with no count.**", "Stop only when the shrink a class needs would cut what `intent.md` asks",
+for required in ("the round's fix slices (`--kind fix`) take its suggestions too (a words-only one's text verbatim)", "with no stop and no word; again after a fix the operator asked for.", "**Rounds run unasked only for a *Must fix*, with no count.**", "Stop only when the shrink a class needs would cut what `intent.md` asks",
                  # 0.32.0 (P125 closing run 1, finding 1): any failed suggestion is the next round's fix. The orchestrator's
                  # own revert left the reverted finding no ruling R1 accepts. Closing run 2 (C02): R1 reads any `fix` by
                  # a done fix slice clean, so a reverted changed-line fix would pass with the bug at the tip; that one is
@@ -135,14 +136,14 @@ for _f, required in (("skills/do-whole-phase/reference/review.md", "a class back
 for _f, required in (("skills/review-phase/SKILL.md", "`diff=words` there gets the light check (`pr check`, your read of each changed sentence)."),
                      ("skills/review-phase/SKILL.md", "**The closing run** checks the round's fixes against their matrices, no new hunt;"),
                      ("skills/review-phase/SKILL.md", "test every case it governs; wording: every place on the phase's branches, by a named search."),
-                     ("skills/review-phase/SKILL.md", "taken unasked in a fix slice; words-only: its text, checked by a named engine run)"),
-                     ("skills/do-whole-phase/reference/review.md", "**A passing review whose suggestions are all words-only (its first run, the suggestion check or a closing run):** no round and no further `REVIEW` dispatch (this stands in for the suggestion check). Apply each replacement text verbatim in a `fix` slice you run;"),
+                     ("skills/review-phase/SKILL.md", "taken by a Must fix's round, else asked; words-only: its text, checked by a named engine run)"),
+                     ("skills/review-phase/reference/rounds.md", "All words-only: no further `REVIEW` dispatch; apply each replacement text verbatim in a `fix` slice the orchestrator runs;"),
                      ("skills/review-phase/SKILL.md", "on a gated phase (`acceptance.required: true`)"),
                      ("skills/review-phase/SKILL.md", "in a phase worktree (`execution.mode: \"parallel\"`) edit no doc"),
                      ("skills/review-phase/SKILL.md", "`(resolved → <ref>)` counts; never pass with one unrouted."),
                      ("skills/do-whole-phase/reference/review.md", "or `code reader: skipped (operator: \"<their words>\")` for this round."),
                      ("skills/review-phase/SKILL.md", "so is a shipped reason or number no run measured."),
-                     ("skills/do-whole-phase/reference/review.md", "once `phase scope` over it prints `diff=words` (else a round), run the light check (the text landed as given; no new hunt), set the record's `heads` to the tip, and record the pass."),
+                     ("skills/review-phase/reference/rounds.md", "once `phase scope` over it prints `diff=words` (else a round), run the light check (the text landed as given; no new hunt), set the record's `heads` to the tip, and ask again."),
                      ("skills/do-whole-phase/playbooks/fix.md", "Ship no reason or number no run measured: a shrink deletes one.")):
     assert required in " ".join((root / _f).read_text(encoding="utf-8").split()), (_f, required)
 # 0.52.0: decompose.md keeps the grounding trigger and a pointer to reference/ground.md; a `contract:` blocker goes

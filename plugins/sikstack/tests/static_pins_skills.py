@@ -169,7 +169,8 @@ for required in ("**Leave each probe as a file** in `repro/` beside your finding
     assert required in _cr, ("code-reader.md", required)
 assert "topics/repro" not in _cr and "review-record" not in _cr, "the reader is told where the review keeps its probes"
 _rv = " ".join((root / "skills/review-phase/SKILL.md").read_text(encoding="utf-8").split())
-for required in ("1. **Validate:** re-run each slice's validation, every kept `run` (step 10) and `check`;",
+for required in ("2. **Validate:** re-run each slice's validation, every kept `run` (step 10) and `check`;",
+                 "1. **The blind read** of product files, first, beside step 2, unless the operator said skip:",  # A109-s4/f6b1: they overlap
                  "with only the repo path, `base` and `head` (the range `phase scope` reads), the `pathspec=` verbatim and an absolute output path outside every `.sikstack/`, in a fresh `mktemp -d` folder per reader, named by `head`",
                  "never the plan, a result, the notebook or a phase id. On its return, copy the file into `topics/` under that name (missing or empty: failed) and its probes: `mkdir -p <tmp>/repro topics/repro/<stem>`, `mv topics/repro/<stem> <tmp>`, `cp -R <tmp>/repro/. topics/repro/<stem>/` (`<stem>`: that name less `.md`).",
                  "re-run a `confirmed` one's kept probe, probe a `suspected` one; an upheld one with none gets one, written as the reader would, or no `run` and a `why` saying none can exist;",
@@ -184,6 +185,54 @@ for required in ("in a fresh `mktemp -d` folder per reader:",
 _rc_tools = [t.strip() for t in next(ln for ln in _rc_raw.split("\n---\n", 1)[0].splitlines() if ln.startswith("allowed-tools:")).split(":", 1)[1].split(",")]
 assert {"Bash(mkdir -p:*)", "Bash(mv topics/repro:*)", "Bash(cp -R:*)"} <= set(_rc_tools),("read-code cannot copy the reader's repro/", _rc_tools)
 assert "and its probes' `topics/repro/` copy" in (root / "skills/do-whole-phase/playbooks/review.md").read_text(encoding="utf-8"), "playbooks/review.md: the repro copy"
+# The review rounds, in one file read by path (skills/review-phase/reference/rounds.md): rounds run unasked only for a
+# Must fix and take the suggestions too; a suggestion-only review passes with no round and asks once, on the accept stop
+# the operator already gets; a re-read reopens only for a regression or a finding over the bar, which the orchestrator
+# calls; fixes inside the review on three conditions, split one commit per class by the recipe Test 90 runs (its RECIPE,
+# each command and the fix read's names here, so the text and the run cannot drift); the full suite once per round.
+# Rounds stay uncounted.
+_rr = " ".join((root / "skills/review-phase/reference/rounds.md").read_text(encoding="utf-8").split())
+for required in ("Rounds have no count.",
+                 "A review with at least one *Must fix* runs its fix round with no stop, and the round takes the review's suggestions too",
+                 "**A suggestion-only review passes with no round.** Its suggestions go to the accept question.",
+                 "A re-read of a fix opens another round only for a regression (a case that passed at the round's start and fails at the tip: its probe exits 0, then 1, one run on each) or a finding over the existing Must-fix bar",
+                 "The orchestrator, not the fixer, calls the bar from the reader's severity and the probe's exits at the round's start and the tip; exit 2 then 1 on a confirmed blocker or major counts as over it.",
+                 "Anything else the re-read finds in the fix's lines is listed in the accept question, never fixed unasked and never filed without words.",
+                 "It rides the accept stop the operator already gets: the gate's walkthrough on a required gate; on a waived gate the report stop, which comes before `review --verdict pass` when suggestions are open:",
+                 # P152 review C02: the waived gate's stop is registered, so `next` prints WAITING ON OPERATOR at it (the
+                 # kept probe runs this step as the text writes it, then the clearing line `next` prints, then the pass).
+                 "`sikstack slice status <P>.REVIEW pending --stop-kind decision --on-words \"fix them: one fix and its check, ask again; accept: the words onto each listed ruling, the pass, close\"`.",
+                 "(its ruling's `file` and `id`, where it has one)",
+                 "**\"Fix them\"** runs one fix and its check, then the accept is asked again",
+                 "**An accept with no word on them files them,** each as an agenda item; then the pass is recorded. On a waived gate its literal words, even a bare \"accept\", go onto each ruling the question listed, as `outcome: agenda` with `words: operator: \"<their words>\"`; on a required gate those rulings stay `decision`, settled by the gate's words.",
+                 "its kept probe exits 1 before the fix and 0 after; the blind reader, not the fixer, reads the fix diff, once, under the re-read rule above; the fix is small: it touches only files the phase already changed, adds no file outside them and changes no shared contract.",
+                 "A finding against the shared contract, one needing a design choice, or a fix outside those files gets its own fix slice.",
+                 "Return `fixed_in_review` (the fix slice ids, in order); the review's own `check --record` need not hold while they are `todo`.",
+                 "A fix, in the review or in a fix slice, runs only its fast checks. The full suite runs once per round, at the round's final tip, after the reader returns."):
+    assert required in _rr, ("rounds.md", required)
+import ast as _ast
+_split_src = (root / "tests/review_fix_split_test.py").read_text(encoding="utf-8")
+_recipe = next(_ast.literal_eval(n.value) for n in _ast.parse(_split_src).body
+               if isinstance(n, _ast.Assign) and getattr(n.targets[0], "id", "") == "RECIPE")
+assert len(_recipe) >= 10 and all(f"`{c}`" in _rr for c in _recipe.values()), ("rounds.md: the recipe Test 90 runs", _recipe)
+for _f, required in (("skills/review-phase/SKILL.md", "no source edits but those `reference/rounds.md` allows"),
+                     ("skills/do-whole-phase/reference/review.md", "`${CLAUDE_PLUGIN_ROOT}/skills/review-phase/reference/rounds.md`"),
+                     ("skills/do-whole-phase/reference/review.md", "the round's fix slices (`--kind fix`) take its suggestions too"),
+                     ("skills/do-whole-phase/reference/review.md", "**`fixed_in_review`** (any verdict): commit those classes first and call the bar on the fix read, by `rounds.md`;"),
+                     ("skills/do-whole-phase/reference/review.md", "it files the suggestions the question listed, their rulings left `decision` (`rounds.md`)."),
+                     ("skills/do-whole-phase/reference/review.md", "recording the pass before the stop, or, when the accept question is open, after the word, the stop set by `rounds.md`;"),
+                     ("skills/do-whole-phase/reference/review.md", "**Record it:** on a pass with no gate to open (waived), when the line above says (before its stop, or after the word), write"),
+                     ("skills/do-whole-phase/playbooks/review.md", "`fixed_in_review`: the fix slice ids, in order, or `none`."),
+                     ("skills/do-whole-phase/playbooks/fix.md", "Run only your fast checks: the full suite runs once per round, at the round's final tip, after the reader returns."),
+                     ("skills/do-whole-phase/playbooks/fix.md", "A shrink that deletes a check carries every case that check caught into the matrix, each run green after"),
+                     ("skills/pr/reference/close.md", "a waived gate: record the pass (after the word when the accept question is open: `../../review-phase/reference/rounds.md`)"),
+                     ("skills/pr/reference/close.md", "on a waived gate, their word in the session, its literal words onto each ruling the question listed; it files the suggestions it was asked about, a required gate's rulings left `decision`"),
+                     ("skills/read-code/SKILL.md", "an upheld one in changed lines is `fix` by a done fix slice, whose diff is read again, or on a waived gate `agenda` with their `words` (a required gate: a `decision`).")):
+    assert required in " ".join((root / _f).read_text(encoding="utf-8").split()), (_f, required)
+for _k, _v in LIVE.items():  # the 2026-12-10 rule that every suggestion is fixed unasked, in any phrasing
+    if _k.startswith(f"{P}/skills/") or _k.startswith(f"{P}/agents/"):
+        for _gone in ("Suggestions are taken unasked", "taken unasked in a fix slice", "Suggestions are taken unasked (a words-only"):
+            assert _gone not in " ".join(_v.split()), (_k, "the unasked suggestion rule is back", _gone)
 _wr_doc = " ".join(_re.search(r'^"""(.*?)"""', (root / "scripts/wf_record.py").read_text(encoding="utf-8"), _re.S).group(1).split())
 for required in ("An upheld ruling's `run` is its kept reproduction: a command run from the phase folder, naming the reader's probe file the review copied to `topics/repro/<findings-file stem>/`",
                  "with `{<repo>}` (a `heads` key, `{host}` on a single-repo install) where that repo's checkout path goes, so it holds no machine path",

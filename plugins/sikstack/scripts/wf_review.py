@@ -6,7 +6,7 @@ import json
 from wf_store import NESTED, WORKFLOW_CMD
 from wf_model import nested_repos, now_iso, PHASE_STATUSES, read_json, REVIEW_VERDICTS
 from wf_stamp import write_json
-from wf_ids import append_event, head_commit, slice_dirs
+from wf_ids import append_event, head_commit, phase_execution, slice_dirs
 from wf_select import new_acceptance, phase_acceptance
 from wf_section import rebuild_index_and_state
 from wf_phases import require_phase, _set_phase_status, _set_slice_status, _with_host_anchors
@@ -19,10 +19,10 @@ SEAMS = {
         '_freeze_host_review_base', '_freeze_repo_anchors',
     ),
     "wf_pr_record": (
-        '_pr_preview_advice', 'require_pass_record',
+        '_pr_preview_advice', 'require_pass_record', '_phase_scope_product_files',
     ),
     "wf_pr": (
-        '_pr_label',
+        '_pr_label', 'phase_pr',
     ),
     "wf_pr_sync": (
         '_pr_open_entries',
@@ -72,6 +72,20 @@ def _require_acceptance_cleared(phase_id: str, data: dict) -> None:
             f"  {WORKFLOW_CMD} gate {phase_id} clear --words \"<the operator's words>\"   (after the operator walks it)")
 
 
+def _left_to_close(phase_id: str, data: dict) -> bool:
+    """True while the close still has work a pass's archive would skip (code-read-0215520 C04): the phase's own worktree
+    set, a recorded PR branch not merged (opened or not), or, with no branch recorded in an unwaived block, product
+    files in its scope (the PR the pass's pr_preview advice asks for). A legacy phase with no `pr` block has none."""
+    if phase_execution(data):
+        return True
+    block = phase_pr(data)
+    if block is None or isinstance(block.get("waived"), dict):
+        return False
+    if block["branches"]:
+        return any(e.get("state") != "merged" for e in block["branches"])
+    return bool(_phase_scope_product_files(phase_id))
+
+
 def review_phase(args: argparse.Namespace) -> None:
     if args.verdict not in REVIEW_VERDICTS:
         raise SystemExit(f"verdict must be one of: {', '.join(sorted(REVIEW_VERDICTS))}")
@@ -82,6 +96,7 @@ def review_phase(args: argparse.Namespace) -> None:
         _require_acceptance_cleared(args.phase, data)
         require_pass_record(args.phase, data, f"review {args.phase} --verdict pass", legacy_line=True)  # P125: R0, R1
         _pr_preview_advice(args.phase, data)  # advice only (v102): a branch with no preview prints advice: pr_preview=due
+        to_close = _left_to_close(args.phase, data)
     if args.verdict == "changes_requested" and data.get("status") == "done" and _pr_open_entries(data):
         # P52: a done phase with an open PR reopens through phase reopen (any change request, the team's or the
         # operator's), which also cuts a nested install's worktree on the PR branch; recorded here it would reopen
@@ -128,8 +143,12 @@ def review_phase(args: argparse.Namespace) -> None:
     if args.verdict == "changes_requested":
         print(f"create fix slices, e.g.: {WORKFLOW_CMD} slice new --phase {args.phase} --slice {args.phase}.F1 --name \"...\" --kind fix")
     elif args.verdict == "pass":
-        print(f"phase {args.phase} is done and stays in active/. Do NOT archive a single phase now.")
-        print("Archive done phases later, whole phases only: `phase rotate` (archives every done phase), or `phase archive --all` once every active phase is done.")
+        if to_close:
+            print(f"phase {args.phase} is done and stays in active/: its close comes next (`{WORKFLOW_CMD} close {args.phase}`), "
+                  f"and it is archived only once the close has ended it.")
+        else:
+            print(f"phase {args.phase} is done and stays in active/ until it is archived: `{WORKFLOW_CMD} phase archive {args.phase}` "
+                  f"(this phase), `{WORKFLOW_CMD} phase rotate` (every done phase) or `{WORKFLOW_CMD} phase archive --all` (once every active phase is done).")
 
 
 def _drive_review_slices(pdir: Path, verdict: str) -> list:

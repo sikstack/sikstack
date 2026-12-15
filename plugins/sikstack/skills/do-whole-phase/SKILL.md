@@ -20,7 +20,7 @@ disable-model-invocation: true
 3. **Read the verdict** and the head of `result.md`, then act on it (`reference/verdicts.md`).
 4. Then `section <P> Now` and only the sections the next plan needs.
 
-While an executor runs you may prepare the **next** slice only, read-only (a `sikstack:Explore` lookup, inline reads, scratchpad notes), and drop it on any verdict but `done`; never write to the repo or move state meanwhile. Declared slices (`next` prints `ready_slices=` with more than one id) run together by `reference/wave.md`, whose *Resume* runs first at every session start and after every compaction in a declared phase.
+While an executor runs you may prepare the **next** slice only, read-only (an `Explore` lookup, inline reads, scratchpad notes), and drop it on any verdict but `done`; never write to the repo or move state meanwhile. Declared slices (`next` prints `ready_slices=` with more than one id) run together by `reference/wave.md`, whose *Resume* runs first at every session start and after every compaction in a declared phase.
 
 ## Modes
 

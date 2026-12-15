@@ -447,7 +447,7 @@ def _meter_collect(dirs: list, known: dict, windows: "_MeterWindows", selected, 
     """Read the sessions overlapping [lo, hi] (None = unbounded) and meter them. `selected(slice)` says
     whether a slice is in the report; everything else is `before`, `after` or `other`."""
     canon = {a: a for a in (*ROUTE_AGENT.values(), *RETIRED_AGENTS)}
-    canon.update({plugin_agent(a): a for a in ROUTE_AGENT.values()})  # a plugin span names its agent sikstack:<agent>
+    canon.update({plugin_agent(a): a for a in ROUTE_AGENT.values()})  # a plugin span names its agent sikstack:<agent> (the retired sikstack:Explore reads as Explore)
     canon.update({f"wf-{a}": a for a in RETIRED_AGENTS})  # a nested rename the marker no longer records
     families = _meter_slice_families()
     res = {"sessions": [], "main": {}, "spans": [], "outside": {}, "found": 0, "windows": windows, "kinds": known}

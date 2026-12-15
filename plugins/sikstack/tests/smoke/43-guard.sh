@@ -6,7 +6,7 @@
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
 
 # ---------------------------------------------------------------------------
-echo "== Test 29b: the guard hook -- its PreToolUse decisions: every force push and an rm -rf outside a temp folder denied, playwright-cli allowed; the executor class's state commands in the session's checkout denied, its reads, carve-outs and fixture work passed; the code reader kept out of .sikstack/; sikstack:Explore's Bash only a whole find or cold fetch =="
+echo "== Test 29b: the guard hook -- its PreToolUse decisions: every force push and an rm -rf outside a temp folder denied, playwright-cli allowed; the executor class's state commands in the session's checkout denied, its reads, carve-outs and fixture work passed; the code reader kept out of .sikstack/ =="
 # (c) the guard hook (R5: a plugin's settings permissions are ignored): its PreToolUse JSON for each form.
 # Run as Claude Code would: the hook's cwd is a repo outside any temp folder; HOME and TMPDIR are fixed.
 gd() { python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","tool_name":sys.argv[1],"cwd":"/Users/tester/repo","tool_input":{"command":sys.argv[2]}}))' "$1" "$2" \
@@ -138,15 +138,3 @@ ga_reason=$(python3 -c 'import json; print(json.dumps({"tool_name":"Bash","agent
   && python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]; assert [m["matcher"] for m in h] == ["Bash", "Read|Grep|Glob"] and all("guard.py" in e["hooks"][0]["command"] for e in h), h' "$PLUGIN/hooks/hooks.json" \
   && ok "the guard denies the executor class (slice-executor, code-reader, design-drafter, design-critic, with or without sikstack:) every state command in the session's checkout, naming the orchestrator, and the pull-request writes, merges, rebases, forced branch deletes, worktree adds, whole-tree discards, a --git-dir / --work-tree / GIT_DIR naming the session's repo from a temp folder and a push from fixture work to a non-temp remote; passes their reads and carve-outs, fixture work in a temp folder (a mktemp or literal variable too), heredoc bodies, stash list/show, -h/--help, a path-scoped revert, the main session and Explore; and keeps the code reader's Read, Grep, Glob and Bash reads out of .sikstack/ (a grep pattern is not a path)" \
   || bad "the guard's executor class decided wrong --$ga_bad / $ga_reason"
-# (c2, 0.40.0) sikstack:Explore's Bash: a whole `sikstack find` or `sikstack cold fetch` passes; anything else, a chain, a
-# redirect or a substitution on one is denied. The bare Explore (Claude Code's own) is judged as before (above).
-ge_bad=""
-for c in 'sikstack find libra runner' 'sikstack find "calm reader" --limit 3 --versions' 'sikstack cold fetch P117'; do
-  [ "$(ga Bash sikstack:Explore "$c")" = pass ] || ge_bad="$ge_bad [pass? $c]"
-done
-for c in 'cat README.md' 'git log' 'sikstack next' 'sikstack review P1 --verdict pass' 'sikstack find x; rm -f y' 'sikstack find x > o.txt' \
-    'sikstack find $(whoami)' 'sikstack find x && git commit -m y' 'sikstack cold search x'; do
-  [ "$(ga Bash sikstack:Explore "$c")" = deny ] || ge_bad="$ge_bad [deny? $c]"
-done
-[ -z "$ge_bad" ] && ok "the guard lets sikstack:Explore's Bash run only a whole sikstack find or sikstack cold fetch call: any other command, a chain, a redirect or a substitution is denied" \
-  || bad "sikstack:Explore's Bash guard wrong --$ge_bad"

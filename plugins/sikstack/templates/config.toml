@@ -22,7 +22,7 @@
 #   code      opus @ high    sikstack:code-reader, the blind code reader
 #   mid       opus @ medium  implementation, fix, docs and qa rated low (the
 #                            default)
-#   explore   haiku @ xhigh  read-only lookups (sikstack:Explore)
+#   explore   haiku @ xhigh  read-only lookups (Claude Code's Explore)
 #
 # Grammar: [claude.<row>] tables holding model = "..." and effort = "...",
 # double-quoted. model is an Agent-tool alias (opus, sonnet, haiku, fable);

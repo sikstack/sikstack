@@ -11,7 +11,7 @@ leaves this machine):
 - rolled: a landing with its roll on top of the merge, killed before its verify: the rerun reads the record's merge
   under the roll (landed=), and stops while a duplicate heading sits above the roll.
 
-Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 66, or alone:
+Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 66c, or alone:
 
     python3 plugins/sikstack/tests/land_roll_test.py [<plugin folder>] [<case>...]"""
 from __future__ import annotations

@@ -64,7 +64,15 @@ for _gone in ("`kind: review`", "`code_reader`", "out-of-model", "`change: shrin
 assert len(review.encode("utf-8")) <= 5632, "the review skill is over about 5 KB"
 # P141 (C02): every read's file names its head, so R1 places a first read at the head it saw after a fix shifts lines.
 _reader = (root / "agents/code-reader.md").read_text(encoding="utf-8")
-assert "output path named by `head` (`topics/code-read-<sha7>.md`, `-<repo>-<sha7>` per repo)" in _review_flat, "a headless read"
+assert "named by `head` (`<tmp>/code-read-<sha7>.md`, `-<repo>-<sha7>` per repo)" in _review_flat, "a headless read"
+# 0.58.1: the reader writes outside every workspace (the guard keeps it out of .sikstack/); the dispatcher copies the file
+# into `topics/`, where the record reads it.
+assert "output path outside every `.sikstack/`, in a fresh `mktemp -d` folder" in _review_flat and \
+    "copy the file into `topics/` under that name" in _review_flat, "the reader's output in the workspace"
+_read_code = " ".join((root / "skills/read-code/SKILL.md").read_text(encoding="utf-8").split())
+assert "outside the repo and every `.sikstack/`, in a fresh `mktemp -d` folder" in _read_code and \
+    "which you copy into the phase's `topics/` when it returns" in _read_code, "read-code's output in the workspace"
+assert "with no phase or slice id anywhere" in _read_code, "read-code names a phase"
 assert "the pathspec and the output path." in _reader and "code-read.md" not in review + _reader, "a headless read"
 assert "the pass and `gate open` refuse until the review writes `topics/review-record.json` for the tip" in (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
 # 0.32.0 (L3, P125 walkthrough 23): a plan's ban on real calls covers paid or quota calls only, in the implementation

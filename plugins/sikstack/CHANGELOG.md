@@ -12,6 +12,49 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.59.0 — 2026-12-15
+
+Run-loop and tool rough edges.
+
+- **A wave slice's file outside every set joins its set.** Each wave slice's `## Wave` block lists every product path
+  outside its own set that was dirty at its dispatch. A product path a returning slice reports joins that slice's
+  `## Wave` set line, with one `advice:` line, only when it was not on that list, no check stop names it and no other
+  slice's set holds it, whatever that slice's state (not started, in flight, waiting to commit or committed); the run
+  goes on, and its commit and every later `## Wave` block read it as part of that set. Any other reported path is a
+  check stop. A dirty path no slice reported is no stop while another slice runs (it may be that slice's edit) and no
+  commit takes it; once none runs it is a check stop, as before. The executor edits a file in no set (no breakdown
+  block and no `## Wave` set line holds it) and names it in `files_changed`; one on the list or already dirty before
+  its edit, or in any other slice's set, started or not, still returns `needs_operator`.
+- **DECOMP finds every copy of a list.** A slice that changes a list, enum or set of kinds gets every copy of it in its
+  set: DECOMP searches the whole repo, every package and its tests, for each value.
+- **`section` takes the text inline.** `section <P> <name> --append "<text>"`, `--replace "<text>"` and
+  `--entry K --replace "<text>"` write what the stdin form writes; a bare flag still reads `--file`, else stdin.
+  Inline text with `--file` is refused in one line, and so is a text that starts with `-` and has no space (give it
+  as `--append=-x`, by `--file` or on stdin). Any argument of exactly `-` (`--replace -`, `--replace - Decisions`,
+  `--replace=-`, `--pointer -`, an unquoted name `Risks - open`, in any order or abbreviation) is refused too, writing
+  nothing: it is the stdin marker, never a name, value or text, so give text on stdin to the bare flag or by `--file`,
+  and a name with spaces in quotes.
+- **The code reader's scratch copy is a detached worktree.** It runs `mktemp -d`, then
+  `git -C <repo> worktree add --detach <dir> <head>` with the path written out and no redirect, probes inside it and
+  ends with `git -C <repo> worktree remove --force <dir>`, after a failed probe too, instead of a `git archive` export
+  that only `rm -rf` could remove. The worktree shares the repo's git dir, so a throwaway install, or any probe that
+  writes git state, runs in its own `git init` folder inside it.
+- **No single smoke test sets CI's time.** The landing test splits into Tests 66, 66b, 66c and 66d (one per test
+  file), the shard weights in `tests/run_smoke.py` are CI's measured unit times, and CI runs 4 shards, each 2 units
+  at once.
+
+## 0.58.1 — 2026-12-15
+
+- **The post-compaction hook no longer waits on the default checkout.** In a worktree phase's checkout whose pull
+  brought files, the resume card ran the default checkout's dashboard refresh (`check` there) and waited for it: up to
+  5 s more when that checkout was busy, outside the hook's cloud budget. The hook now skips that refresh, so its wait
+  is the cloud budget plus local work; the stream's next ordinary command (`next`, any state change) still refreshes
+  the default checkout's `backlog.md` as before.
+- **The code reader writes outside the workspace.** The review and `read-code` gave the blind reader an output path in
+  the phase's `topics/`, inside the `.sikstack/` it may not read. The reader now writes to a fresh `mktemp -d` folder,
+  named by head as before, and the dispatcher copies the file into `topics/` under the same name when it returns; the
+  record reads it there unchanged.
+
 ## 0.58.0 — 2026-12-15
 
 - **The close's look-back can send without asking.** `[feedback] at_close = "send"` in `.sikstack/config.toml` is the

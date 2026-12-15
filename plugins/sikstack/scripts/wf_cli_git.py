@@ -3,6 +3,7 @@ which calls it after wf_cli_core's add_core_parsers); the pr verbs' parsers are 
 from __future__ import annotations
 
 import argparse
+import re
 
 from wf_model import PAGE_BYTES
 from wf_select import PHASE_ARG_HELP
@@ -86,19 +87,19 @@ def add_git_parsers(sub: argparse._SubParsersAction) -> None:
 
     add_pr_parsers(verbs)
 
-    p = sub.add_parser("section", help="Read or write ONE `## ` section of a phase's phase.md, or one entry of it: no name = the index (a line per heading with its bytes; with its budget and over/long flags, then the move commands, when a section is over its budget or holds long entries), a name prints that section (paged: --page N), --list its entries, --entry K one entry; --replace / --append write one section (stdin or --file; a heading the notebook lacks is created before ## Now), --entry K --replace / --remove write one entry, --resolve OQ<n> --pointer <ref> collapses an Operator Questions entry, --to-topic <slug> moves entries verbatim to topics/<slug>.md behind one gist line each, --topic <slug> reads that file; `intent` prints the phase's intent.md (read only); every other byte of the notebook stays identical",
-                       description="phase.md is an index: read one section or one entry, write one section or one entry, never the whole file. Put the section name BEFORE the flags: section P1 Now --replace --file now.md. Names match case-insensitively (Now, Decisions, 'Operator Questions', 'Notes for later slices', Objective, Slices, or any heading); a write to a heading the notebook lacks creates it at the end, before ## Now. Slices is generated and refused. Operator Questions and an older notebook's Doc impact are append-only by custom, and Decisions keeps every decision: a --replace or --remove there is written with one advice: line (--resolve collapses an answered question). "
+    p = sub.add_parser("section", help="Read or write ONE `## ` section of a phase's phase.md, or one entry of it: no name = the index (a line per heading with its bytes; with its budget and over/long flags, then the move commands, when a section is over its budget or holds long entries), a name prints that section (paged: --page N), --list its entries, --entry K one entry; --replace / --append write one section (the text inline, --file or stdin; a heading the notebook lacks is created before ## Now), --entry K --replace / --remove write one entry, --resolve OQ<n> --pointer <ref> collapses an Operator Questions entry, --to-topic <slug> moves entries verbatim to topics/<slug>.md behind one gist line each, --topic <slug> reads that file; `intent` prints the phase's intent.md (read only); every other byte of the notebook stays identical",
+                       description="phase.md is an index: read one section or one entry, write one section or one entry, never the whole file. Put the section name BEFORE the flags: section P1 Now --replace --file now.md. The text comes inline (section P1 Decisions --append \"- a line\"; one starting with '-' and no space as --append=-x), else from --file, else stdin; inline text with --file is refused. Names match case-insensitively (Now, Decisions, 'Operator Questions', 'Notes for later slices', Objective, Slices, or any heading); a write to a heading the notebook lacks creates it at the end, before ## Now. Slices is generated and refused. Operator Questions and an older notebook's Doc impact are append-only by custom, and Decisions keeps every decision: a --replace or --remove there is written with one advice: line (--resolve collapses an answered question). "
                                    "Entries are a section's column-0 list items (- , * , + , 1. , 1) ) with their continuation and nested lines: --list numbers them (position, own label, bytes, flags long/nested/pointer, lead), and --entry K names one by position, OQ<n> or a unique case-insensitive piece of its first line. --entry K --replace swaps that entry alone (text without a marker keeps the old one); --entry K --remove deletes a consumed one. "
                                    "--to-topic <slug> [--entry K] [--gist TEXT] [--dry-run] moves the section's entries (or K's, where ranges and lists like 1-8,10 work) to topics/<slug>.md: each is appended there as a `## <Section> <label>` block byte for byte and verified, then replaced in phase.md by one pointer line, `<marker><gist> → [topics/<slug>.md](topics/<slug>.md) § <block>`, its gist a verbatim excerpt of at most 160 characters; Decisions, Notes for later slices, Objective and custom sections only, never the slug breakdown, and a gist under 24 characters of plain text (a bare link) is refused. --topic <slug> [<block>] reads a topic: its index of blocks with bytes, or one block. "
                                    "Budgets: the index prints each section's bytes; when one is over its budget (Decisions 12 KB, Operator Questions 8 KB, Notes for later slices 6 KB, Now 2 KB, Objective 2 KB, any other 6 KB; none for Slices and Doc impact, which still count to the 40 KB total) or holds long entries (over 512 B or nested, named in movable sections only), every line shows bytes, budget, flags (over, long:N) and the heading last, then the total, then one `move: section <P> \"<Section>\" --to-topic <slug> --entry <ranges>` per section. "
                                    "Paging: a section or topic block over 24 KB prints page 1 of it; --page N prints page N. Pages break only between entries (an entry bigger than a page gets its own page) and open with `<!-- page i of n · <Section> · entries a–b of m · next: ... --page i+1 -->` (`last page` on the last); drop those header lines, concatenate the pages, and you have the section byte for byte.")
     p.add_argument("phase", help=PHASE_ARG_HELP)
     p.add_argument("name", nargs="*", help="section heading (quote it when it has spaces); omit for the index")
-    p.add_argument("--replace", action="store_true", help="replace the section's body (the heading and the rest of the file are kept byte-identical); a heading the notebook lacks is created")
-    p.add_argument("--append", action="store_true", help="add text at the end of the section; a heading the notebook lacks is created")
+    p.add_argument("--replace", nargs="?", const=True, metavar="TEXT", help="replace the section's body with TEXT given inline, else --file, else stdin (the heading and the rest of the file are kept byte-identical); a heading the notebook lacks is created")
+    p.add_argument("--append", nargs="?", const=True, metavar="TEXT", help="add TEXT given inline, else --file, else stdin, at the end of the section; a heading the notebook lacks is created")
     p.add_argument("--resolve", metavar="OQ<n>", help="collapse that Operator Questions entry to one line")
     p.add_argument("--pointer", help="with --resolve: where the answer landed (a Decisions line, an agenda item, a slice)")
-    p.add_argument("--file", help="read the new text from this file (default: stdin)")
+    p.add_argument("--file", help="read the new text from this file (default: the text given inline to --replace / --append, else stdin; inline text and --file together are refused)")
     p.add_argument("--list", action="store_true", help="with a section name: one line per entry (position, own label, bytes, flags long/nested/pointer, its lead cut at 80 characters)")
     p.add_argument("--entry", metavar="K", help="one entry of the section: its position (1-based), OQ<n>, or a unique case-insensitive piece of its first line; alone it prints that entry, with --replace / --remove it writes only it, with --to-topic it may also be ranges and lists (1-8,10)")
     p.add_argument("--remove", action="store_true", help="with --entry K: delete that entry and its trailing blank lines (in Decisions, Operator Questions and an older notebook's Doc impact with one advice: line; never in Slices)")
@@ -108,3 +109,56 @@ def add_git_parsers(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--topic", metavar="SLUG", help="read topics/SLUG.md beside phase.md instead: no name prints its index (its ## blocks with bytes), a name prints that block (paged like a section)")
     p.add_argument("--page", type=int, metavar="N", help=f"with a section or topic block name: print page N of it ({PAGE_BYTES // 1024} KB pages that break only between entries, each opening with a `<!-- page i of n ... -->` header); a plain read over {PAGE_BYTES // 1024} KB prints page 1; refused with any write flag, --list or --entry")
     p.set_defaults(func=phase_section)
+    _section_inline_text(p)
+
+
+def _section_inline_text(p: argparse.ArgumentParser) -> None:
+    """`--replace` / `--append` take an optional inline TEXT, so two token shapes are settled before argparse reads
+    them. A flag no section name precedes (`section P1 --append Now`, the name after the flag) stays bare, as when the
+    flags took no value: it moves to the end, so the name is read as the name and the text still comes from --file or
+    stdin. A TEXT argparse would read as an option (`--append -x`: a leading `-`, no space) is refused in one line
+    naming the forms that work, never left to argparse (the bare flag plus `unrecognized arguments`). Any argument that
+    is exactly `-`, or `--replace=-` / `--append=-` in any abbreviation, is refused first: the Unix stdin marker, never
+    a name, value or text (`--file=-` still reads a file named `-`)."""
+    takes_value = {s: a.nargs != 0 for a in p._actions for s in a.option_strings}  # store_true and -h take none
+    number = re.compile(r"-\d+|-\d*\.\d+")  # argparse reads these as values, never as options
+    parse = p.parse_known_args
+
+    def option(token: str):
+        """The option a token names (exactly, or as a unique long prefix as argparse allows), else None."""
+        if not token.startswith("-") or " " in token or number.fullmatch(token):
+            return None
+        head = token.split("=", 1)[0]
+        hits = [s for s in takes_value if s == head] or [s for s in takes_value if head.startswith("--") and s.startswith(head)]
+        return hits[0] if len(hits) == 1 else None
+
+    def parse_known_args(args=None, namespace=None):
+        tokens, positionals, k = list(args or []), 0, 0
+        if any(t == "-" or (t.partition("=")[2] == "-" and option(t) in ("--replace", "--append")) for t in tokens):
+            raise SystemExit("a lone '-' argument is refused (the stdin marker, never a name, value or text), so nothing "
+                             "was written; give text on stdin to the bare --replace or --append, or with --file <path>, "
+                             "and a name or value with spaces in quotes ('Risks - open')")
+        while k < len(tokens):
+            tok = tokens[k]
+            opt = option(tok)
+            if opt in ("--replace", "--append") and "=" not in tok:
+                value = tokens[k + 1] if k + 1 < len(tokens) else None
+                if positionals < 2:  # only the phase before it: a name (if any) follows the flag
+                    tokens.append(tokens.pop(k))
+                elif (value is not None and value.startswith("-") and " " not in value
+                        and option(value) is None and not number.fullmatch(value)):
+                    raise SystemExit(f"{tok} {value}: a text that starts with '-' and has no space reads as an option, "
+                                     f"so nothing was written; give it as {opt}={value}, with --file <path>, or on stdin")
+                break
+            if tok == "--":
+                break
+            if tok.startswith("-") and " " not in tok and not number.fullmatch(tok):
+                k += 2 if opt and takes_value[opt] and "=" not in tok else 1
+                continue
+            positionals += 1
+            k += 1
+        return parse(tokens if args is not None else args, namespace)
+
+    p.parse_known_args = parse_known_args
+
+

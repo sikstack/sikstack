@@ -1,6 +1,7 @@
 # The sikstack plugin's skill pins: the skills' invocation markers and ways in, create-phase's style words, the
 # explain skill's frontmatter and references, do-whole-phase's agent names and wave.md, and design-cowork's command
-# forms, its claude-canvas reference and the design templates (check.mjs, canvas.mjs, options.html).
+# forms, its claude-canvas reference and the design templates (check.mjs, canvas.mjs, options.html); then the wave's
+# out-of-set rule, the grounding's every-copy line and the code reader's scratch checkout.
 # Not a script of its own: tests/smoke.sh's Test 0 runs it after tests/static_pins.py and tests/static_pins_engine.py,
 # one top-level statement at a time, in their namespace (root, LIVE, P, skills, _re, engine_src and skill_dir_text
 # are static_pins.py's names). Moved whole out of static_pins.py to keep that file under the 40,960 B warning line.
@@ -109,3 +110,43 @@ for required in ('from "./check.mjs"', "pagesFromManifest", "plan(", "READ_STATE
 assert (root / "tests/canvas_shoot.mjs").is_file(), "tests/canvas_shoot.mjs"
 for required in ("export function pagesFromManifest", "export function plan", "export const READ_STATE", "export function makeDriver"):
     assert required in _ck, ("check.mjs", required)
+# A wave's out-of-set stop only on a real conflict: a path a returning slice reported joins its set with one advice
+# line only when it was clean at its dispatch, no check stop names it and no other slice's set holds it, whatever that
+# slice's state (one not started may start, edit and commit that file first); any other stops, and the executor edits
+# only a file in no set. The dirty list is every dirty path outside the slice's own set (a not-started or committed
+# slice's file included: maybe the operator's own work, the contract's invariant 3). A dirty path no slice reported is no stop
+# while another slice runs (it may be that slice's edit) and no commit takes it; once the wave drains it stops. A
+# slice's set is its breakdown block plus its `## Wave` additions.
+_wv = " ".join(wave.split())
+assert "dirty product paths in no set" not in _wv, "the dirty list skips a not-started or committed slice's set again"
+assert "no other slice in flight, no waiting commit and no check stop on disk holds it" not in _wv, "a join takes a started-later slice's file again"
+for required in ("plus each path its `## Wave` set line added (an answer or a join): siblings' `## Wave` lines and its commit read that.",
+                 "and `dirty at dispatch:` every dirty product path outside its own set (`git status --porcelain --untracked-files=all`) or `none`. Write it afresh at every dispatch; a re-dispatch keeps its first dirty list.",
+                 "outside its set **joins its set** only when it is off its `dirty at dispatch:` line, no check stop on disk names it, and no other slice's set holds it (that slice's breakdown block or `## Wave` set line, whatever its state: not started, in flight, waiting to commit or committed): write it into its `## Wave` set line and one `advice: <path> joined <id>'s set` line into the run's report; no stop. Any other such path fails.",
+                 "One that is not, which no returning slice reported, never joins a set: it may be the operator's own work, or a running slice's edit. While another slice is in flight it is no stop and no commit takes it (a commit stages only its set); once none is, it fails.",
+                 "unless a check stop names a path in its set (its `## Wave` set line, joined paths included)."):
+    assert required in _wv, ("reference/wave.md", required)
+_pw = " ".join((root / "skills/do-whole-phase/playbooks/wave.md").read_text(encoding="utf-8").split())
+for required in ("or a file in no set:** no `## <slice id>` block of `topics/breakdown.md` and no slice's `## Wave` set line (in its `plan.md`) holds it. Name such a file in `files_changed` with one line saying it was outside your set; the orchestrator joins it to your set.",
+                 "One on `## Wave`'s `dirty at dispatch:` line, or dirty before your edit, may be the operator's own work: leave it and return `needs_operator`; the orchestrator never joins a listed one.",
+                 "A file in any other slice's set, started or not, means the declaration was wrong"):
+    assert required in _pw, ("playbooks/wave.md", required)
+assert "a file no `## Wave` set holds" not in _pw, "a wave slice edits a not-started slice's file again"
+assert "a waiting commit's set or no set, means" not in _pw, "a file in no set stops a wave slice again"
+# Grounding finds every copy of a value set a slice changes (a list or enum copied across packages and their tests).
+assert "A slice that changes a list, enum or set of kinds gets every copy of it in its set: search the whole repo, every package and its tests, for each value." \
+    in " ".join((root / "skills/do-whole-phase/playbooks/decompose.md").read_text(encoding="utf-8").split()), "decompose.md: every copy"
+assert "a list or enum, by each value in every package and its tests." \
+    in " ".join((root / "skills/do-whole-phase/reference/ground.md").read_text(encoding="utf-8").split()), "ground.md: every copy"
+# The code reader's scratch copy is a detached worktree it removes (no recursive delete), its path written out: the
+# guard passes the executor class's throwaway checkout only by a path it can read (tests/smoke Test 71), never `$(...)`
+# and never with a redirect; a probe that writes git state runs in a nested `git init` (the worktree shares the git dir).
+_cr = " ".join((root / "agents/code-reader.md").read_text(encoding="utf-8").split())
+for required in ("`mktemp -d` prints `<dir>`, then `git -C <repo> worktree add --detach <dir> <head>`, the path written out (the guard reads no `$(...)`)",
+                 "for `head=working-tree`, at `HEAD` with the tree's diff and untracked files laid on it.",
+                 "Run the add and the remove bare: the guard denies either with a redirect (`2>&1`, `>/dev/null`).",
+                 "It shares the repo's git dir (`info/exclude`, stash, refs, hooks), so a throwaway install, or any probe that writes git state, runs in its own `git init` folder inside `<dir>`.",
+                 "End with `git -C <repo> worktree remove --force <dir>`, after a failed probe too.",
+                 "**Never** edit or check out in the repo (the one exception: that scratch worktree, added and removed),"):
+    assert required in _cr, ("code-reader.md", required)
+assert "git archive <head>" not in _cr and "$(mktemp" not in _cr, "the reader's scratch copy is one it cannot remove, or one the guard denies"

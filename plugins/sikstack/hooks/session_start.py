@@ -138,7 +138,8 @@ def notes(state: Path) -> str:
 
 def resume_card(state: Path, raw: str) -> str:
     """The adapter's `compact-resume` output, rooted in `state` (it follows the session into a worktree); "" on any
-    error."""
+    error. In a linked checkout its wait is the cloud budget (wf_net.CLOUD_HOOK_BUDGET) plus local work: it never
+    waits on the default checkout's refresh (wf_cloud_boundary.cloud_run)."""
     try:
         proc = subprocess.run([sys.executable, str(ADAPTER), "compact-resume"], input=raw, capture_output=True,
                               text=True, cwd=str(state.parent), timeout=RESUME_TIMEOUT,

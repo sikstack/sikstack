@@ -1,4 +1,4 @@
-# tests/smoke/12-cloud-safety.sh: cloud mode's safety half (sources lib-cloud-safety.sh). Test 22.
+# tests/smoke/12-cloud-safety.sh: cloud mode's safety half (sources lib-cloud-safety.sh). Tests 22 22c.
 # One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
 # tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
@@ -259,3 +259,40 @@ if grep -rqF "$SFK" "$SF" "$SF_OUT" "$SFW/fake" 2>/dev/null; then bad "the works
 else ok "the workspace key appears nowhere in the checkout (journal and outbox included), the output or the fake's request log"; fi
 kill "$SF_PID" 2>/dev/null; wait "$SF_PID" 2>/dev/null
 echo "cloud safety test runtime: $(( $(date +%s) - sf_t0 ))s"
+
+# ---------------------------------------------------------------------------
+echo "== Test 22c: the session hook never waits on the default checkout -- in a linked parallel-phase checkout whose head moved (the default checkout wrote), with the default checkout's lock held, compact-resume pulls the files and prints the card without starting the default checkout's refresh (no check child), inside the default checkout's 5 s lock wait on the shipped clock; the stream's next ordinary command (next) still refreshes it =="
+newtmp HFW; HFW=$(cd "$HFW" && pwd -P); HFX="$HFW/xdg"; HFA="$HFW/a"; HFT="$HFA/.claude/worktrees/P2-stream"
+hf() { _h=$1; shift; ( cd "$_h" && XDG_CONFIG_HOME="$HFX" python3 "$ENG" "$@" ) 2>&1; }
+# The marker: a sitecustomize on PYTHONPATH logs every Python start that carries the refresh's env guard, so a refresh
+# child is seen whether or not it gets the default checkout's lock (wf_section.refresh_default_checkout).
+mkdir -p "$HFW/site" && printf 'import os\nif os.environ.get("AGENTIC_WORKSPACE_REFRESHING_DEFAULT"):\n    open(%s, "a").write("refresh\\n")\n' "'$HFW/refresh.log'" > "$HFW/site/sitecustomize.py"
+{ mkhost "$HFA" && hf "$HFA" phase new --phase P1 --name Default --objective default && hf "$HFA" phase new --phase P2 --name Stream --objective stream \
+  && git -C "$HFA/.sikstack" add -A && git -C "$HFA/.sikstack" commit -qm install; } > "$HFW/setup.txt" 2>&1 || bad "hook refresh probe: setup failed -- $(tail -3 "$HFW/setup.txt")"
+HFK="hf-smoke-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"; printf '%s\n' "$HFK" > "$HFW/key"; chmod 600 "$HFW/key"
+python3 "$REPO_ROOT/tests/fake_sikstack.py" --dir "$HFW/fake" --port-file "$HFW/port" --key-file "$HFW/key" \
+  --project proj-1 --org org-1 --lifetime 600 > "$HFW/fake.txt" 2>&1 &
+HF_PID=$!
+for _ in $(seq 1 100); do [ -s "$HFW/port" ] && break; sleep 0.1; done
+HFS="http://127.0.0.1:$(cat "$HFW/port" 2>/dev/null)"
+{ printf '%s\n' "$HFK" | hf "$HFA" link "$HFS/projects/proj-1" --paste-key && hf "$HFA" worktree start P2 --host-branch feat/p2 \
+  && hf "$HFT" slice start P2.DECOMP && hf "$HFA" phase new --phase P3 --name Moved --objective "the head moves"; } > "$HFW/flight.txt" 2>&1 \
+  || bad "hook refresh probe: link, worktree start or the default checkout's write failed -- $(tail -3 "$HFW/flight.txt")"
+rm -f "$HFA/.sikstack/works/backlog.md" "$HFW/refresh.log"
+python3 -c 'import fcntl, os, sys, time
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT); fcntl.flock(fd, fcntl.LOCK_EX); open(sys.argv[2], "w").close(); time.sleep(30)' \
+  "$HFA/.sikstack/.hi2vi/lock" "$HFW/held" & hf_hp=$!
+for _ in $(seq 1 100); do [ -e "$HFW/held" ] && break; sleep 0.1; done
+hf_t0=$(now_ms)
+printf '{"source": "compact"}' | ( cd "$HFT" && PYTHONPATH="$HFW/site" SIKSTACK_TEST_TIME_SCALE=1 XDG_CONFIG_HOME="$HFX" SIKSTACK_ROOT="$HFT/.sikstack" python3 "$ADP" compact-resume ) > "$HFW/resume.txt" 2>&1; hf_rc=$?
+hf_ms=$(( $(now_ms) - hf_t0 ))
+kill "$hf_hp" 2>/dev/null; wait "$hf_hp" 2>/dev/null
+[ "$hf_rc" = 0 ] && grep -qx 'compaction=done source=compact' "$HFW/resume.txt" && grep -q 'P2' "$HFW/resume.txt" && ! grep -q '^note: ' "$HFW/resume.txt" \
+  && [ -f "$HFT/.sikstack/works/phases/active/P3/phase.json" ] && [ ! -e "$HFW/refresh.log" ] && [ ! -e "$HFA/.sikstack/works/backlog.md" ] && [ "$hf_ms" -lt 5000 ] \
+  && ok "compact-resume in a parallel-phase checkout whose head moved pulls the default checkout's write (P3 arrived), prints the card with no note, and starts no default-checkout refresh while that checkout's lock is held: $(ms_s "$hf_ms")s on the shipped clock, under its 5 s lock wait" \
+  || bad "the hook waited on the default checkout -- rc=$hf_rc $(ms_s "$hf_ms")s P3 pulled=$([ -f "$HFT/.sikstack/works/phases/active/P3/phase.json" ] && echo yes || echo no) refresh children=$(grep -c '' "$HFW/refresh.log" 2>/dev/null || echo 0) backlog=$([ -e "$HFA/.sikstack/works/backlog.md" ] && echo rewritten || echo absent) [$(head -3 "$HFW/resume.txt" | tr '\n' ' ')]"
+( cd "$HFT" && PYTHONPATH="$HFW/site" XDG_CONFIG_HOME="$HFX" python3 "$ENG" next ) > "$HFW/next.txt" 2>&1; hf_rc=$?
+[ "$hf_rc" = 0 ] && [ "$(grep -c '' "$HFW/refresh.log" 2>/dev/null || echo 0)" -ge 1 ] && grep -q 'P2' "$HFA/.sikstack/works/backlog.md" 2>/dev/null \
+  && ok "the stream's next ordinary command (next) still refreshes the default checkout: one refresh child, its backlog.md rewritten" \
+  || bad "next in the stream did not refresh the default checkout -- rc=$hf_rc refresh children=$(grep -c '' "$HFW/refresh.log" 2>/dev/null || echo 0) backlog=$([ -e "$HFA/.sikstack/works/backlog.md" ] && echo present || echo absent) [$(tail -2 "$HFW/next.txt" | tr '\n' ' ')]"
+kill "$HF_PID" 2>/dev/null; wait "$HF_PID" 2>/dev/null

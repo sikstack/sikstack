@@ -8,7 +8,7 @@ counts), then the wall clock; on a failure, the failing units' FAIL lines and lo
 ALL SIKSTACK SMOKE TESTS PASSED, exit 0.
 
   python3 plugins/sikstack/tests/run_smoke.py                  (alone in its shell call, like smoke.sh)
-  python3 plugins/sikstack/tests/run_smoke.py --shard 2/3      (the 2nd of 3 weight-balanced shards: CI's jobs)
+  python3 plugins/sikstack/tests/run_smoke.py --shard 2/4      (the 2nd of 4 weight-balanced shards: CI's jobs)
   python3 plugins/sikstack/tests/run_smoke.py --list-units [--shard i/N]   (the plan, nothing run)
   options: -j N (units at once; default: the CPU count), --keep (keep the logs on success), --smoke <smoke.sh>
 
@@ -25,17 +25,21 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# Seconds per test on the operator's Mac at the base (the suite run alone; 22 on the suite's clock, the header's
-# SIKSTACK_TEST_TIME_SCALE; 47 with the Library's tests, run alone after 0.18.0 merged in); only the scheduling order
-# and the shards read them. A test not named here weighs DEFAULT_WEIGHT and still runs.
+# Seconds per test as CI's smoke jobs measure them (ubuntu-latest, 2 units at once per job): the mean of each unit's
+# time in the sikstack runs 49443677624 and 49444633652 (2026-12-15), a unit of several tests split by their earlier
+# local proportions, Test 66's old block by its four files' times alone (now 66, 66b, 66c, 66d). Shards run only in
+# CI, so they balance on CI's clock (27b-27d take 0.1 s there). Only the scheduling order and the shards read
+# them. A test not named here weighs DEFAULT_WEIGHT and still runs.
 WEIGHTS = {
-    "0": 1.2, "0b": 2.0, "0u": 1.0, "5": 10.0, "5b": 10.1, "9": 1.0, "10": 1.1, "10b": 9.8, "10d": 5.2, "10e": 3.3, "10f": 2.2, "10i": 10.1,
-    "10j": 19.2, "10k": 8.9, "10h": 3.1, "11": 1.2, "13": 1.9, "14": 5.5, "17": 8.4, "19": 20.8, "20": 30.0,
-    "21": 4.1, "22": 14.0, "22b": 23.5, "23": 14.7, "34": 8.2, "35": 14.7, "24": 7.4, "25": 8.9, "26": 5.9, "27": 6.0,
-    "27b": 25.0, "27c": 34.0, "27d": 14.0, "28": 36.9, "29": 6.0, "29b": 4.6, "30": 3.2, "31": 6.5, "32": 8.1, "33": 5.0, "33b": 3.9,
-    "39": 4.5, "36": 3.3, "37": 2.7, "38": 4.0, "40": 12.7, "41": 3.2, "42": 11.4, "43": 12.3, "44": 6.7,
-    "45": 18.5, "46": 7.6, "47": 22.1, "48": 2.0, "49": 9.0, "50": 5.4, "51": 1.0, "52": 13.0, "53": 30.0,
-    "54": 10.8, "55": 12.0, "57": 8.0, "66": 154.7,
+    "0": 1.6, "0b": 3.3, "0u": 1.0, "5": 12.0, "5b": 12.1, "9": 1.2, "10": 1.3, "10b": 11.8, "10d": 6.3, "10e": 4.0,
+    "10f": 2.6, "10i": 12.7, "10j": 23.2, "74": 2.6, "75": 3.3, "10k": 9.6, "10h": 3.3, "11": 1.4, "62": 45.5,
+    "13": 2.7, "14": 9.8, "17": 9.0, "19": 17.4, "20": 37.0, "21": 5.8, "22": 14.1, "22b": 35.8, "23": 14.1, "34": 8.1,
+    "35": 18.1, "24": 9.7, "25": 11.8, "26": 7.2, "27": 9.2, "27b": 0.1, "27c": 0.1, "27d": 0.1, "28": 36.9,
+    "29": 39.2, "29b": 30.1, "30": 4.2, "31": 6.6, "32": 10.8, "33": 6.7, "33c": 13.5, "33b": 5.3, "39": 4.0, "36": 3.5,
+    "37": 4.2, "38": 11.3, "40": 16.3, "41": 4.1, "42": 14.9, "43": 21.9, "44": 8.1, "45": 32.2, "46": 9.6, "47": 51.7,
+    "48": 4.7, "49": 15.1, "50": 10.6, "51": 0.8, "52": 16.7, "53": 25.5, "54": 27.1, "55": 112.1, "56": 34.5,
+    "66": 71.7, "66b": 137.9, "66c": 77.9, "66d": 4.9, "71": 1.2, "57": 8.6, "61": 31.9, "58": 9.6, "59": 11.4,
+    "60": 8.2, "63": 9.2, "70": 2.5, "69": 14.6, "72": 3.2, "77": 8.1, "78": 14.2, "76": 11.8,
 }
 DEFAULT_WEIGHT = 10.0
 

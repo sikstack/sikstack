@@ -12,7 +12,10 @@ keeps reading it. The same working head gives the same tips.
 - Routing by path: a component's path to that component (the repo's confirmed record, wf_components; under `root:
   component` root files are the root component's); a shared path to the component the commit's `type(scope)` names,
   else the lowest of the commit's own components, else the lowest component touched (stack depth, then record order).
-  A commit crossing components splits by path.
+  A commit crossing components splits by path, its message copied onto each part (a `crossing=` advice line names
+  it and, after ` -- `, each component's files, shared ones as routed; a shared-only commit sent to the lowest
+  component gets a `shared_lowest=` line). Under a strict record (wf_components) a crossing commit stops the carve
+  after the route lines, naming every one, writing nothing, unless `--split`; a base merge's own edits never stop it.
 - Each component a commit touched gets one commit on its branch: the previous tree with those paths set to their state
   at that commit (absent: removed), or, at that branch's last commit touching a path, its state at the working head,
   unless a branch stacked on it touches the path later (whose own commits bring it there) and no merge of the base
@@ -308,10 +311,12 @@ def cmd_pr_carve(args) -> int:
     # Pass 1: route each commit's paths
     taken, routed, shown = set(), [], []  # routed: [(commit, {component: [files]}, shared files, scope-named component)]
     based = {}  # file -> the number of commits routed before the last merge of the base that changed it
+    merges = set()  # the routed indexes of base merges (their own edits): advice, never the strict stop
     for c in _commits(path, work_head, base_full):
         files = _files(path, c["parents"][0], c["sha"])
         shown.append(f"route={c['sha'][:7]} {c['subject']} -> ")
         if len(c["parents"]) > 1 and all(_ancestor(path, p, base_full) for p in c["parents"][1:]):
+            merges.add(len(routed))
             based.update({f: len(routed) for f in files})
             beyond = set.intersection(*(set(_files(path, p, c["sha"])) for p in c["parents"][1:]))
             files = sorted(beyond - taken)
@@ -335,6 +340,7 @@ def cmd_pr_carve(args) -> int:
     rank = lambda c: (_depth(stack, c), order_names.index(c))  # noqa: E731
     lowest = min(touched, key=rank) if touched else order_names[0]
     last = {}  # (component, file) -> the index of the routed commit that last gives that component the file
+    advice, crossing = [], []  # P150: the crossing= / shared_lowest= lines; the crossing commits the strict stop names
     for i, (c, by, shared, named) in enumerate(routed):
         why = "component"
         if shared:
@@ -347,8 +353,24 @@ def cmd_pr_carve(args) -> int:
         at = shown.index(i)
         shown[at] = (f"route={c['sha'][:7]} {c['subject']} -> " + (f"{', '.join(sorted(by, key=rank))} (split by path)" if len(by) > 1
                                                                     else f"{next(iter(by))} ({why})"))
-    for line in shown:
+        merge = f" (a merge of {base_shown}: its own edits, never a stop)" if i in merges else ""
+        if len(by) > 1:
+            parts = ", ".join(sorted(by, key=rank))
+            each = " | ".join(f"{k}: {' '.join(shlex.quote(f) for f in sorted(by[k]))}" for k in sorted(by, key=rank))
+            advice.append(f"crossing={c['sha'][:7]} {c['subject']} -> {parts}: one commit touching {len(by)} components, so its "
+                          f"message is copied onto each part{merge} -- {each}")
+            if not merge:
+                crossing.append(f"{c['sha'][:7]} {c['subject']} ({parts})")
+        elif why == "shared, lowest":
+            advice.append(f"shared_lowest={c['sha'][:7]} {c['subject']} -> {next(iter(by))}: it touches only shared files and its "
+                          f"scope names no component, so it went to the lowest one{merge}")
+    for line in shown + advice:
         print(line)
+    if crossing and wf_components.is_strict(record) and not args.split:
+        _stop(f"{target['label']}'s component record is strict (one component per PR), and {len(crossing)} commit(s) touch more "
+              f"than one: {'; '.join(crossing)} -- rewrite each into one commit per component on the unpushed working branch "
+              f"{work} (pr skill: reference/stack.md, \"Rewrite a crossing commit\"), then pr carve again; or, on the "
+              f"operator's word, {WORKFLOW_CMD} pr carve {args.phase}{flag} --split splits them by path, the message on each part")
     for up, low in stack.items():
         if up in touched and low not in touched:
             _refuse(f"--stack {up}={low}: {low} has no commits to carve, so {up} has nothing to stack on")

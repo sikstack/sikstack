@@ -36,5 +36,6 @@ While an executor runs you may prepare the **next** slice only, read-only (an `E
 
 - decomposition → `reference/decomposition.md` (the gate, the PR branches) and `reference/ground.md`; the review → `reference/review.md` and the `review-phase` skill (its executor reads it by path); co-work → `reference/co-work.md`.
 - a worktree's start, and `next` printing `merge_ready=`: `reference/worktree.md`.
+- scratch made by anyone (an install, a clone, a probe, a draft): `reference/scratch.md`.
 
 Do not continue into the next phase: **one session per phase.** Report and end; the next phase starts fresh from disk.

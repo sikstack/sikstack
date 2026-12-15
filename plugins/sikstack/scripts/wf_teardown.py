@@ -12,8 +12,8 @@ from wf_stamp import write_json
 from wf_ids import append_event
 from wf_gitio import _git, _git_available, _parse_worktree_list, _phase_json_at_ref, _worktree_entries
 from wf_section import rebuild_index_and_state
-from wf_discard import (_discardable_ignored, _ignored_worktree_files, DISCARDABLE_CACHE_DIRS,
-                        GENERATED_CLASSES)
+from wf_discard import (_discardable_ignored, _ignored_worktree_files, _worktree_dirt, DISCARDABLE_CACHE_DIRS,
+                        GENERATED_CLASSES, PLAYWRIGHT_OUTPUT, untracked_discard_step)
 
 from wf_repos import _repo_git
 
@@ -237,11 +237,12 @@ def _teardown_set_repos(execution: dict) -> list:
     return out
 
 
-def _set_repo_teardown_problems(repo: dict, ignored: list) -> list:
+def _set_repo_teardown_problems(repo: dict, ignored: list, untracked: dict) -> list:
     """The guards on one live stamped repo worktree (P40.S8, S2 §19), the host worktree's own: it must be
     a worktree of its repo (else no `worktree remove` applies, and removing the host worktree would delete
     it); uncommitted work; a detached HEAD holding commits no ref keeps. Its ignored, worktree-only files
-    are appended to `ignored`, for the one combined list `--discard-ignored` covers."""
+    are appended to `ignored`, for the one combined list `--discard-ignored` covers; its untracked caches and
+    generated output (P156, `_worktree_dirt`) go to `untracked[wt]`, discarded, never refused."""
     q = shlex.quote
     name, wt, main = repo["name"], repo["wt"], repo["main"]
     label = f"repo {name}"
@@ -256,7 +257,7 @@ def _set_repo_teardown_problems(repo: dict, ignored: list) -> list:
         return [f"{label}: {wt} is a git work tree, but not a worktree of {name} (git -C {main} worktree list does not list it), so it cannot be "
                 f"removed against {name}, and removing the host worktree would delete it -- move it out of the host worktree first, then re-run"]
     problems = []
-    dirty = _git(["status", "--porcelain", "--untracked-files=normal"], cwd=wt).stdout.splitlines()
+    dirty, untracked[wt] = _worktree_dirt(wt)
     if dirty:
         problems.append(f"{label}: its worktree {wt} has uncommitted work (commit it on {repo['branch']}, or move or discard it):\n"
                         + "\n".join(f"      {line}" for line in dirty))
@@ -279,10 +280,12 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
     1. every guard first, in one combined report, with nothing touched: uncommitted work in the
        nested worktree; ignored, worktree-only files in either worktree (`git worktree remove`
        deletes them silently, so they are listed and refused unless `--discard-ignored`; P105, P140: known caches
-       (DISCARDABLE_CACHE_DIRS), generated build output, empty folders and symlinks (`_discardable_ignored`) are
+       (DISCARDABLE_CACHE_DIRS), Playwright's output by what it holds (PLAYWRIGHT_OUTPUT), generated build output,
+       empty folders and symlinks (`_discardable_ignored`) are
        discarded without the flag and listed as discarded); uncommitted
-       work in the host worktree; a detached host worktree holding commits no ref keeps (orphaned
-       at removal);
+       work in the host worktree (P156: in any worktree, an untracked entry wholly of known caches and generated
+       output is no uncommitted work: `git clean` deletes it just before that worktree's remove, listed as
+       discarded); a detached host worktree holding commits no ref keeps (orphaned at removal);
     2. the nested worktree, ALWAYS first -- removing the host worktree first exits 0 and silently
        deletes the nested worktree inside it, untracked state included;
     3. the host worktree;
@@ -344,15 +347,15 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
                              f"run sync there first (cd {q(str(where))} && {WORKFLOW_CMD} sync), then run this again")
 
     # 1. Every guard, before anything is removed.
-    problems, ignored = [], []
+    problems, ignored, untracked = [], [], {}  # untracked: {worktree: its untracked caches and generated output} (P156)
     unstamped = _unstamped_worktrees(host_wt, execution) if host_live else []
     if unstamped:
         problems.append(_unstamped_refusal(args.phase, host_wt, unstamped, execution, branch, branch_exists))
     for repo in set_repos:
         if repo["live"]:
-            problems += _set_repo_teardown_problems(repo, ignored)
+            problems += _set_repo_teardown_problems(repo, ignored, untracked)
     if nested_live and not cloud:  # cloud: checked above against sikstack, never git (its tracked files are not truth)
-        dirty = _git(["status", "--porcelain", "--untracked-files=normal"], cwd=nested_wt).stdout.splitlines()
+        dirty, untracked[nested_wt] = _worktree_dirt(nested_wt)
         if dirty:
             problems.append(f"the nested worktree {nested_wt} has uncommitted work (commit it on {branch} and merge again, or discard it):\n"
                             + "\n".join(f"      {line}" for line in dirty))
@@ -365,7 +368,7 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
         skip |= {f"{Path(os.path.relpath(os.path.realpath(path), os.path.realpath(host_wt))).as_posix()}/"
                  for path in [repo["wt"] for repo in set_repos if repo["wt"]] + [tree["path"] for tree in unstamped]}
         ignored += [(host_wt, entry) for entry in _ignored_worktree_files(host_wt, skip)]
-        dirty = _git(["status", "--porcelain", "--untracked-files=normal"], cwd=host_wt).stdout.splitlines()
+        dirty, untracked[host_wt] = _worktree_dirt(host_wt)
         if dirty:
             problems.append(f"the host worktree {host_wt} has uncommitted work "
                             f"({f'commit it on {host_branch}' if host_branch else 'it is detached: put it on a branch'}, or move or discard it):\n"
@@ -378,9 +381,12 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
     # P105, P140: known caches, generated build output, empty folders and symlinks are discarded without the flag.
     discarded = [(where, entry) for where, entry in ignored if _discardable_ignored(where, entry)]
     ignored = [(where, entry) for where, entry in ignored if (where, entry) not in discarded]
+    discarded += [(where, entry) for where, entries in untracked.items() for entry in entries]  # P156: git clean, then the remove
     if ignored and not discard_ignored and retire is None:
         problems.append("ignored, worktree-only files would be deleted with the worktrees (git worktree remove does not ask); "
-                        f"teardown discards known caches ({', '.join(DISCARDABLE_CACHE_DIRS)}), {GENERATED_CLASSES} itself, but not these:\n"
+                        f"teardown discards known caches ({', '.join(DISCARDABLE_CACHE_DIRS)}), Playwright's "
+                        f"{', '.join(f'{name}/' for name in PLAYWRIGHT_OUTPUT)} by what each holds, "
+                        f"{GENERATED_CLASSES} itself, but not these:\n"
                         + "\n".join(f"      {os.path.join(where, entry)}" for where, entry in ignored)
                         + f"\n    move them out first, or, only on the operator's word or when you know what each one is, delete them: "
                         f"{WORKFLOW_CMD} worktree teardown {args.phase} --discard-ignored")
@@ -450,18 +456,22 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
         return any(os.path.realpath(p) == os.path.realpath(path) for p, _ref in _worktree_entries(cwd=repo))
 
     steps = []
+    cleaned = lambda wt: [untracked_discard_step(wt, untracked[wt])] if untracked.get(wt) else []  # P156: just before its remove
     for repo in set_repos:  # P40.S8: the repo worktrees first, each against its repo's main checkout
         if not repo["wt"] or repo["main"] is None:
             continue
         if repo["live"]:
+            steps += cleaned(repo["wt"])
             steps.append((f"repo {repo['name']} worktree {repo['wt']}", ["worktree", "remove", repo["wt"]], repo["main"]))
         elif registered(repo["main"], repo["wt"]):
             steps.append((f"the stale registration of {repo['wt']} (git worktree prune in {repo['main']})", ["worktree", "prune"], repo["main"]))
     if nested_live:
+        steps += cleaned(nested_wt)
         steps.append((f"nested worktree {nested_wt}", ["worktree", "remove", *(["--force"] if cloud else []), str(nested_wt)], ROOT))
     elif nested_wt and registered(ROOT, nested_wt):
         steps.append((f"the stale registration of {nested_wt} (git worktree prune in {ROOT})", ["worktree", "prune"], ROOT))
     if host_live:
+        steps += cleaned(host_wt)
         steps.append((f"host worktree {host_wt}", ["worktree", "remove", str(host_wt)], host))
     elif host_wt and host_git and registered(host, host_wt):
         steps.append((f"the stale registration of {host_wt} (git worktree prune in {host})", ["worktree", "prune"], host))

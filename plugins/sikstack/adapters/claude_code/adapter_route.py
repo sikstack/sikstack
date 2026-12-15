@@ -11,6 +11,7 @@ from wf_store import ROOT
 from wf_model import ACTIVE, ARCHIVED, read_json
 from wf_phases import require_phase, require_slice
 import wf_cold
+from adapter_route_lines import branch_agent_lines, grounding_advice
 
 
 
@@ -386,6 +387,11 @@ def slice_plan_lines(kind, sdir: Path) -> list:
     return lines
 
 
+def branch_lines(agent: str) -> list:
+    """adapter_route_lines.branch_agent_lines for a plugin agent; [] for a built-in one."""
+    return [] if agent in BUILTIN_AGENTS else branch_agent_lines(agent, PLUGIN_NAME, plugin_agent(agent))
+
+
 def _dispatch_lines(row: str, routes: dict, proxy) -> tuple:
     """(the model..attribution lines for one dispatch on `row`, its fallback line or None)."""
     model, effort, fallback = _route_fallback(row, routes, proxy)
@@ -405,7 +411,9 @@ def cmd_executor_route(args: argparse.Namespace) -> None:
     slice's route (--retry: its second attempt); --drafter / --critic / --code /
     --explore, the design subagent's (the design row), the design critic's (the critic row), the blind code reader's
     (the code row, running code-reader) and the lookup agent's (the explore row). Every form names the
-    agent file it dispatches to as `subagent_type=`; the three slice rows all run slice-executor.
+    agent file it dispatches to as `subagent_type=`; the three slice rows all run slice-executor. A decomposition that
+    names no grounding read adds an `advice=` line; a checkout whose own sikstack plugin changes that agent's text adds
+    the `branch_*` lines that run it (both: adapter_route_lines.py).
 
     The critic may share the drafter's model (v75).
     Reads config.toml (a malformed one errors here) and writes nothing."""
@@ -439,7 +447,7 @@ def cmd_executor_route(args: argparse.Namespace) -> None:
         print(f"reason={reason}")
         print(f"subagent_type={subagent_type(ROUTE_AGENT[row])}")
         print("\n".join(lines))
-        print("\n".join(slice_plan_lines(kind, sdir)))
+        print("\n".join(slice_plan_lines(kind, sdir) + grounding_advice(kind, sdir) + branch_lines(ROUTE_AGENT[row])))
         extra = [fallback] if fallback else []
     elif args.drafter or args.critic or args.code or args.explore:
         row = ("design" if args.drafter else "critic" if args.critic else "code" if args.code else "explore")
@@ -450,7 +458,7 @@ def cmd_executor_route(args: argparse.Namespace) -> None:
         if args.drafter:
             print(f"drafter_source={'phase ' + args.phase + ' Drafter: ' + drafter if drafter else 'design row'}")
         print(f"subagent_type={subagent_type(agent)}")
-        print("\n".join(lines))
+        print("\n".join(lines + branch_lines(agent)))
         extra = [fallback] if fallback else []
     else:
         table = [("route", "agent", "model", "effort", "source")] + [

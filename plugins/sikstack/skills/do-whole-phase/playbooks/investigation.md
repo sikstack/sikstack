@@ -8,6 +8,6 @@
 
 **What done proves.** Every question the plan asks is answered by a run or a cited source, or named as still open and why.
 
-**Carve-out.** Throwaway probes outside the product tree; no change ships.
+**Carve-out.** Throwaway probes outside the product tree, in `../reference/scratch.md`'s form (from this file); no change ships.
 
 **Where it may deviate.** If the findings need a code change, that is the next slice's: say so in `## Now`. A `DECOMP2` usually follows to re-cut the remaining work: write for it, and when the findings change nothing about the breakdown, say that plainly (no re-cut needed).

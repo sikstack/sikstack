@@ -171,7 +171,7 @@ assert "topics/repro" not in _cr and "review-record" not in _cr, "the reader is 
 _rv = " ".join((root / "skills/review-phase/SKILL.md").read_text(encoding="utf-8").split())
 for required in ("2. **Validate:** re-run each slice's validation, every kept `run` (step 10) and `check`;",
                  "1. **The blind read** of product files, first, beside step 2, unless the operator said skip:",  # A109-s4/f6b1: they overlap
-                 "with only the repo path, `base` and `head` (the range `phase scope` reads), the `pathspec=` verbatim and an absolute output path outside every `.sikstack/`, in a fresh `mktemp -d` folder per reader, named by `head`",
+                 "with only the repo path, `base` and `head` (the range `phase scope` reads), the `pathspec=` verbatim and an absolute output path outside every `.sikstack/`, in a fresh `sikstack-read-XXXXXX` folder per reader (`do-whole-phase/reference/scratch.md`), named by `head`",
                  "never the plan, a result, the notebook or a phase id. On its return, copy the file into `topics/` under that name (missing or empty: failed) and its probes: `mkdir -p <tmp>/repro topics/repro/<stem>`, `mv topics/repro/<stem> <tmp>`, `cp -R <tmp>/repro/. topics/repro/<stem>/` (`<stem>`: that name less `.md`).",
                  "re-run a `confirmed` one's kept probe, probe a `suspected` one; an upheld one with none gets one, written as the reader would, or no `run` and a `why` saying none can exist;",
                  "until `check --no-rebuild --record <P>` holds; `run`s and carried rulings as that docstring says."):

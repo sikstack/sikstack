@@ -438,10 +438,58 @@ def _closable(ws: str, held: list) -> set:
     return out - {_url(e["url"]) for *_, entries in held for e in entries if isinstance(e.get("url"), str)}
 
 
-def _ready_reason(verb: str, held: list) -> tuple:
+OPERATOR_WORDS = {"|": "a pipe (`|`)", "||": "a `||` chain", "&&": "a `&&` chain", ";": "a `;` chain", "&": "a `&`",
+                  "(": "a subshell", ")": "a subshell", "<": "a redirect", ">": "a redirect"}
+
+
+def _not_bare(command: str, verb: str) -> str:
+    """What keeps a `gh pr <verb> <url>` command from being a close line (_close_line), in a few words: the first
+    shell operator, newline or quote error, else a word before `gh`, else an option a close line does not take."""
+    if "\n" in command.strip() or "\r" in command:
+        return "a newline"
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.whitespace_split, lex.commenters = True, ""
+        tokens = list(lex)
+    except ValueError:
+        return "a quote error"
+    for t in tokens:
+        if t and all(c in "();<>|&" for c in t):
+            return OPERATOR_WORDS.get(t, OPERATOR_WORDS.get(t[0], f"`{t}`"))
+    if tokens[:2] != ["gh", "pr"]:
+        return f"`{tokens[0]}` before `gh pr {verb}`" if tokens else "no command"
+    for t in tokens[3:]:
+        name, eq, value = t.partition("=")
+        if t.startswith("-") and (verb == "ready" or name not in GH_BOOL or (eq and value != "true")):
+            return f"the option `{t}`"
+    return "a word besides its URL"
+
+
+def _own_url(tokens: list, verb_at: int, closable: set):
+    """The passed phase's PR URL (in `closable`) a `gh pr ready` / `merge` call names as its PR, or None: an operand,
+    never the value of an option that takes one (`--subject <text>`)."""
+    value = False
+    for t in tokens[verb_at + 1:]:
+        if value:
+            value = False
+        elif t.startswith("-"):
+            value = "=" not in t and t not in GH_BOOL + ("--", "--undo")
+        elif _url(t) in closable:
+            return _url(t)
+    return None
+
+
+def _ready_reason(verb: str, held: list, own=None, command: str = "") -> tuple:
+    """The deny of a `gh pr ready` / `merge` while a phase is held. A command naming a passed phase's own PR URL (`own`)
+    that is no close line leads with that cause: only the bare command passes for that PR."""
     prs = "; ".join(f"{pid}'s {e['url'] if isinstance(e.get('url'), str) and e['url'] else 'branch'} ({e['branch']})"
                     for pid, _pdir, _data, entries in held for e in entries)
     closes = ", ".join(f"close {pid}" for pid, *_ in held)
+    if own is not None:
+        flag = " with its method flag" if verb == "merge" else ""
+        return "deny", (f"sikstack guard: only the bare command passes for {own}, a passed phase's PR: run exactly "
+                        f"`gh pr {verb} {own}`{flag} as the whole command; this one has {_not_bare(command, verb)}. "
+                        f"Every other gh pr ready and merge waits for the pass of {prs}. {OUTSIDE}")
     return "deny", (f"sikstack guard: gh pr {verb} waits while a phase's review has not passed: {prs} waits for its "
                     f"pass, and every gh pr ready and merge in this workspace waits with it, whatever PR it names -- "
                     f"run the review, then {closes} lands it (a draft is made Ready there). A passed phase's own close "
@@ -449,7 +497,7 @@ def _ready_reason(verb: str, held: list) -> tuple:
                     f"whole command (no redirect, pipe, cd, -R or other option). For an unrelated PR: {OUTSIDE}")
 
 
-def _hold_gh(tokens: list, location, session=None, close_line=None):
+def _hold_gh(tokens: list, location, session=None, close_line=None, command: str = ""):
     """`gh pr ready` / `gh pr merge`: any call while the workspace holds a phase, whatever it selects (only `--undo` /
     `--disable-auto` given as flags, bare or `=true`, pass, and a whole command that is a close line, _close_line, of a
     passed or unstamped phase's recorded PR URL, _closable). `gh pr create` of a held branch (its -H/--head, else the
@@ -469,9 +517,10 @@ def _hold_gh(tokens: list, location, session=None, close_line=None):
     if verb != "create":
         if not held:
             return None
-        if close_line is not None and close_line[0] == verb and _url(close_line[1]) in _closable(ws, held):
+        closable = _closable(ws, held)
+        if close_line is not None and close_line[0] == verb and _url(close_line[1]) in closable:
             return None
-        return _ready_reason(verb, held)
+        return _ready_reason(verb, held, _own_url(tokens, verb_at, closable), command)
     unopened = _unopened_phases(ws) if ws else []
     if not held and not unopened:
         return None
@@ -508,7 +557,7 @@ def decide_hold(command: str, cwd):
         if not re.search(r"\b(push|gh)\b", command):
             return None
         close_line = _close_line(command)  # the whole command as given, before any part of it is cut out
-        command = _bodies_out(command)
+        whole, command = command, _bodies_out(command)
         names, where, exported = _assignments(command), cwd, {}
         for assigned, tokens in _segments(command, env=True):
             if tokens[0] in ("cd", "pushd"):
@@ -525,7 +574,7 @@ def decide_hold(command: str, cwd):
                 git = _git_call(tokens, where, {**exported, **assigned}, names)
                 verdict = _hold_push(push, git[2][0] if git and git[2] else where)
             elif _base(tokens[0]) == "gh" and "pr" in tokens[1:4]:  # `gh pr ...`, `gh -R <repo> pr ...`
-                verdict = _hold_gh(tokens, where, cwd, close_line)
+                verdict = _hold_gh(tokens, where, cwd, close_line, whole)
             if verdict is not None:
                 return verdict
     except Exception:  # noqa: BLE001 - the hold fails open

@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 
 import wf_section
 import wf_cold
+import wf_refresh
 from wf_store import ENGINE, HOST_ROOT, NESTED, ROOT, ROOT_ENV, shown
 from wf_model import GENERATED_FILES, now_iso, read_json
 from wf_stamp import DEFAULT_REFRESH_ENV, engine_verdict, write_json, write_text
@@ -67,9 +68,11 @@ def cloud_refresh(args: argparse.Namespace):
     """A parallel stream's refresh of this default checkout (wf_section.refresh_default_checkout): `check` on the disk
     as it is, with no pull and no batch. What it changes is the generated files, which never sync (each phase.md's
     ## Slices block is rendered from this same disk, so it stays as the last pull left it); the leased phase's
-    progress they show is read from its own checkout's files. It waits briefly for this checkout's lock, so it never
-    writes beside a command running here; a lock still held skips it (that command rebuilds as it ends)."""
-    lock = CloudLock(CLOUD_HOOK_LOCK_WAIT)
+    progress they show is read from its own checkout's files. It waits for this checkout's lock, so it never writes
+    beside a command running here: run by the detached refresher (wf_refresh), nobody waits on it, so it waits until
+    that refresher's deadline; run by hand with the env guard, briefly. A lock still held then skips it. It reads no
+    file from the network (wf_cold.LENIENT: an evicted file with no cached copy reads as absent)."""
+    lock = CloudLock(wf_refresh.refresh_lock_wait(CLOUD_HOOK_LOCK_WAIT))
     try:
         lock.acquire()
     except CloudError:
@@ -77,7 +80,11 @@ def cloud_refresh(args: argparse.Namespace):
     try:
         engine_verdict()
         normalize_id_args(args)
-        return args.func(args)
+        wf_cold.LENIENT = True
+        try:
+            return args.func(args)
+        finally:
+            wf_cold.LENIENT = False
     finally:
         lock.release()
 

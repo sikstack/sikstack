@@ -182,7 +182,10 @@ def _rm_rf_targets(tokens: list):
 
 
 def _known(word: str, env: dict):
-    """The word with ~ and the variables the guard can know replaced, or UNREADABLE."""
+    """The word with ~ and the variables the guard can know replaced, or UNREADABLE. A default, `${NAME:-word}`
+    (`${NAME-word}`), reads as _expand reads it: NAME's known value, or the word when that value is empty (with the
+    colon); a NAME the guard does not know is UNREADABLE, never the word (the shell may hold it). Any `$` left over
+    (`${#NAME}`, `${NAME/a/b}`, `$1`) is UNREADABLE too, never a relative path."""
     if "$(SUB)" in word:
         return UNREADABLE
     if word == "~" or word.startswith("~/"):
@@ -190,15 +193,22 @@ def _known(word: str, env: dict):
     elif word.startswith("~"):
         return UNREADABLE
 
+    def default(m):
+        if m.group(1) not in env:
+            raise KeyError(m.group(1))
+        return m.group(3) if m.group(2) and env[m.group(1)] == "" else env[m.group(1)]
+
     def sub(m):
         name = m.group(1) or m.group(2)
         if name not in env:
             raise KeyError(name)
         return env[name]
     try:
-        return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)", sub, word)
+        word = re.sub(r"\$\{([A-Za-z_]\w*)(:?)-([^}$`'\"]*)\}", default, word)
+        word = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)", sub, word)
     except KeyError:
         return UNREADABLE
+    return UNREADABLE if "$" in word else word
 
 
 def _temp_roots(env: dict) -> list:
@@ -252,8 +262,19 @@ def _agent(hook: dict):
 
 def _expand(raw: str, names: dict):
     """`raw` with the call's own variables (`names`: $NAME, ${NAME}) put in, then the environment's; None when one
-    stays unknown."""
+    stays unknown. A default, `${NAME:-word}` (`${NAME-word}`), reads as _known reads it: NAME's value (the call's own,
+    else the hook's environment), or the word when that value is empty (with the colon); a NAME neither holds is
+    unknown, never the word, since the shell may hold it (CLAUDE_ENV_FILE reaches the shell, not the hook)."""
     unknown = []
+
+    def default(m):
+        name, colon, word = m.group(1), m.group(2), m.group(3)
+        value = names[name] if name in names else os.environ.get(name)
+        if value is None:
+            unknown.append(name)
+            return ""
+        return word if colon and value == "" else value
+    raw = re.sub(r"\$\{([A-Za-z_]\w*)(:?)-([^}$`'\"]*)\}", default, raw)
 
     def put(m):
         name = m.group(1) or m.group(2)

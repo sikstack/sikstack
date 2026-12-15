@@ -383,8 +383,8 @@ def _parallel_verdict_pair(phase_id: str, status, review, slices, merged, branch
         return ("unknown", "unknown -- neither the phase branch nor a local copy could be read")
     slices = slices or []
     total = len(slices)
-    done = sum(1 for s in slices if s.get("status") == "done")
-    open_slice = next((s.get("id") for s in slices if s.get("status") != "done"), None)
+    done = sum(1 for s in slices if s.get("status") in ("done", "dropped"))  # closed: wf_model.slice_closed
+    open_slice = next((s.get("id") for s in slices if s.get("status") not in ("done", "dropped")), None)
     integrated = merged is True or branch_gone
     if status == "done" and review == "pass":
         if integrated:

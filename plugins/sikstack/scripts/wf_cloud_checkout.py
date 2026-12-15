@@ -11,6 +11,7 @@ from wf_store import ENGINE, ROOT, ROOT_ENV, shown
 from wf_model import now_iso, read_json
 from wf_stamp import engine_refuse_stale, write_json
 from wf_ids import append_event
+import wf_section
 from wf_section import rebuild_index_and_state
 
 from wf_cloud import (
@@ -196,8 +197,11 @@ def cloud_phase_checkout_join(nested_wt, host_wt, child: str) -> tuple:
 def cloud_phase_join() -> int:
     """`link --phase-join`, run by worktree start in a worktree phase's new checkout (its nested worktree, whose
     [cloud] table worktree start wrote): its tracked files never count as truth, so the truth set on disk is cleared
-    and sikstack's taken (the cold set recorded, never fetched), under its own lock and its own .hi2vi/ base."""
+    and sikstack's taken (the cold set recorded, never fetched), under its own lock and its own .hi2vi/ base. Its
+    rebuilds never refresh the default checkout: worktree start, its parent, holds that checkout's lock all along (a
+    refresh only waited on it), and rendered it before cutting; the stream's own commands refresh it after."""
     prog = "sikstack link --phase-join"
+    wf_section.REFRESH_DEFAULT = False
     engine_refuse_stale()
     try:
         link = cloud_read_link()

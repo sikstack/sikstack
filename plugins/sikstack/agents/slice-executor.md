@@ -13,6 +13,8 @@ The phase folder is two folders above your slice folder. Work from its `intent.m
 
 Before you return, find what runs through what you changed: its callers, the other states of that code, the walkthrough lines through it, and the kept reproductions (each `run` in `topics/review-record.json` naming `topics/repro/`, by the `run` contract in `${CLAUDE_PLUGIN_ROOT}/scripts/wf_record.py`'s docstring: a ruling your slice fixes expects 0 once you fixed it). Rerun them; one that fails (a kept `run`: misses that docstring's expected exit, not any non-zero exit), rerun on the base too, to tell a side effect from a problem the base had. Fix a side effect of your change in the slice, or report it when fixing it would leave your goal. A problem the base already had is one line, never work you take on.
 
+Make scratch (a throwaway install, a plugin copy, a clone, a probe) only in the form `${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/scratch.md` gives, and remove it before you return.
+
 ## Verdict
 
 `result.md` opens with this block, then the detail; your reply ends with it.

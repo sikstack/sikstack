@@ -26,11 +26,12 @@ from wf_pr_rules import pr_team_mode
 from wf_pr_sync import _pr_apply_view, _pr_since_draft, _pr_view
 from wf_pr_preview import pr_body_file, preview_line, preview_match
 from wf_merge import _close_merge_precheck, _close_mid_merge, _close_new_commits, parallel_merge_finish, _pr_checkout_of
-from wf_discard import TEARDOWN_DISCARD_ADVICE
+from wf_discard import teardown_stop
 from wf_teardown import leave_worktree
 from wf_reopen import parallel_teardown
 import wf_ci
 import wf_land
+import wf_scratch
 import wf_tmp_checkout
 
 
@@ -357,7 +358,7 @@ def cmd_close(args: argparse.Namespace) -> int:
             else:
                 code, out = _captured(parallel_teardown, argparse.Namespace(phase=P, discard_ignored=False))
                 if code:
-                    stop("teardown", f"{' '.join(out)[:1200]} -- {TEARDOWN_DISCARD_ADVICE.format(cmd=WORKFLOW_CMD, P=P)}; {rerun}")
+                    stop("teardown", f"{teardown_stop(out, WORKFLOW_CMD, P)}; {rerun}")
                 done("teardown", "done", next((x for x in out if x.startswith("lease released")), ""))
         else:
             branch = execution.get("branch")
@@ -396,16 +397,17 @@ def cmd_close(args: argparse.Namespace) -> int:
             else:
                 code, out = _captured(parallel_teardown, argparse.Namespace(phase=P, discard_ignored=False))
                 if code:
-                    stop("teardown", f"{' '.join(out)[:1200]} -- {TEARDOWN_DISCARD_ADVICE.format(cmd=WORKFLOW_CMD, P=P)}; {rerun}")
+                    stop("teardown", f"{teardown_stop(out, WORKFLOW_CMD, P)}; {rerun}")
                 done("teardown", "done", next((x for x in out if x.startswith("discarded ")), ""))
+        swept = wf_scratch.sweep(P, dry)  # P156: the phase's leftover scratch worktrees under the temp root
         if dry:
-            done("check", "due")
+            done("check", "due", swept)
         else:
             rebuild_index_and_state()
             code, out = _captured(validate)
             if code:
                 stop("check", f"fix what check names: {' '.join(out)[:600]}; {rerun}")
-            done("check")
+            done("check", note=swept)
         dirty = None if cloud_linked() or not _git_available() else \
             _git(["status", "--porcelain", "--", "works"], check=False).stdout.strip()
         if dirty:

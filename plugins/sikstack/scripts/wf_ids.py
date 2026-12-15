@@ -195,8 +195,10 @@ def clean_cell(value: object) -> str:
 
 
 def status_box(status: object) -> str:
-    """Dashboard checkbox glyph: done -> x, pending (waiting on operator) -> ~, ready (plan approved) -> r, else blank."""
-    return "x" if status == "done" else "~" if status == "pending" else "r" if status == "ready" else " "
+    """Dashboard checkbox glyph: done -> x, dropped (a slice closed without landing) -> -, pending (waiting on
+    operator) -> ~, ready (plan approved) -> r, else blank."""
+    return ("x" if status == "done" else "-" if status == "dropped" else "~" if status == "pending"
+            else "r" if status == "ready" else " ")
 
 
 def phase_execution(data) -> dict:

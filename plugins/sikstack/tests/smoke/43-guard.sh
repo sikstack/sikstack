@@ -135,6 +135,48 @@ for t in 'Read:{"file_path": "/r/src/app.py"}' 'Grep:{"pattern": "sikstack", "pa
 done
 ga_reason=$(python3 -c 'import json; print(json.dumps({"tool_name":"Bash","agent_type":"sikstack:slice-executor","cwd":"/r","tool_input":{"command":"sikstack review P1 --verdict pass"}}))' | CLAUDE_PROJECT_DIR=/r python3 "$PLUGIN/hooks/guard.py")
 [ -z "$ga_bad" ] && printf '%s\n' "$ga_reason" | python3 -c 'import json,sys; o=json.load(sys.stdin)["hookSpecificOutput"]; r=o["permissionDecisionReason"]; assert r.startswith("sikstack guard: ") and "orchestrator" in r and "\n" not in r, r' \
-  && python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]; assert [m["matcher"] for m in h] == ["Bash", "Read|Grep|Glob"] and all("guard.py" in e["hooks"][0]["command"] for e in h), h' "$PLUGIN/hooks/hooks.json" \
+  && python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]; assert [m["matcher"] for m in h] == ["Bash", "Read|Grep|Glob", "EnterWorktree"] and all("guard.py" in e["hooks"][0]["command"] for e in h), h' "$PLUGIN/hooks/hooks.json" \
   && ok "the guard denies the executor class (slice-executor, code-reader, design-drafter, design-critic, with or without sikstack:) every state command in the session's checkout, naming the orchestrator, and the pull-request writes, merges, rebases, forced branch deletes, worktree adds, whole-tree discards, a --git-dir / --work-tree / GIT_DIR naming the session's repo from a temp folder and a push from fixture work to a non-temp remote; passes their reads and carve-outs, fixture work in a temp folder (a mktemp or literal variable too), heredoc bodies, stash list/show, -h/--help, a path-scoped revert, the main session and Explore; and keeps the code reader's Read, Grep, Glob and Bash reads out of .sikstack/ (a grep pattern is not a path)" \
   || bad "the guard's executor class decided wrong --$ga_bad / $ga_reason"
+
+# ---------------------------------------------------------------------------
+echo "== Test 29c: the guard's EnterWorktree check -- a path that is a worktree of another repository than the session folder's, and not of one nested in it, is denied naming the folder to cd to; the owner's folder, a subfolder of it, a nested repo's worktree, a relative path, a name-only call, a non-git folder, a path that is no worktree and bad input pass silently =="
+# Claude Code (2.1.347) asks a safety question for such a call and then refuses it ("is not a registered worktree of");
+# the hook's cwd is the session's folder, which a Bash cd moves. Scratch repos: a host H, a repo n nested in it, an
+# unrelated repo O, each with a worktree.
+newtmp EWT
+ew_git() { git -c user.email=t@example.com -c user.name=t -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
+for r in "$EWT/H" "$EWT/H/n" "$EWT/O"; do mkdir -p "$r" && ew_git -C "$r" init -q && ew_git -C "$r" commit -q --allow-empty -m init; done
+mkdir -p "$EWT/H/sub" "$EWT/plain"
+ew_git -C "$EWT/H" worktree add -q -b w "$EWT/H/.claude/worktrees/w"
+ew_git -C "$EWT/H/n" worktree add -q -b nw "$EWT/H/n/.claude/worktrees/nw"
+ew_git -C "$EWT/O" worktree add -q -b ow "$EWT/O-wt"
+EWH=$(cd "$EWT/H" && pwd -P)
+ew() { python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","tool_name":"EnterWorktree","cwd":sys.argv[1],"tool_input":json.loads(sys.argv[2])}))' "$1" "$2" \
+  | python3 "$PLUGIN/hooks/guard.py"; }
+ew_bad=""
+ew_out=$(ew "$EWT/H/n" "{\"path\": \"$EWT/H/.claude/worktrees/w\"}")
+printf '%s\n' "$ew_out" | python3 -c 'import json,sys; o=json.load(sys.stdin)["hookSpecificOutput"]; r=o["permissionDecisionReason"]
+assert o["permissionDecision"]=="deny" and r.startswith("sikstack guard: ") and "run `cd %s` in Bash" % sys.argv[1] in r and "\n" not in r, r' "$EWH" 2>/dev/null \
+  || ew_bad="$ew_bad [nested cwd, host worktree: $ew_out]"
+ew_out=$(ew "$EWT/O" "{\"path\": \"$EWT/H/.claude/worktrees/w\"}")
+printf '%s\n' "$ew_out" | grep -qF "run \`cd $EWH\` in Bash" || ew_bad="$ew_bad [unrelated repo: $ew_out]"
+ew_out=$(ew "$EWT/H/.claude/worktrees/w" "{\"path\": \"$EWT/O-wt\"}")
+printf '%s\n' "$ew_out" | grep -qF "run \`cd $(cd "$EWT/O" && pwd -P)\` in Bash" || ew_bad="$ew_bad [host worktree to O's: $ew_out]"
+for c in "$EWT/H|{\"path\": \"$EWT/H/.claude/worktrees/w\"}" "$EWT/H/sub|{\"path\": \"$EWT/H/.claude/worktrees/w\"}" \
+    "$EWT/H/.claude/worktrees/w|{\"path\": \"$EWT/H/.claude/worktrees/w\"}" "$EWT/H|{\"path\": \"$EWT/H/n/.claude/worktrees/nw\"}" \
+    "$EWT/H/n|{\"path\": \"$EWT/H/n/.claude/worktrees/nw\"}" "$EWT/H|{\"path\": \".claude/worktrees/w\"}" "$EWT/H/n|{\"name\": \"x\"}" "$EWT/H/n|{}" \
+    "$EWT/plain|{\"path\": \"$EWT/H/.claude/worktrees/w\"}" "$EWT/H/n|{\"path\": \"$EWT/H/sub\"}" "$EWT/H/n|{\"path\": \"$EWT/gone\"}" \
+    "$EWT/H/n|{\"path\": 7}" "$EWT/H/n|{\"path\": \"\"}" "relative/n|{\"path\": \"$EWT/H/.claude/worktrees/w\"}"; do
+  ew_out=$(ew "${c%%|*}" "${c#*|}"; echo "rc=$?")
+  [ "$ew_out" = "rc=0" ] || ew_bad="$ew_bad [silent? $c: $ew_out]"
+done
+for j in 'not json' '[]' '{"tool_name":"EnterWorktree"}' '{"tool_name":"EnterWorktree","tool_input":"x","cwd":"/"}' \
+    "{\"tool_name\":\"EnterWorktree\",\"tool_input\":{\"path\":\"$EWT/H/.claude/worktrees/w\"}}" \
+    "{\"tool_name\":\"EnterWorktree\",\"cwd\":7,\"tool_input\":{\"path\":\"$EWT/H/.claude/worktrees/w\"}}"; do
+  ew_out=$(printf '%s' "$j" | python3 "$PLUGIN/hooks/guard.py"; echo "rc=$?")
+  [ "$ew_out" = "rc=0" ] || ew_bad="$ew_bad [bad input? $j: $ew_out]"
+done
+[ -z "$ew_bad" ] && python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]; e=[m for m in h if m["matcher"]=="EnterWorktree"]; assert len(e)==1 and "guard.py" in e[0]["hooks"][0]["command"], h' "$PLUGIN/hooks/hooks.json" \
+  && ok "the guard denies EnterWorktree on a worktree of another repository than the session folder's (a nested repo's folder, an unrelated repo, another repo's worktree), naming the owner's folder to cd to in one line; passes silently the owner's folder, a subfolder, its worktree, a nested repo's worktree, a relative path, a name-only call, a non-git folder, a path that is no worktree, and bad input" \
+  || bad "the guard's EnterWorktree check decided wrong --$ew_bad"

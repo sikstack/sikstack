@@ -12,6 +12,17 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.60.1 — 2026-12-15
+
+- **The guard stops an EnterWorktree that would fail.** After a Bash `cd` moves the session into another repository
+  (a nested product repo), `EnterWorktree` with the path of a worktree of the first one asks Claude Code's safety
+  question, takes the operator's yes, and then fails ("is not a registered worktree of"). The guard now also runs on
+  `EnterWorktree`: when the path is a worktree of a repository other than the one the session's folder is in, and not
+  of one nested inside it, it denies the call at once, before the question, naming the folder to `cd` to; the call
+  from there enters without a question. Everything else passes silently, as before: the right folder, a name-only
+  call, a non-git folder, a path that is no worktree, and bad input. `ExitWorktree` is not checked: from a folder a
+  `cd` moved, it left the worktree with no question in a run.
+
 ## 0.60.0 — 2026-12-15
 
 Lookups run on Claude Code's own Explore.

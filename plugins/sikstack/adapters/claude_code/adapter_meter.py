@@ -316,7 +316,9 @@ class _MeterWindows:
             s["status"] = ev.get("new_status")
         self.finished = sorted((s["done"], sid) for sid, s in st.items() if s["status"] == "done" and s["done"] is not None)
         self.ends = [f for f, _ in self.finished]
-        self.open = sorted((s["start"], sid) for sid, s in st.items() if s["status"] != "done" and s["start"] is not None)
+        # A dropped slice (0.66) is closed but landed nothing: never a finished window, never open either.
+        self.open = sorted((s["start"], sid) for sid, s in st.items()
+                           if s["status"] not in ("done", "dropped") and s["start"] is not None)
         self.first_start = None
         if self.finished:
             s0 = st[self.finished[0][1]]["start"]

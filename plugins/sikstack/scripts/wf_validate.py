@@ -10,7 +10,8 @@ from wf_store import (
 )
 from wf_model import (
     ACTIVE, ARCHIVED, EXECUTION_MODES, HELD_MARKER, nested_repos, PHASE_ID_RE, PHASE_MD_BUDGET, PHASE_MD_TARGET,
-    PHASE_STATUSES, PINNED_MODE, read_json, RETIRED_STOP_KINDS, SLICE_KINDS, SLICE_STATUSES, SLICE_STOP_KINDS, WORKS,
+    PHASE_STATUSES, PINNED_MODE, read_json, RETIRED_STOP_KINDS, slice_closed, SLICE_KINDS, SLICE_STATUSES,
+    SLICE_STOP_KINDS, WORKS,
 )
 from wf_ids import all_active_phases, archived_phase_ids, _nested_execution_problems, _nested_execution_repo_problems
 from wf_select import declaration_checks
@@ -100,7 +101,7 @@ def validate() -> int:
         if p["status"] == "done" and review_status != "pass":
             errors.append(f"phase {p['id']} is done but review status is {review_status!r}; record a passing review with review")
         if p["status"] == "done":
-            unfinished = [s["id"] for s in p["slices"] if s.get("status") != "done"]
+            unfinished = [s["id"] for s in p["slices"] if not slice_closed(s)]  # done or dropped
             if unfinished:
                 errors.append(f"phase {p['id']} is done but has unfinished slices: {', '.join(unfinished)}; a passing review closes the REVIEW slice")
         # A retired doc-consolidation field (`consolidation`, `consolidates`, `execution.consolidation`) from an

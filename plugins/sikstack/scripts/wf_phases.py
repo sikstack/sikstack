@@ -5,8 +5,8 @@ import re
 
 from wf_store import NESTED, NESTED_HOST_BRANCH_ARG, PLUGIN_ROOT, shown, WORKFLOW_CMD, WORKTREE_HINT_TAIL
 from wf_model import (
-    ACTIVE, nested_repos, now_iso, _one_line, PHASE_ID_RE, PHASE_MD_BUDGET, read_json, SLICE_KINDS, SLICE_STATUSES,
-    SLICE_STOP_KINDS, SLICE_SUFFIX_PATTERN, WORKS,
+    ACTIVE, full_slice_id, nested_repos, now_iso, _one_line, PHASE_ID_RE, PHASE_MD_BUDGET, read_json, SLICE_KINDS,
+    slice_closed, SLICE_STATUSES, SLICE_STOP_KINDS, WORKS,
 )
 from wf_stamp import write_json, write_text
 from wf_ids import (
@@ -45,12 +45,6 @@ SEAMS = {
         'COMMITTED_AT',
     ),
 }
-
-
-def full_slice_id(phase_id: str, raw: str) -> str:
-    """`--slice` as stored: a bare suffix (`S1`, `F2`) is prefixed with its phase id (`P46-k2.S1`), so a
-    slice of a phase the same command mints can be named before its id is known; a full id stays as is."""
-    return f"{phase_id}.{raw}" if re.fullmatch(SLICE_SUFFIX_PATTERN, raw) else raw
 
 
 def require_phase(phase_id: str) -> Path:
@@ -272,8 +266,8 @@ def set_slice_deps(args: argparse.Namespace) -> None:
     phase_id = sdir.parents[1].name
     if data.get("kind") in BARRIER_KINDS:
         raise SystemExit(f"slice deps {args.slice}: kind {data.get('kind')} is a barrier that runs alone; refused, nothing was written")
-    if data.get("status") == "done":
-        print(f"advice: slice deps {args.slice}: the slice is done, so a declaration has no effect; nothing was written")
+    if slice_closed(data):
+        print(f"advice: slice deps {args.slice}: the slice is {data.get('status')}, so a declaration has no effect; nothing was written")
         return
     deps = declared_dependencies(phase_id, args.slice, _order_of(data), args.depends_on)
     if data.get(DEPENDS_DECLARED) is True and (data.get("depends_on") or []) == deps:
@@ -339,9 +333,16 @@ def set_slice_status(slice_id: str, status: str, pending=None) -> None:
 
 def cmd_set_slice_status(args: argparse.Namespace) -> None:
     """slice status: a `pending` stop is typed with --stop-kind and --on-words, both, and only with `pending`;
-    a `pending` without them is refused, nothing written (the invariant: a pending stop halts the run)."""
+    a `pending` without them is refused, nothing written (the invariant: a pending stop halts the run).
+    `dropped` (0.66) ends a slice that will not land, and needs --note (why, and what was or was not applied),
+    stored as its `outcome` and rendered in `## Slices`; --note goes with `dropped` only."""
     stop_kind, on_words = getattr(args, "stop_kind", None), getattr(args, "on_words", None)
     on_words = _one_line(on_words) if on_words is not None else None
+    note = _one_line(getattr(args, "note", None) or "").strip()
+    if (args.status == "dropped") != bool(note):
+        raise SystemExit(f"slice status {args.slice} {args.status}: refused, nothing written -- " + (
+            "a dropped slice needs --note \"<why it ends without landing; what was or was not applied>\""
+            if args.status == "dropped" else "--note goes with dropped only"))
     pending = None
     if args.status != "pending":
         if stop_kind or on_words is not None:
@@ -351,6 +352,11 @@ def cmd_set_slice_status(args: argparse.Namespace) -> None:
             raise SystemExit(f"slice status {args.slice} pending: refused, nothing written -- a pending stop needs both "
                              f"--stop-kind <{'|'.join(SLICE_STOP_KINDS)}> and --on-words \"<what the operator's words will do>\"")
         pending = {"kind": stop_kind, "on_words": on_words, "since": now_iso()}
+    if note:  # checked first, so an unknown id or a refused status writes nothing; stored before the status's rebuild
+        sdir = require_slice(args.slice)
+        data = read_json(sdir / "slice.json")
+        data["outcome"] = note
+        write_json(sdir / "slice.json", data)
     set_slice_status(args.slice, args.status, pending)
     print(f"slice {args.slice}: {args.status}" + (f" (stop_kind={stop_kind})" if pending else ""))
 

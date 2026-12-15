@@ -7,8 +7,8 @@ import subprocess
 
 from wf_store import ROOT
 from wf_model import (
-    ACTIVE, AGENDA_ID_RE, ID_MODE_WORDS, ID_TAIL_LENGTH, ID_TAIL_PATTERN, ID_TOKEN_PATTERN, PHASE_ID_PATTERN,
-    PHASE_ID_RE, read_json, TASK_ID_RE,
+    ACTIVE, AGENDA_ID_RE, full_slice_id, ID_MODE_WORDS, ID_TAIL_LENGTH, ID_TAIL_PATTERN, ID_TOKEN_PATTERN,
+    PHASE_ID_PATTERN, PHASE_ID_RE, read_json, slice_closed, TASK_ID_RE,
 )
 from wf_ids import (
     agenda_folder_ids, archived_phase_ids, id_number, id_sort_key, phase_execution, slice_dirs, task_file_ids,
@@ -289,9 +289,9 @@ def stream_phases(phases: list, stream) -> list:
 
 
 def selectable_slices(phase: dict, slices=None) -> list:
-    """The open slices the pointer may select, by order: every not-`done` slice."""
+    """The open slices the pointer may select, by order: every slice neither `done` nor `dropped`."""
     slices = phase.get("slices", []) if slices is None else slices
-    return [s for s in slices if s.get("status") != "done"]
+    return [s for s in slices if not slice_closed(s)]
 
 
 def resolve_current(phases: list) -> tuple:
@@ -370,11 +370,12 @@ def ready_set(phase: dict) -> dict:
     never joins it, it holds the phase alone. `stops` are the open slices `pending` or `blocked`; any stop, a
     barrier in progress, or the phase itself `pending`/`blocked`, leaves `ready` empty. Else a walk over the
     open slices admits a barrier only as the first open slice with nothing running, ends at the first barrier
-    either way, and admits a declared slice that is todo/ready with every dependency `done`. So an undeclared
-    phase's ready set is its first open slice when that can start: the pointer."""
+    either way, and admits a declared slice that is todo/ready with every dependency closed (`done`, or `dropped`:
+    nothing more will come of it). So an undeclared phase's ready set is its first open slice when that can
+    start: the pointer."""
     slices = phase.get("slices", [])
-    done = {s.get("id") for s in slices if s.get("status") == "done"}
-    open_slices = [s for s in slices if s.get("status") != "done"]
+    done = {s.get("id") for s in slices if slice_closed(s)}
+    open_slices = selectable_slices(phase, slices)
     in_progress = [s for s in open_slices if s.get("status") == "in_progress"]
     out = {"ready": [], "running": [s for s in in_progress if not slice_barrier(s)],
            "barrier": next((s for s in in_progress if slice_barrier(s)), None),
@@ -458,7 +459,7 @@ def start_warning(slice_id: str):
     reasons = []
     if slice_declared(me):
         deps = [f"{dep} ({by_id[dep].get('status')})" if dep in by_id else f"{dep} (missing)"
-                for dep in me.get("depends_on") or [] if (by_id.get(dep) or {}).get("status") != "done"]
+                for dep in me.get("depends_on") or [] if not slice_closed(by_id.get(dep))]
         if deps:
             reasons.append(f"depends on {', '.join(deps)}, not done yet")
     if slice_barrier(me):
@@ -486,10 +487,12 @@ def parse_depends_on(values):
 
 def declared_dependencies(phase_id: str, slice_id: str, order, values):
     """parse_depends_on, then rule 2 at creation: each id names an existing slice of the same phase, other
-    than this one, ordered strictly before `order`. Refuses (SystemExit, nothing written) otherwise."""
+    than this one, ordered strictly before `order`. Refuses (SystemExit, nothing written) otherwise. A bare
+    suffix (`S1`) is read as `slice new --slice` reads it: a slice of this phase."""
     ids = parse_depends_on(values)
     if not ids:
         return ids
+    ids = list(dict.fromkeys(full_slice_id(phase_id, dep) for dep in ids))
     siblings = {s.get("id"): s for s in (read_json(d / "slice.json") for d in slice_dirs(ACTIVE / phase_id))}
     for dep in ids:
         if dep == slice_id:

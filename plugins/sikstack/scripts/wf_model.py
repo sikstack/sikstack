@@ -32,7 +32,15 @@ AGENDA = WORKS / "agenda"
 # Tasks (0.17.0): one file per task, `works/tasks/<T>.json`, rewritten in place by `task done` / `task drop` (wf_task).
 TASKS = WORKS / "tasks"
 PHASE_STATUSES = {"planned", "in_progress", "in_review", "pending", "blocked", "done"}
-SLICE_STATUSES = {"todo", "ready", "in_progress", "in_review", "changes_requested", "pending", "blocked", "done"}
+SLICE_STATUSES = {"todo", "ready", "in_progress", "in_review", "changes_requested", "pending", "blocked", "done", "dropped"}
+# A slice is closed when it is `done` (it landed) or `dropped` (0.66: it ended without landing, its note in
+# `outcome`). Every "is it still open" reader asks slice_closed; "did it land" (the pass record's fix by, the
+# meter's finished spans, completed_at, committed_at) still asks for `done` alone.
+CLOSED_SLICE_STATUSES = ("done", "dropped")
+
+
+def slice_closed(s) -> bool:
+    return isinstance(s, dict) and s.get("status") in CLOSED_SLICE_STATUSES
 # The typed pending record (v61): every operator stop says what kind it is and what the operator's words on
 # return will do. Stored on the slice as `pending: {kind, on_words, since}` while it is `pending`, and
 # cleared whenever it leaves `pending`. A closed set; `other` is the escape hatch.
@@ -95,6 +103,13 @@ PHASE_ID_RE = re.compile(PHASE_ID_PATTERN)
 AGENDA_ID_RE = re.compile(AGENDA_ID_PATTERN)
 TASK_ID_RE = re.compile(TASK_ID_PATTERN)
 SLICE_ID_RE = re.compile(rf"({PHASE_ID_PATTERN})\.({SLICE_SUFFIX_PATTERN})")
+
+
+def full_slice_id(phase_id: str, raw: str) -> str:
+    """A slice id as stored: a bare suffix (`S1`, `F2`) is prefixed with its phase id (`P46-k2.S1`), so a
+    slice of a phase the same command mints can be named before its id is known; a full id stays as is.
+    `slice new --slice` and every `--depends-on` value read it."""
+    return f"{phase_id}.{raw}" if re.fullmatch(SLICE_SUFFIX_PATTERN, raw) else raw
 # An archive folder is `<yyyymmdd>_<hhmmss>_<phase id>_<slug>` (`_archive_one`); the slug is lowercase.
 ARCHIVE_FOLDER_ID_RE = re.compile(rf"_({PHASE_ID_PATTERN})_")
 # The slice kinds (workspace v34). `kind` routes real behavior -- `co-work` in particular means

@@ -66,7 +66,7 @@ _reader = (root / "agents/code-reader.md").read_text(encoding="utf-8")
 assert "named by `head` (`<tmp>/code-read-<sha7>.md`, `-<repo>-<sha7>` per repo)" in _review_flat, "a headless read"
 # 0.58.1: the reader writes outside every workspace (the guard keeps it out of .sikstack/); the dispatcher copies the file
 # into `topics/`, where the record reads it.
-assert "output path outside every `.sikstack/`, in a fresh `mktemp -d` folder" in _review_flat and \
+assert "output path outside every `.sikstack/`, in a fresh `sikstack-read-XXXXXX` folder per reader (`do-whole-phase/reference/scratch.md`)" in _review_flat and \
     "copy the file into `topics/` under that name" in _review_flat, "the reader's output in the workspace"
 _read_code = " ".join((root / "skills/read-code/SKILL.md").read_text(encoding="utf-8").split())
 assert "outside the repo and every `.sikstack/`, in a fresh `mktemp -d` folder" in _read_code and \
@@ -149,7 +149,7 @@ for _f, required in (("skills/review-phase/SKILL.md", "`diff=words` there gets t
 # back to DECOMP (todo, never blocked: that stops every start), in a wave and a review too; the fit lens; `auto` plans a DECOMP inline.
 _D = "skills/do-whole-phase/"
 _G = _D + "reference/ground.md"
-for _f, required in ((_D + "playbooks/decompose.md", "**Ground it first** when the phase adds or reshapes a table, a stored field or state, a migration, or an API or wire contract (a request, response, event or file others read), or its objective needs something remembered across requests; when unsure, ground: read `../reference/ground.md`"),
+for _f, required in ((_D + "playbooks/decompose.md", "**Ground it first, by default:** read `../reference/ground.md` (from this file) before you cut. Skip it only when the phase adds or reshapes no table, stored field or state, migration, or API or wire contract (a request, response, event or file others read), and its objective needs nothing remembered across requests;"),
                      (_G, "--limit 1000 --json number,title,files` (match `files`"), (_G, "the PRs matched beside the command run, or `not read: <why>`."),
                      (_G, "`git diff --binary HEAD --"), (_G, "`git reset -q -- <its new"), (_G, "`git checkout HEAD --` the rest"),
                      (_G, "returning slice and the one ordered just before it"), (_G, "`DECOMP2` cuts `--kind fix` slices"),

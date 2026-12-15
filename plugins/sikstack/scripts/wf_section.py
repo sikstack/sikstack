@@ -7,8 +7,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import wf_refresh
+from wf_net import _cloud_wait
 from wf_store import ENGINE, NESTED_MARKER, ROOT, ROOT_ENV, shown
-from wf_model import GIST_PLAIN_MIN, now_iso, PHASE_MD_BUDGET, WORKS
+from wf_model import GIST_PLAIN_MIN, now_iso, PHASE_MD_BUDGET, slice_closed, WORKS
 from wf_stamp import DEFAULT_REFRESH_ENV, engine_stale, write_json_stamped, write_text
 from wf_ids import all_active_phases, h2_sections, phase_execution, phase_pinned
 from wf_gitio import _repo_prefix
@@ -481,7 +483,7 @@ def rebuild_index_and_state() -> None:
                 "review_status": p.get("review", {}).get("status"),
                 "current_slice": next((s["id"] for s in selectable_slices(p)), None),
                 "slice_count": len(p["slices"]),
-                "done_slice_count": sum(1 for s in p["slices"] if s.get("status") == "done"),
+                "done_slice_count": sum(1 for s in p["slices"] if slice_closed(s)),  # progress: done or dropped
                 **({"execution": phase_execution(p)} if phase_execution(p) else {}),
                 **({"pinned": True} if phase_pinned(p) else {}),
             } for p in phases
@@ -515,16 +517,21 @@ def _default_checkout_root():
     """The workspace root in this repo's main checkout when this checkout is one of its linked
     worktrees, else None (the main checkout itself, no git, or a common dir that is not a plain
     `.git`, as in `_main_host_checkout_agents`)."""
+    return _default_checkout()[0]
+
+
+def _default_checkout() -> tuple:
+    """(`_default_checkout_root()`, that checkout's `.git` folder), or (None, None)."""
     try:
         proc = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
                               cwd=str(ROOT), capture_output=True, text=True, timeout=10)
     except Exception:  # noqa: BLE001 - best effort: no refresh is the honest fallback
-        return None
+        return None, None
     common = Path(proc.stdout.strip()) if proc.returncode == 0 and proc.stdout.strip() else None
     if common is None or common.name != ".git":
-        return None
+        return None, None
     root = (common.parent / _repo_prefix()).resolve()
-    return None if root == ROOT.resolve() else root
+    return (None, None) if root == ROOT.resolve() else (root, common)
 
 
 def refresh_default_checkout() -> None:
@@ -532,15 +539,16 @@ def refresh_default_checkout() -> None:
     engine pointed there by SIKSTACK_ROOT, so its `backlog.md` follows this phase whether or not anything runs there. Its rebuild reads
     this phase from this worktree's files (`streams_section`); the files it rewrites are generated
     and stay uncommitted there. A linked default checkout runs it on its disk only (wf_cloud_boundary.cloud_refresh), so
-    its backlog follows a leased phase too. Best effort and silent: a missing engine, a failure or a timeout
-    never blocks this stream, and the env guard stops a refresh from refreshing again."""
+    its backlog follows a leased phase too. The stream never waits on it: wf_refresh hands it to a detached, coalesced
+    refresher. Every install `init` makes carries the nested marker, one product repo or a multi-repo host,
+    so each gets it. Best effort and silent, and the env guard stops a refresh from refreshing again."""
     if os.environ.get(DEFAULT_REFRESH_ENV):
         return
-    root = _default_checkout_root()
+    root, git_dir = _default_checkout()
     if root is None or not (root / NESTED_MARKER).is_file():
         return
-    try:
-        subprocess.run([sys.executable, str(ENGINE), "check"], cwd=str(root.parent), capture_output=True, text=True,
-                       timeout=60, env={**os.environ, DEFAULT_REFRESH_ENV: "1", ROOT_ENV: str(root)})
+    try:  # its stamp and lock sit in the workflow repo's .git folder: nothing in the workspace's tree
+        wf_refresh.refresh_request(root, git_dir, ENGINE, {**os.environ, DEFAULT_REFRESH_ENV: "1", ROOT_ENV: str(root)},
+                                   write_text, _cloud_wait(wf_refresh.REFRESH_DEADLINE))
     except Exception:  # noqa: BLE001 - never block the stream on the default checkout's dashboards
         pass

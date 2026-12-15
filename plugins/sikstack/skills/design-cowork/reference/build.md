@@ -48,7 +48,7 @@ session and the file) and tell the operator what to do. On their word: `-s=<name
 **How to call it.** Plainly, `playwright-cli <command>`: no leading environment variable, no `cd … &&` chain, no
 pipe into another tool, so the allow rule matches (an allow rule matches no command past an unknown leading
 assignment, and every part of a compound command must be allowed). Output files go to `.playwright-cli/` in the
-current directory: run from a scratch or evidence folder, never a product tree. Every command echoes what it ran:
+current directory: run from a scratch folder (`${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/scratch.md`'s form) or an evidence folder, never a product tree. Every command echoes what it ran:
 send a password's `fill` to `/dev/null`. `playwright-cli` blocks `file:` URLs: serve a folder to open it.
 
 Name the instrument in `result.md`, and never report a browser run you did not make.

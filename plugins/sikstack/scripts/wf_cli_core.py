@@ -140,12 +140,13 @@ def add_core_parsers(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--outcome", help="one line recorded in slice.json and rendered in the phase's generated ## Slices table")
     p.set_defaults(func=finish_slice)
 
-    p = slice_("status", help="Set any valid slice status; a pending stop needs --stop-kind and --on-words (stored in slice.json as pending: {kind, on_words, since}, printed by next and the resume card, cleared when the slice leaves pending) and is refused without them")
+    p = slice_("status", help="Set any valid slice status; a pending stop needs --stop-kind and --on-words (stored in slice.json as pending: {kind, on_words, since}, printed by next and the resume card, cleared when the slice leaves pending) and is refused without them; dropped (a slice that ends without landing: closed like done, never counted as landed) needs --note, stored as its outcome")
     p.add_argument("slice")
     p.add_argument("status")
     p.add_argument("--stop-kind", dest="stop_kind", choices=SLICE_STOP_KINDS,
                    help="pending only: what kind of stop this is -- " + "; ".join(f"{k} = {v}" for k, v in SLICE_STOP_KINDS.items()))
     p.add_argument("--on-words", dest="on_words", help="pending only: what the operator's words on return will do (one line)")
+    p.add_argument("--note", help="dropped only, and required with it: why the slice ends without landing and what was or was not applied (one line)")
     p.set_defaults(func=cmd_set_slice_status)
 
     p = slice_("deps", help="Declare an existing slice's dependencies (v77), under slice new --depends-on's rules; a decomposition that leaves a middle slice undeclared is told so at its finish")

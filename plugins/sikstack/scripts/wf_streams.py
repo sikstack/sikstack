@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from wf_store import HOST_ROOT, NESTED, ROOT
-from wf_model import WORKS
+from wf_model import slice_closed, WORKS
 from wf_stamp import backlog_version_line, write_text
 from wf_ids import (
     clean_cell, _host_branch_cell, HOST_DETACHED, phase_execution, phase_in_flight, phase_pinned, status_box,
@@ -48,10 +48,11 @@ def _phase_at_worktree(worktree: str, phase_id: str):
 
 
 def _phase_progress(phase_like: dict, slices: list) -> tuple:
-    """`(current slice id or "none", "n/m")` for one phase as read from some source."""
+    """`(current slice id or "none", "n/m")` for one phase as read from some source; n counts closed slices
+    (`done` or `dropped`), so a phase with a dropped slice still reads m/m when the rest are done."""
     slices = slices or []
-    cur = next((x.get("id") for x in slices if x.get("status") != "done"), None)
-    return (cur or "none", f"{sum(1 for x in slices if x.get('status') == 'done')}/{len(slices)}")
+    cur = next((x.get("id") for x in slices if not slice_closed(x)), None)
+    return (cur or "none", f"{sum(1 for x in slices if slice_closed(x))}/{len(slices)}")
 
 
 # A parallel phase's slice `in_progress` with no activity for this long reads `stale` in `## Streams` and in `next`'s
@@ -70,7 +71,8 @@ PARALLEL_FACTS = {}  # phase id -> {"waits", "source", "stale"}: filled by strea
 PARALLEL_PHASE_WAITS = {"planned": "nobody", "in_progress": "nobody", "in_review": "agent", "pending": "operator",
                         "blocked": "operator", "done": "nobody"}
 PARALLEL_SLICE_WAITS = {"todo": "nobody", "ready": "nobody", "in_progress": "agent", "in_review": "agent",
-                        "changes_requested": "agent", "pending": "operator", "blocked": "operator", "done": "nobody"}
+                        "changes_requested": "agent", "pending": "operator", "blocked": "operator", "done": "nobody",
+                        "dropped": "nobody"}
 _WAITS_RANK = ("nobody", "agent", "operator")
 
 
@@ -302,6 +304,8 @@ def rebuild_backlog(phases: list, state: dict, index: dict) -> None:
         for s in slices:
             checkbox = status_box(s.get("status"))
             name = clean_cell(s.get("name", ""))
+            if s.get("status") == "dropped" and s.get("outcome"):  # why it ended without landing (its --note)
+                name += f" (dropped: {clean_cell(s.get('outcome'))})"
             path = s.get("path") or f"{p['path']}/slices/{s['id']}"  # slice.json read at a ref carries no path
             rows.append(f"| [{checkbox}] `{s['id']}` | `{s['status']}` | {name} | `{clean_cell(s.get('kind', ''))}` | `{path}` |")
         lines.extend(rows)

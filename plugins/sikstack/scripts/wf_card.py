@@ -5,7 +5,7 @@ import shutil
 import sys
 
 from wf_store import NESTED, NESTED_PROBLEMS, ROOT, shown, WORKFLOW_CMD
-from wf_model import ACTIVE, ARCHIVED, now_iso, _one_line, PHASE_MD_BUDGET, read_json, slugify, timestamp
+from wf_model import ACTIVE, ARCHIVED, now_iso, _one_line, PHASE_MD_BUDGET, read_json, slice_closed, slugify, timestamp
 from wf_stamp import engine_mutation, engine_stale, write_json
 from wf_ids import all_active_phases, append_event, phase_dirs, phase_execution, slice_dirs
 from wf_gitio import _branch_exists, _git, _git_available
@@ -273,7 +273,7 @@ def _phase_blocker_kinds(pdir: Path) -> list:
     phase = read_json(pdir / "phase.json")
     slices = [read_json(s / "slice.json") for s in slice_dirs(pdir)]
     reasons = []
-    not_done = [s["id"] for s in slices if s.get("status") != "done"]
+    not_done = [s["id"] for s in slices if not slice_closed(s)]  # a dropped slice is closed
     if not_done:
         reasons.append(("slices", f"unfinished slices: {', '.join(not_done)}"))
     review_status = phase.get("review", {}).get("status")

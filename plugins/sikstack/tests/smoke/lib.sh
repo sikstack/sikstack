@@ -17,6 +17,9 @@ unset SIKSTACK_ROOT WORKFLOW_CMD
 # /sikstack:feedback) is held off here, the way an engine run inside another holds it off; Test 29(g) lifts it and
 # checks the offer itself.
 export SIKSTACK_NO_OFFER=1
+# A phase stream refreshes the default checkout in a detached refresher (scripts/wf_refresh.py); here it runs in the
+# foreground, so a check reads the default checkout right after a stream command. Test 91 unsets it.
+export SIKSTACK_REFRESH_SYNC=1
 # The cloud tests' clock. SIKSTACK_TEST_TIME_SCALE is test-only: the engine (wf_net.CLOUD_TIME_SCALE) and the fake
 # sikstack run every network wait that many times as long and keep every byte count, so a stall, a drip and a slow
 # transfer keep their shape against the limits. One value for every entry point (smoke.sh, a named set, the runner,

@@ -80,7 +80,7 @@ Before publishing, dispatch one fresh-eyes reader (`reference/fresh-eyes.md`): a
 
 ## Publishing
 
-Keep the draft, the findings and any images in a scratch folder outside the repo (`mktemp -d`); explain writes nothing into the repo or the workspace. Check the body with `sikstack library check`, then publish with `sikstack library save … --format native`, adding `--share members` on a new item only (`reference/publish.md`): only the org can read it, and only the operator changes who can. With no `sikstack library` or no key, `sikstack library guide` says how to connect, and the draft stays on disk until then.
+Keep the draft, the findings and any images in a scratch folder outside the repo (`${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/scratch.md`'s form, `sikstack-explain-XXXXXX`, removed after the publish); explain writes nothing into the repo or the workspace. Check the body with `sikstack library check`, then publish with `sikstack library save … --format native`, adding `--share members` on a new item only (`reference/publish.md`): only the org can read it, and only the operator changes who can. With no `sikstack library` or no key, `sikstack library guide` says how to connect, and the draft stays on disk until then.
 
 ## The report
 

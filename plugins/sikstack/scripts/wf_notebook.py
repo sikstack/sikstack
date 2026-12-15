@@ -7,7 +7,7 @@ import re
 from wf_store import WORKFLOW_CMD
 from wf_model import (
     ACTIVE, GIST_MAX, LONG_ENTRY_BYTES, PAGE_BYTES, PHASE_MD_BUDGET, PHASE_MD_TARGET, read_json, SECTION_BUDGET_DEFAULT,
-    SECTION_BUDGETS, SECTION_REMEDIES,
+    SECTION_BUDGETS, SECTION_REMEDIES, slice_closed,
 )
 from wf_stamp import write_text
 from wf_ids import clean_cell, h2_sections
@@ -21,19 +21,19 @@ from wf_select import BARRIER_KINDS, slice_barrier, slice_declared
 
 
 def undeclared_middle_slices(phase: dict) -> list:
-    """The open (not `done`) slices of a phase that are neither a barrier kind, a fix nor declared, by order: a
-    fix slice is cut after a review, outside any decomposition's reach, and stays undeclared unless its set is known."""
-    return [s for s in phase.get("slices", []) if s.get("status") != "done" and s.get("kind") not in BARRIER_KINDS + ("fix",)
+    """The open (neither `done` nor `dropped`) slices of a phase that are neither a barrier kind, a fix nor declared, by
+    order: a fix slice is cut after a review, outside any decomposition's reach, and stays undeclared unless its set is known."""
+    return [s for s in phase.get("slices", []) if not slice_closed(s) and s.get("kind") not in BARRIER_KINDS + ("fix",)
             and not slice_declared(s)]
 
 
 def parallel_plan(phase: dict) -> list:
     """The rounds the open slices run in, as the ready set would start them if every round finished together:
     a list of slice lists, by order. A barrier is a round of its own; declared slices whose dependencies are
-    all done (or in an earlier round) share a round; an undeclared slice runs alone, like a barrier. Pure:
-    it reads the slice records and writes nothing."""
-    done = {s.get("id") for s in phase.get("slices", []) if s.get("status") == "done"}
-    pending = [s for s in phase.get("slices", []) if s.get("status") != "done"]
+    all closed (done or dropped, or in an earlier round) share a round; an undeclared slice runs alone, like a
+    barrier. Pure: it reads the slice records and writes nothing."""
+    done = {s.get("id") for s in phase.get("slices", []) if slice_closed(s)}
+    pending = [s for s in phase.get("slices", []) if not slice_closed(s)]
     rounds = []
     while pending:
         batch = []

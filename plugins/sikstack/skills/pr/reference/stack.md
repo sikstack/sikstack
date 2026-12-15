@@ -24,7 +24,7 @@ part() { # <commit> <subject> <files>...
 rewrite() {
   cd <the repo's checkout>
   X=<the first crossing commit>
-  repo=$(pwd) old=$(git rev-parse HEAD) t=$(mktemp -d)
+  repo=$(pwd) old=$(git rev-parse HEAD) t=$(mktemp -d "${TMPDIR:-/tmp}/sikstack-split-XXXXXX")
   echo "old tip: $old, scratch checkout: $t (after any non-zero exit: git -C $repo worktree remove --force $t)"
   git worktree add -q --detach "$t" "$X^"
   cd "$t"
@@ -43,7 +43,7 @@ rewrite() {
 rewrite # the only call: a file that does not parse runs nothing
 ```
 
-Each part takes its own subject and keeps the author, the trailers (`Signed-off-by:`, `Co-Authored-By:`) and the body as git's whitespace cleanup leaves it, `#` lines included. A `'` in a subject is written `'\''`. A file that does not parse runs nothing (a syntax error, a non-zero exit). The script prints the old tip and its scratch checkout (a temp folder) first, works only there, then moves the branch to a tip with the same tree: no file or index entry in the checkout changes, ignored files included. Exit 0: run `pr carve` again. Any non-zero exit: the checkout and its branch were never touched; run the printed `git worktree remove --force <tmp>` and report the branch unchanged, with the script's output. A hook that needs the checkout's installed dependencies fails in the scratch checkout, a safe stop: then `--split` on the operator's word.
+Each part takes its own subject and keeps the author, the trailers (`Signed-off-by:`, `Co-Authored-By:`) and the body as git's whitespace cleanup leaves it, `#` lines included. A `'` in a subject is written `'\''`. A file that does not parse runs nothing (a syntax error, a non-zero exit). The script prints the old tip and its scratch checkout (a temp folder, in `${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/scratch.md`'s form) first, works only there, then moves the branch to a tip with the same tree: no file or index entry in the checkout changes, ignored files included. Exit 0: run `pr carve` again. Any non-zero exit: the checkout and its branch were never touched; run the printed `git worktree remove --force <tmp>` and report the branch unchanged, with the script's output. A hook that needs the checkout's installed dependencies fails in the scratch checkout, a safe stop: then `--split` on the operator's word.
 
 A pushed branch, a merge in the range, a path holding ` | ` or ` -- ` (which the `crossing=` line cannot carry) or anything else: `--split` on the operator's word. That word covers the phase's later re-carves (after a `pr base-in`) of the same crossing commits; a new crossing commit needs it again.
 

@@ -22,7 +22,7 @@ tool, so the script writes a plan, and you write the files from it.
 
    Act on its warnings. To plan
    again from shots already taken, use `--plan-only <scratch>/canvas/shots` in place of `--base`. Keep the folder in
-   scratch. Never commit it.
+   scratch (`<scratch>`: `${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/scratch.md`'s form). Never commit it.
 2. **Open every shot.** The Artifact tool publishes nothing it has not seen. Say the cost before you start: one
    image read per shot and one Write per artboard. Platform's build has 148 shots and 74 artboards.
 3. **Create the canvas.** Find the Design type with the Artifact tool's quickstart, `intent: design`. Never use a

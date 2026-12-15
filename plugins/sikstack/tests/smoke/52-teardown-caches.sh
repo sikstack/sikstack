@@ -1,0 +1,13 @@
+# tests/smoke/52-teardown-caches.sh: teardown's caches, untracked as well as ignored, and the close's sweep of a phase's
+# leftover scratch worktrees (P156). Tests 95, 96.
+# One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
+# tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
+# what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
+
+# ---------------------------------------------------------------------------
+echo "== Test 95: teardown treats test-runner results and build output as caches, untracked or ignored -- tests/teardown_caches_test.py, a merged multi-repo set: an untracked test-results/ (its .last-run.json), playwright-report/ (index.html alone), one with index.html, data/, trace/ and a .DS_Store,a blob-report/ (an unsharded report.zip), a node_modules/ of only .vite/.vitest-cache, a Next export out/ holding _next/ with no next.config.*, next-env.d.ts and tsconfig.tsbuildinfo, and an ignored test-results/ are discarded with no flag and listed; an out/ with no _next/, a test-results/ holding only a hand-made file, a playwright-report/ with data/ and no index.html, one whose index.html is a symlink,an ignored test-results/ with no Playwright file (its refusal naming Playwright's folders by what each holds), an unknown file, a mix of a cache and a file, a symlink, a staged rename and a worktree-column rename still refuse, each named, nothing changed; close's teardown stop shows a long refusal's lines whole, then how many it left out and the command printing them =="
+python3 "$PLUGIN/tests/teardown_caches_test.py" "$PLUGIN" && ok "teardown's caches, untracked or ignored: tests/teardown_caches_test.py (its lines above)" || bad "teardown's caches: tests/teardown_caches_test.py failed (its FAIL lines above)"
+
+# ---------------------------------------------------------------------------
+echo "== Test 96: close sweeps the phase's leftover scratch worktrees -- tests/scratch_sweep_test.py: registered detached worktrees named sikstack-<P>-XXXXXX directly under the temp root, from the host and a registered repo, are removed (a git init install inside one with it) and one whose folder is gone loses its registration; --dry-run names them and changes nothing; another phase's (one whose id starts with P's), an unregistered folder by P's name, one not directly under the temp root and a locked one (kept, named) are untouched; a second close finds none =="
+python3 "$PLUGIN/tests/scratch_sweep_test.py" "$PLUGIN" && ok "the close's scratch sweep: tests/scratch_sweep_test.py (its lines above)" || bad "the close's scratch sweep: tests/scratch_sweep_test.py failed (its FAIL lines above)"

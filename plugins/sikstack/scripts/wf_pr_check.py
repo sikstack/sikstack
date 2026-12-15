@@ -455,13 +455,17 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None, title=Non
                          "(pr branch --base) or a series, or name the exception in ## Review")
             mark("warn")
         record = wf_components.component_record(repo)  # P144: the confirmed record, else the top-level rule
+        strict_fail = False
         if record is not None:
-            got, wide = wf_components.record_check_lines(record, path, diff_full, size["tip"], title, "--title" if title else None)
+            got, wide, strict_fail = wf_components.record_check_lines(record, path, diff_full, size["tip"], title, "--title" if title else None,
+                                                                      data.get("id"))
         else:
             got, wide = pr_component_lines(path, diff_full, size["tip"])
         lines += got
         if wide:
             mark("warn")
+        if strict_fail:
+            mark("fail")
     # A release-version clash with the base (0.33.0) is information: `pr base-in` settles it, so it never warns.
     if size is not None and diff_full is not None:
         for pair in wf_release.detect(path, size["tip"]):

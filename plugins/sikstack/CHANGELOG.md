@@ -12,6 +12,33 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.64.0 — 2026-12-15
+
+A team's one-component-per-PR rule, opted into per repo; every other repo sees only two new advice lines.
+
+- **A strict component record.** `pr components --record --strict` (on the operator's word) adds `strict: true` to
+  a repo's record and keeps its components and root (`--evidence` there replaces only the evidence; only `--component`
+  or `--root` re-record them); a re-record keeps it, `--no-strict` removes the key, and only `true` validates.
+  `recorded=` and `pr check`'s `component_record=` say ` strict` only when it is on.
+- **Under strict, a crossing is a stop.** `pr check` fails a branch touching two or more components
+  (`component_fail=`, pointing at `pr carve`, in place of `component_warn=`); `pr carve` stops after its route lines on
+  every commit touching two or more components after shared routing, naming each in one message and writing nothing,
+  unless `--split` (on the operator's word) splits them by path as before. A base merge's own edits never stop it.
+- **Advice lines, in every mode.** `pr carve` prints `crossing=` for each commit split across components (its message
+  copied onto each part; after ` -- `, each component's files, shared ones as routed) and `shared_lowest=` for each
+  shared-only commit sent to the lowest component; its other lines and carved tips are unchanged.
+- **The pr skill's rewrite.** `reference/stack.md` rewrites a crossing commit into one commit per component on the
+  unpushed working branch by one script run in one `bash <file>` call, each part's files from its `crossing=` line,
+  keeping the author, the trailers and the body as git's whitespace cleanup leaves it (`#` lines included, whatever
+  `commit.cleanup` says). The script never touches the operator's checkout: it works in a temporary detached worktree
+  at the first crossing commit's parent, and only on success moves the branch (`git reset --soft`) to a tip whose
+  tree is byte-identical, so every file, index entry and ignored file stays as it was. It prints the old tip and the
+  temporary worktree first; a file that does not parse runs nothing, and after any non-zero exit the agent runs the
+  printed `git worktree remove --force <tmp>`. A path holding ` | ` or ` -- ` takes `--split`.
+- **Older engines:** an engine older than this release reads a strict record as malformed (`check` errors, `pr carve` is
+  refused, its `pr check` falls back to the no-record rule); the stamp a new engine's `--record` raises keeps them
+  read-only. Records without the key are unchanged.
+
 ## 0.63.0 — 2026-12-15
 
 Slices see the phase, not just the plan.

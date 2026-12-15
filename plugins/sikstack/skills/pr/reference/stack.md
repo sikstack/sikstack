@@ -10,6 +10,43 @@ A repo with a `pr components` record runs the phase on one working branch. Befor
 - **Each carved branch alone is built only by its PR's CI:** the carve runs no repo tests.
 - An upper branch's body opens with the series line its `series=` line names (`body.md`).
 
+### A strict record: one component per PR
+
+A team that allows one component per PR has its record marked on the operator's word (`pr components --record --strict`). Then `pr check` fails a branch touching two or more (`component_fail=`), and `pr carve` stops on every commit touching two or more after shared routing (its `crossing=` lines), writing nothing. **Rewrite a crossing commit** on the working branch while it is unpushed, with no merge after the first crossing commit, by this script: write it to a file (the Write tool) and run it with one plain `bash <file>`, never line by line (it holds its own state). Fill in the repo's checkout, `X` (the first crossing commit) and one `case` arm per crossing commit: one `part` per component its `crossing=` line lists after the last ` -- `, in that order, with that component's files as the line quotes them (shared files and deletions included) and the subject with that component as the scope (`<type>(<component>): <summary>`).
+
+```bash
+set -euo pipefail
+part() { # <commit> <subject> <files>...
+  git restore --source="$1" --staged --worktree -- "${@:3}"
+  git commit -q -C "$1"
+  { printf '%s\n\n' "$2"; git log -1 --format=%b "$1"; } | git commit -q --amend --cleanup=whitespace -F -
+}
+rewrite() {
+  cd <the repo's checkout>
+  X=<the first crossing commit>
+  repo=$(pwd) old=$(git rev-parse HEAD) t=$(mktemp -d)
+  echo "old tip: $old, scratch checkout: $t (after any non-zero exit: git -C $repo worktree remove --force $t)"
+  git worktree add -q --detach "$t" "$X^"
+  cd "$t"
+  for C in $(git rev-list --reverse "$X^..$old"); do
+    case $C in
+      # <sha>*) part "$C" '<subject 1>' <files 1>; part "$C" '<subject 2>' <files 2> ;;
+      *) git cherry-pick --cleanup=verbatim "$C" >/dev/null ;;
+    esac
+  done
+  git diff --quiet "$old" HEAD # the tree must be byte-identical
+  new=$(git rev-parse HEAD)
+  cd "$repo"
+  git worktree remove "$t"
+  git reset -q --soft "$new" # the same tree: only the branch moves
+}
+rewrite # the only call: a file that does not parse runs nothing
+```
+
+Each part takes its own subject and keeps the author, the trailers (`Signed-off-by:`, `Co-Authored-By:`) and the body as git's whitespace cleanup leaves it, `#` lines included. A `'` in a subject is written `'\''`. A file that does not parse runs nothing (a syntax error, a non-zero exit). The script prints the old tip and its scratch checkout (a temp folder) first, works only there, then moves the branch to a tip with the same tree: no file or index entry in the checkout changes, ignored files included. Exit 0: run `pr carve` again. Any non-zero exit: the checkout and its branch were never touched; run the printed `git worktree remove --force <tmp>` and report the branch unchanged, with the script's output. A hook that needs the checkout's installed dependencies fails in the scratch checkout, a safe stop: then `--split` on the operator's word.
+
+A pushed branch, a merge in the range, a path holding ` | ` or ` -- ` (which the `crossing=` line cannot carry) or anything else: `--split` on the operator's word. That word covers the phase's later re-carves (after a `pr base-in`) of the same crossing commits; a new crossing commit needs it again.
+
 ## A phase stacked on an open PR
 
 A phase that depends on another phase's open PR branches from it: `pr branch <P> --name <b> --base <lower branch>` (a branch name; `create-phase` proposes it), and its body opens with `> merges after #<n>`. **Its close waits**, accepted or not, until the lower PR merges and the steps `next` prints ran.

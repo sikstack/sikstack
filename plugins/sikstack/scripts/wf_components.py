@@ -5,8 +5,11 @@ proposal `pr components` prints, its `--record`, `component_of`, and the two `pr
     "components": [{"repo": "<name>" | null,            # null on a single-repo host
                     "root": "shared" | "component",     # component: the root holds a build file and is one itself
                     "components": [{"name": "api", "paths": ["api/", "deploy/api/"]}, ...],
-                    "evidence": "<what showed it>", "at": "<iso>"}]
+                    "evidence": "<what showed it>", "at": "<iso>",
+                    "strict": true}]                     # optional (P150), only `true`: the team allows one component per PR
 
+Under `strict`, `pr check` fails a branch touching two or more components and `pr carve` stops on a commit that does
+(unless `--split`); a record without the key is the 0.57.0 shape, read as not strict.
 Shared paths are the complement and are not stored: with `root: shared` a file in no component's `paths` is shared
 and rides with any branch; with `root: component` it is the root component's, named ROOT_NAME. A path ending in `/`
 is a folder, any other a file; the longest matching path wins. A malformed record (an empty components list among
@@ -25,6 +28,7 @@ from wf_gitio import _git
 from wf_pr import _pr_registry_names, _pr_target
 
 COMPONENT_RECORD_KEYS = ("repo", "root", "components", "evidence", "at")
+COMPONENT_RECORD_OPTIONAL_KEYS = ("strict",)  # written only when on: a record without it stays readable by 0.57.0
 COMPONENT_ROOTS = ("shared", "component")
 COMPONENT_BUILD_FILES = ("pyproject.toml", "go.mod", "package.json")  # a top-level folder holding one is a component
 COMPONENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
@@ -62,11 +66,15 @@ def components_problems(raw, label: str = "components") -> list:
             problems.append(f"{lab} is not an object")
             continue
         gone = [k for k in COMPONENT_RECORD_KEYS if k not in entry]
-        extra = sorted(str(k) for k in entry if k not in COMPONENT_RECORD_KEYS)
+        extra = sorted(str(k) for k in entry if k not in COMPONENT_RECORD_KEYS + COMPONENT_RECORD_OPTIONAL_KEYS)
         if gone:
             problems.append(f"{lab}: missing field(s) {', '.join(gone)}")
         if extra:
-            problems.append(f"{lab}: unknown field(s) {', '.join(extra)} (a record has exactly {', '.join(COMPONENT_RECORD_KEYS)})")
+            problems.append(f"{lab}: unknown field(s) {', '.join(extra)} (a record has exactly {', '.join(COMPONENT_RECORD_KEYS)}, "
+                            f"and optionally {', '.join(COMPONENT_RECORD_OPTIONAL_KEYS)})")
+        if "strict" in entry and entry["strict"] is not True:
+            problems.append(f"{lab}.strict {entry['strict']!r} must be true (a record that is not strict has no strict key: "
+                            f"pr components --record --no-strict removes it)")
         repo = entry.get("repo")
         if repo is not None and not (isinstance(repo, str) and NESTED_REPO_NAME.fullmatch(repo)):
             problems.append(f"{lab}.repo {repo!r} must be null or a registered repo's name")
@@ -130,6 +138,11 @@ def component_record(repo):
     return next((r for r in load_components() if r.get("repo") == repo), None)
 
 
+def is_strict(record) -> bool:
+    """The team allows one component per PR (the record's `strict: true`)."""
+    return isinstance(record, dict) and record.get("strict") is True
+
+
 def component_of(record: dict, path: str):
     """The component a repo-relative file belongs to under `record`: the entry whose path prefixes it (the longest
     wins), else ROOT_NAME with `root: component`, else None (shared)."""
@@ -172,14 +185,22 @@ def title_scopes(title):
     return [s.strip() for s in (m.group(2) or "").split(",") if s.strip()]
 
 
-def record_check_lines(record: dict, path, base: str, tip: str, title=None, title_from=None) -> tuple:
-    """`(lines, warn)` for `pr check` on a repo with a record: `components=`, `component_warn=` at two or more, and
-    the title scope (`scope=ok` / `scope_warn=`) when a title is known and the diff touches a folder component."""
+def record_check_lines(record: dict, path, base: str, tip: str, title=None, title_from=None, phase=None) -> tuple:
+    """`(lines, warn, fail)` for `pr check` on a repo with a record: `components=`, at two or more `component_warn=`
+    (a strict record: `component_fail=`, a fail), and the title scope (`scope=ok` / `scope_warn=`) when a title is
+    known and the diff touches a folder component."""
     comps = touched(record, path, base, tip)
+    strict = is_strict(record)
     lines = [f"components={len(comps)}" + (f" {', '.join(comps)}" if comps else ""),
-             f"component_record=confirmed at {str(record.get('at'))[:10]} root={record.get('root')}"]
-    warn = len(comps) >= 2
-    if warn:
+             f"component_record=confirmed at {str(record.get('at'))[:10]} root={record.get('root')}" + (" strict" if strict else "")]
+    fail = strict and len(comps) >= 2
+    warn = len(comps) >= 2 and not fail
+    if fail:
+        repo = record.get("repo")
+        lines.append(f"component_fail={len(comps)} components in one branch ({', '.join(comps)}), and this repo's record is strict "
+                     f"(one component per PR): carve it into one branch per component ({WORKFLOW_CMD} pr carve {phase or '<P>'}"
+                     f"{' --repo ' + repo if repo else ''}; pr skill: reference/stack.md)")
+    elif warn:
         lines.append(f"component_warn={len(comps)} components in one branch: consider one branch per component "
                      "(DECOMP can plan them)")
     folders = [c for c in comps if c != ROOT_NAME]
@@ -196,7 +217,7 @@ def record_check_lines(record: dict, path, base: str, tip: str, title=None, titl
             warn = True
         else:
             lines.append(f"scope=ok{src}")
-    return lines, warn
+    return lines, warn, fail
 
 
 # --- the proposal and the verb ---------------------------------------------------------------------
@@ -253,13 +274,17 @@ def _parse_components(raw: list, files: list) -> list:
 def cmd_pr_components(args) -> None:
     """Bare, read-only: propose a repo's components and compare the proposal with the record. `--record` (the
     orchestrator's, after the operator's word): write the proposal, or the operator's `--component`s, as that repo's
-    record, replacing its earlier one."""
+    record, replacing its earlier one; `strict` is kept unless `--strict` / `--no-strict` says otherwise, and either
+    on an existing record without `--component` / `--root` is a toggle: the components and root are kept, only `strict`,
+    `at` and (with `--evidence`) `evidence` change."""
     target = _pr_target({}, args.repo, "pr components")
     found = propose(target["path"])
     rec = component_record(target["repo"])
+    strict = args.strict  # None: keep the record's
+    on = " strict" if is_strict(rec) else ""
     if not args.record:
-        if args.component or args.root:
-            raise SystemExit("pr components: --component and --root belong to --record")
+        if args.component or args.root or strict is not None:
+            raise SystemExit("pr components: --component, --root and --strict / --no-strict belong to --record")
         print(f"pr_components={target['label']} components={len(found['components'])}"
               + (f" {', '.join(c['name'] for c in found['components'])}" if found["components"] else "") + f" root={found['root']}")
         _print_record("", found)
@@ -269,23 +294,33 @@ def cmd_pr_components(args) -> None:
             print(f"recorded=none -- after the operator's word: {WORKFLOW_CMD} pr components"
                   f"{' --repo ' + target['repo'] if target['repo'] else ''} --record [--component NAME=PATH,...]")
         elif _same(rec, found):
-            print(f"recorded=confirmed at {rec['at'][:10]} (the same as this proposal)")
+            print(f"recorded=confirmed at {rec['at'][:10]}{on} (the same as this proposal)")
         else:
-            print(f"recorded=confirmed at {rec['at'][:10]}, differs from this proposal: the record stands (root={rec['root']})")
+            print(f"recorded=confirmed at {rec['at'][:10]}{on}, differs from this proposal: the record stands (root={rec['root']})")
             _print_record("recorded_", rec)
         return
     if NESTED is None:
         raise SystemExit("pr components --record: refused -- the record lives in the nested marker, and this install has none -- nothing was written")
-    comps = _parse_components(args.component, tracked_files(target["path"])) if args.component else found["components"]
-    entry = {"repo": target["repo"], "root": args.root or found["root"], "components": comps,
-             "evidence": _one_line(args.evidence or "") or (found["evidence"] if not args.component else "the operator's components"),
-             "at": now_iso()}
     path = ROOT / NESTED_MARKER
     marker = read_json(path)
     old = marker.get("components")
     if old is not None and components_problems(old):
         raise SystemExit(f"pr components --record: {shown(path)}'s components are malformed; fix them first "
                          f"(run: {WORKFLOW_CMD} check --no-rebuild) -- nothing was written")
+    prev = next((r for r in (old or []) if r.get("repo") == target["repo"]), None)
+    toggle = strict is not None and prev is not None and not (args.component or args.root)
+    if toggle:  # only --component / --root re-record the components
+        entry = {k: v for k, v in prev.items() if k != "strict"}
+        entry["at"] = now_iso()
+        entry["evidence"] = _one_line(args.evidence or "") or entry["evidence"]
+        comps = entry["components"]
+    else:
+        comps = _parse_components(args.component, tracked_files(target["path"])) if args.component else found["components"]
+        entry = {"repo": target["repo"], "root": args.root or found["root"], "components": comps,
+                 "evidence": _one_line(args.evidence or "") or (found["evidence"] if not args.component else "the operator's components"),
+                 "at": now_iso()}
+    if is_strict(prev) if strict is None else strict:  # a re-record keeps it; --no-strict removes the key
+        entry["strict"] = True
     kept = [r for r in (old or []) if r.get("repo") != entry["repo"]]
     marker["components"] = kept + [entry]
     problems = nested_marker_problems(marker) + components_problems(marker["components"])
@@ -293,6 +328,9 @@ def cmd_pr_components(args) -> None:
         raise SystemExit(f"pr components --record: refused -- {'; '.join(problems)} -- nothing was written")
     write_json(path, marker)
     project_facts_mirror(marker)
-    append_event("pr_components_recorded", repo=entry["repo"], components=[c["name"] for c in comps])
-    print(f"pr components: {'replaced' if len(kept) < len(old or []) else 'recorded'} -- {target['label']} root={entry['root']} ({shown(path)})")
+    append_event("pr_components_recorded", repo=entry["repo"], components=[c["name"] for c in comps],
+                 **({"strict": True} if is_strict(entry) else {}))
+    did = f"strict {'on' if strict else 'off'}" if toggle else "replaced" if len(kept) < len(old or []) else "recorded"
+    kept_note = (", its components and root kept" + (", evidence replaced" if _one_line(args.evidence or "") else "")) if toggle else ""
+    print(f"pr components: {did} -- {target['label']} root={entry['root']}{' strict' if is_strict(entry) else ''}{kept_note} ({shown(path)})")
     _print_record("", entry)

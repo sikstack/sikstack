@@ -16,6 +16,7 @@ from wf_section import rebuild_index_and_state
 from wf_phases import require_phase
 import wf_record
 import wf_record_git
+import wf_tmp_checkout
 
 from wf_repo_base import _is_ancestor, _phase_repo_path, _repo_current_branch
 from wf_scope import phase_scope
@@ -43,37 +44,90 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     holding its base whose number the rule changes gets one `chore(release): <new>` commit. Every check runs before the first
     write; more than one folder to settle, any other conflict, a release file it does not settle (not UTF-8 with LF
     endings) and any error once the merge started abort the merge and list why (exit 1); uncommitted tracked changes
-    are refused before anything. Runs only where the branch is checked out: the orchestrator runs it before each review
-    dispatch (do-whole-phase reference/review.md). It never moves releases into `changelog/` (the landing does,
+    are refused before anything. Runs where the branch is checked out, else in a temporary worktree removed after (P144,
+    wf_tmp_checkout): never a switch. The orchestrator runs it before each review dispatch (do-whole-phase
+    reference/review.md). A carved repo whose carved branches have no PR yet takes it on the working branch only
+    (`_pre_pr_working`; the next `pr carve` rebuilds them on it). It never moves releases into `changelog/` (the landing does,
     wf_release's module text): a changelog it leaves above 40,960 B beside an archive gets one warning line."""
     pdir = require_phase(args.phase)
     data = read_json(pdir / "phase.json")
     target = _pr_target(data, args.repo, "pr base-in")
     path = target["path"]
     block = phase_pr(data)
-    entries = [e for e in (block["branches"] if block else []) if e.get("repo") == target["repo"]
-               and (args.branch is None or e.get("branch") == args.branch)]
+    mine = [e for e in (block["branches"] if block else []) if e.get("repo") == target["repo"]]
+    entries = [e for e in mine if args.branch is None or e.get("branch") == args.branch]
     current = _repo_current_branch(path)
+    working = _pre_pr_working(args, target, path, mine, current)
+    if working is not None:
+        entries = [working]
     if not entries:
+        carved = [e["branch"] for e in mine if isinstance(e.get("carved_from"), dict)]
+        hint = (f"its carved branches are its PR branches now: --branch {' | '.join(carved)}" if carved
+                else f"{WORKFLOW_CMD} pr branch {args.phase} records one")
         raise SystemExit(f"pr base-in {args.phase}: no recorded PR branch{' ' + args.branch if args.branch else ''} in {target['label']} "
-                         f"({WORKFLOW_CMD} pr branch {args.phase} records one) -- nothing was changed")
+                         f"({hint}) -- nothing was changed")
     entry = next((e for e in entries if e.get("branch") == current), entries[0] if len(entries) == 1 else None)
     if entry is None:
         raise SystemExit(f"pr base-in {args.phase}: several recorded branches ({', '.join(e['branch'] for e in entries)}); "
                          f"pass --branch -- nothing was changed")
-    branch = entry["branch"]
-    if current != branch:
-        raise SystemExit(f"pr base-in: {branch} is not checked out in {path} (on {current or 'a detached HEAD'}); "
-                         f"git -C {shlex.quote(str(path))} switch {branch}, then re-run -- nothing was changed")
-    declared = wf_release.declared(args.release)
-    code, _info = base_in(path, target["repo"], target["label"], branch, _pr_read_base(path, entry["base"]),
-                          declared, fetch=not args.no_fetch)
-    for pair in (declared or wf_release.detect(path, "HEAD")) if code == 0 else []:
-        size = len(wf_release.blob(path, "HEAD", pair["changelog"]) or b"")
-        if size > wf_release.WARN_LINE and wf_release.archive_top(path, "HEAD", pair):
+    branch, base, declared = entry["branch"], _pr_read_base(path, entry["base"]), wf_release.declared(args.release)
+    if current == branch:
+        code = base_in(path, target["repo"], target["label"], branch, base, declared, fetch=not args.no_fetch)[0]
+    else:
+        # P144: a branch checked out elsewhere takes its base in there; one checked out nowhere in a temporary worktree,
+        # removed after (an abort too): the working checkout never switches
+        with wf_tmp_checkout.checkout(path, branch) as where:
+            temporary = wf_tmp_checkout.temporary(where)
+            print(f"base_in_checkout={where} -- {'a temporary worktree, removed after' if temporary else 'the worktree holding ' + branch}")
+            code, _info = base_in(where, target["repo"], target["label"], branch, base, declared, fetch=not args.no_fetch)
+        if code and temporary:
+            print(f"base_in_checkout={where} was removed: to resolve it by hand, git -C {shlex.quote(str(path))} worktree add "
+                  f"<a folder> {shlex.quote(branch)}, then the merge there")
+    for pair in (declared or wf_release.detect(path, branch)) if code == 0 else []:
+        size = len(wf_release.blob(path, branch, pair["changelog"]) or b"")
+        if size > wf_release.WARN_LINE and wf_release.archive_top(path, branch, pair):
             print(f"warning: {pair['changelog']} is {size} B, above the {wf_release.WARN_LINE} B warning line: the "
                   f"landing moves its oldest releases to the next changelog/NN.md beside it; a branch never does")
+    if working is not None and code == 0:
+        flag = f" --repo {target['repo']}" if target["repo"] else ""
+        if branch == current:
+            print(f"next: {WORKFLOW_CMD} pr carve {args.phase}{flag} rebuilds the carved branches on it (the carve runs before the drafts open)")
+        else:
+            print(f"next: pr carve reads the branch checked out in {path} ({current or 'a detached HEAD'}): check out {branch} "
+                  f"there, then {WORKFLOW_CMD} pr carve {args.phase}{flag} rebuilds the carved branches on it")
     return code
+
+
+def _pre_pr_working(args: argparse.Namespace, target: dict, path, mine: list, current):
+    """P144: the carve runs before the drafts open. While the repo has carved branches and none has a PR (`url`; no
+    remote state is read), the base goes to the branch the carve reads -- `--branch` when it is the one checked out
+    there or holds the head last carved, else the one checked out when it holds that head -- and the next `pr carve`
+    rebuilds the carved branches on it: returns that branch as an entry `{branch, base}` (the base its bottom carved
+    branches record). Any other branch is refused, nothing merged. None otherwise: no carved branch, one has a PR (they
+    are ordinary PR branches then), or `--branch` names another recorded branch."""
+    carved = [e for e in mine if isinstance(e.get("carved_from"), dict)]
+    if not carved or any(e.get("url") for e in carved):
+        return None
+    names = {e["branch"] for e in carved}
+    if args.branch and args.branch not in names and any(e.get("branch") == args.branch for e in mine):
+        return None
+    head = carved[0]["carved_from"]["work"]
+    base = next((e["base"] for e in carved if e.get("base") not in names), carved[0]["base"])
+    flag = f" --repo {target['repo']}" if target["repo"] else ""
+    local = lambda b: bool(b) and b not in names and b != base and bool(_rev_parse(f"refs/heads/{b}", cwd=path))  # noqa: E731
+    holds = lambda b: local(b) and _is_ancestor(path, head, f"refs/heads/{b}")  # noqa: E731
+    wanted = args.branch or current
+    # the branch the carve reads: the one checked out here (a rewritten working branch too), or one holding the head last carved
+    if not (holds(wanted) or (args.branch and wanted == current and local(wanted))):
+        work = current if local(current) and holds(current) else "<the working branch>"
+        why = (f"{wanted} is a branch pr carve wrote" if wanted in names else f"{wanted} is the base" if wanted == base
+               else f"{wanted} is not a local branch" if args.branch and not local(wanted)
+               else f"{wanted} is neither checked out in {path} (where pr carve reads) nor holds {head[:7]}, the head last carved"
+               if args.branch else f"{wanted or 'the detached HEAD'} does not hold {head[:7]}, the head last carved")
+        raise SystemExit(f"pr base-in {args.phase}: {why}, and no carved branch of {target['label']} has a PR yet: the carve runs "
+                         f"before the drafts open, so the base goes to the working branch -- {WORKFLOW_CMD} pr base-in {args.phase}{flag} "
+                         f"--branch {work}, then {WORKFLOW_CMD} pr carve {args.phase}{flag} rebuilds them on it -- nothing was changed")
+    return {"branch": wanted, "base": base}
 
 
 def _plans(path, pairs: list, mb: str, head: str, theirs: str):

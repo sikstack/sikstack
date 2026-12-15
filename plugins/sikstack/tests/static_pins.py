@@ -200,7 +200,7 @@ assert "`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`" in LIVE["${CLAUDE_
 # and the pass record's head stays the tip: the drafts' push is the push alone. The base can move again while the gate
 # waits, so `land` takes it in first; after the pass the guard holds no push (finding 19 case 3, C01). The engine
 # stops at `land` only for a solo repo (a team repo's reads skipped), and a hand merge is pushed and re-recorded too.
-assert "**Base in first**, before each dispatch (closing runs too), so the reviewed tip holds the base: `sikstack pr base-in <P> [--repo <name>] --branch <b>` where `<b>` is checked out" in (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
+assert "so the reviewed tip holds the base: `sikstack pr base-in <P> [--repo <name>] --branch <b>`, in a temporary worktree when `<b>` is checked out nowhere" in (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
 assert "\n1. `git push -u origin <b>`, never `--force`.\n" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
 # 0.51.0: a branch whose release the engine numbers is landed by `close` itself; every other PR keeps the hand landing.
 assert "- **`land`** (a solo repo): `close` lands a branch whose release the engine numbers: main taken in, numbered above it, merged, verified (a rerun re-checks main)" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"]
@@ -211,7 +211,7 @@ assert LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"].count("base-in
 _lb = LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md"].split("\n## Look back", 1)[1]
 assert "--message" not in _lb and "<<" not in _lb, "close.md's Look back sends a report inside a shell argument or a heredoc"
 assert "written to a scratch file by Write and sent as the one command `sikstack feedback < <file>`" in _lb, "the look-back's send form"
-assert "Before each review, `pr base-in` runs where its branch is checked out, and only there" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/stack.md"]
+assert "`pr base-in` takes the base in where its branch is checked out, else in a temporary worktree" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/stack.md"]
 assert "`base` and `head` (the range `phase scope` reads)" in review
 # A closing run's or suggestion check's read stops at its last fix commit: a base-in merge above it would bring the
 # base's own commits into "that diff" (S11, C02). Its output path is new by its head's name.

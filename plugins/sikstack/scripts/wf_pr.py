@@ -37,7 +37,7 @@ from wf_scope import product_pathspec, REPO_PATHSPEC
 # before P51 carries no block until `pr branch` records a branch. `pr check` measures a branch (size, body budgets,
 # leaks, heading order); a pass with a recorded branch unopened, or an empty block on a phase that changed product
 # files, prints `advice: pr_draft=due` (`_pr_draft_advice`). The operator's decided team-rule conflicts live in the
-# nested marker's optional `pr_rules` key, or at root in works/pr-rules.json; the team's rules are read live.
+# nested marker's optional `pr_rules` key; the team's rules are read live.
 # ---------------------------------------------------------------------------
 
 PR_BLOCK_KEYS = ("branches", "waived")
@@ -45,7 +45,12 @@ PR_BRANCH_KEYS = ("repo", "branch", "base", "url", "recorded_at", "opened_at")
 # P52: the PR's lifecycle after the draft opened, read from GitHub by `pr sync` (the engine's only network
 # read) and by nothing else: an entry without them (P51-era, or never synced) reads `unsynced`. `state=merged`
 # alone releases the archive hold (`_phase_blocker_kinds`' kind "pr"); `ready_at` is stamped once, never cleared.
-PR_BRANCH_OPTIONAL_KEYS = ("state", "synced_at", "ready_at", "merged_at", "head", "updated_at", "comments", "ci", "merge_sha")
+# P144: `pr carve` writes `carved_from` on each branch it cut from the repo's one working branch: `{"component": <name>,
+# "work": <the working head it carved>, "tip": <the branch tip it wrote>}` (a re-carve rebuilds every carved branch from
+# scratch, and refuses only a commit on one that the working branch does not hold).
+PR_BRANCH_OPTIONAL_KEYS = ("state", "synced_at", "ready_at", "merged_at", "head", "updated_at", "comments", "ci", "merge_sha",
+                           "carved_from")
+PR_CARVED_KEYS = ("component", "work", "tip")
 PR_STATES = ("draft", "ready", "merged", "closed")
 PR_CI_STATES = ("green", "red", "pending", "none", "unknown")
 PR_WAIVED_KEYS = ("note", "at")
@@ -60,7 +65,6 @@ PR_TEMPLATE_DIRS = (".github", "docs", ".")
 PR_TEMPLATE_NAME = "pull_request_template.md"
 PR_TEMPLATE_MULTI_DIR = ".github/PULL_REQUEST_TEMPLATE"
 PR_DEFAULT_HEADINGS = ("Summary", "Review", "What is changed", "Why", "Related issue")  # D3 as amended
-PR_RULES_FILE = "pr-rules.json"  # root installs: works/pr-rules.json; nested: the marker's pr_rules key
 PR_RULE_KEYS = ("rule", "choice", "note", "at")
 PR_RULE_OPTIONAL_KEYS = ("repo",)  # a multi-repo host's decision about one repo's rule; absent or null = every repo
 PR_RULE_CHOICES = ("team", "ours")
@@ -145,6 +149,12 @@ def pr_block_problems(block, repo_names=None) -> list:
             problems.append(f"{label}.ci {entry['ci']!r} must be null or one of {', '.join(PR_CI_STATES)}")
         if state is not None and not entry.get("url"):
             problems.append(f"{label}: state is set but url is not (only pr sync writes state, and it reads the recorded url)")
+        carved = entry.get("carved_from", {"component": "c", "work": "0" * 40, "tip": "0" * 40})
+        if not (isinstance(carved, dict) and sorted(carved) == sorted(PR_CARVED_KEYS)
+                and isinstance(carved["component"], str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", carved["component"])
+                and all(isinstance(carved[k], str) and re.fullmatch(r"[0-9a-f]{40}", carved[k]) for k in ("work", "tip"))):
+            problems.append(f"{label}.carved_from must be an object with exactly {', '.join(PR_CARVED_KEYS)}: a component's "
+                            f"name and two full commit shas (only pr carve writes it)")
         repo = entry.get("repo")
         if repo is not None and not (isinstance(repo, str) and NESTED_REPO_NAME.fullmatch(repo)):
             problems.append(f"{label}.repo {repo!r} must be null or a registered repo's name")
@@ -225,6 +235,21 @@ def _pr_one_repo() -> str:
 
 def _pr_label(entry: dict) -> str:
     return f"{entry.get('repo') or _pr_one_repo()}:{entry.get('branch')}"
+
+
+def branch_key(data, entry: dict):
+    """The branch a recorded entry's topics files are keyed by (P144): its branch once its repo records two or more
+    branches, else None (one branch keeps today's names)."""
+    block = phase_pr(data) or {}
+    mates = [e for e in block.get("branches") or [] if e.get("repo") == entry.get("repo") and isinstance(e.get("branch"), str)]
+    return entry.get("branch") if len(mates) >= 2 else None
+
+
+def topic_file(pdir: Path, kind: str, repo, branch=None) -> Path:
+    """`topics/<kind>[-<repo>][--<branch slug>].md`: kind pr-body or pr-details; `branch` from branch_key (every
+    character but letters, digits, `.`, `_` and `-` becomes `-`)."""
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", branch).strip("-") if branch else ""
+    return pdir / "topics" / f"{kind}{'-' + repo if repo else ''}{'--' + slug if slug else ''}.md"
 
 
 def _pr_target(data: dict, repo_arg, cmd: str) -> dict:

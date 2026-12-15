@@ -29,6 +29,7 @@ from wf_discard import TEARDOWN_DISCARD_ADVICE
 from wf_teardown import leave_worktree
 from wf_reopen import parallel_teardown
 import wf_land
+import wf_tmp_checkout
 
 
 # The names this module calls in a module above it. It never imports that module: the entry (workflow.py) binds
@@ -255,7 +256,7 @@ def cmd_close(args: argparse.Namespace) -> int:
             stop("land", "; ".join(f"record whether {e.get('repo') or _pr_one_repo()} is solo or team: {WORKFLOW_CMD} pr team"
                                    f"{' --repo ' + e['repo'] if e.get('repo') else ''}, then --record solo|team --evidence \"...\" "
                                    f"as the walkthrough's accepted detection line says (nothing signed: ask)" for e in unknown))
-        landed, hand = [], []
+        landed, hand, waits = [], [], []
         for e in entries:  # a merged solo PR: an engine landing of it left unverified is finished (wf_land step 5)
             if e.get("state") != "merged" or pr_team_mode(e.get("repo")) != "solo":
                 continue
@@ -267,6 +268,10 @@ def cmd_close(args: argparse.Namespace) -> int:
             if held:
                 landed.append(f"{_pr_label(e)} holds {', '.join(p['new'] for p in held)} once on its base")
         for e in (e for e in live if modes[id(e)] == "solo"):  # 0.51.0: a moved release lands by the engine (wf_land)
+            lower = _stack_lower(e, entries, data, views.get((e.get("repo"), e.get("branch"))))
+            if lower is not None:  # P144: bottom-up -- an upper entry of this phase's stack waits for its retarget
+                waits.append((e, lower))
+                continue
             at = _pr_entry_path(e, data)
             if not wf_land.moved_releases(at, e.get("branch"), e.get("base")):
                 hand.append(e)
@@ -288,9 +293,17 @@ def cmd_close(args: argparse.Namespace) -> int:
                 _pr_apply_view(e, got["view"], now_iso())
                 save(data, before)
                 landed.append(f"landed {_pr_label(e)} as {got['version']} (merge {got['merge'][:7]} on {got['base']})")
-        if hand:
-            stop("land", "; ".join(f"land {_pr_label(e)} by its repo's custom (its CLAUDE.md, AGENTS.md or CONTRIBUTING; none stated: "
-                                   f"gh pr merge {e['url']} with the repo's one allowed method)" for e in hand) + f"; {rerun}")
+        if hand or waits:
+            told, steps = (landed if waits else []) + [  # a stack's stop says what landed below it
+                f"land {_pr_label(e)} by its repo's custom (its CLAUDE.md, AGENTS.md or CONTRIBUTING; none stated: "
+                f"gh pr merge {e['url']} with the repo's one allowed method)" for e in hand], []
+            for e, lower in waits:
+                what, todo = _stack_wait(P, e, lower, data)
+                told.append(what)
+                steps += todo
+            if steps:  # one command per line, each run alone, as the ready stop prints them
+                stop("land", "; ".join(told) + "; run each line below alone, as its own command:\n" + "\n".join(steps) + f"\n{rerun}")
+            stop("land", "; ".join(told) + f"; {rerun}")
         live = [e for e in entries if e.get("state") != "merged"]
         if dry and landed:
             done("land", "due", "; ".join(landed))
@@ -436,13 +449,19 @@ def _pr_stack_check(phase_id: str, phase: dict, entry: dict, lower_phases) -> tu
     if not merged and base_tip and default_tip:
         merged = (_rev_parse(base_tip, cwd=path) != _rev_parse(default_tip, cwd=path)
                   and _is_ancestor(path, base_tip, default_tip))
-    where = _pr_checkout_of(path, branch)
-    git = f"git -C {where or path}"
-    switch = "" if where else f"{git} switch {branch}; "
+    # P144: the steps run in the worktree holding the branch, else in a temporary one they add and remove (a fixed name
+    # in the OS temp folder, wf_tmp_checkout.step_path): never a switch of the checkout the phase works in
+    where, tmp = _pr_checkout_of(path, branch), wf_tmp_checkout.step_path(path, branch)
+    prune = f"git -C {path} worktree prune; " if where is not None and not where.is_dir() else ""
+    where = None if prune else where
+    own = where is None or where.resolve() == tmp.resolve()  # a temporary one an earlier run left is still ours to drop
+    git = f"git -C {where or shlex.quote(str(tmp))}"
+    add = "" if where else f"{prune}git -C {path} worktree add {shlex.quote(str(tmp))} {branch}; "
+    drop = f"; git -C {path} worktree remove {shlex.quote(str(tmp))}" if own else ""
     repo_flag = f" --repo {repo}" if repo else ""
     if merged or base_tip is None:
         url = entry.get("url")
-        steps = [f"git -C {where or path} fetch origin", f"{switch}{git} merge --no-ff origin/{default}", f"{git} push"]
+        steps = [f"git -C {where or path} fetch origin", f"{add}{git} merge --no-ff origin/{default}", f"{git} push{drop}"]
         if url:
             m = re.search(r"/pull/(\d+)", url)
             steps.append(f"gh pr edit {m.group(1) if m else url} --base {default}")
@@ -457,7 +476,35 @@ def _pr_stack_check(phase_id: str, phase: dict, entry: dict, lower_phases) -> tu
              if _rev_parse(full, cwd=path) and not _is_ancestor(path, ref, dep_tip)]
     if not ahead:
         return None
-    return "moved", f"{switch}{git} merge --no-ff {ahead[0]}; {git} push"
+    return "moved", f"{add}{git} merge --no-ff {ahead[0]}; {git} push{drop}"
+
+
+def _stack_lower(entry: dict, entries: list, data: dict, view):
+    """The entry of this phase, in `entry`'s repo, that `entry` is stacked on: its recorded base or its base on GitHub
+    (`view`'s baseRefName) names that entry's branch. The close lands only an entry stacked on none of them, so a
+    stack lands bottom-up, and an upper entry never lands onto its lower branch (P144); independent entries keep their
+    recorded order."""
+    bases = {_pr_read_base(_pr_entry_path(entry, data), entry.get("base")), (view or {}).get("baseRefName")}
+    return next((o for o in entries if o is not entry and o.get("repo") == entry.get("repo") and o.get("branch") in bases), None)
+
+
+def _stack_wait(P: str, entry: dict, lower: dict, data: dict) -> tuple:
+    """`(what, steps)` for an upper entry the land step holds back: while its lower entry is open, it waits for that
+    one; once the lower reads merged, the `pr_stack=` retarget (merge the default branch in, in the worktree holding the
+    branch or a temporary one, push, `gh pr edit --base`, `pr branch --base`) and its re-record, one command each."""
+    what = f"{_pr_label(entry)} is stacked on {_pr_label(lower)}"
+    if lower.get("state") != "merged":
+        return f"{what}: it waits until that one lands", []
+    hit = _pr_stack_check(P, data, entry, lambda: [data])
+    repo_flag = f" --repo {entry['repo']}" if entry.get("repo") else ""
+    record = f"{WORKFLOW_CMD} pr record {P}{repo_flag} --branch {entry.get('branch')} --url {entry['url']}"
+    if hit is None or hit[0] not in ("merged", "gone"):  # the base re-recorded already: GitHub's is left
+        m = re.search(r"/pull/(\d+)", entry.get("url") or "")
+        path = _pr_entry_path(entry, data)
+        default = _repo_default_branch(path, next((r.get("default_branch") for r in nested_repos() if r.get("name") == entry.get("repo")), None))
+        return (f"{what}, now merged: retarget it on GitHub too, then re-record it",
+                [f"gh pr edit {m.group(1) if m else entry.get('url')} --base {default}", record])
+    return f"{what}, now merged: retarget it onto the default branch, then re-record it once pushed", [*hit[1].split("; "), record]
 
 
 def pr_stack_items(phases: list) -> list:

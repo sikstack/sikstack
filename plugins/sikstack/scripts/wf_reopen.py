@@ -56,12 +56,15 @@ def _reopen_refuse(phase_id: str, why: str) -> None:
 
 def _reopen_pick(phase_id: str, entries: list, branch_arg) -> list:
     """The open PR entry per repo the reopen works on: the only one; else `--branch`'s; else the unique
-    top of a stack (an entry no other open entry of that repo is based on). Refuses an ambiguous repo."""
+    top of a stack (an entry no other open entry of that repo is based on). A repo with two or more carved open PRs is
+    never picked by that rule (each takes its own component's fixes): with no `--branch` it is refused, and when
+    `--branch` names another repo's branch it is left out of the reopen and listed. Refuses an ambiguous repo."""
     by_repo = {}
     for e in entries:
         by_repo.setdefault(e.get("repo"), []).append(e)
-    picked = []
+    picked, left = [], []
     for repo, group in by_repo.items():
+        carved = [e for e in group if isinstance(e.get("carved_from"), dict)]
         if branch_arg:
             hit = [e for e in group if e.get("branch") == branch_arg]
             if hit:
@@ -73,13 +76,27 @@ def _reopen_pick(phase_id: str, entries: list, branch_arg) -> list:
         if len(group) == 1:
             picked.append(group[0])
             continue
+        if branch_arg and carved:  # P144: --branch names one branch; a carved repo it does not name is not guessed
+            left.append((repo, group))
+            continue
         bases = {e.get("base") for e in group}
         tops = [e for e in group if e.get("branch") not in bases]
-        if len(tops) == 1:
+        if len(tops) == 1 and not carved:  # --branch named another repo's branch: this one's top
             picked.append(tops[0])
             continue
+        if carved:  # P144: after its PRs open a carved branch is an ordinary PR branch, and it takes its own component's fixes
+            _reopen_refuse(phase_id, f"{len(group)} open PRs in {repo or _pr_one_repo()}, carved by component ("
+                                     f"{', '.join(_pr_label(e) + ': ' + e['carved_from']['component'] for e in carved)}); the fixes go on "
+                                     f"the carved branch of the component they change: name it with --branch <b>")
         _reopen_refuse(phase_id, f"{len(group)} open PRs in {repo or _pr_one_repo()} ({', '.join(_pr_label(e) for e in group)}) and no single "
                                  f"top of a stack; name the one whose branch takes the fixes with --branch <b>")
+    if not picked:
+        _reopen_refuse(phase_id, f"--branch {branch_arg} names no open PR of {phase_id} "
+                                 f"(open: {', '.join(_pr_label(e) for e in entries)})")
+    for repo, group in left:
+        print(f"reopen_left={repo}: {', '.join(_pr_label(e) for e in group)} -- carved, and --branch names none of them, so this "
+              f"reopen leaves {repo} out; a fix there joins from inside the worktree set: {WORKFLOW_CMD} worktree add-repo "
+              f"{phase_id} --repo {repo}=<its component's carved branch>")
     return picked
 
 

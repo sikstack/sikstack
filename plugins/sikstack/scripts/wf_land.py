@@ -12,10 +12,10 @@ and matches nothing.
    the pid, host, PR URL and time. A live holder on this host is waited on (polled,
    at most LAND_LOCK_WAIT, then a stop naming it); a dead pid on this host is taken over with a line; another host's
    holder and a file that does not read as a lock count as live and are never deleted. Released in `finally`.
-2. Settle: `pr base-in`'s code in the checkout holding the PR's branch (fetch origin <base>, merge it, the release
-   numbered by the branch's bump level applied to the base's version, wf_release.renumber), then a non-force push of
-   the branch, its new head handed to the caller (`on_push`: the close re-records the PR entry's head, so its rerun
-   reads the engine's own commits as unchanged).
+2. Settle: `pr base-in`'s code in the worktree holding the PR's branch, else a temporary one (fetch origin <base>,
+   merge it, the release numbered by the branch's bump level applied to the base's version, wf_release.renumber), then
+   a non-force push of the branch, its new head handed to the caller (`on_push`: the close re-records the PR entry's
+   head, so its rerun reads the engine's own commits as unchanged).
 3. Merge without touching a checkout: `git commit-tree <settled tree> -p <the base read> -p <settled head>`, message
    `Merge pull request #<n> from <owner>/<branch>`, a blank line, the PR title (read with `gh pr view`; written to
    git on stdin, never into a shell string), then any roll (wf_release.roll_commit: the oldest releases moved
@@ -72,7 +72,7 @@ from wf_pr import _pr_branch_tip, _pr_diff_ref, _pr_read_base, _pr_remotes, _pr_
 from wf_pr_rules import pr_team_mode
 from wf_pr_sync import _gh, _json_or_none
 from wf_pr_record import base_in
-from wf_merge import _pr_checkout_of
+import wf_tmp_checkout
 
 LAND_LOCK = "sikstack-land.lock"
 LAND_LOCK_WAIT = 90.0  # seconds a live holder on this host is waited on: below a caller's 120 s Bash default
@@ -631,10 +631,12 @@ def land(path, repo, label: str, url: str, base_hint=None, declared=(), on_push=
         raise LandStop(f"gh pr view {url} names no head or base branch: fix gh, then rerun")
     if base_hint and _pr_read_base(path, base_hint) != base:
         raise LandStop(f"{url}'s base on GitHub is {base}, recorded {base_hint}: retarget one of them, then rerun")
-    checkout = _pr_checkout_of(path, branch)
-    if checkout is None:
-        raise LandStop(f"{branch} is checked out in no worktree of {path}: git -C {shlex.quote(str(path))} switch "
-                       f"{shlex.quote(branch)}, then rerun")
+    with wf_tmp_checkout.checkout(path, branch, LandStop) as checkout:  # P144: a temporary one, never a switch
+        return _land_in(checkout, repo, label, url, view, pr_url, number, branch, base, declared, on_push)
+
+
+def _land_in(checkout: Path, repo, label: str, url: str, view: dict, pr_url: str, number: int, branch: str, base: str,
+             declared, on_push) -> dict:
     if "origin" not in _pr_remotes(checkout):
         raise LandStop(f"{checkout} has no origin remote to land through: land {url} by its repo's custom")
     head = _rev_parse("HEAD", cwd=checkout)

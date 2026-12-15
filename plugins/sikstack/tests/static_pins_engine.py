@@ -34,6 +34,7 @@ _ENGINE_GIT_RUNNERS = {  # subprocess git with a variable subcommand
     "wf_repos.py:_repo_git", "wf_design.py:_design_git",  # a product repo's reads (registry checks, design-sign)
     "wf_release.py:_release_git",  # a product repo's release reads (show, ls-tree, merge-base, diff), and the landing's roll objects
     "wf_diffkind.py:_git_read",  # phase scope's words-or-code reads (rev-list, diff --raw, cat-file)
+    "wf_pr_carve.py:_plumb",  # the carve's objects: read-tree, update-index, write-tree on a temporary index, commit-tree
 }
 _ENGINE_GIT_MUTATING = {"add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "gc", "init", "merge", "mv", "notes",
                         "pull", "rebase", "reset", "restore", "revert", "rm", "stash", "switch", "tag", "update-ref", "worktree", "branch"}
@@ -349,6 +350,26 @@ RETIRED_TERMS = [
                                          "a third time, it is a scope question", "only on the tip's history", "a new read of the tip")),  # rounds are not limited, only never endless (the operator, 2026-12-11); R6 says what it does
     ("0.38.0", ["shipped", "scripts/", "CHANGELOG.md", "changelog/"], ("no class returns forever", "do not run forever")),  # R6 bounds returns over the reads the record lists, no unconditional promise
 ]
+
+
+# P144: per-component PRs: the commit grouping, the carve before the body-writing dispatch, the carve before the drafts
+# open and never after (fixes and the base on the working branch until then, then on the carved branches), one body per branch,
+# carved drafts opened after the pass (the guard holds a carved tip's push until it) and their CI read before close,
+# the carved branch built alone only by its PR's CI, the bottom-up landing the orchestrator walks.
+for _rel, _req in (("skills/commit/SKILL.md", ("split by component first", "A change to shared files only is its own commit",
+                                               "working branch until its drafts open")),
+                   ("skills/pr/SKILL.md", ("Until the drafts open, fixes and the base go on the working branch",
+                                           "`--<branch slug>` added once a repo records two")),
+                   ("skills/pr/reference/stack.md", ("`sikstack pr carve <P>", "**The carve runs before the drafts open.**", "**Nothing carves after that push**",
+                                                     "built only by its PR's CI", "denies an executor", "**Their drafts open after the pass**")),
+                   ("skills/pr/reference/close.md", ("**A stack lands bottom-up:**", "**Carved branches** (`stack.md`) open after the pass",
+                                                     "that branch's own body", "(`gh pr checks <n> --watch --fail-fast`) before `close`")),
+                   ("skills/pr/reference/reopen.md", ("a carved repo: `--branch` the carved branch",)),
+                   ("skills/do-whole-phase/reference/review.md", ("base in on the working branch only",)),
+                   ("skills/pr/reference/body.md", ("One body per branch.",)),
+                   ("skills/create-phase/SKILL.md", ('"web on api"',)), ("skills/do-whole-phase/reference/decomposition.md", ('"web on api"',))):
+    _t = (root / _rel).read_text(encoding="utf-8")
+    assert all(r in _t for r in _req), (_rel, [r for r in _req if r not in _t])
 
 
 def _rtl_files(where):

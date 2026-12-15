@@ -62,12 +62,13 @@ for who in sikstack:slice-executor slice-executor sikstack:code-reader design-dr
       'sikstack slice finish P1.S1 --outcome x' 'sikstack phase status P1 done' 'sikstack pr branch P1 --name feat/x' 'sikstack pr team --record solo --evidence x' \
       'sikstack pr rules --rule r --choice ours' 'sikstack worktree start P1' 'sikstack repo convention --confirm --text t --trailers allowed' \
       'sikstack agenda-item add A1 --text t' 'sikstack mark-committed P1.S1' 'sikstack design-publish' 'sikstack link' 'sikstack task new --title t' \
-      'echo ok && sikstack close P1' "python3 $PLUGIN/scripts/workflow.py slice start P1.S2"; do
+      'echo ok && sikstack close P1' "python3 $PLUGIN/scripts/workflow.py slice start P1.S2" 'sikstack pr components --record --repo a' \
+      'X=1 sikstack pr  carve P1 --stack w=a' "echo && python3 $PLUGIN/scripts/workflow.py pr components --record=x"; do
     [ "$(ga Bash "$who" "$c")" = deny ] || ga_bad="$ga_bad [deny? $who: $c]"
   done
   for c in 'sikstack check' 'sikstack next' 'sikstack section P1 Now --append' 'sikstack section P1 Decisions' 'sikstack phase scope P1' \
       'sikstack phase rounds P1' 'sikstack slice new --phase P1 --slice S2 --name x' 'sikstack slice deps P1.S2 --depends-on none' 'sikstack pr check P1' \
-      'sikstack pr team' 'sikstack pr rules' 'sikstack cold status' 'sikstack agenda' 'sikstack agenda-show A1' 'sikstack agenda-feedback list' \
+      'sikstack pr team' 'sikstack pr components' 'sikstack pr rules' 'sikstack cold status' 'sikstack agenda' 'sikstack agenda-show A1' 'sikstack agenda-feedback list' \
       'sikstack library search x' 'sikstack review --help' 'git status' 'git log --oneline' 'git diff HEAD' \
       "cd $GAX/ws && sikstack review P1 --verdict pass" "git -C $GAX/ws commit -m fixture" "SIKSTACK_ROOT=$GAX/ws sikstack slice finish P1.S1"; do
     [ "$(ga Bash "$who" "$c")" = pass ] || ga_bad="$ga_bad [pass? $who: $c]"

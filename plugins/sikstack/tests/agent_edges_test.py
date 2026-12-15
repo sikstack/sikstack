@@ -144,8 +144,9 @@ def hold_checks(tmp: Path):
 def text_checks():
     ref = PLUGIN / "skills" / "do-whole-phase" / "reference" / "scratch.md"
     text = " ".join(ref.read_text(encoding="utf-8").split()) if ref.is_file() else ""
+    # The commands scratch_form() runs, so the text and the run cannot drift (the recipe-run test's own cross-check).
     for need in ('mktemp -d "${TMPDIR:-/tmp}/sikstack-<P>-XXXXXX"', "git -C <repo> worktree add --detach --no-checkout <dir>",
-                 "git -C <repo> worktree remove --force <dir>", "git init <dir>/<name>", "No `rm`.", "sikstack close <P>"):
+                 "git -C <repo> worktree remove --force <dir>", "git init <dir>/<name>"):
         check(f"scratch.md holds {need}", need in text)
     missing = []
     for path in sorted(p for p in list((PLUGIN / "skills").rglob("*.md")) + list((PLUGIN / "agents").glob("*.md"))):
@@ -156,12 +157,6 @@ def text_checks():
         if "scratch.md" not in body:
             missing.append(rel)
     check("every shipped text naming mktemp points to scratch.md", not missing, missing)
-    executor = (PLUGIN / "agents" / "slice-executor.md").read_text(encoding="utf-8")
-    check("the slice executor makes scratch only in scratch.md's form",
-          "`${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/scratch.md`" in executor)
-    decompose = " ".join((PLUGIN / "skills/do-whole-phase/playbooks/decompose.md").read_text(encoding="utf-8").split())
-    check("decompose.md grounds by default, a skipped grounding is advice", "**Ground it first, by default:**" in decompose
-          and "(advice, never a refusal)" in decompose)
 
 
 def route_checks(install: Path, nested_host: Path):

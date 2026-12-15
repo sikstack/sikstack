@@ -27,6 +27,8 @@ ENG = PLUGIN / "scripts" / "workflow.py"
 sys.dont_write_bytecode = True  # library_check leaves no tests/__pycache__ behind
 from library_check import DOC, ENVKEY, FAILS, KEY, NATIVE, USAGE, check, run_part  # noqa: E402
 from library_check import VerbsStub as Stub  # noqa: E402
+# the engine's bytecode: cached under the suite's PYTHONPYCACHEPREFIX (about a third of a start), none written without one
+NOBC = {} if os.environ.get("PYTHONPYCACHEPREFIX") else {"PYTHONDONTWRITEBYTECODE": "1"}
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
@@ -56,7 +58,7 @@ def env_for(**extra) -> dict:
            if k not in ("SIKSTACK_SERVER", "SIKSTACK_LIBRARY_KEY", "KB_API_TOKEN", "KB_API_BASE_URL", "CLAUDE_PLUGIN_DATA",
                         "SIKSTACK_ROOT", "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy")}
     env.update({"XDG_CONFIG_HOME": str(XDG), "CLAUDE_CONFIG_DIR": str(ROOT / "claude-config"), "SIKSTACK_NO_OFFER": "1",
-                "PYTHONDONTWRITEBYTECODE": "1", "SIKSTACK_SERVER": SERVER})
+                **NOBC, "SIKSTACK_SERVER": SERVER})
     env.update({k: v for k, v in extra.items() if v is not None})
     return {k: v for k, v in env.items() if v != ""}
 

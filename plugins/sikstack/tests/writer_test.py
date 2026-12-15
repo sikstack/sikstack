@@ -29,6 +29,8 @@ from pathlib import Path
 PLUGIN = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent).resolve()
 ADP = PLUGIN / "adapters" / "claude_code" / "adapter.py"
 FAILS = []
+# the engine's bytecode: cached under the suite's PYTHONPYCACHEPREFIX (about a third of a start), none written without one
+NOBC = {} if os.environ.get("PYTHONPYCACHEPREFIX") else {"PYTHONDONTWRITEBYTECODE": "1"}
 
 # The fake agy: records its argv, cwd and stdin under $FAKE_AGY_LOG, then answers as $FAKE_AGY_MODE says.
 FAKE = r'''#!/usr/bin/env python3
@@ -168,7 +170,7 @@ def _run(base: Path) -> int:
             log.unlink()
         env = {k: v for k, v in os.environ.items() if k not in ("SIKSTACK_ROOT",)}
         env.update(FAKE_AGY_LOG=str(log), FAKE_AGY_MODE=mode, SIKSTACK_ROOT=str(root), TMPDIR=str(wtmp),
-                   PATH=path if path is not None else f"{fakebin}:{pybin}", PYTHONDONTWRITEBYTECODE="1")
+                   PATH=path if path is not None else f"{fakebin}:{pybin}", **NOBC)
         cmd = [py, str(ADP), "write", *(args or ["--instruction", "polish this Korean hero line"]), str(infile)]
         p = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(base))
         rec = json.loads(log.read_text(encoding="utf-8")) if log.exists() else None
@@ -467,7 +469,7 @@ def _run(base: Path) -> int:
             log.unlink()
         env = {k: v for k, v in os.environ.items() if k != "SIKSTACK_ROOT"}
         env.update(FAKE_AGY_LOG=str(log), FAKE_AGY_MODE="hang", SIKSTACK_ROOT=str(ws), TMPDIR=str(wtmp),
-                   PATH=f"{fakebin}:{pybin}", PYTHONDONTWRITEBYTECODE="1")
+                   PATH=f"{fakebin}:{pybin}", **NOBC)
         caller = subprocess.Popen([py, str(ADP), "write", "--instruction", "polish", str(inp)], env=env, cwd=str(base),
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
         agy = None
@@ -504,7 +506,7 @@ def _run(base: Path) -> int:
         pidfile.unlink(missing_ok=True)
         env = {k: v for k, v in os.environ.items() if k != "SIKSTACK_ROOT"}
         env.update(FAKE_AGY_LOG=str(log), FAKE_AGY_MODE="hang", SIKSTACK_ROOT=str(ws), TMPDIR=str(wtmp),
-                   PATH=f"{fakebin}:{pybin}", PYTHONDONTWRITEBYTECODE="1")
+                   PATH=f"{fakebin}:{pybin}", **NOBC)
         caller = subprocess.Popen([py, str(ADP), "write", "--instruction", "polish", str(inp)], env=env, cwd=str(base),
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
                                   preexec_fn=lambda s=sig: _signal.signal(s, _signal.SIG_IGN))
@@ -537,7 +539,7 @@ def _run(base: Path) -> int:
         log.unlink()
     env = {k: v for k, v in os.environ.items() if k != "SIKSTACK_ROOT"}
     env.update(FAKE_AGY_LOG=str(log), FAKE_AGY_MODE="hang-sigint", SIKSTACK_ROOT=str(ws), TMPDIR=str(wtmp),
-               PATH=f"{fakebin}:{pybin}", PYTHONDONTWRITEBYTECODE="1")
+               PATH=f"{fakebin}:{pybin}", **NOBC)
     caller = subprocess.Popen([py, str(ADP), "write", "--instruction", "polish", str(inp)], env=env, cwd=str(base),
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
                               preexec_fn=lambda: _signal.signal(_signal.SIGINT, _signal.SIG_IGN))

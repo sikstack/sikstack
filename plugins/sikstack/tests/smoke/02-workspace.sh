@@ -74,9 +74,10 @@ rot_out=$( cd "$ROT" && python3 "$ENG" phase rotate 2>&1 ); rot_rc=$?
   && ( cd "$ROT" && python3 "$ENG" check --no-rebuild >/dev/null 2>&1 ) \
   && ok "phase rotate prints rotate=archive and archives the done phase (its old consolidation stamp ignored), leaving the open one" \
   || bad "phase rotate did not archive the done phase with rotate=archive (rc=$rot_rc): $rot_out"
-( cd "$ROT" && python3 "$ENG" phase rotate --archive-only 2>&1 | grep -q "^rotate=" ) \
-  && bad "phase rotate --archive-only printed a rotate= line" \
-  || ok "phase rotate --archive-only prints no rotate= line"
+rot_ao=$( cd "$ROT" && python3 "$ENG" phase rotate --archive-only 2>&1 ); rot_ao_rc=$?
+[ "$rot_ao_rc" -eq 0 ] && ! printf '%s\n' "$rot_ao" | grep -q "^rotate=" \
+  && ok "phase rotate --archive-only exits 0 and prints no rotate= line" \
+  || bad "phase rotate --archive-only failed (rc=$rot_ao_rc) or printed a rotate= line: $rot_ao"
 ( cd "$F" && python3 "$ENG" phase archive P2 >/dev/null 2>&1 ) && [ ! -d "$F/works/phases/active/P2" ] \
   && ok "phase archive archives a phase carrying an older install's consolidation stamp" || bad "phase archive held a phase on a retired consolidation stamp"
 # The fixture becomes a git repo here; the later dashboard test re-inits it harmlessly.

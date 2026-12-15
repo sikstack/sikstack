@@ -29,7 +29,8 @@ tests/diff_kind_test.py holds the rest of the words-or-code cases.
   in a repo whose JS/TS says only React's `getSnapshot()`, a `photoSnapshot` name, `page.screenshot()` or
   `takeScreenshot`;
 - a tool-read comment: a `// renovate:` change and a `// pragma:` removal are code; `// TODO:` and `// P109:` rewords
-  are words.
+  are words;
+- a comment-only change that leaves a `.ts` file non-UTF-8, read by the engine's own `_blob`: code.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 62, or alone:
 
@@ -44,6 +45,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+# the engine's bytecode: cached under the suite's PYTHONPYCACHEPREFIX (about a third of a start), none written without one
+NOBC = {} if os.environ.get("PYTHONPYCACHEPREFIX") else {"PYTHONDONTWRITEBYTECODE": "1"}
 
 PLUGIN = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent).resolve()
 ENG = PLUGIN / "scripts" / "workflow.py"
@@ -53,7 +56,7 @@ HOME.mkdir()
 (HOME / "gitconfig").write_text("[user]\n\temail = smoke@example.invalid\n\tname = smoke\n[init]\n\tdefaultBranch = main\n")
 ENV = {k: v for k, v in os.environ.items() if k not in ("SIKSTACK_ROOT", "WORKFLOW_CMD", "CLAUDE_PLUGIN_DATA", "GIT_DIR", "GIT_WORK_TREE")}
 ENV.update(GIT_CONFIG_GLOBAL=str(HOME / "gitconfig"), GIT_CONFIG_NOSYSTEM="1", SIKSTACK_NO_OFFER="1",
-           CLAUDE_CONFIG_DIR=str(HOME / "claude"), PYTHONDONTWRITEBYTECODE="1")
+           CLAUDE_CONFIG_DIR=str(HOME / "claude"), **NOBC)
 FAILED = []
 
 FILES = {
@@ -256,6 +259,66 @@ def eng(cwd, *args):
     return run(cwd, sys.executable, ENG, *args)
 
 
+os.environ.update(ENV)  # the in-process classifier's git reads take the test's git config too
+sys.path.insert(0, str(ENG.parent))
+sys.dont_write_bytecode = "PYTHONDONTWRITEBYTECODE" in NOBC  # no scripts/__pycache__ beside the sources without a prefix
+import wf_diffkind  # noqa: E402
+from wf_diffkind import diff_kind, diff_line  # noqa: E402
+SCOPE_SPEC = [".", ":(exclude).sikstack"]  # phase scope's product pathspec in a repo holding its own .sikstack/
+
+
+class _Blobs:
+    """`wf_diffkind._blob` over one `git cat-file --batch` per repo: a blob's UTF-8 text, else None, as `_blob` reads it
+    with one `git cat-file blob` per file side (two thousand starts here, half of this test's time). The CLI cases,
+    and the non-UTF-8 case (its answer hangs on the reader), run the engine's own `_blob`."""
+
+    def __init__(self):
+        self.procs = {}
+
+    def __call__(self, cwd, sha):
+        proc = self.procs.get(str(cwd))
+        if proc is None:
+            proc = self.procs[str(cwd)] = subprocess.Popen(["git", "cat-file", "--batch"], cwd=str(cwd),
+                                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        proc.stdin.write(sha.encode() + b"\n")
+        proc.stdin.flush()
+        head = proc.stdout.readline().split()
+        if len(head) != 3:  # `<sha> missing` (or ambiguous): git cat-file blob fails
+            return None
+        data = proc.stdout.read(int(head[2]))
+        proc.stdout.read(1)
+        if head[1] != b"blob":
+            return None
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+
+    def close(self):
+        for proc in self.procs.values():
+            proc.stdin.close()
+            proc.wait()
+
+
+ENGINE_BLOB = wf_diffkind._blob
+wf_diffkind._blob = BLOBS = _Blobs()
+
+
+def scope(cwd, base, head, as_json=False, engine_blob=False):
+    """`phase scope P1 --base <base> --head <head> [--json]`'s diff= line (or its JSON's `diff`), the classifier called
+    in-process (`wf_diffkind`, the function phase scope calls with this pathspec): an engine start per case was most
+    of this test's time. The regex matrix is checked once through the CLI too, which must agree. engine_blob: the
+    engine's own `_blob` reads the blobs, not the batch reader."""
+    wf_diffkind._blob = ENGINE_BLOB if engine_blob else BLOBS
+    try:
+        result = diff_kind(base, head, cwd=cwd, pathspec=SCOPE_SPEC)
+        return 0, json.dumps({"diff": result}) if as_json else diff_line(result)
+    except Exception as exc:  # noqa: BLE001 - a crash is a failed case, as the CLI's traceback was
+        return 1, repr(exc)
+    finally:
+        wf_diffkind._blob = BLOBS
+
+
 def check(name, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'} {name}" + ("" if ok else f" -- {detail}"))
     if not ok:
@@ -293,7 +356,7 @@ try:
             text = text.replace(old, new)
         base = git(repo, "rev-parse", "HEAD")
         write(repo, rel, text)
-        rc, out = eng(repo, "phase", "scope", "P1", "--base", base, "--head", commit(repo, f"test: {name}"))
+        rc, out = scope(repo, base, commit(repo, f"test: {name}"))
         line = ([ln.strip() for ln in out.splitlines() if ln.strip().startswith("diff=")] or ["<no diff= line>"])[0]
         check(f"{name}: {want}", rc == 0 and line.startswith(f"diff={want}") and (want == "words" or rel in line), f"rc={rc} {line}")
 
@@ -302,11 +365,19 @@ try:
     base_rx = git(repo, "rev-parse", "HEAD")
     for rel, swap in [(rel, RX_LATER[cell[2]][1:]) for rel, cell in RX.items()] + [(rel, r[1:]) for rel, r in RX_REPROS.items()]:
         write(repo, rel, (repo / rel).read_text().replace(*swap))
-    rc, out = eng(repo, "phase", "scope", "P1", "--base", base_rx, "--head", commit(repo, "test: the regex matrix"), "--json")
+    head_rx = commit(repo, "test: the regex matrix")
+    rc, out = scope(repo, base_rx, head_rx, as_json=True)
     try:
         kinds = {f["path"]: f["kind"] for f in json.loads(out)["diff"]["files"]}
     except Exception:  # noqa: BLE001
         kinds = {}
+    crc, cout = eng(repo, "phase", "scope", "P1", "--base", base_rx, "--head", head_rx, "--json")
+    try:
+        cli = {f["path"]: f["kind"] for f in json.loads(cout)["diff"]["files"]}
+    except Exception:  # noqa: BLE001
+        cli = {}
+    check(f"the CLI agrees: phase scope --json over the regex matrix gives every one of its {len(kinds)} files the kind the "
+          "in-process call gives", crc == 0 and len(kinds) > 300 and cli == kinds, f"rc={crc} {cout[-400:]}")
     for tok in RX_LEAD:
         for x in ("ts", "tsx", "js", "mjs"):
             cells = [rel for rel, cell in RX.items() if cell[0] == tok and rel.endswith(f".{x}")]
@@ -323,7 +394,7 @@ try:
     swaps += [(rel, ('"deploy"', '"destroy"')) for rel in DOT_CODE]
     for rel, swap in swaps:
         write(repo, rel, (repo / rel).read_text().replace(*swap))
-    rc, out = eng(repo, "phase", "scope", "P1", "--base", base_nm, "--head", commit(repo, "test: the name matrix"), "--json")
+    rc, out = scope(repo, base_nm, commit(repo, "test: the name matrix"), as_json=True)
     try:
         kinds = {f["path"]: f["kind"] for f in json.loads(out)["diff"]["files"]}
     except Exception:  # noqa: BLE001
@@ -380,7 +451,17 @@ try:
         for f in files:
             (repo / f).unlink()
         commit(repo, f"test: tear down {name}")
+    # a comment-only change that leaves the file non-UTF-8: the engine's own reader finds no text, so code
+    base_nu = git(repo, "rev-parse", "HEAD")
+    tools = (repo / "web/lib/tools.ts").read_bytes()
+    assert tools.count(b"// TODO: tidy") == 1
+    (repo / "web/lib/tools.ts").write_bytes(tools.replace(b"// TODO: tidy", "// TODO: tidy the café".encode("latin-1")))
+    rc, out = scope(repo, base_nu, commit(repo, "test: a non-UTF-8 comment"), engine_blob=True)
+    line = ([ln.strip() for ln in out.splitlines() if ln.strip().startswith("diff=")] or ["<no diff= line>"])[0]
+    check("a comment-only change leaving a .ts file non-UTF-8 (the engine's reader): code",
+          rc == 0 and line.startswith("diff=code") and "web/lib/tools.ts" in line, f"rc={rc} {line}")
 finally:
+    BLOBS.close()
     shutil.rmtree(TMP, ignore_errors=True)
 
 print(f"diff_kind_js_test: {'FAIL' if FAILED else 'PASS'} ({len(FAILED)} failed)")

@@ -172,6 +172,36 @@ if __name__ == "__main__" and sys.argv[1:2] and sys.argv[1] in RETIRED_VERBS:
     print(f"sikstack {sys.argv[1]} is retired (deferred jobs are agenda items now, since 0.3.0): {RETIRED_VERBS[sys.argv[1]]}",
           file=sys.stderr)
     raise SystemExit(1)
+# The commands agents guess: an exact argv prefix (verb, then sub-verb) that runs as the real command, or one line naming
+# it (exit 2, in place of argparse's bare `invalid choice`). Only the tokens are compared; nothing in argv is run or read.
+GUESSED_ALIASES = {("worktree", "list"): ["worktree", "status"], ("agenda-list",): ["agenda"], ("agenda", "list"): ["agenda"]}
+GUESSED_POINTERS = {
+    ("phase", "list"): lambda rest: "list the phases in works/backlog.md (rebuilt by sikstack check), or find one: sikstack find <word>",
+    ("phase", "show"): lambda rest: f"read a phase with sikstack find {rest[0] if rest else '<P>'} (its card and status) "
+                                    f"or sikstack section {rest[0] if rest else '<P>'} (its notebook)",
+    ("route",): lambda rest: f"route is the adapter's: sikstack-adapter route {rest[0] if rest else '<slice>'}",
+}
+
+
+def guessed(argv: list):
+    """`(argv, None)` with a guessed alias rewritten to its command, or `(argv, line)` for a guessed pointer."""
+    for prefix, real in GUESSED_ALIASES.items():
+        if tuple(argv[:len(prefix)]) == prefix:
+            return real + argv[len(prefix):], None
+    for prefix, line in GUESSED_POINTERS.items():
+        if tuple(argv[:len(prefix)]) == prefix:
+            return argv, f"sikstack {' '.join(prefix)}: no such command; {line(argv[len(prefix):])}"
+    if argv[:2] == ["phase", "status"] and len(argv) == 3 and not argv[2].startswith("-"):  # a read, guessed as a write
+        return argv, (f"sikstack phase status {argv[2]}: phase status sets a status (phase status {argv[2]} <status>); "
+                      f"read it with sikstack find {argv[2]}")
+    return argv, None
+
+
+if __name__ == "__main__":
+    sys.argv[1:], _guess_line = guessed(sys.argv[1:])
+    if _guess_line:
+        print(_guess_line, file=sys.stderr)
+        raise SystemExit(2)
 if __name__ == "__main__" and sys.argv[1:2] == ["init"]:  # before the finder: there is no workspace yet
     import wf_init  # noqa: E402
     raise SystemExit(with_offer(lambda: wf_init.init_main(sys.argv[2:]), sys.argv[1:]))

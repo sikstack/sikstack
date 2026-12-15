@@ -287,7 +287,7 @@ def agenda_counts_line(item_links: dict, thread=(0, None, 0)) -> str:
 # engine stamp, keeps no fraction), the microsecond it was written in that second, and a random tail (v73's
 # alphabet) that keeps two writers in one microsecond apart and that no other item of its agenda holds. Its keys
 # (ENTRY_KEYS) are all required; any other key is kept (the fold's `job`, an object; the state keys below).
-ENTRY_KINDS = ("note", "issue", "feedback", "question", "decision")
+ENTRY_KINDS = ("note", "issue", "feedback", "question", "decision", "task")
 ENTRY_KEYS = ("kind", "author", "source", "created_at", "body")
 ENTRY_NAME_RE = re.compile(rf"([0-9]{{8}}T[0-9]{{6}})\.[0-9]{{6}}Z-{ID_TOKEN_PATTERN}\.json")
 ENTRY_NAME_FORM = "<YYYYMMDD>T<HHMMSS>.<6 digits>Z-<4 symbols>.json, the UTC second of its created_at"

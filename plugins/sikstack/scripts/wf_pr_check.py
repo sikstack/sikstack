@@ -12,8 +12,6 @@ from wf_store import HOST_ROOT, NESTED, ROOT, WORKFLOW_CMD
 from wf_model import _one_line, nested_repos, read_json
 from wf_gitio import _git, _rev_parse
 from wf_phases import require_phase
-import wf_record
-import wf_record_git
 
 from wf_repo_base import _phase_repo_path, _repo_current_branch, _repo_default_branch
 from wf_repos import effective_repo_convention, _repo_conventions_line, single_repo_commit_style_line
@@ -433,34 +431,7 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None) -> tuple:
         if team is not None and "review" not in [_pr_norm(h) for h in _pr_h2(text)]:
             lines.append("review_heading=missing -- ours fills the team template's gap: add ## Review after its first heading")
             mark("warn")
-    # Claims (P125): on a stamped phase's route, each behaviour claim the body makes is an R.claims entry quoting it,
-    # its proof a file the branch changed or a test at the tip. The by-hand route (no phase) has no record.
-    if text is not None and pdir is not None and data.get("pass_record"):
-        got, ok = _pr_claims_lines(pdir, data, entry, path, size, diff_full, body, text)
-        lines += got
-        if not ok:
-            mark("fail")
     return lines, status["v"]
-
-
-def _pr_claims_lines(pdir, data: dict, entry: dict, path, size, diff_full, body: Path, text: str) -> tuple:
-    """(lines, ok): `pr check`'s claims= for one body (wf_record.check_claims), read against the branch's tip. The
-    phase's other recorded bodies tell whose a claim naming no body is."""
-    rec, bad = wf_record.load(pdir / wf_record.RECORD_REL)
-    if bad:
-        return [f"claims=fail ({wf_record.RECORD_REL} {bad})"], False
-    tip = size["tip"] if size is not None else (_pr_branch_tip(path, entry.get("branch")) if path is not None else None)
-    changed = set()
-    if tip and diff_full:
-        names = _git(["diff", "--name-only", "--relative", "-M", f"{diff_full}...{tip}"], cwd=path, check=False)
-        changed = {n for n in names.stdout.splitlines() if n}
-    names = tuple(n for n in (_pr_where(body, pdir), body.name, entry.get("repo")) if n)
-    block = phase_pr(data) if "pr" in data else None
-    others = {pdir / "topics" / f"pr-body{'-' + e['repo'] if e.get('repo') else ''}.md" for e in (block or {}).get("branches") or []}
-    others = [p.read_text(encoding="utf-8", errors="replace") for p in sorted(others)
-              if p.is_file() and p.resolve() != body.resolve()]
-    return wf_record.check_claims(rec, body_names=names, body_text=text, changed=changed, other_bodies=tuple(others),
-                                  at_head=lambda p: bool(tip) and wf_record_git.git_has_path(path, tip, p))
 
 
 def cmd_pr_check(args: argparse.Namespace) -> int:

@@ -425,7 +425,7 @@ def _check_record(phase: str) -> int:
         print(f"record: not applicable to {phase} (a legacy phase, or no product file in phase scope)")
         return 0
     if not refusals:
-        print(f"record: holds for {phase} (R0-R4)")
+        print(f"record: holds for {phase} (R0-R1)")
         return 0
     print(f"record: {len(refusals)} rule(s) broken for {phase}:\n" + "\n".join(f"  {r}" for r in refusals))
     return 1

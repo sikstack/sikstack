@@ -4,8 +4,8 @@
     python3 tests/write_record.py <P> [--kind review|read] [--merge '<json object>']   (run inside the workspace)
 
 `heads` is `phase scope <P> --json`'s tip in every repo it read (`host` for a single-repo install); the code read is
-skipped with the operator's words; every done implementation or fix slice gets an equal unchanged entry. `--merge`
-replaces top-level keys (a test's own rulings, surfaces, claims...). Prints the record's path. Python 3.9 stdlib.
+skipped with the operator's words; no rulings. `--merge` replaces top-level keys (a test's own code_reader, rulings,
+claims...; `null` drops one). Prints the record's path. Python 3.9 stdlib.
 """
 import argparse
 import json
@@ -42,17 +42,9 @@ def main() -> int:
     if out.get("head"):
         heads["host"] = out["head"]
     pdir = ws / "works" / "phases" / "active" / a.phase
-    unchanged = []
-    for sdir in sorted((pdir / "slices").iterdir()) if (pdir / "slices").is_dir() else []:
-        try:
-            s = json.loads((sdir / "slice.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if s.get("kind") in ("implementation", "fix") and s.get("status") == "done":
-            unchanged.append({"slice": s["id"], "case": "fixture", "run": "true", "base": "same", "head": "same"})
-    rec = {"kind": a.kind, "heads": heads or {"host": "0000000"}, "code_reader": {"skipped": 'operator: "fixture"'},
-           "rulings": [], "surfaces": [], "unchanged": unchanged, "claims": []}
+    rec = {"kind": a.kind, "heads": heads or {"host": "0000000"}, "code_reader": {"skipped": 'operator: "fixture"'}, "rulings": []}
     rec.update(json.loads(a.merge))
+    rec = {k: v for k, v in rec.items() if v is not None}
     (pdir / "topics").mkdir(parents=True, exist_ok=True)
     path = pdir / "topics" / "review-record.json"
     path.write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")

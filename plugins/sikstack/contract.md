@@ -24,27 +24,30 @@ You work this repo's sikstack workspace (`.sikstack/`) for its operator. Four in
 
 ## Rules and what enforces them
 
-| Rule | Enforced by |
-|---|---|
-| A phase the operator can see passes after they walk it | `review --verdict pass` refuses until `gate <P> clear` |
-| Sign-offs carry literal words | `gate clear` and `design-sign` refuse an empty `--words`; `close` refuses a gate cleared without them |
-| A pending stop halts the run | `next` prints `WAITING ON OPERATOR`; `slice status` refuses a stop without `--stop-kind` and `--on-words` |
-| No force-push; `rm -rf` only in temp folders | the guard hook denies the rest, with its reason |
-| A branch switch never carries the operator's edits | `pr branch` refuses uncommitted tracked changes |
-| A leased phase runs only in its checkout | in cloud mode, another checkout's write to it is refused |
-| Workflow state stays valid | `check` exits 1 on an invalid record; `check --no-rebuild` only reads |
-| This file fits one screen | `tests/text_budget.json`: at most 4,096 B |
-| Real-browser checks run on `playwright-cli`, your own headless browser. Missing: run `npm install -g @playwright/cli@0.1.25` yourself. Run it plainly (no pipes or chains) outside repos: it writes `.playwright-cli/` there. A step only a person can do (a sign-in) is handed to the operator in an `--headed` window, then `state-save`d. Claude in Chrome only when the operator names it. | the guard hook allows `playwright-cli` and that exact install |
+**A refusal protects one of the four invariants or valid workflow state; the rest is advice.**
+
+| Rule | Protects | Enforced by |
+|---|---|---|
+| A visible phase passes after the operator walks it | invariant 2 | `review --verdict pass` refuses until `gate <P> clear` |
+| Sign-offs carry literal words | invariant 2 | `gate clear`, `design-sign` refuse empty `--words`; `close`, a gate cleared without them |
+| A pending stop halts the run | invariant 2 | `next` prints `WAITING ON OPERATOR`; `slice status` refuses a stop lacking `--stop-kind` or `--on-words` |
+| No force-push; `rm -rf` only in temp folders | invariants 1, 3 | the guard hook denies the rest |
+| A PR waits for its review | invariant 1 | the guard; the pass record (R0, R1) |
+| A branch switch never carries the operator's edits | invariant 3 | `pr branch` refuses uncommitted tracked changes |
+| A leased phase runs only in its checkout | valid state | cloud mode refuses other checkouts' writes |
+| Workflow state stays valid | valid state | `check` exits 1 on an invalid record |
+
+Browser checks: `playwright-cli` (headless; missing: `npm install -g @playwright/cli@0.1.25`), alone, outside repos. A sign-in goes to the operator `--headed`, then `state-save`. Claude in Chrome only when the operator names it.
 
 ## Where things live
 
 - Commands, IDs and statuses: `sikstack --help`; start with `next`.
-- Claude Code's side (routes, the meter, the resume hook): `sikstack-adapter --help`.
+- Claude Code's side: `sikstack-adapter --help`.
 - The writer only on the operator's ask: `sikstack-adapter write --context`; its slice's plan has `## Writer`.
-- Skills: the plugin's `skills/`; a slice's playbook, if any: the `playbook=` path `route` prints. Agents: `agents/`, dispatched by prefixed names (`sikstack:slice-executor`).
-- To make a phase, use `/sikstack:create-phase`; product visual design follows `design-cowork`; commits follow `commit` (`type(scope): summary`).
+- Skills: the plugin's `skills/`; a slice's playbook: the `playbook=` path `route` prints. Agents: `agents/`, dispatched prefixed (`sikstack:slice-executor`).
+- New phase: `/sikstack:create-phase`; visual design: `design-cowork`; commits: `commit` (`type(scope): summary`).
 - An engine refusal or error ends with a `/sikstack:feedback` line: relay it once; send only on a yes.
 
 ## Compact Instructions
 
-Keep: the operator's literal words, every open gate and typed stop, the mode word, each running executor's slice id, decisions not yet on disk. Drop: tool output and files already on disk. After compaction continue from the resume card's next action; never re-dispatch a running executor.
+Keep: the operator's literal words, every open gate and typed stop, the mode word, each running executor's slice id, decisions not yet on disk. Drop: tool output and files on disk. After compaction continue from the resume card's next action; never re-dispatch a running executor.

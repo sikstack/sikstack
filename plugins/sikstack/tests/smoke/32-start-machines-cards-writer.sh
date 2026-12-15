@@ -166,7 +166,7 @@ if grep -rqF "$TMK" "$TMW"/*.txt "$TMW/fake" "$TMA/.sikstack" "$TMB/.sikstack" 2
 kill "$TM_PID" 2>/dev/null; wait "$TM_PID" 2>/dev/null
 echo "two machines test runtime: $(( $(date +%s) - tm_t0 ))s"
 
-echo "== Test 50: the lines that hold the cards' rules (0.24.0) -- a worktree hint says starting it is the default (0.36.0); a barrier's --depends-on is advice; next's stop lines say stop and how an open gate clears; route names each kind's playbook (wave.md beside it when plan.md carries ## Wave) and advises an implementation or fix plan without ## Claims and contracts; a decomposition's finish names an undeclared gate and an unrecorded Branches: line =="
+echo "== Test 50: the lines that hold the cards' rules (0.24.0) -- a worktree hint says starting it is the default (0.36.0); a barrier's --depends-on is advice; next's stop lines say stop and how an open gate clears; route names each kind's playbook (wave.md beside it when plan.md carries ## Wave) and gives no advice on a plan's form; a decomposition's finish names an undeclared gate and an unrecorded Branches: line =="
 newtmp ECW
 ec_ws() { mkhost "$ECW/$1" > "$ECW/$1.install.txt" 2>&1 || bad "check lines: the install of $1 failed -- $(tail -2 "$ECW/$1.install.txt")"; }
 ec() { _h=$1; shift; ( cd "$ECW/$_h" && python3 "$(wf_entry "$1")" "$@" 2>&1 ); }
@@ -191,7 +191,7 @@ printf '%s\n' "$ec_rv" | grep -qx 'advice: P1.S8 is a barrier: it runs alone, in
   && ok "slice new --depends-on on a review slice prints the barrier advice; on an implementation slice none" \
   || bad "the barrier advice is wrong -- review: $ec_rv / implementation: $ec_im"
 # (c) NC-6 and NC-9: route prints the kind's playbook (the absolute path of a file that ships), wave.md beside it when plan.md has ## Wave,
-# writer.md when it has ## Writer (the operator asked; a [writer] table alone adds nothing), and advice on an implementation or fix plan that lacks ## Claims and contracts (never on a research plan).
+# writer.md when it has ## Writer (the operator asked; a [writer] table alone adds nothing), and no advice on a plan's form: claims in any form, or none.
 ec_bad=""
 for k in 2:fix 3:research 4:qa 5:docs 6:co-work; do ec a slice new --phase P1 --slice "S${k%%:*}" --name "${k#*:}" --kind "${k#*:}" --order 20 >/dev/null || ec_bad="$ec_bad [new $k]"; done
 EP="$ECW/a/.sikstack/works/phases/active/P1/slices"
@@ -214,8 +214,7 @@ ec_wv=$(printf '%s\n' "$ec_fix" | sed -n 's/^playbook=//p' | tail -1)
 [ "$(printf '%s\n' "$ec_s1" | grep -c '^playbook=')" = 1 ] || ec_bad="$ec_bad [no wave, no writer: $ec_s1]"
 ec_s5=$(ec a route P1.S5); ec_wr=$(printf '%s\n' "$ec_s5" | sed -n 's/^playbook=//p' | tail -1)
 [ "$(printf '%s\n' "$ec_s5" | grep -c '^playbook=')" = 2 ] && case $ec_wr in /*/skills/do-whole-phase/playbooks/writer.md) test -f "$ec_wr" ;; *) false ;; esac || ec_bad="$ec_bad [writer: $ec_s5]"
-printf '%s\n' "$ec_s1" | grep -qx 'advice: plan.md has no ## Claims and contracts' || ec_bad="$ec_bad [no claims: $ec_s1]"
-for o in "$ec_fix" "$ec_rs" "$ec_qa"; do printf '%s\n' "$o" | grep -q '^advice:' && ec_bad="$ec_bad [advice where none: $o]"; done
+for o in "$ec_s1" "$ec_fix" "$ec_rs" "$ec_qa"; do printf '%s\n' "$o" | grep -q '^advice:' && ec_bad="$ec_bad [advice where none: $o]"; done
 python3 - "$PLUGIN" <<'PY' || ec_bad="$ec_bad [the map misses a kind]"
 import re, sys
 from pathlib import Path
@@ -228,8 +227,8 @@ for name in set(re.findall(r'"([a-z]+\.md)"', table)) | {"wave.md", "writer.md"}
     assert (root / "skills/do-whole-phase/playbooks" / name).is_file(), name
 assert sorted(p.name for p in (root / "skills/do-whole-phase/playbooks").glob("*.md")) == sorted(set(re.findall(r'"([a-z]+\.md)"', table)) | {"wave.md", "writer.md"})
 PY
-[ -z "$ec_bad" ] && ok "route prints playbook= for every kind (the absolute path of a file this plugin ships, so a plain Bash or Read opens it; co-work, implementation and docs none; every playbook named once), wave.md beside it when plan.md has ## Wave (writer.md when plan.md has ## Writer, never from a [writer] table alone), and advice on an implementation plan without ## Claims and contracts (none on fix with it, research or qa)" \
-  || bad "route's playbook or claims lines are wrong --$ec_bad"
+[ -z "$ec_bad" ] && ok "route prints playbook= for every kind (the absolute path of a file this plugin ships, so a plain Bash or Read opens it; co-work, implementation and docs none; every playbook named once), wave.md beside it when plan.md has ## Wave (writer.md when plan.md has ## Writer, never from a [writer] table alone), and no advice line on any plan (an implementation plan without ## Claims and contracts included)" \
+  || bad "route's playbook lines are wrong --$ec_bad"
 # (d) NC-5: a pending slice, then an open acceptance gate: next's stop lines say stop, and how the gate clears.
 ec a slice start P1.S1 >/dev/null; ec a slice status P1.S1 pending --stop-kind decision --on-words "pick one" >/dev/null
 ec_p=$(ec a next); ec a slice status P1.S1 in_progress >/dev/null

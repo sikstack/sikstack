@@ -138,7 +138,7 @@ def validate() -> int:
         # P51: the PR block. Absent = a phase from before P51 = nothing to check, and no warning.
         if "pr" in p:
             errors.extend(f"phase {p['id']} {problem}" for problem in pr_block_problems(p["pr"], _pr_registry_names()))
-        # P125: the pass record. `pass_record` is phase new's stamp (1; 2 from 0.38.0, wf_record.RULES_STAMP); the
+        # P125: the pass record. `pass_record` is phase new's stamp (1; 2 from 0.38.0, both read the same); the
         # record, when one exists, must hold its shape.
         if "pass_record" in p and p.get("pass_record") not in (1, 2):
             errors.append(f"phase {p['id']} has invalid pass_record {p.get('pass_record')!r}; expected 1 or 2 (phase new's stamp)")

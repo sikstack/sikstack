@@ -1,4 +1,4 @@
-# tests/smoke/06-agenda-threads.sh: agenda threads and the fold. Test 10j.
+# tests/smoke/06-agenda-threads.sh: agenda threads and the fold, and the commands agents guess. Tests 10j 74 75.
 # One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
 # tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
@@ -330,3 +330,52 @@ tg_truth=$(printf '%s\n' $tg_conf | grep -vxE 'works/(state\.json|index\.json|ba
   && [ -z "$(tgc status --porcelain)" ] && tge agenda-show A1-k2 | grep -qx 'items: 2 (2 open, 0 done, 0 dismissed)' \
   && ok "two clones each add an entry to A1-k2 and merge with no truth-file conflict (only generated files: ${tg_conf:-none}); after check both entries are on the item, valid and clean" \
   || bad "two clones' entries did not merge clean -- conflicted: $tg_conf / truth: $tg_truth"
+
+# ---------------------------------------------------------------------------
+echo "== Test 74: the agenda commands agents guess (P141) -- agenda-list and agenda list run as agenda (same output, same exit code); agenda-item add --kind task is accepted and agenda-show lists it as task, --kind bogus is still refused, nothing written; agenda-split naming every item of an agenda prints advice: and splits =="
+newtmp GAW; GA="$GAW/ws"; mkws GA >/dev/null 2>&1 || bad "guessed-agenda probe: fresh install failed"
+ga() { ( cd "$GA" && python3 "$ENG" "$@" ); }
+ga_tree() { ( cd "$GA" && find works -type f | LC_ALL=C sort | while read -r f; do printf '%s %s\n' "$f" "$(sha "$f")"; done ); }
+ga agenda-add --id A1-ab --title "guessed" --author person:smoke >/dev/null 2>&1 || bad "guessed-agenda probe: agenda-add failed"
+ga_a=$(ga agenda 2>&1); ga_a_rc=$?; ga_l=$(ga agenda-list 2>&1); ga_l_rc=$?; ga_s=$(ga agenda list 2>&1); ga_s_rc=$?
+ga_t=$(ga agenda-item add A1-ab --kind task --author agent:x --source y:z --body "a task" 2>&1); ga_t_rc=$?
+ga_show=$(ga agenda-show A1-ab 2>&1)
+ga_t1=$(ga_tree); ga_b=$(ga agenda-item add A1-ab --kind bogus --author agent:x --source y:z --body b 2>&1); ga_b_rc=$?; ga_t2=$(ga_tree)
+ga agenda-item add A1-ab --kind note --author agent:x --source y:z --body "a note" >/dev/null 2>&1
+ga_refs=$(printf '%s\n' "$(ga agenda-show A1-ab 2>&1)" | sed -nE 's/^- (A1-ab\/[0-9a-z]{4})  .*/\1/p' | tr '\n' ' ')
+ga_sp=$(ga agenda-split A1-ab $ga_refs --title "all of it" --author person:smoke --id A2-cd 2>&1); ga_sp_rc=$?
+[ "$ga_a_rc" -eq 0 ] && [ "$ga_l_rc" -eq "$ga_a_rc" ] && [ "$ga_s_rc" -eq "$ga_a_rc" ] && [ "$ga_l" = "$ga_a" ] && [ "$ga_s" = "$ga_a" ] \
+  && [ "$ga_t_rc" -eq 0 ] && printf '%s\n' "$ga_t" | grep -qE '^added item A1-ab/[0-9a-z]{4} .*: task by agent:x \(y:z\)$' \
+  && printf '%s\n' "$ga_show" | grep -qE '^- A1-ab/[0-9a-z]{4}  open  task  by agent:x  .*\(y:z\)$' \
+  && [ "$ga_b_rc" -eq 2 ] && printf '%s\n' "$ga_b" | grep -q "invalid choice: 'bogus'" && [ "$ga_t1" = "$ga_t2" ] \
+  && [ "$ga_sp_rc" -eq 0 ] && printf '%s\n' "$ga_sp" | grep -q '^advice: agenda-split takes every item of A1-ab' \
+  && [ "$(printf '%s\n' "$ga_sp" | grep -c '')" = 2 ] && printf '%s\n' "$ga_sp" | tail -1 | grep -qx 'split 2 items of A1-ab into A2-cd: all of it' \
+  && [ "$(ls "$GA/works/agenda/A2-cd/entries" | wc -l | tr -d ' ')" = 2 ] && [ -z "$(ls "$GA/works/agenda/A1-ab/entries")" ] \
+  && [ "$(agenda_key "$GA" A1-ab status)" = open ] && ga check >/dev/null 2>&1 \
+  && ok "agenda-list and agenda list print what agenda prints, exit 0; --kind task is accepted and listed as task; --kind bogus is refused (exit 2), nothing written; agenda-split of every item prints advice: and moves both items to A2-cd, A1-ab stays Open with none (no auto-close); check passes" \
+  || bad "guessed agenda commands wrong -- rc=$ga_a_rc/$ga_l_rc/$ga_s_rc/$ga_t_rc/$ga_b_rc/$ga_sp_rc [$ga_l] [$ga_t] [$ga_b] [$ga_sp] refs=$ga_refs"
+
+# ---------------------------------------------------------------------------
+echo "== Test 75: the phase and slice commands agents guess (P141) -- worktree list runs as worktree status (same output, same exit code); phase list, phase show P1, phase status P1 (no status) and route P1.S1 each exit 2 with one line naming the right command, never argparse's invalid choice; an unknown verb still gets argparse's usage; slice deps on a done slice prints advice: and exits 0, nothing written =="
+newtmp GPW; GP="$GPW/ws"; mkws GP >/dev/null 2>&1 || bad "guessed-phase probe: fresh install failed"
+gp() { ( cd "$GP" && python3 "$ENG" "$@" ); }
+gp_tree() { ( cd "$GP" && find works -type f | LC_ALL=C sort | while read -r f; do printf '%s %s\n' "$f" "$(sha "$f")"; done ); }
+{ gp phase new --phase P1 --name "Guess probe" --objective "guessed commands" && gp slice new --phase P1 --slice P1.S1 --name s1 \
+  && gp slice start P1.S1 && gp slice finish P1.S1 --outcome x; } >/dev/null 2>&1 || bad "guessed-phase probe: setup failed"
+gp_ws=$(gp worktree status 2>&1); gp_ws_rc=$?; gp_wl=$(gp worktree list 2>&1); gp_wl_rc=$?
+gp_one() {  # <expected text> <argv...>: exit 2, one line holding the text, no invalid choice
+  local _want=$1 _out _rc; shift; _out=$(gp "$@" 2>&1); _rc=$?
+  [ "$_rc" -eq 2 ] && [ "$(printf '%s\n' "$_out" | grep -c '')" = 1 ] && printf '%s\n' "$_out" | grep -qF -- "$_want" \
+    && ! printf '%s\n' "$_out" | grep -q 'invalid choice' || { gp_one_bad="$gp_one_bad [$* -> $_rc: $_out]"; return 1; }
+}
+gp_one_bad=""
+gp_one 'works/backlog.md' phase list; gp_one 'sikstack find P1' phase show P1; gp_one 'sikstack section P1' phase show P1
+gp_one 'sikstack find P1' phase status P1; gp_one 'sikstack-adapter route P1.S1' route P1.S1
+gp_nv=$(gp nosuchverb 2>&1); gp_nv_rc=$?
+gp_t1=$(gp_tree); gp_d=$(gp slice deps P1.S1 --depends-on none 2>&1); gp_d_rc=$?; gp_t2=$(gp_tree)
+[ "$gp_wl_rc" -eq "$gp_ws_rc" ] && [ "$gp_wl" = "$gp_ws" ] && [ -z "$gp_one_bad" ] \
+  && [ "$gp_nv_rc" -eq 2 ] && printf '%s\n' "$gp_nv" | grep -q "invalid choice: 'nosuchverb'" \
+  && [ "$gp_d_rc" -eq 0 ] && printf '%s\n' "$gp_d" | grep -qx 'advice: slice deps P1.S1: the slice is done, so a declaration has no effect; nothing was written' \
+  && [ "$gp_t1" = "$gp_t2" ] \
+  && ok "worktree list prints what worktree status prints (exit $gp_ws_rc); phase list, phase show, phase status P1 and route each exit 2 with one line naming the right command; nosuchverb still gets argparse's invalid choice (exit 2); slice deps on a done slice prints advice:, exits 0 and writes nothing" \
+  || bad "guessed phase commands wrong -- rc=$gp_ws_rc/$gp_wl_rc/$gp_nv_rc/$gp_d_rc pointers:$gp_one_bad [$gp_d] tree $( [ "$gp_t1" = "$gp_t2" ] && echo same || echo changed)"

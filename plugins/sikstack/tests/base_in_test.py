@@ -502,7 +502,8 @@ def case_land(base):
     runs first where the branch is checked out, a merged result is pushed (the guard holds nothing after the pass) and
     re-recorded, and the branch then merges clean into the base. The base moved with a release clash, moved plainly,
     did not move, and moved with a real conflict (aborted clean: merged by hand). The guard's allow is checked against
-    its deny of the same push with the pass not yet recorded, so a guard that holds nothing fails here."""
+    the same push with the pass not yet recorded: denied after the clash (the renumbered release changed the phase's own
+    diff), so a guard that holds nothing fails here, and allowed after the plain merge (the read still holds R0)."""
     close = (PLUGIN / "skills/pr/reference/close.md").read_text(encoding="utf-8")
     land = next((ln for ln in close.splitlines() if ln.startswith("- **`land`** (a solo repo):")), "")
     check("close.md's land step (a solo repo's; a team repo's reads skipped): the engine's landing checked by main's push "
@@ -557,24 +558,27 @@ def case_land(base):
                   rc == 1 and "result=aborted" in out and "conflict=app.txt" in out and clean(repo)
                   and git(repo, "rev-parse", "HEAD") == tip, f"rc={rc} out={out}")
             continue
-        # The control: the same push with the pass not yet recorded (the merged tip has no read) is held.
+        # The control: the same push with the pass not yet recorded. A clean merge (plain) keeps the phase's own diff,
+        # so the read of the old tip still holds R0 and the push passes; a merge that renumbers the release (clash)
+        # changes it, so the merged tip has no read and is held.
         held = dict(data, review=dict(data["review"], status="pending"))
         (pdir / "phase.json").write_text(json.dumps(held, indent=2) + "\n", encoding="utf-8")
-        denied = guard(repo, "git push origin feat/x")
+        pending = guard(repo, "git push origin feat/x")
         (pdir / "phase.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         allowed = guard(repo, "git push origin feat/x")
         git(repo, "push", "-q", "origin", "feat/x")
         rc2, out2 = sik(repo, "pr", "record", "P1", "--url", "https://example.invalid/pr/1")
         git(repo, "fetch", "-q", "origin")
-        want = "0.3.0" if name == "clash" else "0.2.0"
+        want, want_pending = ("0.3.0", "deny") if name == "clash" else ("0.2.0", "allow")
         check(f"land, the base moved ({name}) after the pass: base-in merges (version {want}), the guard allows the push "
-              "(and denies it with the pass not recorded), "
-              "pr record --url rc 0, and the pushed branch merges clean into the base"
+              + ("(and denies it with the pass not recorded: the renumbered release changed the phase's own diff), "
+                 if name == "clash" else "(and allows it with the pass not recorded: the clean merge kept the read current), ")
+              + "pr record --url rc 0, and the pushed branch merges clean into the base"
               + (" (it did not before the base-in)" if name == "clash" else ""),
               rc0 == 0 and rc == 0 and "result=merged" in out and version(repo) == want and merged_from_base(repo)
-              and denied == "deny" and allowed == "allow" and rc2 == 0 and git(repo, "rev-parse", "origin/feat/x") == git(repo, "rev-parse", "HEAD")
+              and pending == want_pending and allowed == "allow" and rc2 == 0 and git(repo, "rev-parse", "origin/feat/x") == git(repo, "rev-parse", "HEAD")
               and merges_clean(repo, "origin/feat/x", "origin/main") and (stale is False if name == "clash" else True),
-              f"rc={rc} out={out} guard={denied}->{allowed} record={rc2} {out2} stale_clean={stale}")
+              f"rc={rc} out={out} guard={pending}->{allowed} record={rc2} {out2} stale_clean={stale}")
 
 
 def run_cases(cases, prefix="base-in-test-") -> int:

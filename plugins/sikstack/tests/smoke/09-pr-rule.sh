@@ -37,14 +37,14 @@ b_out=$(pw pr branch P1 --name feat/a 2>&1); b_rc=$?
 seq 1 30 > "$PRR/gen/out.txt"; printf '{"a":1}\n' > "$PRR/package-lock.json"; pgit rm -q src/old.py; printf '\000\001\002bin' > "$PRR/src/logo.bin"
 seq 1 20 | sed 's/^/assert /' > "$PRR/tests/test_app.py"; printf 'd\ne\n' >> "$PRR/src/app.py"
 ( cd "$PRR" && git add gen src tests package-lock.json && git commit -qm "feat: toy" ) >/dev/null 2>&1 || bad "pr probe: product commit failed"
-# the review's record (P125), whose one claim every body below makes: the pass, the pre-pass pr record and pr check's claims= read it
-mkrec "$PRR" P1 --merge '{"claims": [{"text": "Adds two lines to the toy app.", "proof": "src/app.py"}]}'
+# the review's record (P125): the pass and the pre-pass pr record read it; pr check prints no claims= line
+mkrec "$PRR" P1
 c_out=$(pw pr check P1 2>&1); c_rc=$?
-[ "$c_rc" -eq 0 ] && printf '%s\n' "$c_out" | grep -qx 'size=22 size_status=info' \
+[ "$c_rc" -eq 0 ] && printf '%s\n' "$c_out" | grep -qx 'size=22 size_status=info' && ! printf '%s\n' "$c_out" | grep -q '^claim' \
   && printf '%s\n' "$c_out" | grep -qx 'size_excluded=4 files (generated 1, lockfiles 1, deleted 1, binary 1; counted 2 files)' \
   && printf '%s\n' "$c_out" | grep -qx 'pr_check=host:feat/a base=main' && printf '%s\n' "$c_out" | grep -q '^body=missing (topics/pr-body.md)$' \
   && printf '%s\n' "$c_out" | grep -qx 'pr_check=warn' \
-  && ok "pr check size excludes the generated file, the lockfile, the deletion and the binary (size_excluded=4) and counts the test lines; the label is host:, and a missing default body is body=missing and pr_check=warn (exit 0), never pass" || bad "pr check size or missing-body verdict wrong (rc=$c_rc) -- $c_out"
+  && ok "pr check size excludes the generated file, the lockfile, the deletion and the binary (size_excluded=4) and counts the test lines; the label is host:, and a missing default body is body=missing and pr_check=warn (exit 0), never pass; no claims= line" || bad "pr check size or missing-body verdict wrong (rc=$c_rc) -- $c_out"
 # (4)(5) bodies: the three budgets, the leaks, the warn, the passes, and the headings (default order, then a team template).
 python3 - "$PRW" <<'PY'
 import sys

@@ -153,31 +153,43 @@ for required in ("It only reads.", "a placeholder is left", "is not a /_blob/ ur
 review = (root / "skills/review-phase/SKILL.md").read_text()
 for required in ("`## Operator Runtime`", "`## Regression Checklist`", "## Gate sections (written at merge)"):  # headings other files address
     assert required in review, required
-# 0.32.0: where an upheld code-reader finding in the phase's own lines may end is the engine's R1 (wf_record), not prose;
-# the text names the record the pass reads, the lens for a test that copies UI logic, and L2's adding suggestion.
+# P141: the review names the record the pass reads (`heads` at the tip, a ruling per finding; the fields are
+# wf_record's docstring, no format procedure), the lens for a test that copies UI logic, and R2-R7 / L1 / L2's ideas as
+# suggestions applied where they fit, none a required field.
 _review_flat = " ".join(review.split())
-for required in ("**Write the record** `topics/review-record.json` whole each dispatch (fields: `${CLAUDE_PLUGIN_ROOT}/scripts/wf_record.py`'s docstring): `kind: review`;",
-                 "A test that copies UI logic instead of rendering it is a finding.",
-                 "A suggestion that shrinks or clarifies (`change: shrink`) is taken unasked; one that adds, only with a `run` that exercised the real behaviour.",
-                 "The pass refuses without it, naming the rule."):
-    assert required in _review_flat, required
+for required in ("`topics/review-record.json`, `heads` at the tip and a ruling per finding (fields: `${CLAUDE_PLUGIN_ROOT}/scripts/wf_record.py`'s docstring)",
+                 "A test copying UI logic is a finding;", "**Suggestions, where they fit** (none required):",
+                 "- walk the changed surfaces with `playwright-cli`;", "- run an unchanged case on the base and the head;",
+                 "- read an external contract at its source (a run or the vendor's page);", "- name the threat model of code that takes input;",
+                 "- fix a returning class by a smaller promise, never another guard."):
+    assert required in (_review_flat if required[0] != "-" else review), required
+for _gone in ("`kind: review`", "`code_reader`", "out-of-model", "`change: shrink`", "`full: <its id>`", "The pass refuses without it"):
+    assert _gone not in review, ("the review's record-format procedure is back", _gone)
+assert len(review.encode("utf-8")) <= 5632, "the review skill is over about 5 KB"
+# P141 (C02): every read's file names its head, so R1 places a first read at the head it saw after a fix shifts lines.
+_reader = (root / "agents/code-reader.md").read_text(encoding="utf-8")
+assert "output path named by `head` (`topics/code-read-<sha7>.md`, `-<repo>-<sha7>` per repo)" in _review_flat, "a headless read"
+assert "the pathspec and the output path." in _reader and "code-read.md" not in review + _reader, "a headless read"
 assert "the pass and `gate open` refuse until the review writes `topics/review-record.json` for the tip" in (root / "skills/do-whole-phase/reference/review.md").read_text(encoding="utf-8")
 # 0.32.0 (L3, P125 walkthrough 23): a plan's ban on real calls covers paid or quota calls only, in the implementation
 # plan rule and the fix playbook, one line each.
 _L3 = "A plan's ban on real calls covers paid or quota calls only: a zero-cost probe of real behaviour is allowed, and expected when a claim rests on it."
 for _f in ("skills/do-whole-phase/SKILL.md", "skills/do-whole-phase/playbooks/fix.md"):
     assert _L3 in " ".join((root / _f).read_text(encoding="utf-8").split()), (_f, "L3")
-# 0.32.0 (L1, R3): the plan rule names the unchanged case and a contract's run or vendor page; route's advice reads the same words.
+# P141: the plan step asks for the claims a check can fail and how to validate them, in any form; no claims template.
 _dwp = " ".join((root / "skills/do-whole-phase/SKILL.md").read_text(encoding="utf-8").split())
-for required in ("`Unchanged:` a case the change must not affect, run on the base and the head", "`Unchanged: none — <why>`",
-                 "a run (`run: <command> -> <what it printed>`) or the vendor's own page, else `unread` (a tool description or a sibling file is `unread`)"):
-    assert required in _dwp, required
+assert "names the claims a check can fail and how each is validated, in any form." in _dwp, "the plan step's claims line"
+for _f in ("skills/do-whole-phase/SKILL.md", "skills/do-whole-phase/playbooks/fix.md", "skills/do-whole-phase/playbooks/review.md",
+           "skills/do-whole-phase/reference/review.md"):
+    _t = (root / _f).read_text(encoding="utf-8")
+    for _gone in ("## Claims and contracts", "`Unchanged:", "External contract:", "`Threat model:", "R6 holds"):
+        assert _gone not in _t, (_f, "the claims template is back", _gone)
 # 0.30.0: the report keeps what must be fixed apart from what it only suggests; both become fix slices,
 # and fix rounds run unasked with no count (0.38.0: the engine prints the fix-slice hint on every changes_requested).
-for required in ("**fix now** (*Must fix*:", "**note** (*Suggested*,", "taken unasked in a fix slice, listed at the pass)", "`findings`: *Must fix*, then *Suggested*",
-                 "**The closing run** (the review's dispatch after a fix round;", "and that round's fix diff by step 2's check,",
-                 "once per closing run, and once per suggestion check, on that diff only"):  # both closing runs' reads found real defects
-    assert required in review, required
+for required in ("**fix now** (*Must fix*:", "**note** (*Suggested*,", "taken unasked in a fix slice)", "`findings` (*Must fix*, then *Suggested*)",
+                 "**The closing run** checks the round's fixes against their matrices", "**the suggestion check** runs step 2 once on its slice",
+                 "A closing run or suggestion check reads only its own diff"):  # both closing runs' reads found real defects
+    assert required in _review_flat, required
 assert "no second code read" not in review, "the closing run's code reader is back to none"
 # 0.30.0: a writer call can take minutes, and no timeout keeps every caller in the foreground (a background subagent's
 # call is moved to the background at 180 s whatever it names). So each documented call states the wait rule: read the
@@ -199,26 +211,12 @@ for required in ("Suggestions are taken unasked: in this round's fix slices, or 
                  # fixed forward, its reproduction in the fix's matrix, which the closing run re-runs at the tip.
                  "Any failed suggestion makes it `changes_requested`, a round's verdict: the next round's fix slice fixes forward, never reverts, one that fixed a code reader finding in changed lines, its matrix that finding's reproduction, and may revert any other"):
     assert required in " ".join(_orch_review.split()), required
-# 0.30.0 (C05): a pass's suggestion slice gets the closing run's checks once on its diff; not a fix round.
-for required in ("**The suggestion check** (the dispatch after a pass's suggestion slice;", "runs once on that slice's diff: step 2's check and `pr check` on the rewritten body.",
-                 "Every suggestion held: `pass`, which is no fix round, so `fix_passes` does not count it.",
-                 "Any suggestion failed: `changes_requested`, each a *Must fix* with its run. One that fixed a code reader finding in changed lines is fixed forward, never reverted, its matrix that finding's reproduction; only another may be reverted, its finding ruled `agenda` or `drop`. The rest are `fix` by the next round's fix slice.",
-                 # 0.32.0 (P125 closing run 1, F2's gap): the record names each read with the head it read at.
-                 "`code_reader`, each read as `{path, repo, head}`: the repo it read and the head it read at"):
-    assert required in _review_flat, required
 for _gone in ("revert:", "for the orchestrator to revert", "honest outcome", "a revert is your commit", "After a revert, rewrite",
               "reverts or fixes", "in changed lines or not"):  # closing run 2 (C02): no revert path for a changed-line fix
     assert _gone not in _review_flat and _gone not in " ".join(_orch_review.split()), ("the orchestrator's revert is back", _gone)
-assert "as an `External contract:` item" in _dwp, "the plan rule no longer names the label L1 and route read"
-# 0.38.0 (P127): the words wf_record's R5-R7 read -- a plan's `Threat model:` line, a ruling's class and out-of-model,
-# a mid-review feature's `full` read -- and a class back in any line added since its repo's previous read (R6's span,
-# a `full` read's included) shrinks, in each text that teaches it; a pass refusal goes to the review or a fix slice.
-for _f, required in (("skills/do-whole-phase/SKILL.md", "`Threat model: <surface>: <agent, operator, team, visitor or main>; out: <inputs>`"),
-                     ("skills/review-phase/SKILL.md", "Name each upheld one's `class`, the same in every read."),
-                     ("skills/review-phase/SKILL.md", "is `out-of-model` (`model`: that line), listed, never Suggested; never on a `visitor` surface."),
-                     ("skills/review-phase/SKILL.md", "gets one first-review read of its whole diff, listed with `full: <its id>`."),
-                     ("skills/review-phase/SKILL.md", "A class an earlier read upheld, back in any line added since its repo's previous read (a `full` read's too), is fixed by a smaller promise (`change: shrink`"),
-                     ("skills/do-whole-phase/reference/review.md", "a class back in any line added since its repo's previous read only by a smaller promise (`change: shrink`), never another guard."),
+# 0.38.0 (P127): a class back in any line added since its repo's previous read shrinks, in each text that teaches it;
+# a pass refusal goes to the review or a fix slice.
+for _f, required in (("skills/do-whole-phase/reference/review.md", "a class back in any line added since its repo's previous read only by a smaller promise (`change: shrink`), never another guard."),
                      ("skills/do-whole-phase/reference/review.md", "for the tip; a refusal goes to the review or a fix slice."),
                      ("skills/do-whole-phase/playbooks/fix.md", "A class back a second time is fixed by a smaller promise")):
     assert required in " ".join((root / _f).read_text(encoding="utf-8").split()), (_f, required)
@@ -226,14 +224,13 @@ for _f, required in (("skills/do-whole-phase/SKILL.md", "`Threat model: <surface
 # a words-only suggestion at the suggestion check is no round; no unmeasured reason or number ships.
 # The fix round (P128 review): the light check runs the pre-check the repo's rules files name (none named: the
 # suite), and the orchestrator's pass re-takes the walked surfaces' evidence at the new tip (R2).
-for _f, required in (("skills/review-phase/SKILL.md", "After the first read, `phase scope` on that diff picks the check: `diff=code` gets this read and the suite; `diff=words` the light check (`pr check`, your read of each changed sentence, the rules files' pre-check, else the suite)."),
-                     ("skills/review-phase/SKILL.md", "Nor is a words-only *Suggested* finding there a failed one: upheld, ruled `fix`, listed for the orchestrator to apply."),
+for _f, required in (("skills/review-phase/SKILL.md", "`diff=words` there gets the light check (`pr check`, your read of each changed sentence)."),
                      ("skills/review-phase/SKILL.md", "on a gated phase (`acceptance.required: true`)"),
-                     ("skills/review-phase/SKILL.md", "In a phase worktree (`execution.mode: \"parallel\"`) edit no doc"),
-                     ("skills/review-phase/SKILL.md", "a `(resolved → <ref>)` entry counts as routed. You may not pass with one unrouted."),
+                     ("skills/review-phase/SKILL.md", "in a phase worktree (`execution.mode: \"parallel\"`) edit no doc"),
+                     ("skills/review-phase/SKILL.md", "`(resolved → <ref>)` counts; never pass with one unrouted."),
                      ("skills/do-whole-phase/reference/review.md", "or `code reader: skipped (operator: \"<their words>\")` for this round."),
-                     ("skills/review-phase/SKILL.md", "So is a shipped sentence stating a reason or number no run measured; its fix deletes it."),
-                     ("skills/do-whole-phase/reference/review.md", "Apply it in a `fix` slice you run (plan `Unchanged: none -- words only`, result `claims`); once `phase scope` over it prints `diff=words` (else a round), run the light check, set its ruling's `by` and `heads` to the tip, re-take each surface's evidence there with `playwright-cli`, and record the pass."),
+                     ("skills/review-phase/SKILL.md", "so is a shipped reason or number no run measured."),
+                     ("skills/do-whole-phase/reference/review.md", "Apply it in a `fix` slice you run; once `phase scope` over it prints `diff=words` (else a round), run the light check, set the record's `heads` to the tip, and record the pass."),
                      ("skills/do-whole-phase/playbooks/fix.md", "Ship no reason or number no run measured: a shrink deletes one.")):
     assert required in " ".join((root / _f).read_text(encoding="utf-8").split()), (_f, required)
 # 0.52.0: decompose.md keeps the grounding trigger and a pointer to reference/ground.md; a `contract:` blocker goes
@@ -264,9 +261,8 @@ assert "A decomposition slice and" not in (root / _D / "SKILL.md").read_text(enc
 assert "**Plan it at the gate**" not in (root / _D / "reference/decomposition.md").read_text(encoding="utf-8"), "a DECOMP waits at the gate again"
 _dk = (root / "scripts/wf_diffkind.py").read_text(encoding="utf-8")
 assert 'diff=words (' in _dk and 'diff=code (the full check): ' in _dk, "the texts quote diff=words / diff=code, which wf_diffkind no longer prints"
-# 0.32.0 (C08, C09): a legacy phase still rules every finding by the text; the review never passes on reports alone.
-for required in ("on a phase created before 0.32.0, under `result.md`'s `## Code reader`, and fix each upheld one in changed lines",
-                 "Never pass on other slices' reports alone.", "Never stop what the operator or another project runs."):
+# 0.32.0 (C09): the review never passes on reports alone, and stops only what the phase started.
+for required in ("Never pass on reports alone.", "never what the operator or another project runs."):
     assert required in review, required
 assert "checked by `pr check` alone" not in _orch_review, "a revert is checked by `pr check` alone again"
 assert "with no stop and no word." not in _orch_review, "the drafts open before the suggestion check again"
@@ -322,8 +318,8 @@ assert "written to a scratch file by Write and sent as the one command `sikstack
 assert "Before each review, `pr base-in` runs where its branch is checked out, and only there" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/stack.md"]
 assert "`base` and `head` (the range `phase scope` reads)" in review
 # A closing run's or suggestion check's read stops at its last fix commit: a base-in merge above it would bring the
-# base's own commits into "that diff" (S11, C02).
-assert "on that diff only (`base`: the last read's `head`, `head` its last fix commit, not a base-in merge; a new output path)" in review
+# base's own commits into "that diff" (S11, C02). Its output path is new by its head's name.
+assert "reads only its own diff (`base`: the last read's `head`, `head` its last fix commit, not a base-in merge)" in review
 assert "or a version clash with it (`pr base-in` settles it), is an observation" in review
 assert "`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/close.md`" in LIVE["${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/worktree.md"]
 for _f in sorted((root / "agents").glob("*.md")):
@@ -361,8 +357,12 @@ assert len(_wl) == 1 and "only on the operator's ask" in _wl[0] and "`## Writer`
 for _wf in ("skills/pr/reference/body.md", "skills/explain/reference/writer.md", "skills/do-whole-phase/playbooks/writer.md"):
     _wt = (root / _wf).read_text(encoding="utf-8")
     assert "With a `[writer]` table" not in _wt and "This workspace has a writer" not in _wt, (_wf, "the writer is a default again")
+# P141: a refusal protects one of the four invariants or valid workflow state, the rest is advice; each rule row
+# names what it protects (an invariant's number or valid state) and what enforces it.
+assert claude.count("**A refusal protects one of the four invariants or valid workflow state; the rest is advice.**") == 1, "the contract's refusal line"
 _rows = [ln for ln in claude.splitlines() if ln.startswith("| ") and not ln.startswith("| Rule")]
-assert len(_rows) >= 9 and all(ln.count(" | ") == 1 and ln.split(" | ")[1].strip(" |") for ln in _rows), _rows
+assert len(_rows) >= 7 and all(ln.count(" | ") == 2 and ln.split(" | ")[2].strip(" |") for ln in _rows), _rows
+assert all(re.fullmatch(r"invariants? [1-4](, [1-4])*|valid state", ln.split(" | ")[1]) for ln in _rows), _rows
 # 0.22.0: agenda-feedback list prints no value sikstack sent as is: a name, id, time, channel, value or URL goes through
 # _feedback_token (one line, JSON-quoted when not one plain word), a message or comment through _feedback_line.
 _fl = (root / "scripts/wf_feedback.py").read_text(encoding="utf-8").split("\ndef feedback_list(", 1)[1].split("\ndef ", 1)[0]

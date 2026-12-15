@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # agenda
 
-An **agenda** is one piece of work not being done now; it holds **items** (a note, issue, feedback, question or decision, each `open`, `done` or `dismissed`). An agenda takes many phases and never affects `next`. `sikstack --help` lists the `agenda-*` verbs; `agenda-show <A>` prints an agenda's fields and items.
+An **agenda** is one piece of work not being done now; it holds **items** (a note, task, issue, feedback, question or decision, each `open`, `done` or `dismissed`). An agenda takes many phases and never affects `next`. `sikstack --help` lists the `agenda-*` verbs; `agenda-show <A>` prints an agenda's fields and items.
 
 **Only the operator starts this skill, and it only suggests.** Nothing changes on your own reading: each change runs on the operator's word.
 

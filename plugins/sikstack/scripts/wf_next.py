@@ -9,7 +9,7 @@ from wf_notebook import notebook_step_lines
 from wf_streams import parallel_facts_suffix
 from wf_section import rebuild_index_and_state
 from wf_phases import require_slice
-from wf_card import resume_card
+from wf_card import resume_card, review_line
 
 
 # The names this module calls in a module above it. It never imports that module: the entry (workflow.py) binds
@@ -150,7 +150,12 @@ def cmd_next(args: argparse.Namespace) -> None:
     print(f"current_slice={current_slice}")
     print(f"slice_path={shown(sdir)}")
     print(f"next_slice={state.get('next_slice') or 'none'}")
-    for line in wave_lines(_active_phase(state.get("current_phase"))):  # P42: declared phases only
+    phase = _active_phase(state.get("current_phase"))
+    cur = next((s for s in (phase or {}).get("slices") or [] if s.get("id") == current_slice), None)
+    line = review_line(phase, cur, None)  # P158: a fix slice beside a running review, the card's line (spans unknown)
+    if line:
+        print(f"next_action={line}")
+    for line in wave_lines(phase):  # P42: declared phases only
         print(line)
     for line in notebook_step_lines(current_slice.split(".", 1)[0]):  # §6: silent under budget
         print(line)

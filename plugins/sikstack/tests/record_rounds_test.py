@@ -4,6 +4,14 @@ made with `sikstack init` (nothing leaves this machine).
 
 - R1 bounds `out-of-model`: on an upheld finding in lines the phase changed it is refused like `agenda`; on a
   pre-existing line it holds;
+- R1 takes a fix made in place only as git shows it: an upheld changed-line finding ruled `fix` by the phase's own
+  REVIEW (any status) holds and passes once the first commit after the read to change its lines is diff=words there
+  (after a code commit in the same file); with no commit after the read, a code commit on its lines, or only a words
+  change elsewhere in its file, it is refused; an insertion at the edge of its lines changes none of them (a comment
+  above an unfixed code line holds nothing, a code line below a typo hides no wording fix), one between two of them
+  does; by an implementation slice, a fix slice not done, another phase's
+  REVIEW, an unknown id or no `by` it is refused, each with its line; a done fix slice still holds; a read's record
+  cannot name the REVIEW;
 - What only R5-R7 and L2 refused passes: an upheld base-line finding ruled `out-of-model` with no model (or one no plan holds),
   a class back in the lines the last fix added ruled fix with `change: add` and no run, an upheld ruling with no class
   on a record of two reads, and an implementation slice created after the review started with no read marked `full`;
@@ -187,11 +195,135 @@ def case_out_of_model(base):
     rc, out = p.holds()
     check("R1: an upheld changed-line finding ruled out-of-model is refused, naming fix",
           rc == 1 and "R1: C01 (topics/code-read.md) is upheld in lines the phase changed, app.py:3 (added hunk +3,1), and "
-          "ruled out-of-model: fix it in this round (outcome fix, by a done fix slice)" in out, out)
+          "ruled out-of-model: fix it in this round (outcome fix, by a done fix slice, or by P1.REVIEW for a fix made in "
+          "place)" in out, out)
     p.record([{"file": "topics/code-read.md", "id": "C01", "ruling": "rejected", "why": "not reproduced"},
               up("C02", "code-read.md", "out-of-model")], files)
     rc, out = p.holds()
     check("R1: the same out-of-model ruling on a pre-existing line holds", rc == 0 and "record: holds for P1 (R0-R1)" in out, out)
+
+
+def case_in_place(base):
+    """R1 takes a fix the review made in place only when git shows it: the first commit after the read to change the
+    finding's lines is diff=words in that file. The read sees app.py as a, b, c, `e = 5`, a comment with a typo (lines
+    3-5 the phase's); C01 is the code line 3, C02 the comment at 5, C03 the code line 4. Ruled fix by P1.REVIEW: with
+    no commit after the read, refused (the reader's C03); after a code commit changing line 3 and adding one below it,
+    C01 is refused as diff=code and C02 (not yet changed) is refused; after the wording commit on the comment (now
+    line 6), C02 holds, followed past the code commit's shift, while C03, a code line no commit changed, is still
+    refused beside a words change in its file. The pass then records, the REVIEW in progress driven done. Every other
+    `by` that is no done fix slice is still refused with its own line (an implementation slice, a fix slice not done,
+    another phase's REVIEW, an id no slice has, none), a done fix slice still holds, and a read's record (kind read)
+    cannot name the REVIEW."""
+    p = Phase(base)
+    (p.repo / "app.py").write_text("a\nb\nc\ne = 5\n# the totals are pasred last\n", encoding="utf-8")
+    git(p.repo, "commit", "-qam", "feat: the phase's lines")
+    head = git(p.repo, "rev-parse", "HEAD")
+    p.findings("code-read.md", ("C01", "app.py:3"), ("C02", "app.py:5"), ("C03", "app.py:4"))
+    files = [{"path": "topics/code-read.md", "head": head}]
+    p.edit(p.pdir / "slices/P1.REVIEW/slice.json", status="in_progress")
+    p.slice("P1.S8", "implementation")
+    p.slice("P1.F1", "fix")
+    rc, out = sik(p.repo, "slice", "new", "--phase", "P1", "--slice", "P1.F2", "--name", "F2", "--kind", "fix", "--order", "30")
+    assert rc == 0, out
+    rc, out = sik(p.repo, "phase", "new", "--phase", "P2", "--name", "other", "--objective", "other")
+    assert rc == 0, out
+    rest = [up("C01", "code-read.md", "fix", by="P1.F1"), up("C03", "code-read.md", "fix", by="P1.F1")]
+    by_review = "is ruled fix by P1.REVIEW, but"
+    p.record([up("C02", "code-read.md", "fix", by="P1.REVIEW"), *rest], files)
+    rc, out = p.holds()
+    check("R1: a finding ruled fix by the REVIEW with no commit after the read is refused (the line as read)",
+          rc == 1 and f"C02 (topics/code-read.md) {by_review} no commit follows the read ({head[:12]}), so app.py:5 is as "
+          "the reader read it" in out, out)
+    rc, out = p.try_pass()
+    check("... and review P1 --verdict pass is refused", rc != 0 and "review: pass" not in out, out)
+    (p.repo / "app.py").write_text("a\nb\nc = 2\nd = 3\ne = 5\n# the totals are pasred last\n", encoding="utf-8")
+    git(p.repo, "commit", "-qam", "fix: c")
+    code = git(p.repo, "rev-parse", "HEAD")
+    p.record([up("C01", "code-read.md", "fix", by="P1.REVIEW"), up("C02", "code-read.md", "fix", by="P1.REVIEW"), rest[1]], files)
+    rc, out = p.holds()
+    check("R1: a code change to the finding's lines ruled fix by the REVIEW is refused as diff=code",
+          rc == 1 and f"C01 (topics/code-read.md) {by_review} the first commit after the read to change app.py:3, "
+          f"{code[:12]}, is diff=code in it (tokens changed)" in out, out)
+    check("R1: ... and a finding whose lines no commit changed yet is refused, the code commit's shift followed",
+          f"C02 (topics/code-read.md) {by_review} no commit from the read ({head[:12]}) to the record's head ({code[:12]}) "
+          "changes app.py:5" in out, out)
+    (p.repo / "app.py").write_text("a\nb\nc = 2\nd = 3\ne = 5\n# the totals are parsed last\n", encoding="utf-8")
+    git(p.repo, "commit", "-qam", "docs: the comment's typo")
+    words = git(p.repo, "rev-parse", "HEAD")
+    p.record([up("C02", "code-read.md", "fix", by="P1.REVIEW"), up("C03", "code-read.md", "fix", by="P1.REVIEW"), rest[0]], files)
+    rc, out = p.holds()
+    check("R1: a code line no commit changed, ruled fix by the REVIEW beside a words change in its file, is refused",
+          rc == 1 and f"C03 (topics/code-read.md) {by_review} no commit from the read ({head[:12]}) to the record's head "
+          f"({words[:12]}) changes app.py:4" in out and "C02 (topics/code-read.md)" not in out, out)
+    p.record([up("C02", "code-read.md", "fix", by="P1.REVIEW"), *rest], files)
+    rc, out = p.holds()
+    check("R1: the wording commit on the finding's lines (diff=words, after a code commit in the file) holds by the REVIEW (in progress)",
+          rc == 0 and "record: holds for P1 (R0-R1)" in out, out)
+    rc, out = sik(p.repo, "review", "P1", "--verdict", "pass")
+    review = json.loads((p.pdir / "slices/P1.REVIEW/slice.json").read_text(encoding="utf-8")).get("status")
+    check("... and review P1 --verdict pass records the pass, the REVIEW done", rc == 0 and "review: pass" in out
+          and review == "done", f"{out} (REVIEW {review})")
+    p.edit(p.pdir / "phase.json", status="in_progress", review={"status": "pending"})
+    p.edit(p.pdir / "slices/P1.REVIEW/slice.json", status="in_progress")
+    name = "R1: C01 (topics/code-read.md) is ruled fix"
+    done = [up("C02", "code-read.md", "fix", by="P1.F1"), up("C03", "code-read.md", "fix", by="P1.F1")]
+    for by, line in (("P1.S8", f"{name} by P1.S8, a implementation slice: a fix slice fixes it, or P1.REVIEW for a fix made in place"),
+                     ("P1.F2", f"{name} by P1.F2, which is todo, not done"),
+                     ("P2.REVIEW", f"{name} by P2.REVIEW, which is no slice of P1"),
+                     ("P1.F9", f"{name} by P1.F9, which is no slice of P1"),
+                     (None, f"{name} with no by: name the fix slice of this phase that fixed it, or P1.REVIEW for a fix made in place")):
+        p.record([up("C01", "code-read.md", "fix", **({"by": by} if by else {})), *done], files)
+        rc, out = p.holds()
+        check(f"R1: a fix ruling by {by or 'nobody'} is still refused with its line", rc == 1 and line in out, out)
+    p.record([up("C01", "code-read.md", "fix", by="P1.F1"), *done], files)
+    rc, out = p.holds()
+    check("R1: a fix ruling by a done fix slice still holds", rc == 0 and "record: holds for P1 (R0-R1)" in out, out)
+    rec = json.loads((p.pdir / "topics/review-record.json").read_text(encoding="utf-8"))
+    rec.update(kind="read", rulings=[up("C02", "code-read.md", "fix", by="P1.REVIEW"), *rest])
+    (p.pdir / "topics/review-record.json").write_text(json.dumps(rec), encoding="utf-8")
+    rc, out = p.holds()
+    check("R1: a read's record (kind read) cannot rule a fix by the REVIEW, the wording commit on its lines or not",
+          rc == 1 and f"R1: C02 (topics/code-read.md) is ruled fix by P1.REVIEW, but a read's record (kind read) has no review to fix it in place: a fix slice fixes it" in out, out)
+
+
+def case_beside(base):
+    """An insertion at the edge of a finding's lines changes none of them; one between two of them does. The read sees
+    app.py's phase lines as code at 3 (C01), a comment with a typo at 4 (C02) and two code lines at 5-6 (C03). Then a
+    comment line is inserted above line 3, a code line below the comment, the wording commit fixes the comment, and a
+    code line goes between lines 5 and 6. Ruled fix by P1.REVIEW: C01 is refused (no commit changed line 3: the comment
+    above it is not its fix), C03 is refused as diff=code (the insertion between its lines), and C02 holds: the code
+    line below it is not its first change, the wording commit is."""
+    p = Phase(base)
+    (p.repo / "app.py").write_text("a\nb\nreturn sum(xs) + 1\n# the totals are pasred last\nx = 1\ny = 2\n", encoding="utf-8")
+    git(p.repo, "commit", "-qam", "feat: the phase's lines")
+    head = git(p.repo, "rev-parse", "HEAD")
+    p.findings("code-read.md", ("C01", "app.py:3"), ("C02", "app.py:4"), ("C03", "app.py:5-6"))
+    files = [{"path": "topics/code-read.md", "head": head}]
+    p.edit(p.pdir / "slices/P1.REVIEW/slice.json", status="in_progress")
+    p.slice("P1.F1", "fix")
+    steps = (("a\nb\n# the sum of the items\nreturn sum(xs) + 1\n# the totals are pasred last\nx = 1\ny = 2\n", "docs: a comment above"),
+             ("a\nb\n# the sum of the items\nreturn sum(xs) + 1\n# the totals are pasred last\nxs = list(xs)\nx = 1\ny = 2\n", "fix: a line below"),
+             ("a\nb\n# the sum of the items\nreturn sum(xs) + 1\n# the totals are parsed last\nxs = list(xs)\nx = 1\ny = 2\n", "docs: the typo"),
+             ("a\nb\n# the sum of the items\nreturn sum(xs) + 1\n# the totals are parsed last\nxs = list(xs)\nx = 1\nz = 0\ny = 2\n", "fix: between"))
+    for text, msg in steps:
+        (p.repo / "app.py").write_text(text, encoding="utf-8")
+        git(p.repo, "commit", "-qam", msg)
+    tip = git(p.repo, "rev-parse", "HEAD")
+    by_review = "is ruled fix by P1.REVIEW, but"
+    p.record([up(c, "code-read.md", "fix", by="P1.REVIEW") for c in ("C01", "C02", "C03")], files)
+    rc, out = p.holds()
+    check("R1: a comment inserted above an unchanged code finding is not its fix in place (refused)",
+          rc == 1 and f"C01 (topics/code-read.md) {by_review} no commit from the read ({head[:12]}) to the record's head "
+          f"({tip[:12]}) changes app.py:3" in out, out)
+    check("R1: a code line inserted between a finding's two lines is its first change, refused as diff=code",
+          f"C03 (topics/code-read.md) {by_review} the first commit after the read to change app.py:5-6, {tip[:12]}, is "
+          "diff=code" in out, out)
+    check("R1: a code line inserted below a words finding is not its first change: the wording commit on it holds",
+          "C02 (topics/code-read.md)" not in out, out)
+    p.record([up("C01", "code-read.md", "fix", by="P1.F1"), up("C02", "code-read.md", "fix", by="P1.REVIEW"),
+              up("C03", "code-read.md", "fix", by="P1.F1")], files)
+    rc, out = p.holds()
+    check("R1: ... and with the code findings by a done fix slice the record holds", rc == 0 and "record: holds for P1 (R0-R1)" in out, out)
 
 
 def merged_phase(base):
@@ -303,7 +435,8 @@ def main() -> int:
         ENV.update({k: v for k, v in os.environ.items() if k not in ("SIKSTACK_ROOT", "WORKFLOW_CMD", "CLAUDE_PLUGIN_DATA", "GIT_DIR", "GIT_WORK_TREE")})
         ENV.update(GIT_CONFIG_GLOBAL=str(home / "gitconfig"), GIT_CONFIG_NOSYSTEM="1", SIKSTACK_NO_OFFER="1",
                    CLAUDE_CONFIG_DIR=str(home / "claude"), **NOBC)
-        for name, fn in (("gone", case_gone), ("out-of-model", case_out_of_model), ("clean-merge", case_clean_merge), ("whitespace", case_whitespace),
+        for name, fn in (("gone", case_gone), ("out-of-model", case_out_of_model), ("in-place", case_in_place), ("beside", case_beside),
+                         ("clean-merge", case_clean_merge), ("whitespace", case_whitespace),
                          ("evil-merge", case_evil_merge), ("context-merge", case_context_merge),
                          ("headless", case_headless_after_merge), ("hex-only", case_hex_only)):
             try:

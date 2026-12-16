@@ -248,7 +248,14 @@ def new_slice(args: argparse.Namespace) -> None:
     args.slice = full_slice_id(args.phase, args.slice)  # v73: a bare suffix (S1) names a slice of --phase
     order = _auto_order(pdir, args.order)
     deps = declared_dependencies(args.phase, args.slice, order, args.depends_on)  # None: undeclared, as before
-    sdir = create_slice(args.phase, args.slice, args.name, args.kind, order, args.risk, source={"type": "manual", "id": None}, depends_on=deps or [], declared=deps is not None)
+    source = {"type": "manual", "id": None}
+    if getattr(args, "cut_by", None):  # P158: the review that cut this fix slice, provenance only (nothing reads it to decide)
+        rid = full_slice_id(args.phase, args.cut_by)
+        rjson = pdir / "slices" / rid / "slice.json"
+        if not rjson.is_file() or read_json(rjson).get("kind") != "review":
+            raise SystemExit(f"slice new {args.slice}: --cut-by {args.cut_by} is not a review slice of {args.phase}; nothing was written")
+        source = {"type": "review", "id": rid}
+    sdir = create_slice(args.phase, args.slice, args.name, args.kind, order, args.risk, source=source, depends_on=deps or [], declared=deps is not None)
     append_event("slice_created", phase=args.phase, slice=args.slice)
     rebuild_index_and_state()
     print(f"created slice {args.slice}: {shown(sdir)}")

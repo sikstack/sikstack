@@ -113,12 +113,39 @@ RESUME_CARD_MAX = 2048
 RESUME_CARD_SPANS = 4      # running spans listed by name; the rest are `+N more`
 
 
-def _card_next_action(sid: str, sdata: dict, sdir: Path, spans) -> str:
+def review_line(phase, sdata, spans):
+    """The next action for a `todo`/`ready` fix slice while a review of its phase is `in_progress`, else None
+    (read-only; `next --card` and `next` print it alike).
+
+    The review owns the fix slices it cut only while its own span runs. Which slice it cut, and what is on disk (a
+    plan.md, a result.md, a fix.patch), decide nothing here: with a span running, wait; with none (or spans unknown,
+    as in `next`), the round is the orchestrator's, every todo fix slice alike. The line names review-phase's
+    rounds.md sections (*The orchestrator*, *A lost review*) and restates none of their steps: those are the skill's."""
+    if not phase or not sdata or sdata.get("kind") != "fix" or sdata.get("status") not in ("todo", "ready"):
+        return None
+    rid = next((s["id"] for s in phase.get("slices") or [] if s.get("kind") == "review" and s.get("status") == "in_progress"), None)
+    if rid is None:
+        return None
+    if spans:
+        return f"{rid} is in_progress and an executor is running (see spans): wait for its notification, never dispatch a fix slice or re-dispatch"
+    yours = (f"the round is yours, by review-phase's rounds.md: *The orchestrator* if {rid} returned (the todo fix "
+             f"slices {rid}'s result.md's fixed_in_review names), *A lost review* if it did not")
+    if spans is None:
+        return f"if {rid}'s span still runs, wait for its notification; else {yours}"
+    return f"{rid} is in_progress and no span runs: {yours}"
+
+
+def _card_next_action(sid: str, sdata: dict, sdir: Path, spans, phase=None) -> str:
     """The slice's next action, derived from its status and which of plan.md / result.md exist."""
-    status, kind = sdata.get("status"), sdata.get("kind")
-    start = f"slice start {sid}, then " if status in ("todo", "ready") else ""
+    status = sdata.get("status")
     if status == "blocked":
         return "blocked: report the blocker (result.md) to the operator; nothing advances until it clears"
+    return review_line(phase, sdata, spans) or _plain_next_action(sid, sdata, sdir, spans)
+
+
+def _plain_next_action(sid: str, sdata: dict, sdir: Path, spans) -> str:
+    status, kind = sdata.get("status"), sdata.get("kind")
+    start = f"slice start {sid}, then " if status in ("todo", "ready") else ""
     if (sdir / "result.md").is_file():
         return f"read result.md's verdict head, then slice finish {sid} --outcome \"<its summary>\", check, commit"
     if not (sdir / "plan.md").is_file():
@@ -193,7 +220,7 @@ def resume_card(spans=None, read_spans: bool = False) -> str:
             lines.append("stop: untyped pending -- say what you need and what the operator's words will do")
         lines.append(f"next action: wait for the operator; their words clear it with slice status {sid} in_progress")
     elif sdata:
-        lines.append(f"next action: {_card_next_action(sid, sdata, sdir, spans)}")
+        lines.append(f"next action: {_card_next_action(sid, sdata, sdir, spans, phase)}")
     else:
         lines.append("next action: no open slice -- review or archive the phase")
     lines.extend(wave_card_lines(phase, sid))  # P42: declared phases only

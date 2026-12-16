@@ -1,8 +1,9 @@
 """The pass record: `topics/review-record.json`, the one file a phase's review writes and the engine reads.
 
 Pure: nothing here writes anything. It reads the record, a phase's findings files and slice files, and runs read-only
-`git` (the diff's added hunks, a path at a commit, the base rule, a diff's patch-id). The engine (`review --verdict
-pass`, `gate open`, the close's pass step, `pr record`, `check`) and the guard hook import it; each caller
+`git` (the diff's added hunks, a path at a commit, the base rule, a diff's patch-id, a fix made in place's commits).
+The engine (`review --verdict pass`, `gate open`, the close's pass step, `pr record`, `check`) and the guard hook
+import it; each caller
 builds the scope (`ranges`) itself, both from the one base rule (`wf_record_git.resolve_base`), and prints the
 refusals this returns.
 
@@ -10,8 +11,11 @@ The record (each review dispatch, or an in-phase read-code, overwrites it whole)
 
     heads        {repo: sha}: the product tip the review covered (`host` for a single-repo install)
     rulings      [{file, id, ruling: upheld|rejected, why, lines: changed|pre-existing,
-                   outcome: fix|agenda|drop|decision|out-of-model, by: <fix slice id>, words, change, run, class, model}];
-                 an upheld finding in lines the phase changed takes only fix (by a done fix slice), on a waived gate
+                   outcome: fix|agenda|drop|decision|out-of-model, by: <fix slice id>|<P>.REVIEW, words, change, run,
+                   class, model}];
+                 an upheld finding in lines the phase changed takes only fix (by a done fix slice, or on a review's
+                 record by the phase's own REVIEW, any status, for a fix made in place: the first commit after the
+                 read to change the finding's lines changes that file in words only), on a waived gate
                  agenda with `words` (`operator: "<their literal words>"`, the operator filing it), or on a required
                  gate decision (the operator's call; their words live on the gate, `gate clear --words`, and a
                  ruling's words settle nothing there); agenda without words, drop and out-of-model are for pre-existing lines.
@@ -26,8 +30,8 @@ The record (each review dispatch, or an in-phase read-code, overwrites it whole)
                  at a head where a findings file of that name is already kept replaces that read whole: its
                  findings file, its `topics/repro/<stem>/` folder and its rulings. Every rewrite of the record
                  carries each other earlier ruling, its `run` verbatim. The rerun runs each `run` naming
-                 `topics/repro/` (an older one names a scratch path: skipped); a ruling `fix` expects 0 once its fix
-                 slice has made the fix (that slice's own rerun included) and 1 before, any other upheld one 1 (its
+                 `topics/repro/` (an older one names a scratch path: skipped); a ruling `fix` expects 0 once its fix is
+                 made (by its fix slice, that slice's own rerun included, or in place by the review) and 1 before, any other upheld one 1 (its
                  problem stays by design); 2 is reported, never a failure. An upheld finding no probe can show (an
                  instruction gap with no code path) has no `run`; its `why` says so. Nothing here reads `run` beyond
                  its type: a missing or failing one is advice, not a refusal.
@@ -54,17 +58,22 @@ The rules (each refusal is one line naming its rule and the offending item):
         main change inside a non-release hunk's context lines does not)
     R1  every findings file is placed and every finding of it ruled; an upheld finding in lines the phase changed (the
         diff decides; the ruling's `lines` only when no evidence path parses or names a file a repo holds) is `fix` by a
-        done fix slice of this phase, on a waived gate `agenda` with the operator's `words`, or on a required gate a
-        `decision`; never `agenda` without words (or with them on a required gate), `drop` or `out-of-model`, words or not
+        done fix slice of this phase or, on a review's record, by `<P>.REVIEW` (made in place: walking the first-parent
+        commits from the findings file's head to the record's head, the first to change the finding's evidence lines
+        is `diff=words` in that file, by `wf_diffkind`; none, or a code one, is refused), on a waived gate `agenda`
+        with the operator's `words`, or on a required gate a `decision`; never `agenda` without words (or with them on
+        a required gate), `drop` or `out-of-model`, words or not
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 
-from wf_record_git import classify, file_scope, findings_files, _head_matches, own_diff_at, range_at
+from wf_record_git import (classify, file_scope, findings_files, _head_matches, is_ancestor, own_diff_at, range_at,
+                           resolve_path, rev_parse)
 
 
 RECORD_REL = "topics/review-record.json"
@@ -83,6 +92,7 @@ SHA_RE = re.compile(r"[0-9a-f]{7,64}")
 FINDING_HEAD_RE = re.compile(r"^###[ \t]+(C\d+)[ \t]+·[ \t]+(.+)$", re.M)
 EVIDENCE_RE = re.compile(r"\*{0,2}Evidence[:.]\*{0,2}")
 PATH_LINE_RE = re.compile(r"(?<![\w./-])`?((?:[\w.-]+/)*[\w.-]+\.\w+):(\d+)(?:-(\d+))?")
+HUNKS_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 # ---------------------------------------------------------------------------------------------------- the record
@@ -286,6 +296,7 @@ def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved) -> list:
     for r in rulings:
         by_key.setdefault((r["file"], r["id"]), r)
     known, files = set(), findings_entries(rec, pdir)
+    tips = {r["name"]: moved.get(r["name"], r["head"]) for r in ranges}  # the record's head per repo, once R0 holds
     headless = {}
     if cr.get("files") == []:
         out.append('R1: code_reader lists no findings file: the blind read writes one, or code_reader is {"skipped": "operator: \\"<words>\\""}')
@@ -315,7 +326,7 @@ def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved) -> list:
             r = by_key.get((rel, f["id"]))
             if r is not None:
                 out += _r1_finding(f, r, rel, phase=phase, ranges=scope, placed=not why, slices=slices,
-                                   required_gate=required_gate)
+                                   required_gate=required_gate, in_place=rec.get("kind", "review") == "review", tips=tips)
     for repo, rels in headless.items():
         if len(rels) > 1:
             out.append(f"R1: {', '.join(rels)} are findings files of {repo} that name no head: write each as "
@@ -328,16 +339,18 @@ def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved) -> list:
     return out
 
 
-def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate) -> list:
+def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate, in_place, tips) -> list:
     """R1 for one ruled finding. A finding of a file that is not `placed` (refused once, by _r1) gets only its outcome
-    and fix-slice checks: no line rule runs on a file the diff cannot place."""
+    and fix-slice checks: no line rule runs on a file the diff cannot place. `in_place`: a review's record, where a fix
+    made in place is ruled by the phase's REVIEW (a read's record has no review to make it); `tips`: the record's head
+    per repo, where that fix must show."""
     if r["ruling"] == "rejected":
         return []
     name = f"{f['id']} ({rel})"
     outcome = r.get("outcome")
     if outcome is None:
         return [f"R1: {name} is upheld with no outcome: fix, agenda, drop or decision"]
-    out = _fix_slice(f, r, name, phase, slices) if outcome == "fix" else []
+    out = _fix_slice(f, r, name, phase, slices, in_place, ranges if placed else [], tips) if outcome == "fix" else []
     # The operator filed it (shape_problems held the words' form), on a waived gate only: a required gate keeps its one
     # store of the operator's word, the gate's acceptance.words, so a ruling's words never stand in for them there.
     filed = outcome == "agenda" and "words" in r and not required_gate
@@ -358,23 +371,141 @@ def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate) -> l
         words = ("" if "words" not in r else " with words, which file a finding only on a waived gate (a required gate "
                  "keeps the operator's words on the gate)" if required_gate else " with words, which file only an agenda outcome")
         out.append(f"R1: {name} is upheld in lines the phase changed, {where}{note}, and ruled {outcome}{words}: "
-                   f"fix it in this round (outcome fix, by a done fix slice){alt}")
+                   f"fix it in this round ({_fix_how(phase, in_place)}){alt}")
     elif lines == "changed" and outcome == "decision" and not required_gate:
         out.append(f"R1: {name} is upheld in lines the phase changed, {where}, and ruled decision, but the gate is not required: "
-                   f"fix it in this round (outcome fix, by a done fix slice){filing}")
+                   f"fix it in this round ({_fix_how(phase, in_place)}){filing}")
     return out
 
 
-def _fix_slice(f, r, name, phase, slices) -> list:
+def _fix_how(phase, in_place) -> str:
+    """What a fix ruling names, as R1's refusals say it."""
+    return "outcome fix, by a done fix slice" + (f", or by {phase}.REVIEW for a fix made in place" if in_place else "")
+
+
+def _fix_slice(f, r, name, phase, slices, in_place, scope, tips) -> list:
+    """A fix ruling's `by`: a done fix slice of this phase or, on a review's record, the phase's REVIEW slice (any status:
+    the pass drives it done) for a fix the review made in place, which must show in git (`_in_place_why`)."""
     by = r.get("by")
+    or_review = f", or {phase}.REVIEW for a fix made in place" if in_place else ""
     if not _str(by):
-        return [f"R1: {name} is ruled fix with no by: name the fix slice of this phase that fixed it"]
+        return [f"R1: {name} is ruled fix with no by: name the fix slice of this phase that fixed it{or_review}"]
     s = next((s for s in slices if s.get("id") == by), None)
     if s is None:
         return [f"R1: {name} is ruled fix by {by}, which is no slice of {phase}"]
+    if s.get("kind") == "review" and by == f"{phase}.REVIEW":
+        if not in_place:
+            return [f"R1: {name} is ruled fix by {by}, but a read's record (kind read) has no review to fix it in place: "
+                    f"a fix slice fixes it"]
+        why = _in_place_why(f, scope, tips)
+        return [] if why is None else [
+            f"R1: {name} is ruled fix by {by}, but {why}: a fix made in place is the first commit after the read to change "
+            f"the finding's lines, diff=words in that file; any other fix is a fix slice's (by a done fix slice)"]
     if s.get("kind") != "fix":
-        return [f"R1: {name} is ruled fix by {by}, a {s.get('kind')} slice: a fix slice fixes it"]
+        return [f"R1: {name} is ruled fix by {by}, a {s.get('kind')} slice: a fix slice fixes it{or_review}"]
     if s.get("status") != "done":
         return [f"R1: {name} is ruled fix by {by}, which is {s.get('status')}, not done"]
     return []
+
+
+# ------------------------------------------------------------------------------------------- a fix made in place
+
+
+def _in_place_why(f, scope, tips):
+    """None when a fix made in place shows in git, else why not (fail closed). It shows when, walking the first-parent
+    non-merge commits from the findings file's head (`scope`'s) to the record's head (`tips`) that change the
+    finding's evidence file, the first one whose own diff touches the finding's lines (followed from the read's lines
+    through every change before it) changes that file in words only (`wf_diffkind`, as `phase scope` judges it). So
+    nothing changed, a change elsewhere in the file and a code change to those lines (a fix slice's) are all refused."""
+    if not f.get("path"):
+        return "its evidence names no `path:line` the fix could change"
+    if not scope:
+        return "its findings file cannot be placed"
+    hit = resolve_path(f["path"], scope)
+    if hit is None:
+        return f"{f['path']} is no file the phase's repos hold"
+    rng, rel, _how = hit
+    if rng == "ambiguous":
+        return f"{f['path']} is a file of {' and '.join(rel)}"
+    cwd, lo, hi = rng["cwd"], f["start"], f["end"]
+    where = f"{rng['prefix']}{rel}:{lo}" + (f"-{hi}" if hi != lo else "")
+    read = rev_parse(rng["head"], cwd)
+    tip = rev_parse(tips[rng["name"]], cwd) if tips.get(rng["name"]) else None
+    if read is None or tip is None:
+        return f"the read's head or the record's head is no commit of {rng['name']}"
+    if read == tip:
+        return f"no commit follows the read ({read[:12]}), so {where} is as the reader read it"
+    if not is_ancestor(cwd, read, tip):
+        return f"the read's head {read[:12]} is no ancestor of the record's head {tip[:12]}"
+    spec = f":(literal){rel}"
+    commits = _commits_on(cwd, read, tip, spec)
+    for c in commits or []:
+        parent = rev_parse(f"{c}^", cwd)
+        before = _hunks(cwd, read, parent, spec) if parent else None
+        mine = _hunks(cwd, parent, c, spec) if parent else None
+        if before is None or mine is None:
+            return f"git cannot read the diffs around {c[:12]} in {rng['name']}"
+        span = _span_after(before, lo, hi)
+        if span is None:
+            return f"{where} changed in a merge before {c[:12]}"
+        if not _touches(mine, *span):
+            continue
+        import wf_diffkind  # late: the guard and the pass load it only for an in-place ruling
+        got = wf_diffkind.diff_kind(parent, c, cwd=cwd, pathspec=(spec,))
+        if got["kind"] == "words":
+            return None
+        whys = "; ".join(x["why"] for x in got["code"]) or "no file changed"
+        return f"the first commit after the read to change {where}, {c[:12]}, is diff=code in it ({whys})"
+    if commits is None:
+        return f"git cannot list the commits {read[:12]}..{tip[:12]} in {rng['name']}"
+    return f"no commit from the read ({read[:12]}) to the record's head ({tip[:12]}) changes {where}"
+
+
+def _commits_on(cwd, read, tip, spec):
+    """The first-parent non-merge commits read..tip changing `spec`, oldest first, or None."""
+    try:
+        proc = subprocess.run(["git", "rev-list", "--reverse", "--first-parent", "--no-merges", f"{read}..{tip}", "--", spec],
+                              cwd=str(cwd), capture_output=True, text=True, errors="replace", timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return proc.stdout.split() if proc.returncode == 0 else None
+
+
+def _hunks(cwd, base, head, spec):
+    """[(old start, old count, new start, new count)] of `git diff -U0 base head -- spec`, or None."""
+    out = []
+    try:
+        proc = subprocess.run(["git", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", base, head, "--", spec],
+                              cwd=str(cwd), capture_output=True, text=True, errors="replace", timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    for line in proc.stdout.splitlines():
+        m = HUNKS_RE.match(line)
+        if m:
+            out.append(tuple(int(g) if g is not None else 1 for g in m.groups()))
+    return out
+
+
+def _span_after(hunks, lo, hi):
+    """Lines lo..hi of the old side on the new side, or None when a hunk changes them (an insertion inside counts)."""
+    shift = 0
+    for start, n_old, _new, n_new in hunks:
+        if n_old:
+            if start <= hi and lo <= start + n_old - 1:
+                return None
+            if start + n_old - 1 < lo:
+                shift += n_new - n_old
+        elif lo <= start < hi:  # inserted after old line `start`, inside the span
+            return None
+        elif start < lo:
+            shift += n_new
+    return lo + shift, hi + shift
+
+
+def _touches(hunks, lo, hi) -> bool:
+    """A hunk changes old lines lo..hi, or inserts between two of them; an insertion at their edge changes none."""
+    return any((start <= hi and lo <= start + n_old - 1) if n_old else (lo <= start < hi)
+               for start, n_old, _new, _n_new in hunks)
 

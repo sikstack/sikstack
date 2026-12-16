@@ -11,6 +11,8 @@
 - A user-visible case is driven in `playwright-cli` in the runtime `## Operator Runtime` names.
 - A plan's ban on real calls covers paid or quota calls only: a zero-cost probe of real behaviour is allowed, and expected when a claim rests on it.
 
+**A fix the review dispatched** (its `plan.md` says so) works in the phase checkout beside the round's other classes, staged or not: build on them; never stage, restore or stash anything; touch only the files the plan names (one more is a deviation). `files_changed` lists every path you changed or added, as `git diff --name-only` prints it, and nothing else: the review stages only those.
+
 **What done proves.** Every case of each class, each with its result in `result.md`; a case still failing is not `done`.
 
 **Where it may deviate.** The root cause is not where the plan located it, or the class reaches a core invariant: on the mid row that is an `escalate` with what you found; on the high row, follow the cause and say so under `deviations`. A class back a second time is fixed by a smaller promise (delete the allowance or guard, narrow the claim), never another guard, and so is each later return. A shrink that deletes a check carries every case that check caught into the matrix, each run green after; a shrink that would cut what `intent.md` asks goes to `## Operator Questions`.

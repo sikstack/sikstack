@@ -12,6 +12,49 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.72.0 — 2026-12-16
+
+A review's fixes: code by a dispatched fix slice, words in place, and a way out when a round cannot fix it.
+
+- **A code fix is a dispatched fix slice.** Any fix whose diff is code, whatever its size, is a fix slice the review
+  plans first (`plan.md` with the class's cases, a kept test failing at the read head, the files it may touch, and
+  `## Dispatch` from `sikstack-adapter route`), then dispatches, one class at a time, to its own
+  `sikstack:slice-executor` with the fix playbook. Before staging a class, the review checks the changed and untracked
+  paths against that executor's `files_changed`, the index first back to the last staged tree: a path outside it,
+  one the executor staged included, is never staged. The reviewer no longer edits code itself, and the "the fix is
+  small" test is gone.
+- **A wording fix is made in place.** A fix whose diff is words (prose, comments, docstrings, test titles) gets no
+  fix slice: whoever found it makes it, last, with one `fixed in place:` line. In a skill, playbook or agent file it
+  is exact replacement text, quoted whole in that line. A
+  precheck that moves no branch (chained `git commit-tree`, then `phase scope --base --head`) must print
+  `diff=words`, else it goes back and becomes a fix slice. The orchestrator
+  commits it on its own after the fix commits and checks `diff=words` again. The accept question's "fix them" on
+  words-only suggestions takes the same path, with no fix slice.
+- **The pass record takes a fix made in place.** An upheld reader finding in changed lines may be ruled
+  `outcome: fix`, `by: <P>.REVIEW` on a review's record, when git shows the fix: the first commit after the read to
+  change the finding's lines is `diff=words` in that file (a line added beside them changes none). With no such
+  commit, or a code one, R1 refuses it. Every other `fix` still needs a done fix slice, and R1's refusals name the
+  new option.
+- **When a round cannot fix it.** The review sorts findings by what fixing them needs. A re-plan inside the intent
+  is `changes_requested`, a spike and a `DECOMP2`, with no stop. A phase that cannot meet its intent is the review's
+  `blocked`: the diagnosis and four ways out (re-plan from this branch; restart from the base on a fresh branch,
+  keeping the old one; narrow the intent; drop the phase), set as a typed decision stop on the running phase, with
+  no engine `blocked` verdict and nothing reverted before the operator's words. A severe problem the base already had
+  heads the report and goes on the agenda at the review's return.
+- **A review owns its fix slices only while its span runs.** While a `REVIEW` is `in_progress`, every `todo` fix
+  slice of its phase gets one line, the same from `next --card` and `next`'s `next_action=`: wait while the review's
+  span runs; else the round is the orchestrator's, by review-phase's `rounds.md` (*The orchestrator* when the review
+  returned, *A lost review* when it did not). No file on disk decides it.
+  `slice new --cut-by <P>.REVIEW` records the review as the slice's `slice.json` `source`, which no engine line reads
+  (a slice that is not a review is refused). The orchestrator commits the classes in order from their `fix.patch`
+  files (`git reset -q`, `git apply --cached`, `git commit`), with `slice finish` right after each commit, so a
+  resume can find only the first `todo` class committed and not finished. That one is only finished when
+  `git diff --binary --no-color HEAD^ HEAD | cmp -s - <its fix.patch>` exits 0 (`HEAD`'s own diff is its patch byte
+  for byte, so a twin class's differs). An apply that fails stops the loop. A fix executor that fails has its
+  `result.md` moved aside (`result-failed-<n>.md`), so the next round dispatches the slice from its `plan.md`.
+- **A lost review stops.** A review whose span is gone without a return is a failed return: the orchestrator tells
+  the operator what it left in the tree and, on their word, cleans up and re-runs it.
+
 ## 0.71.0 — 2026-12-16
 
 Ten edges of running a phase in a nested multi-repo install, from one feedback report.

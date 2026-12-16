@@ -2,8 +2,10 @@
 remove, rules, detect-rules, map-anchors)."""
 from __future__ import annotations
 
+import json
 import os
 import posixpath
+import re
 import subprocess
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from wf_store import (
 )
 from wf_model import _git_work_tree_root, _one_line, ARCHIVED, MAIN_HOST, nested_repo_path, nested_repos, read_json
 from wf_stamp import project_facts_mirror, write_json
+from wf_host_block import PROBLEMS as host_block_problems, refresh_host_block
 from wf_ids import append_event, phase_dirs
 from wf_gitio import _rev_parse
 from wf_phases import _with_repo_anchors
@@ -323,6 +326,102 @@ def nested_repo_checks(errors: list, warnings: list) -> None:
     count = _host_tracked_count(host)
     if count:
         warnings.append(f"nested install: the multi-repo host tracks {count} file(s); product belongs in the repos")
+    unloaded = _unloaded_guides_warning(repos)
+    if unloaded:
+        warnings.append(unloaded)
+
+
+# Claude Code's instruction files (https://code.claude.com/docs/en/memory, "When Claude Code reads AGENTS.md" and
+# "Choose which instruction files load"): by default it reads AGENTS.md only when no CLAUDE.md, .claude/CLAUDE.md or
+# CLAUDE.local.md sits in the working directory or above it (the user's own ~/.claude/CLAUDE.md does not count), and
+# nothing under a .agents/ folder is ever read. The Project instructions setting (/config) set to
+# claude-md-and-agents-md reads both; in ~/.claude/settings.json it is pluginConfigs.<id>.options.instructionFiles,
+# with <id> cc-plugin-agents-md@builtin (agents-md@builtin before Claude Code v2.1.285).
+INSTRUCTION_FILES_COUNTING = ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")
+INSTRUCTION_FILES_PLUGINS = ("cc-plugin-agents-md@builtin", "agents-md@builtin")
+INSTRUCTION_FILES_BOTH = "claude-md-and-agents-md"
+AGENTS_MD_IMPORT = re.compile(r"(?:^|\s)@(?:\./)?AGENTS\.md(?=\s|$)", re.M)
+
+
+def _claude_config_dir() -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+
+
+def _counting_instruction_file(start: Path):
+    """The first CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md at `start` or above it, or None; the user's own
+    `<config dir>/CLAUDE.md` never counts."""
+    skip = {(_claude_config_dir() / "CLAUDE.md").resolve(), (Path.home() / ".claude" / "CLAUDE.md").resolve()}
+    for folder in (start, *start.parents):
+        for name in INSTRUCTION_FILES_COUNTING:
+            path = folder / name
+            if path.is_file() and path.resolve() not in skip:
+                return path
+    return None
+
+
+def _instruction_files_setting():
+    """`instructionFiles` from `<config dir>/settings.json`'s pluginConfigs, or None when unset or unreadable."""
+    try:
+        data = json.loads((_claude_config_dir() / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    configs = data.get("pluginConfigs") if isinstance(data, dict) else None
+    for plugin in INSTRUCTION_FILES_PLUGINS:
+        entry = configs.get(plugin) if isinstance(configs, dict) else None
+        options = entry.get("options") if isinstance(entry, dict) else None
+        value = options.get("instructionFiles") if isinstance(options, dict) else None
+        if isinstance(value, str):
+            return value
+    return None
+
+
+def _agents_md_imported(folder: Path) -> bool:
+    """Whether the CLAUDE.md beside an AGENTS.md brings it in: an `@AGENTS.md` import, or a symlink to it."""
+    claude = folder / "CLAUDE.md"
+    try:
+        if claude.is_symlink() and claude.resolve() == (folder / "AGENTS.md").resolve():
+            return True
+        return claude.is_file() and AGENTS_MD_IMPORT.search(claude.read_text(encoding="utf-8")) is not None
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def _unloaded_guides_warning(repos: list):
+    """One `check` warning per multi-repo host (P157 item 8), or None: a CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md
+    at the host or above it (a nested install's own CLAUDE.local.md is one), the Project instructions setting not
+    `claude-md-and-agents-md`, and registered repos tracking an AGENTS.md that no CLAUDE.md beside it imports, or files
+    under .agents/. It names those files, their count and the setting. Advice only."""
+    if HOST_ROOT is None:
+        return None
+    counting = _counting_instruction_file(HOST_ROOT)
+    if counting is None or _instruction_files_setting() == INSTRUCTION_FILES_BOTH:
+        return None
+    guides, dotted = [], []
+    for repo in repos:
+        path = nested_repo_path(repo)
+        if not path.is_dir() or not _git_work_tree_root(path):
+            continue
+        for rel in _detect_repo_rules(path):
+            parts = rel.split("/")
+            if parts[0] == ".agents":
+                dotted.append(f"{repo['path']}/{rel}")
+            elif parts[-1] == "AGENTS.md" and not _agents_md_imported(path / posixpath.dirname(rel)):
+                guides.append(f"{repo['path']}/{rel}")
+    if not guides and not dotted:
+        return None
+    parts = []
+    if guides:
+        parts.append(f"{len(guides)} AGENTS.md file(s) that no CLAUDE.md beside them imports ({', '.join(guides)}) never load, "
+                     f"because {counting} counts as a CLAUDE.md for every session started at the host, and Claude Code then "
+                     "reads CLAUDE.md files only")
+    if dotted:
+        parts.append(f"{len(dotted)} file(s) under .agents/ ({', '.join(dotted)}) are never read by Claude Code, under any setting "
+                     "(import what an agent needs from a CLAUDE.md)")
+    fix = (f" -- to load AGENTS.md beside CLAUDE.md, set /config Project instructions to {INSTRUCTION_FILES_BOTH}, or in "
+           f"{_claude_config_dir() / 'settings.json'}: \"pluginConfigs\": {{\"{INSTRUCTION_FILES_PLUGINS[0]}\": "
+           f"{{\"options\": {{\"instructionFiles\": \"{INSTRUCTION_FILES_BOTH}\"}}}}}} ({INSTRUCTION_FILES_PLUGINS[1]} before "
+           "Claude Code v2.1.285)") if guides else ""
+    return "nested install: registered repos' guides will not reach an agent: " + "; ".join(parts) + fix
 
 
 def _repo_branch_now(path: Path) -> str:
@@ -371,9 +470,9 @@ def cmd_nested_repos(args: argparse.Namespace) -> None:
     The registry is the marker's optional `repos` list; a non-empty one makes the install multi-repo.
     `--add` on a single-repo install is allowed only when the host tracks no files: a host that is
     itself a product repo is not a multi-repo host. `--remove` is refused while an active phase holds
-    the repo's anchors. Writes only `.agentic-nested.json` (validated first, as `repo convention`
-    does) plus one event per change; the exclude line and the CLAUDE.local.md block are the
-    installer's `--update`."""
+    the repo's anchors. Writes `.agentic-nested.json` (validated first, as `repo convention`
+    does) plus one event per change, then the repo lines of the host's CLAUDE.local.md block follow the
+    registry (`wf_host_block`: only those lines, only on a difference); the exclude line is `sikstack init`'s."""
     if NESTED is None:
         raise SystemExit(f"repo: refused -- this is not a nested personal install (no {NESTED_MARKER} beside scripts/); "
                          "an at-root workspace's repo is its one product repo")
@@ -582,3 +681,6 @@ def _write_nested_repos(path: Path, data: dict, repos: list) -> None:
         raise SystemExit(f"repo: refused -- the result would be malformed: {'; '.join(problems)}")
     write_json(path, data)
     project_facts_mirror(data)
+    refresh_host_block(repos)
+    for problem in host_block_problems:
+        print(f"warning: {problem}")

@@ -63,7 +63,7 @@ def add_git_parsers(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--lost", action="store_true", help="a linked checkout only: release a phase leased to another checkout that cannot release it (its machine lost, its worktree gone, its account removed), from any other default checkout of the project; refused in the holder and its parent, which keep the ordinary teardown. Removes nothing: it clears the execution block and its lease in sikstack and records phase_lease_released with this checkout (by); the phase then runs and closes on this checkout's default stream")
     p.set_defaults(func=parallel_teardown)
 
-    repo = sub.add_parser("repo", help="Nested personal install only: the multi-repo host's registry of product repos and their commit customs -- list (bare), add, remove, rules, detect-rules, map-anchors, convention, check; writes only .agentic-nested.json; refuses outside a nested install")
+    repo = sub.add_parser("repo", help="Nested personal install only: the multi-repo host's registry of product repos and their commit customs -- list (bare), add, remove, rules, detect-rules, map-anchors, convention, check; writes .agentic-nested.json, and after add, remove, rules and detect-rules the repo lines of the host's CLAUDE.local.md block (only those lines, only on a difference; check rewrites them too); refuses outside a nested install")
     repo.set_defaults(func=cmd_nested_repos, verb="list", add=None, remove=None, rules=None, detect_rules=None, map_anchors=None)
     repo = repo.add_subparsers(dest="verb").add_parser
     repo("list", help="Show the registry: name, path, the branch checked out now, default branch, convention state, rules count")

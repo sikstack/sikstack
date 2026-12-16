@@ -13,7 +13,7 @@ A phase that changes product files works on **one branch per repo it changed**, 
 - the orchestrator: `reference/close.md`, from the review's would-pass to the phase's end;
 - the operator asking in words ("open a PR for this"), for a change made outside a phase: steps 2 and 3 below, the body in a scratch file, checked by `sikstack pr check --body <file> [--base <branch>] [--branch <b>] [--limit <n>]`.
 
-**Nothing reaches GitHub before the operator's word**: the run previews each branch privately; their `accept` pushes it and opens a plain PR from the previewed body; waiving the PR (`pr record <P> --waive --note "why"`) is the only opt-out.
+**Nothing reaches GitHub before the operator's word**: the run previews each branch privately (`sikstack pr preview <P> --check` says first, read-only, whether it will reach the Library and why not); their `accept` pushes it and opens a plain PR from the previewed body; waiving the PR (`pr record <P> --waive --note "why"`) is the only opt-out.
 
 ## Write and check (the review's body step)
 

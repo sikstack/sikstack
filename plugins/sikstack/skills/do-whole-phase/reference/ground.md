@@ -16,3 +16,5 @@ A slice that would have to work around the contract (a second store, a bypassed 
 2. `slice status <slice> todo`. Never leave it `blocked`: a `blocked` slice on disk stops every new start.
 3. `slice new` a `research` spike, then a `--kind decomposition` slice (`<P>.DECOMP2`, or the next free number), each at a fractional `--order` between the returning slice and the one ordered just before it. For a review's finding, skip steps 1-2 and take the default order (before the `REVIEW`), in place of its fix slice; that `DECOMP2` cuts `--kind fix` slices, which the rulings name.
 4. The `DECOMP2` reads the spike's findings and the patch, then re-plans: `slice deps` re-declares the returning slice.
+
+**The engine's own limit.** When the contract is the workflow engine's (a command or refusal of the installed sikstack that no slice of the phase changes), a spike and a `DECOMP2` have nothing to build: after steps 1-2, re-scope the slice's claim in its `plan.md` to what the engine allows, record the limit as a `## Decisions` line, and offer `/sikstack:feedback` for it.

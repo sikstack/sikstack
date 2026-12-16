@@ -10,7 +10,8 @@ keeps reading it. The same working head gives the same tips.
   the paths where it differs from the base and that no earlier commit took (an edit made in the merge); any other merge
   is a commit like the rest.
 - Routing by path: a component's path to that component (the repo's confirmed record, wf_components; under `root:
-  component` root files are the root component's); a shared path to the component the commit's `type(scope)` names,
+  component` root files are the root component's); a shared path (in no component, or in the record's `shared` list
+  inside one: component_of returns None for both) to the component the commit's `type(scope)` names,
   else the lowest of the commit's own components, else the lowest component touched (stack depth, then record order).
   A commit crossing components splits by path, its message copied onto each part (a `crossing=` advice line names
   it and, after ` -- `, each component's files, shared ones as routed; a shared-only commit sent to the lowest

@@ -374,3 +374,52 @@ if grep -rqF "$LKK" "$LKA" "$LKB" "$LKC" "$LKR" "$LK_OUT" "$LKW/fake" "$LKW"/*.t
 else ok "the workspace key appears nowhere in the checkouts (.hi2vi/ and events included), the commands' output or the fake's request log"; fi
 kill "$LK_PID" 2>/dev/null; wait "$LK_PID" 2>/dev/null
 echo "link test runtime: $(( $(date +%s) - lk_t0 ))s"
+
+echo "== Test 104b: no commit waits without a product change, against the local fake sikstack -- in a linked multi-repo checkout (workflow_commits=none) a slice finished while no product file is uncommitted in the registered repo or the host (an untracked file in .sikstack/ and an excluded CLAUDE.local.md do not count) gets committed_at from its finish with one line and is absent from commits_waiting= with no mark-committed; a slice finished with an uncommitted file in the repo waits until mark-committed; local mode prints no line and writes no field =="
+newtmp NCW; NCX="$NCW/xdg"; NCA="$NCW/a"; NCL="$NCW/local"
+nc() { _h=$1; shift; ( cd "$_h" && XDG_CONFIG_HOME="$NCX" python3 "$ENG" "$@" ) 2>&1; }
+# nc_install <host>: a multi-repo host with repo alpha, its workspace committed, P1 with two declared slices.
+nc_install() { { mkdir -p "$1/alpha" && git -C "$1/alpha" init -q && git -C "$1/alpha" commit -q --allow-empty -m start \
+  && mkhost "$1" && nc "$1" repo add alpha && nc "$1" phase new --phase P1 --name One --objective toy \
+  && nc "$1" slice new --phase P1 --slice P1.S1 --name clean --depends-on none && nc "$1" slice new --phase P1 --slice P1.S2 --name dirty --depends-on none \
+  && git -C "$1/.sikstack" add -A && git -C "$1/.sikstack" commit -qm install; } > "$1.setup.txt" 2>&1 || bad "no-change commit probe: the install of $1 failed -- $(tail -3 "$1.setup.txt")"; }
+nc_install "$NCA"; nc_install "$NCL"
+NCK="nochange-smoke-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"; printf '%s\n' "$NCK" > "$NCW/key"; chmod 600 "$NCW/key"
+python3 "$REPO_ROOT/tests/fake_sikstack.py" --dir "$NCW/fake" --port-file "$NCW/port" --key-file "$NCW/key" \
+  --project proj-1 --org org-1 --lifetime 900 > "$NCW/fake.txt" 2>&1 &
+NC_PID=$!
+for _ in $(seq 1 100); do [ -s "$NCW/port" ] && break; sleep 0.1; done
+NCS="http://127.0.0.1:$(cat "$NCW/port" 2>/dev/null)"
+printf '%s\n' "$NCK" | nc "$NCA" link "$NCS/projects/proj-1" --paste-key > "$NCW/link.txt" || bad "no-change commit probe: the link failed -- $(tail -2 "$NCW/link.txt")"
+nc_has() { python3 -c 'import json, sys; print("yes" if "committed_at" in json.load(open(sys.argv[1])) else "no")' "$1/.sikstack/works/phases/active/P1/slices/$2/slice.json"; }
+# Workspace files that are no product: an untracked file in the workspace folder, and CLAUDE.local.md hidden by the
+# host's info/exclude (as a nested install's own files are).
+for h in "$NCA" "$NCL"; do
+  printf 'scratch\n' > "$h/.sikstack/scratch.txt"; printf 'CLAUDE.local.md\n' >> "$h/.git/info/exclude"; printf '# local\n' > "$h/CLAUDE.local.md"
+done
+# (a) linked, nothing uncommitted in alpha or the host: the finish records the commit itself.
+nc "$NCA" slice start P1.S1 >/dev/null; nc_f1=$(nc "$NCA" slice finish P1.S1 --outcome clean); nc_w1=$(nc "$NCA" next | grep '^commits_waiting=')
+# (b) linked, an uncommitted file in alpha: the slice waits until mark-committed.
+printf 'x\n' > "$NCA/alpha/app.py"
+nc "$NCA" slice start P1.S2 >/dev/null; nc_f2=$(nc "$NCA" slice finish P1.S2 --outcome dirty); nc_w2=$(nc "$NCA" next | grep '^commits_waiting=')
+nc_h2=$(nc_has "$NCA" P1.S2); nc "$NCA" mark-committed P1.S2 >/dev/null; nc_w3=$(nc "$NCA" next | grep '^commits_waiting=')
+printf '%s\n' "$nc_f1" | grep -qx 'P1.S1: committed_at=.* -- no product file is uncommitted in the phase.s repos, so nothing waits for a commit (no mark-committed needed)' \
+  && [ "$(nc_has "$NCA" P1.S1)" = yes ] && [ "$nc_w1" = "commits_waiting=none" ] \
+  && ok "a linked finish with nothing uncommitted in the registered repo or the host (a .sikstack/ file and an excluded CLAUDE.local.md aside) records committed_at with one line; commits_waiting=none with no mark-committed" \
+  || bad "the clean finish waits -- has=$(nc_has "$NCA" P1.S1) [$nc_w1] -- $nc_f1"
+! printf '%s\n' "$nc_f2" | grep -q 'committed_at=' && [ "$nc_h2" = no ] && [ "$nc_w2" = "commits_waiting=P1.S2" ] && [ "$nc_w3" = "commits_waiting=none" ] \
+  && ok "a linked finish with an uncommitted file in the registered repo records nothing and waits in commits_waiting= until mark-committed" \
+  || bad "the dirty finish was recorded or never cleared -- has=$nc_h2 [$nc_w2] [$nc_w3] -- $nc_f2"
+# (b2) linked, alpha's git status fails (a truncated index): the unknown answer, so the slice waits.
+nc "$NCA" slice new --phase P1 --slice P1.S3 --name unreadable --depends-on none >/dev/null; printf 'x' > "$NCA/alpha/.git/index"
+nc "$NCA" slice start P1.S3 >/dev/null; nc_f5=$(nc "$NCA" slice finish P1.S3 --outcome unreadable); nc_w5=$(nc "$NCA" next | grep '^commits_waiting=')
+! git -C "$NCA/alpha" status --porcelain >/dev/null 2>&1 && ! printf '%s\n' "$nc_f5" | grep -q 'committed_at=' && [ "$(nc_has "$NCA" P1.S3)" = no ] && [ "$nc_w5" = "commits_waiting=P1.S3" ] \
+  && ok "a linked finish where the registered repo's git status fails records nothing and waits in commits_waiting=" \
+  || bad "a finish over an unreadable repo was recorded as clean -- has=$(nc_has "$NCA" P1.S3) [$nc_w5] -- $nc_f5"
+# (c) local mode, the same clean tree: no line, no field.
+nc "$NCL" slice start P1.S1 >/dev/null; nc_f4=$(nc "$NCL" slice finish P1.S1 --outcome clean)
+! printf '%s\n' "$nc_f4" | grep -q 'committed_at' && ! grep -rq committed_at "$NCL/.sikstack/works" && ! nc "$NCL" next | grep -q 'commits_waiting' \
+  && ok "local mode: the clean finish prints no commit line and writes no committed_at" \
+  || bad "local mode wrote the linked record -- $nc_f4"
+kill "$NC_PID" 2>/dev/null; wait "$NC_PID" 2>/dev/null
+unset -f nc

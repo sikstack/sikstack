@@ -17,6 +17,7 @@ from wf_ids import all_active_phases, archived_phase_ids, _nested_execution_prob
 from wf_select import declaration_checks
 from wf_notebook import dangling_pointers, notebook_report, notebook_section_line, notebook_sections_hint, phase_md_size
 from wf_caps import READ
+from wf_host_block import PROBLEMS as host_block_problems
 
 
 # The names this module calls in a module above it. It never imports that module: the entry (workflow.py) binds
@@ -193,7 +194,8 @@ def validate() -> int:
                 warnings.append(f"phase {p['id']}: phase.md {notebook_section_line(section)}")
         for heading, pos, rel, block in dangling_pointers(notebook.parent):  # every active phase: a lost decision
             what = f"has no block `{block}`" if block is not None else "does not exist"
-            warnings.append(f"phase {p['id']}: phase.md ## {heading} entry {pos} points at {rel}, which {what}: the moved entry is lost (restore the topic from git, or rewrite the pointer)")
+            warnings.append(f"phase {p['id']}: phase.md ## {heading} entry {pos} points at {rel}, which {what}: the moved entry is lost "
+                            f"(restore the topic from git, or rewrite the pointer; the form `<gist> → [topics/<slug>.md](...) § {heading} <label>` is the one `section --to-topic` writes)")
         for s in p["slices"]:
             if s["id"] in seen_slices:
                 errors.append(f"duplicate slice id: {s['id']}")
@@ -259,6 +261,7 @@ def validate() -> int:
                     errors.append(f"nested install: the host {HOST_ROOT} is not a git work tree (phase scope and the host product commits need one)")
         if nested_repos() and HOST_ROOT is not None and HOST_ROOT.is_dir():
             nested_repo_checks(errors, warnings)
+        warnings.extend(host_block_problems)  # a CLAUDE.local.md repo-lines rewrite that failed (wf_host_block)
     pr_rules_validate(errors)  # P51: the marker's pr_rules key, where present
     components_validate(errors)  # P144: the marker's components key, where present
     fast_checks_validate(errors)  # P155: the marker's fast_checks key, where present

@@ -39,9 +39,10 @@ pv_bad=""
   && pvbody b P1 && mkrec "$PVH" P1 && pv slice start P1.REVIEW && : > "$PVH/.sikstack/works/phases/active/P1/slices/P1.REVIEW/result.md"; } > "$PVW/setup.txt" 2>&1 \
   || pv_bad="$pv_bad [setup: $(tail -3 "$PVW/setup.txt")]"
 nx1=$(pv next); pass1=$(pv review P1 --verdict pass)
-printf '%s\n' "$nx1" | grep -q '^pr_preview=due -- when the review would pass: preview each branch (pr skill: Preview the branches: pr preview <P>)' || pv_bad="$pv_bad [next: $nx1]"
+printf '%s\n' "$nx1" | grep -q '^pr_preview=due -- when the review would pass: preview each branch (pr skill: Preview the branches: pr preview <P>)' \
+  && printf '%s\n' "$nx1" | grep -q '^pr_preview=due .*whether it will reach the Library, read-only: pr preview <P> --check$' || pv_bad="$pv_bad [next: $nx1]"
 printf '%s\n' "$pass1" | grep -q '^phase P1 review: pass' && printf '%s\n' "$pass1" | grep -q '^advice: pr_preview=due -- host:feat/a (base main) has no preview: preview it (pr skill: Preview the branches: sikstack pr preview P1 --branch feat/a)' \
-  || pv_bad="$pv_bad [pass: $pass1]"
+  && printf '%s\n' "$pass1" | grep -q '^advice: pr_preview=due .*whether it will reach the Library, read-only: sikstack pr preview P1 --check; or ' || pv_bad="$pv_bad [pass: $pass1]"
 # a required gate's open: P2 on feat/b, its review record at the tip, the gate opened for the walk
 { pvg switch -q main && pv phase new --phase P2 --name "Toy gated" --objective toy && pv gate P2 require && pv slice finish P2.DECOMP --outcome cut \
   && pv pr branch P2 --name feat/b && echo c >> "$PVH/app.txt" && pvg commit -qam "feat: c" && mkdir -p "$PVH/.sikstack/works/phases/active/P2/topics" \
@@ -52,7 +53,7 @@ printf '%s\n' "$nx2" | grep -q '^pr_preview=due ' || pv_bad="$pv_bad [next at th
 printf '%s\n' "$nx1" "$pass1" "$nx2" | grep -q 'pr_draft=' && pv_bad="$pv_bad [pr_draft= printed]"
 [ "$(git -C "$PVW/origin.git" for-each-ref --format='%(refname)' refs/heads)" = "refs/heads/main" ] || pv_bad="$pv_bad [the origin holds $(git -C "$PVW/origin.git" for-each-ref --format='%(refname)' refs/heads | tr '\n' ' ')]"
 grep -q 'pr create' "$PVG/gh.log" 2>/dev/null && pv_bad="$pv_bad [gh pr create logged: $(cat "$PVG/gh.log")]"
-[ -z "$pv_bad" ] && ok "a waived gate's pass and a required gate's open push nothing (the origin holds only main) and open nothing (no gh pr create on the stub); next and the pass print pr_preview=due, never pr_draft=due" \
+[ -z "$pv_bad" ] && ok "a waived gate's pass and a required gate's open push nothing (the origin holds only main) and open nothing (no gh pr create on the stub); next and the pass print pr_preview=due, naming pr preview --check, never pr_draft=due" \
   || bad "the pass pushed or opened something, or its words are wrong --$pv_bad"
 # the guard (D8): P2's gate required and not cleared, feat/b unopened -- denied whatever the read says (P2's record holds at the
 # tip); P1 passed on a waived gate: its unopened feat/a goes
@@ -264,3 +265,64 @@ lpkeys org-1=vk_org1key0001; fake_ctl "$LPS" '{"library_projects": {"org-1": [{"
 [ -z "$f_bad" ] && ok "only another org's Library key saved, or the linked org's key whose /api/usage does not list the link's project: no save (the other org's key never sent), the local file instead, with how to sign in, exit 0" \
   || bad "pr preview's fallback in a linked checkout --$f_bad"
 kill "$LP_PID" 2>/dev/null; wait "$LP_PID" 2>/dev/null
+
+# ---------------------------------------------------------------------------
+echo "== Test 103b: will the preview reach the Library? (P157) -- pr preview <P> --check prints one preview_target= line from the resolution pr preview's save uses, exit 0, against the fake sikstack: not linked (local, why: not linked); linked with the linked org's key and its project listed (library server= org= project=); only another org's key (local, why: no key for org-1); the linked org's key refused (local, why: refused); a project the key does not list (local, why: not listed) -- each run reads no branch or body, sends only GET /api/usage to the Library (no POST, no document saved), and leaves the phase folder and the product tree as they were =="
+newtmp PCK; PCK=$(cd "$PCK" && pwd -P); PCX="$PCK/xdg"; PCH="$PCK/h"
+PCKEY="pc-smoke-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"; printf '%s\n' "$PCKEY" > "$PCK/key"; chmod 600 "$PCK/key"
+python3 "$PLUGIN/tests/fake_sikstack.py" --dir "$PCK/fake" --port-file "$PCK/port" --key-file "$PCK/key" --project proj-1 --org org-1 --lifetime 900 > "$PCK/fake.txt" 2>&1 &
+PC_PID=$!
+for _ in $(seq 1 100); do [ -s "$PCK/port" ] && break; sleep 0.1; done
+PCS="http://127.0.0.1:$(cat "$PCK/port" 2>/dev/null)"
+pc() { ( cd "$PCH" && XDG_CONFIG_HOME="$PCX" CLAUDE_PLUGIN_DATA="$PCK/data" SIKSTACK_SERVER="$PCS" python3 "$ENG" "$@" ) 2>&1; }
+# pckeys <org id>=<key>...: the machine's Library keys for the fake, the last one the newest saved
+pckeys() { python3 - "$PCX/sikstack/library-keys.json" "$PCS" "$@" <<'PY'
+import json, os, sys
+path, server, pairs = sys.argv[1], sys.argv[2], sys.argv[3:]
+os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+orgs = {}
+for i, pair in enumerate(pairs):
+    org, key = pair.split("=", 1)
+    orgs[org] = {"key": key, "org_id": org, "org_name": org, "email": "me@example.invalid", "saved_at": f"2026-12-1{i}T00:00:00Z"}
+newest = list(orgs.values())[-1]
+fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+os.write(fd, json.dumps({server: {**newest, "orgs": orgs}}).encode()); os.close(fd)
+PY
+}
+pcstate() { printf '%s|%s' "$(tree_sha "$PCH/.sikstack/works/phases/active/P1")" "$(git -C "$PCH" status --porcelain | sha_stdin)"; }
+# pcrun <name>: pr preview P1 --check into <name>.txt; then <name>.req (the requests it sent) and the bad list if the tree moved
+c_bad=""
+pcrun() { local m s0; m=$(fake_mark "$PCK"); s0=$(pcstate); pc pr preview P1 --check > "$PCK/$1.txt"; echo "rc=$?" >> "$PCK/$1.txt"
+  if [ -f "$PCK/fake/requests.jsonl" ]; then tail -n +"$((m + 1))" "$PCK/fake/requests.jsonl" > "$PCK/$1.req"; else : > "$PCK/$1.req"; fi
+  [ "$(pcstate)" = "$s0" ] || c_bad="$c_bad [$1 changed the phase folder or the product tree]"
+  [ "$(grep -c '^preview_target=' "$PCK/$1.txt")" = 1 ] && grep -qx 'rc=0' "$PCK/$1.txt" || c_bad="$c_bad [$1: $(cat "$PCK/$1.txt")]"
+  ! grep -q '"method": "\(POST\|PUT\|PATCH\|DELETE\)"' "$PCK/$1.req" || c_bad="$c_bad [$1 sent a write: $(grep '"method": "\(POST\|PUT\|PATCH\|DELETE\)"' "$PCK/$1.req")]"
+  ! grep '"route": "library"' "$PCK/$1.req" | grep -v '"method": "GET", "path": "/api/usage"' | grep -q . || c_bad="$c_bad [$1's Library requests: $(grep '"route": "library"' "$PCK/$1.req")]"; }
+pcl() { grep -qxF -- "$2" "$PCK/$1.txt" || c_bad="$c_bad [$1 is not: $2 -- $(cat "$PCK/$1.txt")]"; }
+fake_ctl "$PCS" '{"library_keys": {"vk_org1key0001": "org-1", "vk_org2key0002": "org-2"}, "library_projects": {"org-1": [{"id": "proj-0", "name": "elsewhere"}, {"id": "proj-1", "name": "toy-project"}], "org-2": [{"id": "proj-9", "name": "other"}]}}'
+{ mkhost "$PCH" && echo a > "$PCH/app.txt" && git -C "$PCH" add app.txt && git -C "$PCH" commit -qm base \
+  && pc phase new --phase P1 --name "Toy check" --objective toy && pc slice finish P1.DECOMP --outcome cut \
+  && pc pr branch P1 --name feat/c && echo b >> "$PCH/app.txt" && git -C "$PCH" commit -qam "feat: b" \
+  && git -C "$PCH/.sikstack" add -A && git -C "$PCH/.sikstack" commit -qm plan; } > "$PCK/setup.txt" 2>&1 || c_bad="$c_bad [setup: $(tail -3 "$PCK/setup.txt")]"
+pckeys org-1=vk_org1key0001
+pcrun unlinked; pcl unlinked "preview_target=local why=this workspace is not linked to sikstack (sikstack link), so it has no Library project"
+( pc link --no-browser --wait 30 > "$PCK/link.txt"; echo "rc=$?" >> "$PCK/link.txt" ) &
+pc_bg=$!
+for _ in $(seq 1 150); do grep -q '^code: \|^rc=' "$PCK/link.txt" 2>/dev/null && break; sleep 0.1; done
+pc_code=$(code_of "$PCK/link.txt"); [ -n "$pc_code" ] && curl -s -X POST "$PCS/_fake/sign-in" -d "{\"code\":\"$pc_code\",\"state\":\"approved\"}" >/dev/null
+wait "$pc_bg"; grep -qx 'rc=0' "$PCK/link.txt" || c_bad="$c_bad [link: $(cat "$PCK/link.txt")]"
+pckeys org-1=vk_org1key0001 org-2=vk_org2key0002
+pcrun library; pcl library "preview_target=library server=$PCS org=org-1 project=toy-project"
+grep -q '"path": "/api/usage".*"org": "org-1"' "$PCK/library.req" || c_bad="$c_bad [library sent no GET /api/usage with org-1's key: $(cat "$PCK/library.req")]"
+pckeys org-2=vk_org2key0002
+pcrun otherorg; grep -q "^preview_target=local why=no Library key for this workspace's org (org-1)" "$PCK/otherorg.txt" || c_bad="$c_bad [otherorg: $(cat "$PCK/otherorg.txt")]"
+grep -q '"route": "library"' "$PCK/otherorg.req" && c_bad="$c_bad [otherorg sent another org's key: $(cat "$PCK/otherorg.req")]"
+pckeys org-1=vk_org1stale0003
+pcrun refused; grep -q "^preview_target=local why=the Library key for this workspace's org was refused (" "$PCK/refused.txt" || c_bad="$c_bad [refused: $(cat "$PCK/refused.txt")]"
+pckeys org-1=vk_org1key0001; fake_ctl "$PCS" '{"library_projects": {"org-1": [{"id": "proj-0", "name": "elsewhere"}]}}'
+pcrun unlisted; pcl unlisted "preview_target=local why=the Library key here does not list this workspace's project (proj-1): it is another org's, or the project is gone"
+[ "$(fake_get "$PCS" /_fake/documents | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["documents"]))')" = 0 ] || c_bad="$c_bad [a document was saved]"
+[ "$(phase_field "$PCH" P1 previews)" = null ] || c_bad="$c_bad [a previews entry: $(phase_field "$PCH" P1 previews)]"
+[ -z "$c_bad" ] && ok "pr preview --check prints one preview_target= line, exit 0, for each case (not linked; library with the linked org's key and its listed project; only another org's key, never sent; the key refused; the project not listed), sends the Library only GET /api/usage and nothing that writes, saves no document, records no previews entry, and leaves the phase folder and the product tree unchanged" \
+  || bad "pr preview --check --$c_bad"
+kill "$PC_PID" 2>/dev/null; wait "$PC_PID" 2>/dev/null

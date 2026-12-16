@@ -260,3 +260,50 @@ printf '%s\n' "$er_out" | grep -qE '^mid +sikstack:slice-executor +opus +medium 
   && ok "the shipped config.toml seed sets no row: the defaults, no override= line" || bad "route on the shipped config.toml seed wrong: $er_out"
 ( cd "$F" && python3 "$ENG" executor-mode 2>&1 | grep -q 'invalid choice' ) \
   && ok "executor-mode is gone from the engine (v53: route replaces it)" || bad "the engine still accepts executor-mode"
+
+echo "== Test 104: the pointer follows the running phase -- with no phase started next points at the first planned phase by order (and hints its worktree start); a later phase started on this checkout holds the pointer past an older planned one, its typed pending stop prints WAITING ON OPERATOR with stop_kind= and on_words=, and worktree status, the resume card and backlog.md agree; with the stop cleared next names the older planned phase as the one that can start beside it; a blocked later phase leaves the pointer on the planned one, an in-review one holds it and names the planned one; two started phases keep phase order =="
+newtmp CPW; CPH="$CPW/host"; mkhost "$CPH" > "$CPW/install.txt" 2>&1 || bad "pointer probe: the install failed -- $(tail -2 "$CPW/install.txt")"
+ptr() { ( cd "$CPH" && python3 "$ENG" "$@" 2>&1 ); }
+{ ptr phase new --phase P1 --name Older --objective "planned first" && ptr phase new --phase P2 --name Later --objective "started first"; } > "$CPW/new.txt" \
+  || bad "pointer probe: phase new failed -- $(tail -2 "$CPW/new.txt")"
+CP_TAIL=" -- the default: run it before the phase's first slice start, unless the operator keeps the phase on this checkout"
+# (a) nothing started: the first planned phase by order, and its worktree start.
+cp_a=$(ptr next)
+printf '%s\n' "$cp_a" | grep -qx 'current_phase=P1' && printf '%s\n' "$cp_a" | grep -qx 'current_slice=P1.DECOMP' \
+  && printf '%s\n' "$cp_a" | grep -qx "hint: P1 starts in its own worktree: sikstack worktree start P1 --host-branch <name>$CP_TAIL" \
+  && ok "with no phase started, next points at the first planned phase by order and hints its worktree start" \
+  || bad "the pointer with no phase started is wrong -- $(printf '%s\n' "$cp_a" | grep -E '^(current|hint)' | tr '\n' ' ')"
+# (b) P2 started here (P1 still planned), one wave slice running and one in a typed pending stop.
+{ ptr slice start P2.DECOMP && ptr slice new --phase P2 --slice P2.S1 --name one --depends-on none \
+  && ptr slice new --phase P2 --slice P2.S2 --name two --depends-on none && ptr slice finish P2.DECOMP --outcome cut \
+  && ptr slice start P2.S1 && ptr slice start P2.S2 \
+  && ptr slice status P2.S2 pending --stop-kind decision --on-words "the operator picks the schema; P2.S2 resumes with it"; } > "$CPW/b.txt" \
+  || bad "pointer probe: P2's slices failed -- $(tail -2 "$CPW/b.txt")"
+cp_b=$(ptr next); cp_st=$(ptr worktree status); cp_card=$(ptr next --card)
+printf '%s\n' "$cp_b" | grep -qx 'current_phase=P2' && printf '%s\n' "$cp_b" | grep -qx 'waiting_on_operator=P2.S2' \
+  && printf '%s\n' "$cp_b" | grep -q '^WAITING ON OPERATOR: slice P2.S2 is pending' && printf '%s\n' "$cp_b" | grep -qx 'stop_kind=decision' \
+  && printf '%s\n' "$cp_b" | grep -qx 'on_words=the operator picks the schema; P2.S2 resumes with it' \
+  && [ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$CPH/.sikstack/works/phases/active/P1/phase.json")" = planned ] \
+  && printf '%s\n' "$cp_st" | grep -qx 'current_phase=P2' && printf '%s\n' "$cp_st" | grep -qx 'waiting_on_operator=P2.S2' \
+  && printf '%s\n' "$cp_card" | grep -q '^pointer: phase P2 in_progress' \
+  && grep -qx -- '- Current phase: `P2`' "$CPH/.sikstack/works/backlog.md" && grep -qx -- '- Waiting on operator: `P2.S2`' "$CPH/.sikstack/works/backlog.md" \
+  && ( cd "$CPH" && python3 "$ENG" check --no-rebuild >/dev/null 2>&1 ) \
+  && ok "a started phase holds the pointer past an older planned one: next prints current_phase=P2, waiting_on_operator=P2.S2, WAITING ON OPERATOR, stop_kind= and on_words=; worktree status, the resume card and backlog.md agree; check passes" \
+  || bad "the pointer does not follow the running phase -- next: $(printf '%s\n' "$cp_b" | grep -E '^(current|waiting|WAITING|stop_kind|on_words)' | tr '\n' ' ') status: $(printf '%s\n' "$cp_st" | grep -E '^(current_phase|waiting)' | tr '\n' ' ') card: $(printf '%s\n' "$cp_card" | grep '^pointer')"
+# (c) the stop cleared: P2 runs, and the older planned P1 is the phase that can start beside it.
+ptr slice status P2.S2 in_progress >/dev/null; cp_c=$(ptr next)
+printf '%s\n' "$cp_c" | grep -qx 'current_phase=P2' && printf '%s\n' "$cp_c" | grep -qx 'current_slice=P2.S1' && ! printf '%s\n' "$cp_c" | grep -q '^WAITING' \
+  && printf '%s\n' "$cp_c" | grep -qx "hint: P1 is planned ahead of P2 -- it can run in parallel on its own branch: sikstack worktree start P1 --host-branch <name>$CP_TAIL" \
+  && ok "with the stop cleared next stays on P2 and names the older planned P1 as the phase that can start beside it" \
+  || bad "the pointer or hint after the stop is wrong -- $(printf '%s\n' "$cp_c" | grep -E '^(current|WAITING|hint)' | tr '\n' ' ')"
+# (d) a blocked phase runs nothing: the older planned P1 keeps the pointer; in review, P2 holds it and the hint names
+# P1; (e) two started phases keep phase order.
+ptr phase status P2 blocked >/dev/null; cp_d=$(ptr next); ptr phase status P2 in_review >/dev/null; cp_r=$(ptr next)
+ptr phase status P2 in_progress >/dev/null
+ptr slice start P1.DECOMP >/dev/null; cp_e=$(ptr next)
+printf '%s\n' "$cp_d" | grep -qx 'current_phase=P1' && printf '%s\n' "$cp_d" | grep -qx 'current_slice=P1.DECOMP' \
+  && printf '%s\n' "$cp_r" | grep -qx 'current_phase=P2' && printf '%s\n' "$cp_r" | grep -q '^hint: P1 is planned ahead of P2 ' \
+  && printf '%s\n' "$cp_e" | grep -qx 'current_phase=P1' && printf '%s\n' "$cp_e" | grep -qx 'current_slice=P1.DECOMP' && ! printf '%s\n' "$cp_e" | grep -q '^hint:' \
+  && ok "a blocked later phase leaves the pointer on the older planned P1; an in-review one holds it and its hint names P1; two started phases keep phase order (P1 then)" \
+  || bad "blocked, in review or two started phases are wrong -- blocked: $(printf '%s\n' "$cp_d" | grep '^current' | tr '\n' ' ') in review: $(printf '%s\n' "$cp_r" | grep -E '^(current|hint|no open)' | tr '\n' ' ') both: $(printf '%s\n' "$cp_e" | grep -E '^(current|hint)' | tr '\n' ' ')"
+unset -f ptr

@@ -1,4 +1,4 @@
-# tests/smoke/04-notebook-ids.sh: the notebook, ids and the dashboard (on Test 5's workspace). Tests 9 10 10b 10d 10e 10f.
+# tests/smoke/04-notebook-ids.sh: the notebook, ids and the dashboard (on Test 5's workspace). Tests 9 10 10b 10d 10e 10f 105c.
 # One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
 # tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
@@ -419,3 +419,26 @@ printf '%s\n' "$bn_t" | grep -qxE "P13-$tail_re" && printf '%s\n' "$bn_agt" | gr
   && [ "$bn_amb_rc" -ne 0 ] && printf '%s\n' "$bn_amb" | grep -q "names 2 phases numbered 13: .*type the tail" && printf '%s\n' "$bn_full" | grep -qx "phase=P13-$bn_t2" \
   && ok "a bare phase new mints the next number over P12 and P12-ab ($bn_t); p13 and p13-<TAIL> name it while it is the only P13 (gate, slice new --slice 13.S1); a second P13 makes 13 a refusal listing both, and 13-<tail> still names one" \
   || bad "the number lookup is wrong -- $bn_t / $bn_agt / $bn_ag / $bn_sl / $bn_amb / $bn_full"
+
+# ---------------------------------------------------------------------------
+echo "== Test 105c: the moved-entry check -- only a pointer section --to-topic wrote counts: a hand-written '§ 3' line is an ordinary entry (no warning, it moves), and an engine pointer whose block is gone still warns, naming the move's form =="
+newtmp MVT; MVH="$MVT/host"; mkhost "$MVH" || bad "moved-entry probe: mkhost failed"
+mv_() { ( cd "$MVH" && python3 "$ENG" "$@" 2>&1 ); }
+mv_ phase new --phase P1 --name "Pointer probe" --objective probe >/dev/null || bad "moved-entry probe: phase new failed"
+MVP="$MVH/.sikstack/works/phases/active/P1"; mkdir -p "$MVP/topics"; printf '# approaches\n\n## 1\n\nA.\n\n## 2\n\nB.\n' > "$MVP/topics/approaches.md"
+mv_ section P1 Decisions --append '- Took approach C for the cache → [topics/approaches.md](topics/approaches.md) § 3' >/dev/null || bad "moved-entry probe: append failed"
+mv_chk=$(mv_ check --no-rebuild); mv_rc=$?; mv_list=$(mv_ section P1 Decisions --list)
+[ "$mv_rc" -eq 0 ] && ! printf '%s\n' "$mv_chk" | grep -q 'the moved entry is lost' && ! printf '%s\n' "$mv_list" | grep -q 'pointer' \
+  && ok "a hand-written Decisions line ending in '→ [topics/approaches.md](topics/approaches.md) § 3' gets no moved-entry warning and is listed as an ordinary entry" \
+  || bad "a hand-written pointer-like line was read as a moved entry (rc=$mv_rc) -- $mv_chk / $mv_list"
+mv_out=$(mv_ section P1 Decisions --to-topic decisions --entry 1); mv_mrc=$?
+mv_md=$(cat "$MVP/phase.md"); mv_tp=$(cat "$MVP/topics/decisions.md" 2>/dev/null)
+[ "$mv_mrc" -eq 0 ] && printf '%s\n' "$mv_tp" | grep -qxF -- '- Took approach C for the cache → [topics/approaches.md](topics/approaches.md) § 3' \
+  && printf '%s\n' "$mv_md" | grep -q '→ \[topics/decisions.md\](topics/decisions.md) § Decisions 1$' && [ -z "$(mv_ check --no-rebuild | grep 'the moved entry is lost')" ] \
+  && ok "section --to-topic moves the hand-written line as an ordinary entry, and its own pointer (§ Decisions 1) checks clean" \
+  || bad "the hand-written line did not move as an entry (rc=$mv_mrc) -- $mv_out / $mv_tp"
+rm "$MVP/topics/decisions.md"; mv_lost=$(mv_ check --no-rebuild); mv_lrc=$?
+[ "$mv_lrc" -eq 0 ] && printf '%s\n' "$mv_lost" | grep -q 'phase P1: phase.md ## Decisions entry 1 points at topics/decisions.md, which does not exist: the moved entry is lost' \
+  && printf '%s\n' "$mv_lost" | grep -qF '§ Decisions <label>` is the one `section --to-topic` writes)' \
+  && ok "an engine-written pointer whose topic is gone still warns, exit 0, and the warning names the form as the move's" \
+  || bad "the engine pointer's warning is wrong (rc=$mv_lrc) -- $mv_lost"

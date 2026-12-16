@@ -13,14 +13,15 @@ import wf_section
 import wf_cold
 import wf_refresh
 from wf_store import ENGINE, HOST_ROOT, NESTED, ROOT, ROOT_ENV, shown
-from wf_model import GENERATED_FILES, now_iso, read_json
+from wf_model import GENERATED_FILES, nested_repos, now_iso, read_json
 from wf_stamp import DEFAULT_REFRESH_ENV, engine_verdict, write_json, write_text
 from wf_ids import _meter_ts, all_active_phases, append_event, phase_dirs, phase_execution, phase_in_flight
 from wf_gitio import _git, _git_available, _git_dir, _worktree_entries
 from wf_select import current_stream, normalize_id_args
 from wf_section import rebuild_index_and_state
 from wf_phases import require_slice
-from wf_repo_base import _in_worktree_set
+from wf_repo_base import _in_worktree_set, NOT_IN_SET, _phase_repo_path, PRODUCT_PATHSPEC, _status_product_files
+from wf_scope import product_pathspec, REPO_PATHSPEC
 from wf_net import CLOUD_HOOK_BUDGET
 
 from wf_cloud import (
@@ -213,12 +214,77 @@ def cloud_store_line() -> str:
 # The waiting-commit record of a linked checkout. In local mode a `done` slice whose slice.json the workflow repo
 # has not committed is a commit that waits (the do-* skills read git); a linked checkout never commits workflow
 # state (sikstack's revisions are the history), so there the record is explicit: `mark-committed <slice>` writes
-# `committed_at` into slice.json (a truth file: it syncs) after the slice's product commit, or right after its
-# finish when it changed no product file. A slice leaving `done` loses it; a second finish keeps it (as a second
+# `committed_at` into slice.json (a truth file: it syncs) after the slice's product commit. `slice finish` writes it
+# itself when no product file is uncommitted in the phase's repos at the finish (cloud_finish_commit_record: nothing
+# is left to commit, so nothing waits); a finish with an uncommitted product change, or one whose repos cannot be
+# read, waits for mark-committed as before. A slice leaving `done` loses it; a second finish keeps it (as a second
 # slice finish after a commit never waits in git). Slices done before the link were committed (link refuses an
 # unclean workflow repo), so only those finished at or after the link's `linked_at` can wait. Local mode never
 # reads, writes or prints any of it.
 COMMITTED_AT = "committed_at"
+
+
+def uncommitted_product_files():
+    """The uncommitted product files (`[{status, path}]`, untracked included) in this checkout's repos, read with
+    the pathspecs `phase scope` reads: at root the workspace's product pathspec; nested in one repo the host's
+    (the workflow folder excluded); on a multi-repo host each registered repo whole, as this checkout reads it
+    (`_phase_repo_path`: a worktree set's own repo worktrees; a repo not in the set is skipped), and the host's own
+    files outside every repo. The workspace's own folder never counts, nor anything git ignores or excludes (the
+    workspace files the host's info/exclude hides). None when a repo the read needs is not a readable git work
+    tree, or its `git status` fails (an unreadable index), the unknown answer, which the caller treats as
+    uncommitted."""
+    if NESTED is None:
+        return _uncommitted_in(None, PRODUCT_PATHSPEC)
+    repos = nested_repos()
+    if not repos:
+        return _uncommitted_in(HOST_ROOT, product_pathspec())
+    files = []
+    for repo in repos:
+        path, why = _phase_repo_path(repo, {})
+        if path is None:
+            if str(why).startswith(NOT_IN_SET):
+                continue
+            return None
+        found = _uncommitted_in(path, REPO_PATHSPEC)
+        if found is None:
+            return None
+        files += [dict(f, path=f"{repo['path']}/{f['path']}") for f in found]
+    if HOST_ROOT is not None and _git_available(cwd=HOST_ROOT):
+        found = _uncommitted_in(HOST_ROOT, product_pathspec(repos))
+        if found is None:
+            return None
+        files += found
+    return files
+
+
+def _uncommitted_in(cwd, pathspec):
+    """`_status_product_files` at `cwd`, or None when `cwd` is no git work tree or its `git status` fails there (that
+    read parses whatever stdout a failed status leaves, an empty one as clean)."""
+    if not _git_available(cwd=cwd):
+        return None
+    if _git(["status", "--porcelain", "--untracked-files=all", "--", *pathspec], cwd=cwd, check=False).returncode != 0:
+        return None
+    return _status_product_files(cwd=cwd, pathspec=pathspec)
+
+
+def cloud_finish_commit_record(slice_id: str):
+    """`slice finish`'s commit record in a linked checkout: when no product file is uncommitted in the phase's repos
+    (uncommitted_product_files), `committed_at` is written into the done slice's slice.json and the one line saying so
+    is returned; else None and the slice waits in commits_waiting= until mark-committed. A slice already marked keeps
+    its record and gets no line. Local mode: None, nothing read or written."""
+    if not cloud_linked():
+        return None
+    sdir = require_slice(slice_id)
+    data = read_json(sdir / "slice.json")
+    if data.get("status") != "done" or data.get(COMMITTED_AT):
+        return None
+    if uncommitted_product_files() != []:
+        return None
+    data[COMMITTED_AT] = now_iso()
+    write_json(sdir / "slice.json", data)
+    append_event("slice_commit_recorded", slice=slice_id, by="slice finish")
+    return (f"{slice_id}: committed_at={data[COMMITTED_AT]} -- no product file is uncommitted in the phase's repos, "
+            "so nothing waits for a commit (no mark-committed needed)")
 
 
 def cloud_commit_phase_ours(phase: dict, me: str, phase_checkout: bool) -> bool:

@@ -83,7 +83,7 @@ PR_OWNERSHIP_KEYS = ("repo", "mode", "evidence", "at")
 PR_OWNERSHIP_MODES = ("solo", "team")
 PR_PREVIEW_DUE = ("pr_preview=due -- when the review would pass: preview each branch (pr skill: Preview the branches: "
                   "pr preview <P>), then the gate or the pass; nothing is pushed or opened before the operator's word "
-                  "(close's reread: Open on the word)")
+                  "(close's reread: Open on the word); whether it will reach the Library, read-only: pr preview <P> --check")
 PREVIEW_KEYS = ("repo", "branch", "rel_path", "version", "path", "title", "shots", "body_sha256", "head", "at")
 # The Library path form a preview's document has (`<project>/<date>-<slug>.md`): server/workspace_read.py's _REL_PATH,
 # with no `.` or `..` segment. The local file is a phase-folder path, topics/pr-preview….md.

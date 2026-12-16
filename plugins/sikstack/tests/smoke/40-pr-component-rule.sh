@@ -258,3 +258,91 @@ if [ "$c7" = 0 ] && srr c7 '^crossing=[0-9a-f]\{7\} Merge main into feat/p3 -> a
   ok "a base merge whose own edits touch api and web prints the crossing line and never stops the strict carve"
 else bad "strict (7) wrong (c7=$c7) -- $(cat "$SRT/c7.txt")"; fi
 smg switch -q main
+
+# ---------------------------------------------------------------------------
+echo "== Test 103: shared paths inside a component (P157) -- a multi-repo host (mono: api/ holding every service's migrations and a generated schema, web/; rootc: a root package.json beside api/ and db/migrations/): --record --strict --component api=api/ --component web=web/ --shared api/migrations/,api/schema.gen.json writes the record's shared list (recorded_shared=, the proposal's shared= unchanged) and check passes; a branch changing web/ with a commit adding api/migrations/002.sql gets components=1 web and no component_fail=, and pr carve sends that commit to web (shared, scope) and writes no api branch; a branch on api/app.py and web/ still fails; a deeper component path inside the shared folder wins it back; a shared path in a root-component repo is shared, not root; a re-record and a strict toggle keep the list, --shared alone replaces it, --no-shared drops the key; an absolute, .. or repeated path, or one equal to a component's, is refused writing nothing =="
+newtmp SHT; SHT=$(cd "$SHT" && pwd -P); SHH="$SHT/host"; SHM="$SHH/mono"; SHR="$SHH/rootc"; SHK="$SHH/.sikstack/.agentic-nested.json"
+shw() { ( cd "$SHH" && python3 "$ENG" "$@" ); }
+# shc <repo dir> <message> <file>=<line>...: append <line> to each file, then commit
+shc() { local d=$1 m=$2; shift 2; local a
+  for a in "$@"; do mkdir -p "$(dirname "$d/${a%%=*}")" && echo "${a#*=}" >> "$d/${a%%=*}" && git -C "$d" add -- "${a%%=*}"; done
+  git -C "$d" commit -qm "$m" >/dev/null 2>&1 || bad "shared: commit '$m' failed"; }
+shl() { grep -qxF -- "$2" "$SHT/$1.txt"; }
+shr() { grep -q -- "$2" "$SHT/$1.txt"; }
+shn() { ! grep -q -- "$2" "$SHT/$1.txt"; }
+# shrec <repo>: the repo's record, its `at` dropped
+shrec() { python3 -c 'import json,sys; r = [r for r in json.load(open(sys.argv[1]))["components"] if r["repo"] == sys.argv[2]][0]; r.pop("at"); print(json.dumps(r, sort_keys=True))' "$SHK" "$1"; }
+for r in mono rootc; do mkdir -p "$SHH/$r" && git -C "$SHH/$r" init -q -b main; done
+mkdir -p "$SHM/api/migrations" "$SHM/web" "$SHR/api" "$SHR/db/migrations"
+printf '[project]\nname = "api"\n' > "$SHM/api/pyproject.toml"; printf '{}\n' > "$SHM/web/package.json"
+for f in api/app.py api/migrations/001.sql api/schema.gen.json web/index.ts README.md; do echo base > "$SHM/$f"; done
+printf '{}\n' > "$SHR/package.json"; printf '[project]\nname = "api"\n' > "$SHR/api/pyproject.toml"
+for f in api/app.py db/migrations/001.sql index.ts; do echo base > "$SHR/$f"; done
+for r in mono rootc; do { git -C "$SHH/$r" add -A && git -C "$SHH/$r" commit -qm "chore: base"; } >/dev/null 2>&1 || bad "shared: the $r base commit failed"; done
+{ git -C "$SHH" init -q && git -C "$SHH" commit -q --allow-empty -m "chore: start the host history" && mkhost "$SHH" \
+  && git -C "$SHH/.sikstack" config user.email smoke@example.invalid && git -C "$SHH/.sikstack" config user.name smoke \
+  && shw repo add mono && shw repo add rootc && shw init && shw phase new --phase P1 --name "shared P1" --objective toy; } > "$SHT/setup.txt" 2>&1 \
+  || bad "shared: the host was not made -- $(tail -3 "$SHT/setup.txt")"
+printf '## Summary\n\nA toy change.\n\n## Review\n\nRead it.\n\n## What is changed\n\nOne file.\n\n## Why\n\nA test.\n\n## Related issue\n\nNone.\n' > "$SHT/body.md"
+# (1) the walkthrough's record, then the first branch: one component, no fail; the carve sends the migration with web
+shw pr components --repo mono --record --strict --component api=api/ --component web=web/ --shared api/migrations,api/schema.gen.json > "$SHT/r1.txt" 2>&1; r1=$?
+shw check > "$SHT/v1.txt" 2>&1; v1=$?
+shw pr components --repo mono > "$SHT/b1.txt" 2>&1; b1=$?
+git -C "$SHM" switch -qc feat/p1
+shc "$SHM" "feat(web): a web column" web/index.ts=col
+shc "$SHM" "feat(web): the web column's migration" api/migrations/002.sql=alter api/schema.gen.json=col
+SH2=$(git -C "$SHM" rev-parse --short=7 HEAD)
+shw pr check --body "$SHT/body.md" --repo mono --branch feat/p1 > "$SHT/k1.txt" 2>&1; k1=$?
+shw pr carve P1 --repo mono > "$SHT/c1.txt" 2>&1; c1=$?
+if [ "$r1" = 0 ] && shl r1 'recorded_shared=api/migrations/, api/schema.gen.json' && shr r1 '^pr components: recorded -- mono root=shared strict (' \
+    && [ "$(shrec mono)" = '{"components": [{"name": "api", "paths": ["api/"]}, {"name": "web", "paths": ["web/"]}], "evidence": "the operator'"'"'s components", "repo": "mono", "root": "shared", "shared": ["api/migrations/", "api/schema.gen.json"], "strict": true}' ] \
+    && [ "$v1" = 0 ] && shl v1 'Workflow validation passed.' \
+    && [ "$b1" = 0 ] && shl b1 'shared=README.md' && shl b1 'recorded_shared=api/migrations/, api/schema.gen.json' \
+    && [ "$k1" = 0 ] && shl k1 'repo=mono components=1 web' && shn k1 'component_fail' && shn k1 'component_warn' \
+    && [ "$c1" = 0 ] && shl c1 "route=$SH2 feat(web): the web column's migration -> web (shared, scope)" && shn c1 '^crossing=' \
+    && shr c1 '^carved=feat/p1-web ' && shr c1 '^tree_equal=yes' && ! git -C "$SHM" rev-parse -q --verify refs/heads/feat/p1-api >/dev/null \
+    && [ "$(git -C "$SHM" show feat/p1-web:api/migrations/002.sql)" = alter ]; then
+  ok "the walkthrough's record writes shared (a folder gains its /) and recorded_shared=, the proposal's shared= stays the complement, check passes; web plus its migration and schema is components=1 web with no component_fail; pr carve routes the migration commit to web (shared, scope) and writes no api branch"
+else bad "shared (1) wrong (r1=$r1 v1=$v1 b1=$b1 k1=$k1 c1=$c1) rec=$(shrec mono) -- $(cat "$SHT/r1.txt" "$SHT/b1.txt" "$SHT/k1.txt" "$SHT/c1.txt" | tail -30)"; fi
+# (2) the other states: a crossing still fails, a deeper component path wins back, a root component's shared path
+git -C "$SHM" switch -qc feat/cross main; shc "$SHM" "feat: both" api/app.py=x web/index.ts=x
+shw pr check --body "$SHT/body.md" --repo mono --branch feat/cross > "$SHT/k2.txt" 2>&1; k2=$?
+shw pr components --repo mono --record --component api=api/ --component web=web/,api/migrations/web/ > "$SHT/r2.txt" 2>&1; r2=$?; R2=$(shrec mono)
+git -C "$SHM" switch -qc feat/deep main; shc "$SHM" "feat(api): an app change with a web migration" api/app.py=d api/migrations/web/003.sql=d
+shw pr check --body "$SHT/body.md" --repo mono --branch feat/deep > "$SHT/k3.txt" 2>&1; k3=$?
+git -C "$SHM" switch -q main
+shw pr components --repo rootc --record --shared db/migrations > "$SHT/r4.txt" 2>&1; r4=$?
+git -C "$SHR" switch -qc feat/r main; shc "$SHR" "feat(api): with its migration" api/app.py=r db/migrations/002.sql=r
+shw pr check --body "$SHT/body.md" --repo rootc --branch feat/r > "$SHT/k4.txt" 2>&1; k4=$?
+shw pr components --repo rootc --record --no-shared > "$SHT/r5.txt" 2>&1; r5=$?
+shw pr check --body "$SHT/body.md" --repo rootc --branch feat/r > "$SHT/k5.txt" 2>&1; k5=$?
+git -C "$SHR" switch -q main
+if [ "$k2" = 1 ] && shr k2 '^repo=mono component_fail=2 components in one branch (api, web)' \
+    && [ "$r2" = 0 ] && printf '%s' "$R2" | grep -q '"shared": \["api/migrations/", "api/schema.gen.json"\], "strict": true}$' \
+    && [ "$k3" = 1 ] && shl k3 'repo=mono components=2 api, web' && shr k3 '^repo=mono component_fail=' \
+    && [ "$r4" = 0 ] && shr r4 '^pr components: recorded -- rootc root=component (' && shl r4 'recorded_shared=db/migrations/' \
+    && [ "$k4" = 0 ] && shl k4 'repo=rootc components=1 api' && shn k4 'component_warn' \
+    && [ "$r5" = 0 ] && shr r5 '^pr components: shared removed -- rootc root=component, its components and root kept (' \
+    && [ "$k5" = 0 ] && shl k5 'repo=rootc components=2 api, root' && shr k5 '^repo=rootc component_warn=2'; then
+  ok "api/app.py with web/ still fails under strict; a re-record with --component keeps shared and strict, and a deeper component path (api/migrations/web/) wins back from the shared folder; in a root-component repo a shared path is shared (components=1 api), root again once --no-shared drops it"
+else bad "shared (2) wrong (k2=$k2 r2=$r2 k3=$k3 r4=$r4 k4=$k4 r5=$r5 k5=$k5) R2=$R2 -- $(cat "$SHT/k2.txt" "$SHT/r2.txt" "$SHT/k3.txt" "$SHT/r4.txt" "$SHT/k4.txt" "$SHT/r5.txt" "$SHT/k5.txt" | grep -v '^repo=.*\(size\|body\|first_screen\|visible\|whole\|headings\|template\|leak\|diff_base\)')"; fi
+# (3) the CLI: toggles keep it, --shared alone replaces it, --no-shared drops it; bad paths are refused writing nothing
+shw pr components --repo mono --record --no-strict > "$SHT/t1.txt" 2>&1; t1=$?; T1=$(shrec mono)
+shw pr components --repo mono --record --shared api/schema.gen.json > "$SHT/t2.txt" 2>&1; t2=$?; T2=$(shrec mono)
+shw pr components --repo mono --record --no-shared > "$SHT/t3.txt" 2>&1; t3=$?; T3=$(shrec mono)
+shw pr components --repo mono --shared api/x > "$SHT/t4.txt" 2>&1; t4=$?
+m0=$(sha "$SHK"); x_bad=""
+for p in /abs/x ../x api/../x 'api/migrations/,api/migrations' web/ web; do
+  shw pr components --repo mono --record --shared "$p" > "$SHT/x.txt" 2>&1 && x_bad="$x_bad [$p taken]"
+  grep -q 'nothing was written' "$SHT/x.txt" || x_bad="$x_bad [$p: $(cat "$SHT/x.txt")]"
+done
+[ "$(sha "$SHK")" = "$m0" ] || x_bad="$x_bad [the marker changed]"
+python3 -c 'import json,sys; d = json.load(open(sys.argv[1])); d["components"][0]["shared"] = []; json.dump(d, open(sys.argv[1], "w"), indent=2)' "$SHK"
+shw check --no-rebuild > "$SHT/v2.txt" 2>&1; v2=$?
+if [ "$t1" = 0 ] && shr t1 '^pr components: strict off -- mono root=shared, its components and root kept (' && printf '%s' "$T1" | grep -q '"shared": \["api/migrations/", "api/schema.gen.json"\]}$' \
+    && [ "$t2" = 0 ] && shr t2 '^pr components: shared set -- mono root=shared, its components and root kept (' && printf '%s' "$T2" | grep -q '"paths": \["web/", "api/migrations/web/"\]}\], .*"shared": \["api/schema.gen.json"\]}$' \
+    && [ "$t3" = 0 ] && ! printf '%s' "$T3" | grep -q '"shared":' && shn t3 'recorded_shared' \
+    && [ "$t4" != 0 ] && shr t4 'belong to --record' && [ -z "$x_bad" ] \
+    && [ "$v2" != 0 ] && shr v2 'components\[0\].shared must be a non-empty list'; then
+  ok "--no-strict keeps the list, --shared alone replaces it keeping the components, --no-shared drops the key; --shared without --record, an absolute, .. or repeated path and one equal to a component's are refused writing nothing; an empty shared list fails check"
+else bad "shared (3) wrong (t1=$t1 t2=$t2 t3=$t3 t4=$t4 v2=$v2)$x_bad T1=$T1 T2=$T2 T3=$T3 -- $(cat "$SHT/t1.txt" "$SHT/t2.txt" "$SHT/t3.txt" "$SHT/t4.txt" "$SHT/v2.txt" | tail -20)"; fi

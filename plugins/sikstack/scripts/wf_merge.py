@@ -611,7 +611,9 @@ def parallel_start_hint(state: dict, index: dict) -> str:
     A phase runs in its own worktree by default (0.36.0; v42 had the same default, v43 made it
     opt-in). On the default stream: a current phase still `planned` and unstamped gets the
     `worktree start` it is due before its first slice start; an in_progress current phase with
-    a LATER planned, unstamped one behind it names that one, which can start beside it. A phase
+    a planned, unstamped one beside it names the first of those by order, which can start beside it:
+    one ordered before it (the pointer follows a running phase past an older planned one, see
+    resolve_current) or one waiting behind it; an in_review one names only one ordered before it. A phase
     the operator kept on this checkout simply starts its slices here, after which neither line
     fires for it. A worktree checkout stays silent. In a nested install (P35) the printed
     command also carries `--host-branch <name>`, the phase's confirmed branch.
@@ -627,10 +629,13 @@ def parallel_start_hint(state: dict, index: dict) -> str:
     if cur.get("status") == "planned" and not cur.get("execution"):
         return (f"hint: {current} starts in its own worktree: "
                 f"{WORKFLOW_CMD} worktree start {current}{NESTED_HOST_BRANCH_ARG}{WORKTREE_HINT_TAIL}")
-    if cur.get("status") != "in_progress":
+    if cur.get("status") not in ("in_progress", "in_review"):
         return None
-    waiting = next((p for p in phases[ids.index(current) + 1:] if p.get("status") == "planned" and not p.get("execution")), None)
+    after = cur.get("status") == "in_progress"  # in review: only a planned phase the pointer passed (one ordered before it)
+    waiting = next((p for p in phases if p.get("id") != current and p.get("status") == "planned" and not p.get("execution")
+                    and (after or ids.index(p.get("id")) < ids.index(current))), None)
     if not waiting:
         return None
-    return (f"hint: {waiting['id']} is waiting behind {current} -- it can run in parallel on its own branch: "
+    where = "is planned ahead of" if ids.index(waiting["id"]) < ids.index(current) else "is waiting behind"
+    return (f"hint: {waiting['id']} {where} {current} -- it can run in parallel on its own branch: "
             f"{WORKFLOW_CMD} worktree start {waiting['id']}{NESTED_HOST_BRANCH_ARG}{WORKTREE_HINT_TAIL}")

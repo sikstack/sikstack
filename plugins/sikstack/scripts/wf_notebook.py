@@ -186,6 +186,17 @@ PHASE_SECTION_UNMOVABLE = {
 }
 
 
+def engine_pointer(line: str, heading) -> bool:
+    """Whether `line` is a pointer `section --to-topic` wrote in the section headed `heading`: POINTER_LINE, with a
+    `§ <block>` that begins with that heading (the move names each block `<heading> <label>`). A hand-written line
+    that only looks like one (`... § 3`) is an ordinary entry, and so is any line when the heading is unknown."""
+    m = POINTER_LINE.fullmatch(line.rstrip())
+    if m is None or not heading:
+        return False
+    block, head = m.group(2).strip().lower(), heading.strip().lower()
+    return block == head or block.startswith(head + " ")
+
+
 def notebook_entries(lines: list, first: int, end: int) -> list:
     """The entries of one notebook section, in document order: the one parser behind every
     entry read and write, the move, the budget report and paging. `lines[first:end]` is the section's
@@ -203,7 +214,8 @@ def notebook_entries(lines: list, first: int, end: int) -> list:
     the trailing blank lines), `sep_end` (the end of those blank lines, never past `end` of the
     section), `marker` (`- `, `9. `, ...), `label` (`9.`, `OQ3` or ""), `oq` (the n of a `**OQ<n>`
     lead, else None), `bytes` (UTF-8 bytes of its lines joined by newlines), `nested` (an indented
-    line that starts with a list marker), `pointer` (a one-line pointer, POINTER_LINE), `long` (over
+    line that starts with a list marker), `pointer` (a one-line pointer the move wrote, `engine_pointer`: the
+    section's heading is the `## ` line just above `first`, so a body parsed with no heading holds none), `long` (over
     LONG_ENTRY_BYTES or nested; a pointer is never long) and `lead` (its first line after the marker).
     """
     spans, fenced, current, prev_blank = [], False, None, False
@@ -232,6 +244,8 @@ def notebook_entries(lines: list, first: int, end: int) -> list:
             current[1] = k + 1
         fenced = fence
         prev_blank = False
+    above = lines[first - 1] if 0 < first <= len(lines) else ""
+    heading = above[3:].strip() if above.startswith("## ") else None
     out = []
     for pos, (start, stop, nested) in enumerate(spans, 1):
         sep = stop
@@ -241,7 +255,7 @@ def notebook_entries(lines: list, first: int, end: int) -> list:
         lead = lines[start][len(marker):]
         oq = ENTRY_OQ.match(lead)
         size = len("\n".join(lines[start:stop]).encode("utf-8"))
-        pointer = stop - start == 1 and POINTER_LINE.fullmatch(lines[start].rstrip()) is not None
+        pointer = stop - start == 1 and engine_pointer(lines[start], heading)
         label = marker.strip() if marker[0].isdigit() else (f"OQ{int(oq.group(1))}" if oq else "")
         out.append({"pos": pos, "start": start, "end": stop, "sep_end": sep, "marker": marker, "label": label,
                     "oq": int(oq.group(1)) if oq else None, "bytes": size, "nested": nested, "pointer": pointer,

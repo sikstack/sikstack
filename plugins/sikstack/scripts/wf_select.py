@@ -294,10 +294,20 @@ def selectable_slices(phase: dict, slices=None) -> list:
     return [s for s in slices if not slice_closed(s)]
 
 
+RUNNING_PHASE = ("in_progress", "in_review", "pending")  # the statuses that hold the pointer past a planned phase
+
+
 def resolve_current(phases: list) -> tuple:
-    for phase in phases:
-        if phase.get("status") == "done":
-            continue
+    """`(phase, slice, next slice)` of the pointer over `phases` (one stream's, by order). The pointer follows the
+    running phase: the first phase by order that is running (RUNNING_PHASE: in progress, in review, or pending on the
+    operator), and only when none is, the first phase not done (planned or blocked, as before). So a running phase
+    holds the pointer, and its stops halt the run, even with an older planned phase ahead of it, which the worktree
+    hint then names (wf_merge.parallel_start_hint); a blocked phase, which runs nothing, never takes the pointer from
+    an older planned phase. Two running phases keep phase order, and a phase another stream runs is not in `phases`
+    (stream_phases)."""
+    open_phases = [p for p in phases if p.get("status") != "done"]
+    started = [p for p in open_phases if p.get("status") in RUNNING_PHASE]
+    for phase in (started or open_phases)[:1]:
         current_phase = phase["id"]
         if phase.get("status") in ("blocked", "pending"):
             return current_phase, None, None

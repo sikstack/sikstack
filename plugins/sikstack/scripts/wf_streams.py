@@ -206,7 +206,8 @@ def streams_section(phases: list, state: dict, live=None) -> list:
             if plist is not None:
                 source = f"branch {base}"
         sel = stream_phases(plist if plist is not None else phases, None)
-        target = next((q for q in sel if q.get("status") != "done"), None)
+        pid = resolve_current(sel)[0]  # the default stream's pointer, as its own rebuild picks it
+        target = next((q for q in sel if q.get("id") == pid), None)
         if target is None:
             add("default", None, "idle", None, None, None, None, source)
         else:

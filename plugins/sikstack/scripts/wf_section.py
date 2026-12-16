@@ -10,8 +10,9 @@ from pathlib import Path
 import wf_refresh
 from wf_net import _cloud_wait
 from wf_store import ENGINE, NESTED_MARKER, ROOT, ROOT_ENV, shown
-from wf_model import GIST_PLAIN_MIN, now_iso, PHASE_MD_BUDGET, slice_closed, WORKS
+from wf_model import GIST_PLAIN_MIN, nested_repos, now_iso, PHASE_MD_BUDGET, slice_closed, WORKS
 from wf_stamp import DEFAULT_REFRESH_ENV, engine_stale, write_json_stamped, write_text
+from wf_host_block import refresh_host_block
 from wf_ids import all_active_phases, h2_sections, phase_execution, phase_pinned
 from wf_gitio import _repo_prefix
 from wf_select import current_stream, operator_wait_target, resolve_current, selectable_slices, stream_phases
@@ -504,6 +505,7 @@ def rebuild_index_and_state() -> None:
     for p in phases:  # only the marker-delimited ## Slices block; archived phases are never touched
         if p["id"] not in elsewhere:
             refresh_phase_md_slices(ROOT / p["path"], p)
+    refresh_host_block(nested_repos())  # a multi-repo host's CLAUDE.local.md repo lines, only on a difference
     if stream and REFRESH_DEFAULT:  # a parallel stream's state just changed: the default checkout's dashboards follow it live
         refresh_default_checkout()
 

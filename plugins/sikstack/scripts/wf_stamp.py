@@ -26,6 +26,9 @@ SEAMS = {
     "wf_cloud": (
         'CLOUD_DIR', 'cloud_linked',
     ),
+    "wf_host_block": (
+        'refresh_host_block',
+    ),
 }
 
 
@@ -41,7 +44,8 @@ def project_facts_mirror(marker: dict) -> None:
 def project_facts_fold() -> bool:
     """The begin step's, after its pull: sikstack's project facts into the local marker (and this process's NESTED), or
     works/project.json written from the marker when there is none and the marker has a fact to share. Returns True when
-    it wrote the file. A stale process, or a fold that would leave a malformed marker, changes nothing."""
+    it wrote the file. A stale process, or a fold that would leave a malformed marker, changes nothing. A fold that
+    changes `repos` also rewrites the host's CLAUDE.local.md repo lines (wf_host_block)."""
     if NESTED is None or NESTED_PROBLEMS or engine_verdict()["stale"]:
         return False
     path, marker_path = ROOT / PROJECT_FACTS_REL, ROOT / NESTED_MARKER
@@ -81,6 +85,8 @@ def project_facts_fold() -> bool:
     write_json(marker_path, folded)
     NESTED.clear()
     NESTED.update(folded)
+    if folded.get("repos") != marker.get("repos"):  # the host's CLAUDE.local.md repo lines follow the folded registry
+        refresh_host_block(folded.get("repos") or [])
     return False
 
 

@@ -40,10 +40,12 @@ PY
 wc_n0=$(wc "$WCA" next | grep '^commits_waiting=')
 # 0.24.0: a linked checkout's next says the workflow takes no commit (its history is sikstack's) and what records a
 # slice's product commit instead; local mode prints no such line.
-wc_wf=$(wc "$WCA" next | grep -cx "workflow_commits=none -- sikstack's revisions are the workflow's history; product commits are unchanged; after a slice's product commit run mark-committed <slice>")
+wc_wf=$(wc "$WCA" next | grep -cx "workflow_commits=none -- sikstack's revisions are the workflow's history; product commits are unchanged; after a slice's product commit run mark-committed <slice> (a slice finished with no product file uncommitted is recorded at its finish)")
 wc_wl=$(wc "$WCL" next | grep -c '^workflow_commits=')
 [ "$wc_wf" = 1 ] && [ "$wc_wl" = 0 ] && ok "a linked checkout's next prints workflow_commits=none with what records a product commit (mark-committed); local mode prints none" \
   || bad "the workflow_commits= line is wrong (linked $wc_wf, local $wc_wl) -- $(wc "$WCA" next | head -8)"
+# An uncommitted product file at the finish: the slice waits for its commit (a finish with none records it, below).
+printf 'x\n' > "$WCA/app.txt"
 wc "$WCA" slice start P1.S1 >/dev/null; wc "$WCA" slice finish P1.S1 --outcome one >/dev/null
 wc_n1=$(wc "$WCA" next | grep '^commits_waiting='); wc_h1=$(wc_has P1.S1)
 wc_t1=$(tree_sha "$WCA/.sikstack/works"); wc_o2=$(wc "$WCA" mark-committed P1.S1 P1.S2); wc_rc2=$?; wc_t2=$(tree_sha "$WCA/.sikstack/works")
@@ -59,12 +61,14 @@ wc_n3=$(wc "$WCA" next | grep '^commits_waiting=')
 wc "$WCA" slice status P1.S1 in_progress >/dev/null; wc_h4=$(wc_has P1.S1); wc "$WCA" slice finish P1.S1 --outcome again >/dev/null
 wc_n4=$(wc "$WCA" next | grep '^commits_waiting='); wc "$WCA" mark-committed P1.S1 >/dev/null; wc "$WCA" slice finish P1.S1 --outcome third >/dev/null
 wc_n5=$(wc "$WCA" next | grep '^commits_waiting=')
+rm "$WCA/app.txt"  # committed: P1.S2's finish finds nothing uncommitted and records it itself
 { wc "$WCA" slice start P1.S2 && wc "$WCA" slice finish P1.S2 --outcome two && wc "$WCA" mark-committed P1.S2 && wc "$WCA" gate P1 waive --note toy \
   && wc "$WCA" slice start P1.REVIEW && wc "$WCA" review P1 --verdict pass; } > "$WCW/review.txt" 2>&1; wc_rc6=$?
 wc_n6=$(wc "$WCA" next | grep '^commits_waiting=')
 [ "$wc_h4" = no ] && [ "$wc_n4" = "commits_waiting=P1.S1" ] && [ "$wc_n5" = "commits_waiting=none" ] && [ "$wc_rc6" = 0 ] \
   && [ "$wc_n6" = "commits_waiting=none" ] && [ "$(wc_has P1.REVIEW)" = yes ] \
-  && ok "leaving done clears committed_at and the slice waits again once done; a second slice finish keeps it; review --verdict pass records the REVIEW's commit itself" \
+  && grep -q '^P1.S2: committed_at=.* -- no product file is uncommitted' "$WCW/review.txt" && grep -q '^P1.S2: already marked' "$WCW/review.txt" \
+  && ok "leaving done clears committed_at and the slice waits again once done; a second slice finish keeps it; a finish with no product file uncommitted records it itself (mark-committed then says already marked); review --verdict pass records the REVIEW's commit itself" \
   || bad "the record's lifecycle is wrong -- has=$wc_h4 [$wc_n4] [$wc_n5] rc=$wc_rc6 [$wc_n6] $(tail -2 "$WCW/review.txt")"
 # (c) local mode: no line, no field; mark-committed is refused with nothing written.
 wc "$WCL" slice start P1.S1 >/dev/null; wc "$WCL" slice finish P1.S1 --outcome one >/dev/null

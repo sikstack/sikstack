@@ -12,6 +12,49 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.71.0 — 2026-12-16
+
+Ten edges of running a phase in a nested multi-repo install, from one feedback report.
+
+- **Shared paths inside a component.** `pr components --record --shared PATH[,PATH...]` names paths inside a
+  component that are shared (`--no-shared` drops them): they join the longest match, so under `--strict` a branch
+  that changes `web/` and adds a migration under `api/migrations/` is one component (`web`), and `pr carve` sends that
+  migration with the web branch. A record without the key reads as before.
+- **`next` follows the running phase.** A phase in progress, in review or pending holds the pointer past an older
+  planned one, and its typed pending stop prints `WAITING ON OPERATOR`; the worktree hint names a planned phase that
+  can start beside it. A blocked phase never takes the pointer from an older planned one.
+- **No commit wait without a product change.** In a linked checkout, a slice finished with no product file
+  uncommitted in the phase's repos records its commit at the finish and is never listed in `commits_waiting=`;
+  `mark-committed` is needed only after a product commit. A slice finished before this release keeps waiting until
+  `mark-committed`.
+- **Will the preview reach the Library?** `pr preview <P> [--repo <name>] --check` prints one read-only
+  `preview_target=` line from the resolution the save uses: `library` with its server, org and project, or `local`
+  with why (not linked, no key for the linked org, the key refused, the project not listed). The `pr_preview=due`
+  advice names it.
+- **The meter's means from a worktree.** `sikstack-adapter meter` reads the main checkout's transcripts folder and
+  every worktree's beside it, so a worktree phase's checkout finds the `[means]` block; with no metered span it prints
+  one `means=none` line saying why. The decompose playbook's estimate names both.
+- **An engine-limit `contract:` blocker** is re-scoped to what the engine allows and recorded as a decision with the
+  feedback offer, never sent to a spike and a second decomposition (`reference/ground.md`).
+- **The host's `CLAUDE.local.md` repo lines follow `repo list`.** `repo add`, `remove`, `rules --set`,
+  `detect-rules`, a linked checkout's project-facts fold and every `check` rewrite only the managed block's repo lines
+  (default branch, rules files), and only on a difference; the rest of the file stays byte for byte; a line the
+  operator indented there is kept, and removing the last repo removes every repo line.
+- **Guides that will not load.** `check` warns when a registered repo's `AGENTS.md` will not reach an agent because a
+  `CLAUDE.md` or `CLAUDE.local.md` sits at or above the host, naming the files, the `.agents/` files Claude Code never
+  reads, and the setting that loads them (`/config` *Project instructions* = `claude-md-and-agents-md`). A warning
+  only.
+- **The moved-entry warning** is given only for a pointer `section --to-topic` wrote; a hand-written line ending in
+  `§ 3` is an ordinary entry, and `section --to-topic` can move it.
+- **Orchestrator-only commands.** The decompose playbook names the commands the guard refuses a slice executor, so a
+  slice ends before one; the guard now refuses an executor `repo check --fast` too, beside `repo convention --confirm`
+  and `pr components --record`.
+
+**Migration notes:** an engine older than this release reads a component record holding `shared` as malformed and
+treats every repo as having no record: `pr check` falls back to folder components without strict, `pr carve` and
+`pr components --record` are refused, and `check` exits 1. It never drops the key. Update every checkout's plugin
+before recording `--shared`.
+
 ## 0.70.0 — 2026-12-16
 
 A moving main costs no review and no wait: another phase landing no longer costs a phase in review a fresh review,

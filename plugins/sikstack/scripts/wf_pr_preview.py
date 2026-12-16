@@ -20,7 +20,12 @@ else the phase name) and the screenshots (--asset replaces the set, --no-assets 
 ones), whose copies stay through a Library save. Every file an entry names (preview_copy: the branch's tag and a hash
 of the bytes) never changes: a run adds files, records one top-level `previews` entry per branch, replaced in place
 (wf_pr's schema), and only then removes the files the entry no longer names. It never pushes, opens a PR or runs gh: a branch opens on the operator's word, at close's reread, while its
-body file and tip still match its preview."""
+body file and tip still match its preview.
+
+`--check` (P157) answers, read-only, where a preview would go, from the same `_library_target` the save uses: one
+`preview_target=library server=<s> org=<o> project=<name>` or `preview_target=local why=<why>` line, exit 0. It reads
+no branch or body, writes nothing in the workspace and saves no document (its one Library request is GET /api/usage;
+as with every Library verb, a knowledge CLI key not yet imported is copied into the machine's key file once)."""
 from __future__ import annotations
 
 import argparse
@@ -413,9 +418,22 @@ def _record(data: dict, entry: dict, fields: dict) -> None:
     data["previews"] = out
 
 
+def preview_target_line() -> str:
+    """`pr preview --check`'s one line: where a preview would be saved now, and why not the Library."""
+    server, org, project, why = _library_target()
+    if server is not None:
+        return f"preview_target=library server={server} org={org} project={project}"
+    return f"preview_target=local why={why}"
+
+
 def cmd_pr_preview(args: argparse.Namespace) -> int:
     """`pr preview <P> [--repo <name>] [--branch <b>] [--title "<PR title>"] [--asset NAME=PNG ...]`: see the module."""
     pdir = require_phase(args.phase)
+    if getattr(args, "check", False):  # read-only: the target only, nothing composed, written or saved
+        if args.repo and not nested_repos():
+            raise SystemExit("pr preview --repo: refused -- a multi-repo host only; a single-repo host or a root install has one repo: drop --repo")
+        print(preview_target_line())
+        return 0
     path = pdir / "phase.json"
     data = read_json(path)
     block = phase_pr(data)

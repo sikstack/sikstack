@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 from wf_store import HOST_ROOT, ROOT
-from wf_model import ACTIVE, ARCHIVED, PHASE_ID_PATTERN, read_json, SLICE_SUFFIX_PATTERN
+from wf_model import ACTIVE, ARCHIVED, MAIN_HOST, PHASE_ID_PATTERN, read_json, SLICE_SUFFIX_PATTERN
 from wf_ids import _meter_ts
 import wf_cold
 
@@ -259,13 +259,15 @@ def _meter_session_range(path: Path) -> tuple:
     return first, last if last is not None else first
 
 
-def _meter_project_dirs(explicit) -> tuple:
-    """(project dirs to read, how they were found). `--transcripts` overrides discovery; otherwise the
-    session root's slug under `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/`, plus its worktree sessions'."""
+def _meter_project_dirs(explicit, own: bool = False) -> tuple:
+    """(project dirs to read, how they were found). `--transcripts` overrides discovery; otherwise the main
+    checkout's slug under `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/` (MAIN_HOST, so a worktree phase's checkout
+    reads the main host's sessions too), plus every worktree's sessions under it (`<slug>--claude-worktrees-*`).
+    `own`: this checkout's slug instead (HOST_ROOT or ROOT), for a reader that wants only its own sessions."""
     if explicit:
         return [Path(p).expanduser() for p in explicit], "--transcripts"
     base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser() / "projects"
-    slug = re.sub(r"[^A-Za-z0-9]", "-", str(HOST_ROOT or ROOT))
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str((None if own else MAIN_HOST) or HOST_ROOT or ROOT))
     dirs = []
     if base.is_dir():
         for d in sorted(base.iterdir()):

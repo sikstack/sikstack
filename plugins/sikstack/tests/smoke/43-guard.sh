@@ -180,3 +180,29 @@ done
 [ -z "$ew_bad" ] && python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]; e=[m for m in h if m["matcher"]=="EnterWorktree"]; assert len(e)==1 and "guard.py" in e[0]["hooks"][0]["command"], h' "$PLUGIN/hooks/hooks.json" \
   && ok "the guard denies EnterWorktree on a worktree of another repository than the session folder's (a nested repo's folder, an unrelated repo, another repo's worktree), naming the owner's folder to cd to in one line; passes silently the owner's folder, a subfolder, its worktree, a nested repo's worktree, a relative path, a name-only call, a non-git folder, a path that is no worktree, and bad input" \
   || bad "the guard's EnterWorktree check decided wrong --$ew_bad"
+
+# ---------------------------------------------------------------------------
+echo "== Test 106b: orchestrator-only commands (P157) -- every command the decompose playbook's orchestrator-only line names, as written (the engine's name before it), is denied for sikstack:slice-executor by hooks/guard.py, repo check --fast among them; plain repo check and repo list stay allowed for the executor, and the main thread stays allowed on repo check --fast =="
+gx() { python3 -c 'import json,sys
+h = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": "/Users/tester/repo", "tool_input": {"command": sys.argv[2]}}
+if sys.argv[1]:
+    h["agent_type"] = sys.argv[1]
+print(json.dumps(h))' "$1" "$2" \
+  | HOME=/Users/tester CLAUDE_PROJECT_DIR=/Users/tester/repo python3 "$PLUGIN/hooks/guard.py" | python3 -c 'import json,sys; t=sys.stdin.read(); print(json.loads(t)["hookSpecificOutput"]["permissionDecision"] if t.strip() else "pass")'; }
+gx_line=$(grep '^- \*\*Orchestrator-only commands:\*\*' "$PLUGIN/skills/do-whole-phase/playbooks/decompose.md")
+gx_bad=""; gx_n=0
+while IFS= read -r gx_c; do
+  [ -n "$gx_c" ] || continue
+  gx_n=$((gx_n + 1))
+  [ "$(gx sikstack:slice-executor "sikstack $gx_c")" = deny ] || gx_bad="$gx_bad [deny? $gx_c]"
+done <<GXEOF
+$(printf '%s\n' "$gx_line" | grep -o '`[^`]*`' | tr -d '`')
+GXEOF
+for gx_c in 'sikstack repo check' 'sikstack repo check --repo platform' 'sikstack repo list'; do
+  [ "$(gx sikstack:slice-executor "$gx_c")" = pass ] || gx_bad="$gx_bad [executor pass? $gx_c]"
+done
+[ "$(gx "" "sikstack repo check --fast 'make test' --repo platform")" = pass ] || gx_bad="$gx_bad [main thread pass? repo check --fast]"
+[ "$(gx sikstack:slice-executor "sikstack repo check --fast='make test'")" = deny ] || gx_bad="$gx_bad [deny? --fast=]"
+[ -z "$gx_bad" ] && [ "$gx_n" -ge 10 ] && printf '%s\n' "$gx_line" | grep -qF '`repo check --fast`' \
+  && ok "every one of the $gx_n commands the playbook names as the orchestrator's is denied for the slice executor (repo check --fast among them); repo check, repo list and the main thread's repo check --fast pass" \
+  || bad "Test 106b: the playbook's orchestrator-only line and the guard disagree (n=$gx_n) --$gx_bad"

@@ -6,15 +6,19 @@ proposal `pr components` prints, its `--record`, `component_of`, and the two `pr
                     "root": "shared" | "component",     # component: the root holds a build file and is one itself
                     "components": [{"name": "api", "paths": ["api/", "deploy/api/"]}, ...],
                     "evidence": "<what showed it>", "at": "<iso>",
-                    "strict": true}]                     # optional (P150), only `true`: the team allows one component per PR
+                    "strict": true,                      # optional (P150), only `true`: the team allows one component per PR
+                    "shared": ["api/migrations/", ...]}] # optional (P157), non-empty: shared paths inside a component
 
 Under `strict`, `pr check` fails a branch touching two or more components and `pr carve` stops on a commit that does
 (unless `--split`); a record without the key is the 0.57.0 shape, read as not strict.
-Shared paths are the complement and are not stored: with `root: shared` a file in no component's `paths` is shared
-and rides with any branch; with `root: component` it is the root component's, named ROOT_NAME. A path ending in `/`
-is a folder, any other a file; the longest matching path wins. A malformed record (an empty components list among
-them) is a `check` error, never a marker problem: it only reads as no record, so `pr check` falls back to
-`component_folders`, the one definition the proposal uses too."""
+Shared paths: with `root: shared` a file in no component's `paths` is shared and rides with any branch; with `root:
+component` it is the root component's, named ROOT_NAME. `shared` names more: paths inside a component (every service's
+migrations in one service's folder) that ride with any branch too. A path ending in `/` is a folder, any other a file;
+the longest matching path, component or shared, wins (a deeper component path inside a shared folder wins it back),
+and a winning shared path is shared before the root fallback. A record without `shared` reads as before it existed. A
+malformed record (an empty components list among them) is a `check` error, never a marker problem: it only reads as no
+record, so `pr check` falls back to `component_folders`, the one definition the proposal uses too. An engine older than
+`shared` reads every record of a marker holding one as malformed, so as no record (as one older than `strict` does)."""
 from __future__ import annotations
 
 import posixpath
@@ -28,7 +32,8 @@ from wf_gitio import _git
 from wf_pr import _pr_registry_names, _pr_target
 
 COMPONENT_RECORD_KEYS = ("repo", "root", "components", "evidence", "at")
-COMPONENT_RECORD_OPTIONAL_KEYS = ("strict",)  # written only when on: a record without it stays readable by 0.57.0
+COMPONENT_RECORD_OPTIONAL_KEYS = ("strict", "shared")  # each written only when on / non-empty: a record without them
+# stays readable by the engine before them
 COMPONENT_ROOTS = ("shared", "component")
 COMPONENT_BUILD_FILES = ("pyproject.toml", "go.mod", "package.json")  # a top-level folder holding one is a component
 COMPONENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
@@ -93,6 +98,11 @@ def components_problems(raw, label: str = "components") -> list:
             if key in entry and not (isinstance(entry[key], str) and entry[key].strip()):
                 problems.append(f"{lab}.{key} must be a non-empty string")
         comps = entry.get("components")
+        shared = entry.get("shared")
+        if "shared" in entry and not (isinstance(shared, list) and shared):
+            problems.append(f"{lab}.shared must be a non-empty list of repo-relative paths (a record with no shared path has no "
+                            f"shared key: pr components --record --no-shared removes it)")
+            shared = None
         if "components" in entry and not isinstance(comps, list):
             problems.append(f"{lab}.components must be a list of {{name, paths}}")
             continue
@@ -122,6 +132,17 @@ def components_problems(raw, label: str = "components") -> list:
                     problems.append(f"{clab}.paths: {p!r} repeats another component's path")
                 else:
                     cpaths.add(p.rstrip("/"))
+        spaths = set()
+        for p in shared or []:
+            why = _path_problem(p)
+            if why:
+                problems.append(f"{lab}.shared: {p!r} {why}")
+            elif p.rstrip("/") in spaths:
+                problems.append(f"{lab}.shared: {p!r} is repeated")
+            elif p.rstrip("/") in cpaths:
+                problems.append(f"{lab}.shared: {p!r} repeats a component's path (a shared path lies inside one, or outside all)")
+            else:
+                spaths.add(p.rstrip("/"))
     return problems
 
 
@@ -143,16 +164,23 @@ def is_strict(record) -> bool:
     return isinstance(record, dict) and record.get("strict") is True
 
 
+def _hit(p: str, path: str) -> bool:
+    return path.startswith(p) if p.endswith("/") else (path == p or path.startswith(p + "/"))
+
+
 def component_of(record: dict, path: str):
-    """The component a repo-relative file belongs to under `record`: the entry whose path prefixes it (the longest
-    wins), else ROOT_NAME with `root: component`, else None (shared)."""
-    best, best_len = None, -1
+    """The component a repo-relative file belongs to under `record`: the component path or `shared` path prefixing it
+    (the longest wins), a component's its name and a shared one's None; with neither, ROOT_NAME under `root:
+    component`, else None (shared)."""
+    best, best_len, found = None, -1, False
     for comp in record.get("components") or []:
         for p in comp["paths"]:
-            hit = path.startswith(p) if p.endswith("/") else (path == p or path.startswith(p + "/"))
-            if hit and len(p) > best_len:
-                best, best_len = comp["name"], len(p)
-    if best is None and record.get("root") == "component":
+            if _hit(p, path) and len(p) > best_len:
+                best, best_len, found = comp["name"], len(p), True
+    for p in record.get("shared") or []:
+        if _hit(p, path) and len(p) > best_len:
+            best, best_len, found = None, len(p), True
+    if not found and record.get("root") == "component":
         return ROOT_NAME
     return best
 
@@ -257,6 +285,17 @@ def _print_record(prefix: str, rec: dict) -> None:
         print(f"{prefix}component={c['name']} paths={', '.join(c['paths'])}")
 
 
+def _print_shared(rec) -> None:
+    """The record's own `shared` paths (inside a component), never the proposal's `shared=` (the complement)."""
+    if isinstance(rec, dict) and rec.get("shared"):
+        print(f"recorded_shared={', '.join(rec['shared'])}")
+
+
+def _folder_slash(paths: list, files: list) -> list:
+    """A path naming a tracked folder of `files` gains its `/`."""
+    return [p + "/" if not p.endswith("/") and any(f.startswith(p + "/") for f in files) else p for p in paths]
+
+
 def _parse_components(raw: list, files: list) -> list:
     """`--component NAME=PATH[,PATH...]` values into `[{"name", "paths"}]`; a path naming a tracked folder of
     `files` gains its `/`."""
@@ -266,25 +305,26 @@ def _parse_components(raw: list, files: list) -> list:
         if not sep:
             raise SystemExit(f"pr components --component {item!r}: write NAME=PATH[,PATH...] (e.g. api=api/,deploy/api/) -- nothing was written")
         got = [p.strip() for p in paths.split(",") if p.strip()]
-        out.append({"name": name.strip(), "paths": [p + "/" if not p.endswith("/") and any(f.startswith(p + "/") for f in files) else p
-                                                    for p in got]})
+        out.append({"name": name.strip(), "paths": _folder_slash(got, files)})
     return out
 
 
 def cmd_pr_components(args) -> None:
     """Bare, read-only: propose a repo's components and compare the proposal with the record. `--record` (the
     orchestrator's, after the operator's word): write the proposal, or the operator's `--component`s, as that repo's
-    record, replacing its earlier one; `strict` is kept unless `--strict` / `--no-strict` says otherwise, and either
-    on an existing record without `--component` / `--root` is a toggle: the components and root are kept, only `strict`,
-    `at` and (with `--evidence`) `evidence` change."""
+    record, replacing its earlier one; `strict` and `shared` are kept unless `--strict` / `--no-strict`, `--shared` /
+    `--no-shared` say otherwise, and any of those on an existing record without `--component` / `--root` is a toggle:
+    the components and root are kept, only `strict`, `shared`, `at` and (with `--evidence`) `evidence` change."""
     target = _pr_target({}, args.repo, "pr components")
     found = propose(target["path"])
     rec = component_record(target["repo"])
     strict = args.strict  # None: keep the record's
+    shared_arg = [p.strip() for item in (getattr(args, "shared", None) or []) for p in item.split(",") if p.strip()]
+    no_shared = bool(getattr(args, "no_shared", False))
     on = " strict" if is_strict(rec) else ""
     if not args.record:
-        if args.component or args.root or strict is not None:
-            raise SystemExit("pr components: --component, --root and --strict / --no-strict belong to --record")
+        if args.component or args.root or strict is not None or getattr(args, "shared", None) or no_shared:
+            raise SystemExit("pr components: --component, --root, --strict / --no-strict and --shared / --no-shared belong to --record")
         print(f"pr_components={target['label']} components={len(found['components'])}"
               + (f" {', '.join(c['name'] for c in found['components'])}" if found["components"] else "") + f" root={found['root']}")
         _print_record("", found)
@@ -298,7 +338,11 @@ def cmd_pr_components(args) -> None:
         else:
             print(f"recorded=confirmed at {rec['at'][:10]}{on}, differs from this proposal: the record stands (root={rec['root']})")
             _print_record("recorded_", rec)
+        _print_shared(rec)
         return
+    if getattr(args, "shared", None) and not shared_arg:
+        raise SystemExit("pr components --record --shared: name at least one repo-relative path (--shared PATH[,PATH...]) "
+                         "-- nothing was written")
     if NESTED is None:
         raise SystemExit("pr components --record: refused -- the record lives in the nested marker, and this install has none -- nothing was written")
     path = ROOT / NESTED_MARKER
@@ -308,9 +352,9 @@ def cmd_pr_components(args) -> None:
         raise SystemExit(f"pr components --record: {shown(path)}'s components are malformed; fix them first "
                          f"(run: {WORKFLOW_CMD} check --no-rebuild) -- nothing was written")
     prev = next((r for r in (old or []) if r.get("repo") == target["repo"]), None)
-    toggle = strict is not None and prev is not None and not (args.component or args.root)
+    toggle = (strict is not None or shared_arg or no_shared) and prev is not None and not (args.component or args.root)
     if toggle:  # only --component / --root re-record the components
-        entry = {k: v for k, v in prev.items() if k != "strict"}
+        entry = {k: v for k, v in prev.items() if k not in ("strict", "shared")}
         entry["at"] = now_iso()
         entry["evidence"] = _one_line(args.evidence or "") or entry["evidence"]
         comps = entry["components"]
@@ -321,6 +365,10 @@ def cmd_pr_components(args) -> None:
                  "at": now_iso()}
     if is_strict(prev) if strict is None else strict:  # a re-record keeps it; --no-strict removes the key
         entry["strict"] = True
+    shared = (_folder_slash(shared_arg, tracked_files(target["path"])) if shared_arg
+              else None if no_shared else (prev or {}).get("shared"))  # a re-record keeps it; --no-shared removes the key
+    if shared:
+        entry["shared"] = shared
     kept = [r for r in (old or []) if r.get("repo") != entry["repo"]]
     marker["components"] = kept + [entry]
     problems = nested_marker_problems(marker) + components_problems(marker["components"])
@@ -329,8 +377,11 @@ def cmd_pr_components(args) -> None:
     write_json(path, marker)
     project_facts_mirror(marker)
     append_event("pr_components_recorded", repo=entry["repo"], components=[c["name"] for c in comps],
-                 **({"strict": True} if is_strict(entry) else {}))
-    did = f"strict {'on' if strict else 'off'}" if toggle else "replaced" if len(kept) < len(old or []) else "recorded"
+                 **({"strict": True} if is_strict(entry) else {}), **({"shared": entry["shared"]} if entry.get("shared") else {}))
+    changed = ([f"strict {'on' if strict else 'off'}"] if strict is not None else []) + (
+        ["shared set"] if shared_arg else ["shared removed"] if no_shared else [])
+    did = ", ".join(changed) if toggle else "replaced" if len(kept) < len(old or []) else "recorded"
     kept_note = (", its components and root kept" + (", evidence replaced" if _one_line(args.evidence or "") else "")) if toggle else ""
     print(f"pr components: {did} -- {target['label']} root={entry['root']}{' strict' if is_strict(entry) else ''}{kept_note} ({shown(path)})")
     _print_record("", entry)
+    _print_shared(entry)

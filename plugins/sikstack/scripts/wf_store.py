@@ -348,9 +348,11 @@ WORKFLOW_CMD = os.environ.get("WORKFLOW_CMD", "").strip() or "sikstack"
 # (P35), which the operator names; at root it is empty, so the hints print exactly as before.
 NESTED_HOST_BRANCH_ARG = " --host-branch <name>" if NESTED is not None else ""
 # next's line in a linked checkout (0.24.0): the workflow state takes no commit there (sikstack's revisions are its
-# history), and mark-committed records a slice's product commit in place of the workflow repo's.
+# history), and mark-committed records a slice's product commit in place of the workflow repo's; a slice finished with
+# no product file uncommitted is recorded by its finish (wf_cloud_boundary.cloud_finish_commit_record).
 WORKFLOW_COMMITS_NONE = ("workflow_commits=none -- sikstack's revisions are the workflow's history; product commits are "
-                         "unchanged; after a slice's product commit run mark-committed <slice>")
+                         "unchanged; after a slice's product commit run mark-committed <slice> (a slice finished with no "
+                         "product file uncommitted is recorded at its finish)")
 # Ends every printed `worktree start <P>` hint (0.36.0): a phase runs in its own worktree by default, started before
 # its first slice; the operator's word keeps one on this checkout (0.24.0's tail said only their word started one).
 WORKTREE_HINT_TAIL = " -- the default: run it before the phase's first slice start, unless the operator keeps the phase on this checkout"

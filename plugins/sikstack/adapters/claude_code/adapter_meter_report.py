@@ -211,12 +211,28 @@ def _meter_print(res: dict, rep: dict, dirs: list) -> None:
             [k, str(v["slices"]), f"{v['spans_per_slice']:.1f}", f"{v['span_min_per_slice']:.1f}", f"{v['usd_per_slice']:.2f}"]
             for k, v in means["by_kind"].items()]
         print("\n".join(_meter_columns(rows)))
+    else:
+        print()
+        print(_meter_means_none(res))
     print()
     floor = _meter_floor_note(res)
     if floor:
         print(f"note={floor}")
     for note in _METER_NOTES:
         print(f"note={note}")
+
+
+def _meter_means_none(res) -> str:
+    """The one line printed in place of the [means] block when no span was metered, saying why."""
+    if res is None:
+        why = "no transcripts folder found"
+    elif not res["found"]:
+        why = "no session found in the transcripts folders"
+    elif not res["sessions"]:
+        why = f"{res['found']} sessions found, none overlapping the selected slices' windows"
+    else:
+        why = f"{len(res['sessions'])} sessions read, none ran a span or a main-thread request in the selected slices' windows"
+    return f"means=none (no metered span in the sessions read: {why})"
 
 
 _METER_NOTES = (
@@ -297,6 +313,7 @@ def cmd_meter(args: argparse.Namespace) -> None:
         _meter_print(metered[0], metered[1], dirs)
     else:
         print(f"transcripts=none found under {where} (pass --transcripts <projects/slug dir>); verdicts only")
+        print(_meter_means_none(None))
     print()
     print("[verdicts] (each slice's result.md status: line, else its slice.json status)")
     if args.slice is not None:

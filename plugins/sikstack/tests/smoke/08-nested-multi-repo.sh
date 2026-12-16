@@ -1,4 +1,4 @@
-# tests/smoke/08-nested-multi-repo.sh: nested and multi-repo hosts. Tests 14 17.
+# tests/smoke/08-nested-multi-repo.sh: nested and multi-repo hosts. Tests 14 17 105 105b.
 # One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
 # tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
@@ -350,3 +350,90 @@ if [ "$td_rc" -eq 0 ] && [ ! -e "$TCW" ] && [ "$(cat "$TCD/outside/keep.txt" 2>/
     && [ "$(git -C "$TCH/alpha" worktree list | wc -l | tr -d ' ')" = 1 ]; then
   ok "teardown without --discard-ignored retires a set whose worktrees hold only known caches, symlinks, Next.js output (two next-env.d.ts, tsconfig.tsbuildinfo, web/design/out/ beside next.config.ts) and empty folders, lists the 15 it discarded, and the symlink's target folder and its file survive (P105, P140)"
 else bad "teardown did not discard the caches, symlinks, Next.js output and empty folders itself (rc=$td_rc) -- $td_out"; fi
+
+# ---------------------------------------------------------------------------
+echo "== Test 105: a multi-repo host's CLAUDE.local.md block -- repo add, rules --set, detect-rules, remove and check rewrite only its repo lines from the registry, byte for byte elsewhere, its mode kept; no block or no anchor, no write; no file, none made =="
+rb_git() { env GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.invalid GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@example.invalid git "$@"; }
+rb_repo() { mkdir -p "$1" && git -C "$1" init -q && git -C "$1" symbolic-ref HEAD refs/heads/main && shift_dir=$1 && shift \
+  && for f in "$@"; do mkdir -p "$shift_dir/$(dirname "$f")" && printf '%s\n' "$f" > "$shift_dir/$f"; done \
+  && rb_git -C "$shift_dir" add -A && rb_git -C "$shift_dir" commit -qm "feat: start"; }
+newtmp RBT; RBH="$RBT/host"
+rbw() { ( cd "$RBH" && python3 "$ENG" "$@" 2>&1 ); }
+{ rb_repo "$RBH/alpha" AGENTS.md docs/CLAUDE.md app.py && rb_repo "$RBH/beta" beta.txt && rb_repo "$RBH/gamma" CLAUDE.md \
+  && git -C "$RBH" init -q && rb_git -C "$RBH" commit -q --allow-empty -m "chore: start the host history" && mkhost "$RBH" \
+  && rbw repo add alpha --default-branch develop && rbw repo add beta && ( cd "$RBH" && python3 "$ENG" init ); } >/dev/null 2>&1 || bad "host block probe: could not build the host"
+rb_chk=$(rbw check); rb_chk_rc=$?
+[ "$rb_chk_rc" -eq 0 ] && [ ! -e "$RBH/CLAUDE.local.md" ] && ok "a host with no CLAUDE.local.md: repo add and check make none" || bad "a host with no CLAUDE.local.md got one (rc=$rb_chk_rc) -- $rb_chk"
+# rb_file <alpha line> <beta line> [extra line]: the host file, the same bytes around the repo lines every time.
+rb_file() { printf '# my own notes, outside the block\r\n\n<!-- BEGIN agentic-workspace (nested) -->\nThis is a private install.\n\nNested-install rules:\n- Start Claude Code at this host folder.\n- The product repos (`sikstack repo list` lists them, with each repo'"'"'s rules files):\n'
+  for l in "$@"; do printf '%s\n' "$l"; done
+  printf -- '- Records from before 2026-11-13 name product paths relative to `alpha/`.\n- "This repo" in any rule means the repo the change lives in.\n  an indented note the operator wrote\n<!-- END agentic-workspace (nested) -->\n\ntrailing text, no newline at the end'; }
+RB_A='  - `alpha/` (default branch `develop`; rules: `AGENTS.md`, `docs/CLAUDE.md`)'; RB_B='  - `beta/`'
+rb_file '  - `alpha/` (default branch `main`; rules: `AGENTS.md`)' '  - `beta/` (default branch `main`)' > "$RBH/CLAUDE.local.md"; chmod 640 "$RBH/CLAUDE.local.md"
+rb_mode() { python3 -c 'import os,stat,sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode)))' "$RBH/CLAUDE.local.md"; }
+rb_mtime() { python3 -c 'import os,sys; print(os.stat(sys.argv[1]).st_mtime_ns)' "$RBH/CLAUDE.local.md"; }
+rb_is() { [ "$(sha "$RBH/CLAUDE.local.md")" = "$(rb_file "$@" | sha_stdin)" ] && [ "$(rb_mode)" = 0o640 ]; }
+rb_chk=$(rbw check); rb_chk_rc=$?
+[ "$rb_chk_rc" -eq 0 ] && rb_is "$RB_A" "$RB_B" \
+  && ok "check rewrites a stale block's repo lines (a wrong default branch, a short rules list) from the registry; every other byte (outside the markers, the Records and indented lines after the next top-level bullet, a CRLF line, no final newline) and the mode stay" \
+  || bad "check did not regenerate only the repo lines (rc=$rb_chk_rc) -- $rb_chk / $(sed -n '8,12p' "$RBH/CLAUDE.local.md")"
+rb_m0=$(rb_mtime); sleep 0.05; rb_chk=$(rbw check); rb_chk_rc=$?
+[ "$rb_chk_rc" -eq 0 ] && [ "$(rb_mtime)" = "$rb_m0" ] && rb_is "$RB_A" "$RB_B" && ! printf '%s\n' "$rb_chk" | grep -q 'the managed block' \
+  && ok "a check with nothing stale leaves the file untouched (same mtime, same bytes, no note)" || bad "a check with nothing stale wrote the file (rc=$rb_chk_rc) -- $rb_chk"
+rb_set=$(rbw repo rules alpha --set AGENTS.md); rb_set_rc=$?; rb_ok1=no; rb_is '  - `alpha/` (default branch `develop`; rules: `AGENTS.md`)' "$RB_B" && rb_ok1=yes
+rb_det=$(rbw repo detect-rules alpha); rb_det_rc=$?; rb_ok2=no; rb_is "$RB_A" "$RB_B" && rb_ok2=yes
+rb_add=$(rbw repo add gamma --default-branch dev); rb_add_rc=$?; rb_ok3=no; rb_is "$RB_A" "$RB_B" '  - `gamma/` (default branch `dev`; rules: `CLAUDE.md`)' && rb_ok3=yes
+rb_rm=$(rbw repo remove gamma); rb_rm_rc=$?; rb_ok4=no; rb_is "$RB_A" "$RB_B" && rb_ok4=yes
+rb_list=$(rbw repo list)
+[ "$rb_set_rc$rb_det_rc$rb_add_rc$rb_rm_rc" = 0000 ] && [ "$rb_ok1$rb_ok2$rb_ok3$rb_ok4" = yesyesyesyes ] \
+  && printf '%s\n' "$rb_list" | grep -q '^repo=alpha path=alpha/ .*default_branch=develop .*rules=2$' && printf '%s\n' "$rb_set" | grep -q 'CLAUDE.local.md: the managed block' \
+  && ok "repo rules --set, detect-rules, add and remove each leave the block's repo lines matching repo list, and nothing else in the file moves" \
+  || bad "a registry write left the block stale (rc $rb_set_rc$rb_det_rc$rb_add_rc$rb_rm_rc, $rb_ok1$rb_ok2$rb_ok3$rb_ok4) -- $rb_set / $rb_add / $(sed -n '8,12p' "$RBH/CLAUDE.local.md")"
+# No anchor line, or no block at all: nothing is written.
+printf '<!-- BEGIN agentic-workspace (nested) -->\n- Repos: `alpha/` on main\n<!-- END agentic-workspace (nested) -->\n' > "$RBH/CLAUDE.local.md"; rb_s1=$(sha "$RBH/CLAUDE.local.md"); rb_m1=$(rb_mtime)
+sleep 0.05; rbw check >/dev/null; rbw repo detect-rules beta >/dev/null; rb_noanchor=no; [ "$(sha "$RBH/CLAUDE.local.md")" = "$rb_s1" ] && [ "$(rb_mtime)" = "$rb_m1" ] && rb_noanchor=yes
+printf -- '- The product repos:\n  - `alpha/` (default branch `main`)\n' > "$RBH/CLAUDE.local.md"; rb_s2=$(sha "$RBH/CLAUDE.local.md")
+rbw check >/dev/null; rb_noblock=no; [ "$(sha "$RBH/CLAUDE.local.md")" = "$rb_s2" ] && rb_noblock=yes
+[ "$rb_noanchor$rb_noblock" = yesyes ] && ok "a block with no 'The product repos' anchor line, and an anchor outside any block, get no write" \
+  || bad "a file with no anchor or no block was written (no anchor: $rb_noanchor, no block: $rb_noblock) -- $(cat "$RBH/CLAUDE.local.md")"
+# Only the engine's lines (the repo-line shape) are rewritten: the operator's lines in the span stay where they are, a
+# repo-shaped line for an unregistered repo goes, a missing registered repo is added at the span's end; removing the
+# last repo leaves no repo line.
+RB_NOTE='    - note: alpha deploys on Fridays only, ask before merging'; RB_OWN='  beta and gamma share the old box'
+rb_own() { printf '<!-- BEGIN agentic-workspace (nested) -->\n- The product repos (`sikstack repo list` lists them):\n'
+  for l in "$@"; do printf '%s\n' "$l"; done; printf -- '- Records from before.\n<!-- END agentic-workspace (nested) -->\n'; }
+rb_own '  - `alpha/` (default branch `main`)' "$RB_NOTE" '  - `zeta/` (default branch `main`)' "$RB_OWN" > "$RBH/CLAUDE.local.md"
+rbw check >/dev/null; rb_kept=no; [ "$(sha "$RBH/CLAUDE.local.md")" = "$(rb_own "$RB_A" "$RB_NOTE" "$RB_OWN" "$RB_B" | sha_stdin)" ] && rb_kept=yes
+rbw repo remove beta >/dev/null; rbw repo remove alpha >/dev/null; rb_empty=no
+[ "$(sha "$RBH/CLAUDE.local.md")" = "$(rb_own "$RB_NOTE" "$RB_OWN" | sha_stdin)" ] && printf '%s\n' "$(rbw repo list)" | grep -q '^repos=none' && rb_empty=yes
+[ "$rb_kept$rb_empty" = yesyes ] \
+  && ok "check keeps the operator's own lines in the repo span (a note under a repo line, a plain indented line), drops an unregistered repo's line and adds a missing one; removing the last repo leaves no repo line" \
+  || bad "the repo span lost the operator's lines or kept a stale repo (kept: $rb_kept, emptied: $rb_empty) -- $(cat "$RBH/CLAUDE.local.md")"
+
+# ---------------------------------------------------------------------------
+echo "== Test 105b: guides that will not load -- with a CLAUDE.local.md at the host and the Project instructions setting at its default, check warns once naming each registered repo's AGENTS.md no CLAUDE.md imports and its .agents/ files, and the setting both ways; with the setting, or no counting file, no warning; exit 0 throughout =="
+gd_git() { env GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.invalid GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@example.invalid git "$@"; }
+newtmp GDT; GDH="$GDT/host"; GDC="$GDT/claude-config"; mkdir -p "$GDC" "$GDH/alpha/sub" "$GDH/alpha/.agents/skills/x" "$GDH/alpha/imp"
+printf 'a\n' > "$GDH/alpha/AGENTS.md"; printf 'a\n' > "$GDH/alpha/sub/AGENTS.md"; printf 'skill\n' > "$GDH/alpha/.agents/skills/x/SKILL.md"
+printf 'i\n' > "$GDH/alpha/imp/AGENTS.md"; printf '# imp\n\n@AGENTS.md\n' > "$GDH/alpha/imp/CLAUDE.md"
+{ git -C "$GDH/alpha" init -q && gd_git -C "$GDH/alpha" add -A && gd_git -C "$GDH/alpha" commit -qm "feat: start" \
+  && git -C "$GDH" init -q && gd_git -C "$GDH" commit -q --allow-empty -m "chore: start the host history" && mkhost "$GDH" \
+  && ( cd "$GDH" && python3 "$ENG" repo add alpha && python3 "$ENG" init ); } >/dev/null 2>&1 || bad "guides probe: could not build the host"
+gdw() { ( cd "$GDH" && CLAUDE_CONFIG_DIR="$GDC" python3 "$ENG" check --no-rebuild 2>&1 ); }
+printf 'my own notes\n' > "$GDH/CLAUDE.local.md"
+gd_out=$(gdw); gd_rc=$?; gd_w=$(printf '%s\n' "$gd_out" | grep 'will not reach an agent')
+[ "$gd_rc" -eq 0 ] && [ "$(printf '%s\n' "$gd_w" | grep -c .)" = 1 ] && printf '%s\n' "$gd_w" | grep -qF '2 AGENTS.md file(s) that no CLAUDE.md beside them imports (alpha/AGENTS.md, alpha/sub/AGENTS.md)' \
+  && ! printf '%s\n' "$gd_w" | grep -qF 'alpha/imp/AGENTS.md' && printf '%s\n' "$gd_w" | grep -qF "$GDH/CLAUDE.local.md counts as a CLAUDE.md" \
+  && printf '%s\n' "$gd_w" | grep -qF '1 file(s) under .agents/ (alpha/.agents/skills/x/SKILL.md) are never read by Claude Code' \
+  && printf '%s\n' "$gd_w" | grep -qF 'set /config Project instructions to claude-md-and-agents-md' \
+  && printf '%s\n' "$gd_w" | grep -qF "$GDC/settings.json: \"pluginConfigs\": {\"cc-plugin-agents-md@builtin\": {\"options\": {\"instructionFiles\": \"claude-md-and-agents-md\"}}}" \
+  && ok "a CLAUDE.local.md at the host, the setting at its default: check (exit 0) warns once, naming the two unimported AGENTS.md (not the imported one), the .agents/ file, the counts and the setting in /config and settings.json" \
+  || bad "the unloaded-guides warning is wrong (rc=$gd_rc) -- $gd_out"
+printf '{"pluginConfigs": {"cc-plugin-agents-md@builtin": {"options": {"instructionFiles": "claude-md-and-agents-md"}}}}\n' > "$GDC/settings.json"
+gd_set=$(gdw); gd_set_rc=$?
+printf '{"pluginConfigs": {"agents-md@builtin": {"options": {"instructionFiles": "claude-md-and-agents-md"}}}}\n' > "$GDC/settings.json"
+gd_old=$(gdw); gd_old_rc=$?; rm -f "$GDC/settings.json" "$GDH/CLAUDE.local.md"
+gd_none=$(gdw); gd_none_rc=$?
+[ "$gd_set_rc$gd_old_rc$gd_none_rc" = 000 ] && ! printf '%s\n%s\n%s\n' "$gd_set" "$gd_old" "$gd_none" | grep -q 'will not reach an agent' \
+  && ok "with instructionFiles = claude-md-and-agents-md (under either plugin id), or with no CLAUDE.md / CLAUDE.local.md at the host, check gives no such warning, exit 0" \
+  || bad "the unloaded-guides warning fired where it should not (rc $gd_set_rc$gd_old_rc$gd_none_rc) -- $gd_set / $gd_old / $gd_none"

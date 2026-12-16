@@ -227,3 +227,75 @@ python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["pending"]={
 tp_val=$( cd "$CG" && python3 "$ENG" check --no-rebuild 2>&1 ); tp_rc=$?
 [ "$tp_rc" -ne 0 ] && printf '%s\n' "$tp_val" | grep -q 'carries a pending record' \
   && ok "validate rejects a pending record on a slice that is not pending" || bad "validate missed a stray pending record: $tp_val"
+
+# ---------------------------------------------------------------------------
+echo "== Test 106: the meter's means from a worktree (P157) -- from a host worktree's checkout, meter --phase reads the main checkout's transcripts folder and every <slug>--claude-worktrees-* beside it (no other folder), so a phase whose span ran in another worktree prints its [means] block, as it does from the main checkout; with no metered span it prints one means=none line saying why (no transcripts folder; sessions found, none overlapping; sessions read, none matched); the decompose playbook names both as the meter prints them =="
+newtmp MWT
+mw_host="$MWT/host"
+mkhost "$mw_host" \
+  && ( cd "$mw_host/.sikstack" && python3 "$ENG" phase new --phase P1 --name "Meter one" --objective "probe" >/dev/null 2>&1 \
+       && python3 "$ENG" slice new --phase P1 --slice P1.S1 --name "one" --kind implementation --risk low >/dev/null 2>&1 \
+       && python3 "$ENG" phase new --phase P2 --name "Meter two" --objective "probe" >/dev/null 2>&1 \
+       && python3 "$ENG" slice new --phase P2 --slice P2.S1 --name "two" --kind implementation --risk low >/dev/null 2>&1 \
+       && python3 "$ENG" phase new --phase P3 --name "Meter three" --objective "probe" >/dev/null 2>&1 \
+       && python3 "$ENG" slice new --phase P3 --slice P3.S1 --name "three" --kind implementation --risk low >/dev/null 2>&1 ) \
+  || bad "Test 106: could not build the fixture"
+python3 - "$mw_host/.sikstack/works/events.jsonl" <<'PY'
+import json, sys
+with open(sys.argv[1], "a") as f:
+    # a slice's window runs from the previous finish to its own; P3's, the first, ends before any session starts
+    for sid, a, b in (("P3.S1", "07:50", "08:00"), ("P1.S1", "10:00", "11:00"), ("P2.S1", "12:00", "12:10")):
+        for ts, old, new in ((a, "todo", "in_progress"), (b, "in_progress", "done")):
+            f.write(json.dumps({"ts": f"2026-01-01T{ts}:00+00:00", "type": "slice_status_changed", "slice": sid, "old_status": old, "new_status": new}) + "\n")
+PY
+mw_wt="$mw_host/.claude/worktrees/wt1"
+git -C "$mw_host" worktree add -q "$mw_wt" -b side >/dev/null 2>&1 && cp -R "$mw_host/.sikstack" "$mw_wt/.sikstack" || bad "Test 106: could not add the worktree"
+mw_main=$(dirname "$(git -C "$mw_wt" rev-parse --path-format=absolute --git-common-dir)")
+mw_slug=$(printf '%s' "$mw_main" | sed 's/[^A-Za-z0-9]/-/g')
+mw_cc="$MWT/cc"
+python3 - "$mw_cc/projects" "$mw_slug" <<'PY'
+import json, os, sys
+base, slug = sys.argv[1:3]
+def write(path, rows):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write("".join(json.dumps(r) + "\n" for r in rows))
+def asst(ts, mid, out=10):
+    return {"type": "assistant", "timestamp": f"2026-01-01T{ts}.000Z", "message": {"id": mid, "model": "claude-opus-5-5", "content": [],
+            "stop_reason": "end_turn", "usage": {"input_tokens": 100, "output_tokens": out}}}
+def user(ts, text):
+    return {"type": "user", "timestamp": f"2026-01-01T{ts}.000Z", "message": {"role": "user", "content": text}}
+# the main host's session: the orchestrator's main thread, through P1's and P2's windows (no request in P2's)
+write(os.path.join(base, slug, "sA.jsonl"), [user("10:20:00", "go"), asst("10:30:00", "a1"), asst("12:30:00", "a2")])
+# another worktree's session: the slice executor's span for P1.S1
+wt = os.path.join(base, slug + "--claude-worktrees-other")
+write(os.path.join(wt, "sB.jsonl"), [user("10:31:00", "go"), asst("10:32:00", "b1")])
+write(os.path.join(wt, "sB", "subagents", "agent-x.jsonl"), [user("10:35:00", "slice: P1.S1"), asst("10:45:00", "x1", 50)])
+json.dump({"agentType": "slice-executor", "model": "opus", "effort": "medium", "finished": True}, open(os.path.join(wt, "sB", "subagents", "agent-x.meta.json"), "w"))
+# a folder whose name only starts with the slug: never read
+write(os.path.join(base, slug + "-decoy", "sC.jsonl"), [user("10:40:00", "slice: P1.S1"), asst("10:41:00", "c1")])
+PY
+mw_m() { ( cd "$1" && CLAUDE_CONFIG_DIR="$2" python3 "$ADP" meter --phase "$3" 2>&1 ); }
+mw_from_wt=$(mw_m "$mw_wt/.sikstack" "$mw_cc" P1)
+mw_from_main=$(mw_m "$mw_host/.sikstack" "$mw_cc" P1)
+mw_want="transcripts=$mw_cc/projects/$mw_slug,$mw_cc/projects/$mw_slug--claude-worktrees-other"
+for mw_out in "$mw_from_wt" "$mw_from_main"; do
+  printf '%s\n' "$mw_out" | grep -qxF "$mw_want" && printf '%s\n' "$mw_out" | grep -q '^\[means\] ' \
+    && printf '%s\n' "$mw_out" | grep -qE '^implementation +1 +1\.0 ' && ! printf '%s\n' "$mw_out" | grep -q '^means=none' \
+    || { bad "Test 106: the meter missed the main host's or the other worktree's sessions: $mw_out"; break; }
+done
+[ "$mw_out" = "$mw_from_main" ] && ok "meter --phase from a worktree's checkout reads the main checkout's folder and its worktrees' (no look-alike folder), so a span run in another worktree prints [means], as from the main checkout"
+mw_p2=$(mw_m "$mw_wt/.sikstack" "$mw_cc" P2)
+mw_p3=$(mw_m "$mw_wt/.sikstack" "$mw_cc" P3)
+mw_no=$(mw_m "$mw_wt/.sikstack" "$MWT/no-cc" P1)
+printf '%s\n' "$mw_p2" | grep -qx "means=none (no metered span in the sessions read: 1 sessions read, none ran a span or a main-thread request in the selected slices' windows)" \
+  && printf '%s\n' "$mw_p3" | grep -qx "means=none (no metered span in the sessions read: 2 sessions found, none overlapping the selected slices' windows)" \
+  && printf '%s\n' "$mw_no" | grep -qx 'means=none (no metered span in the sessions read: no transcripts folder found)' \
+  && ! printf '%s\n' "$mw_p2$mw_p3$mw_no" | grep -q '^\[means\]' \
+  && ok "with no metered span the meter prints one means=none line saying why: sessions read none matched, sessions found none overlapping, no transcripts folder" \
+  || bad "Test 106: means=none wrong: $mw_p2 / $mw_p3 / $mw_no"
+mw_pb="$PLUGIN/skills/do-whole-phase/playbooks/decompose.md"
+mw_hdr=$(printf '%s\n' "$mw_from_wt" | grep -o '^\[means\]' | head -1); mw_none=$(printf '%s\n' "$mw_p2" | grep -o '^means=none' | head -1)
+[ -n "$mw_hdr" ] && [ -n "$mw_none" ] && grep '^- Write `topics/breakdown.md`' "$mw_pb" | grep -qF "$mw_hdr" && grep '^- Write `topics/breakdown.md`' "$mw_pb" | grep -qF "$mw_none" \
+  && grep '^- Write `topics/breakdown.md`' "$mw_pb" | grep -qF 'sikstack-adapter meter --phase' \
+  && ok "the decompose playbook's Estimate names the meter's [means] block and means=none as the meter prints them" || bad "Test 106: the playbook does not name what the meter prints"

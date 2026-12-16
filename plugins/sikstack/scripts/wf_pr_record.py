@@ -529,7 +529,8 @@ def _pr_preview_advice(phase_id: str, data: dict) -> None:
 
     def how(line: str) -> str:
         return (f"preview it (pr skill: Preview the branches: {line}) and show the operator; nothing is pushed or opened "
-                f"before their word (close {phase_id}: Open on the word); or {WORKFLOW_CMD} pr record {phase_id} --waive --note \"why\"")
+                f"before their word (close {phase_id}: Open on the word); whether it will reach the Library, read-only: "
+                f"{WORKFLOW_CMD} pr preview {phase_id} --check; or {WORKFLOW_CMD} pr record {phase_id} --waive --note \"why\"")
     for e in block["branches"]:  # each branch's own line: running it re-saves no other branch's preview
         if not e.get("url") and latest_preview(data, e) is None:
             print(f"advice: pr_preview=due -- {_pr_label(e)} (base {_pr_shown_base(e, data)}) has no preview: {how(preview_line(phase_id, e))}")

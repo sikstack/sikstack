@@ -623,6 +623,8 @@ def _state_command(args: list):
         return "pr rules --rule"
     if cmd == "repo" and verb == "convention" and flags & {"--confirm", "--inherit"}:
         return "repo convention --confirm"
+    if cmd == "repo" and verb == "check" and "--fast" in flags:
+        return "repo check --fast"  # records the operator's fast command in the marker, like its siblings
     if cmd.startswith("agenda-") and cmd not in READ_AGENDA and not (cmd == "agenda-feedback" and verb == "list"):
         return cmd
     return None

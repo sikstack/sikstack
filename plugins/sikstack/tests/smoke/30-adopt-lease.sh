@@ -246,7 +246,9 @@ lp_id=$(sed -n 's/^checkout = "\(.*\)"$/\1/p' "$LPH/.sikstack/config.toml")
 lp "$LPH" worktree start P1 --host-branch feat/toy --repo alpha=feat/toy --repo-base alpha=main > "$LPW/start.txt" \
   || bad "lease protocol probe: worktree start failed -- $(tail -3 "$LPW/start.txt")"
 LPT="$LPH/.claude/worktrees/P1-toy"
-# (finding 3) P2.S1 done in the default checkout, P1.S1 done in the phase checkout: each lists only its own.
+# (finding 3) P2.S1 done in the default checkout, P1.S1 done in the phase checkout: each lists only its own. Each
+# finishes with an uncommitted file in its alpha, so it waits for a commit (removed once the lists are read).
+printf 'x\n' > "$LPH/alpha/wip.txt"; printf 'x\n' > "$LPT/alpha/wip.txt"
 { lp "$LPH" slice new --phase P2 --slice P2.S1 --name right --depends-on none && lp "$LPH" slice start P2.S1 && lp "$LPH" slice finish P2.S1 --outcome right \
   && lp "$LPT" slice new --phase P1 --slice P1.S1 --name left --depends-on none && lp "$LPT" slice start P1.S1 && lp "$LPT" slice finish P1.S1 --outcome left \
   && lp "$LPH" next && lp "$LPT" next; } > "$LPW/cw-setup.txt" 2>&1 || bad "lease protocol probe: the two done slices failed -- $(tail -3 "$LPW/cw-setup.txt")"
@@ -258,6 +260,7 @@ lp_t2=$(truth_tree "$LPT/.sikstack"); lp_h2=$(fake_head "$LPS")
 lp "$LPT" mark-committed P1.S1 > "$LPW/mc2.txt"; lp_r2=$?
 lp "$LPH" mark-committed P2.S1 > "$LPW/mc3.txt"; lp_r3=$?
 lp_cd2=$(lp "$LPH" next | grep '^commits_waiting='); lp_cp2=$(lp "$LPT" next | grep '^commits_waiting=')
+rm -f "$LPH/alpha/wip.txt" "$LPT/alpha/wip.txt"
 [ "$lp_cd" = "commits_waiting=P2.S1" ] && [ "$lp_cp" = "commits_waiting=P1.S1" ] \
   && [ "$lp_r1" = 1 ] && [ "$(grep -c '' "$LPW/mc1.txt")" = 1 ] && grep -q '^mark-committed refused: P2.S1 ' "$LPW/mc1.txt" && [ "$lp_t1" = "$lp_t2" ] && [ "$lp_h1" = "$lp_h2" ] \
   && [ "$lp_r2" = 0 ] && [ "$lp_r3" = 0 ] && [ "$lp_cd2" = "commits_waiting=none" ] && [ "$lp_cp2" = "commits_waiting=none" ] \

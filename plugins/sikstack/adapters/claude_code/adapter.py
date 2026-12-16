@@ -293,11 +293,13 @@ def _hook_stdin() -> str:
 
 def _card_session_dir(transcript_path=None):
     """The session folder whose `subagents/` the card reads: the hook's `transcript_path` minus `.jsonl`,
-    or, on demand, the newest session found by the meter's discovery. None when there is none."""
+    or, on demand, the newest session under this checkout's own slug (the meter's discovery with own=True: this
+    checkout's folder and its `<slug>--claude-worktrees-*` ones, the scope before the meter's main-checkout root).
+    None when there is none."""
     if isinstance(transcript_path, str) and transcript_path.strip():
         path = Path(transcript_path).expanduser()
         return path.with_suffix("") if path.suffix == ".jsonl" else None
-    dirs, _where = _meter_project_dirs(None)
+    dirs, _where = _meter_project_dirs(None, own=True)
     newest, newest_t = None, None
     for d in dirs:
         for f in d.glob("*.jsonl"):
@@ -367,11 +369,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--explore", action="store_true", help="the read-only lookup's dispatch (the explore row, Claude Code's built-in Explore)")
     p.set_defaults(func=cmd_executor_route)
 
-    p = sub.add_parser("meter", help="Read-only: what a phase really cost -- the main thread beside its subagent spans per slice and per phase (requests, context, output, list-price $, minutes, limit hits, verdicts) metered from Claude Code's transcripts, the means a DECOMP estimates time from, then each slice's verdict from its result.md (status:) or slice.json; no transcripts found prints one line and the verdicts")
+    p = sub.add_parser("meter", help="Read-only: what a phase really cost -- the main thread beside its subagent spans per slice and per phase (requests, context, output, list-price $, minutes, limit hits, verdicts) metered from Claude Code's transcripts, the [means] block a DECOMP estimates time from (means=none, with why, when no span was metered), then each slice's verdict from its result.md (status:) or slice.json. It reads ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<the main checkout's slug> and every <slug>--claude-worktrees-* beside it, so a worktree's checkout reads the main host's and every worktree's sessions; no transcripts found prints one line and the verdicts")
     p.add_argument("--phase", help="one phase (a brief id: 46, P46 or 46-k2; P12; 7kq2 or P-7kq2): its slices, read from the sessions overlapping its slice windows")
     p.add_argument("--slice", help="one slice: its metered rows and its verdict")
     p.add_argument("--json", action="store_true", help="print everything as one JSON object")
-    p.add_argument("--transcripts", action="append", metavar="DIR", help="read this projects/<slug> directory instead of discovering the session root's (repeatable)")
+    p.add_argument("--transcripts", action="append", metavar="DIR", help="read this projects/<slug> directory instead of discovering the main checkout's and its worktrees' (repeatable)")
     p.set_defaults(func=cmd_meter)
 
     p = sub.add_parser("usage", help=USAGE_HELP)  # run before the engine import (see the usage section); listed here for --help

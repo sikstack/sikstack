@@ -42,7 +42,7 @@ SEAMS = {
         'cloud_linked',
     ),
     "wf_cloud_boundary": (
-        'COMMITTED_AT',
+        'cloud_finish_commit_record', 'COMMITTED_AT',
     ),
 }
 
@@ -434,6 +434,9 @@ def finish_slice(args: argparse.Namespace) -> None:
     if not outcome:  # a warning, never an error: the slice is still finished
         print(f"warning: no --outcome recorded for {args.slice}; the ## Slices row will be blank")
     print(f"finished {args.slice}")
+    recorded = cloud_finish_commit_record(args.slice)  # a linked checkout with nothing uncommitted: no commit waits
+    if recorded:
+        print(recorded)
     if decomposition:  # v77: the engine's determination of what runs together, for the orchestrator to relay
         for line in parallel_plan_lines(_active_phase(pdir.name) or {}):
             print(line)

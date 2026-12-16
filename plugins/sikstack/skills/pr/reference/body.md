@@ -24,6 +24,7 @@ A team template keeps its headings and order: map this content onto them, adding
 - `pr check` measures the budgets; over one, move depth out, never squeeze words or drop the asks.
 - One idea per paragraph; terms defined at first use; shorter wins. The subject, never the records: no work log, no "not run" walls.
 - Percentiles lower case (`p95`).
+- An older-engine note is version-free ("an engine older than this release"), never a number: landing renumbers it.
 - Language: the team's rule, else the repo's recent PRs'. A port PR says "port of <link>; review only these differences".
 
 ## The writer

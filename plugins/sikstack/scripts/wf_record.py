@@ -49,9 +49,9 @@ than one repo when its file names no repo.
 The rules (each refusal is one line naming its rule and the offending item):
 
     R0  the record exists, is kind review (any kind for `pr record` and the guard), and in every repo the phase
-        changed its head is the tip, or an ancestor of the tip where the phase's own diff is the tip's (`git diff
-        <base> <head> | git patch-id --verbatim`, default context: a clean merge of main keeps it; a phase commit, a
-        merge commit's own edit or a main change inside the phase hunk's context lines does not)
+        changed its head is the tip, or an ancestor of the tip where the phase's own diff is the tip's (wf_record_own: a
+        clean merge of main or a base-in's renumbered release keeps it; a phase commit, a merge commit's own edit or a
+        main change inside a non-release hunk's context lines does not)
     R1  every findings file is placed and every finding of it ruled; an upheld finding in lines the phase changed (the
         diff decides; the ruling's `lines` only when no evidence path parses or names a file a repo holds) is `fix` by a
         done fix slice of this phase, on a waived gate `agenda` with the operator's `words`, or on a required gate a

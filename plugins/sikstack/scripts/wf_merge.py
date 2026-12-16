@@ -10,7 +10,7 @@ from wf_model import (
     BUSY_PHASE_STATUSES, GATE_EXEMPT_ADDED_PREFIXES, GENERATED_FILES, RETIRED_GENERATED_FILES, read_json,
     STAMP_WORKS_FILES,
 )
-from wf_stamp import engine_resolve_merge, ENGINE_STAMP_REL
+from wf_stamp import engine_mutation, engine_resolve_merge, ENGINE_STAMP_REL
 from wf_ids import all_active_phases, phase_execution, phase_pinned, status_box
 from wf_gitio import (
     _branch_exists, _git, _git_available, _git_operation_in_progress, _json_at_ref, _phase_json_at_ref, _phases_at_ref,
@@ -326,8 +326,78 @@ def _close_mid_merge(P: str, branch: str, message: str, dry: bool, rerun: str) -
             return "stop", (f"git {cmd[0]} failed: {(done_by.stderr or done_by.stdout).strip() or done_by.returncode}; the generated files are "
                             f"regenerated; finish by hand: git -C {q(str(ROOT))} add -A -- {' '.join(map(q, stage))} && git -C {q(str(ROOT))} "
                             f"commit -m {q(message)}; {rerun}")
-    return "done", (f"took a side on {taken}, regenerated the generated files and committed the merge "
+    return "done", (f"{f'took a side on {taken}, ' if sides else ''}regenerated the generated files and committed the merge "
                     f"{(_rev_parse('HEAD') or 'HEAD')[:7]} {message}")
+
+
+def _close_merge_blockers(branch: str) -> tuple:
+    """`(blockers, restore, kept, failed)` before close merges `branch` here. `restore`: each changed
+    CLOSE_MERGE_SIDE_PATHS file HEAD tracks (the engine's alone, rebuilt after the merge), and works/events.jsonl when
+    the merge touches it and its change is only appended lines (`kept`, put back after). `blockers`: any other staged
+    path, and any other uncommitted or untracked one the merge touches. `failed`: why git could not say, else ''."""
+    base = _git(["merge-base", "HEAD", branch], check=False).stdout.strip()
+    diff = _git(["diff", "--name-only", "--no-renames", "-z", base, branch], check=False) if base else None
+    status = _git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"], check=False)
+    if diff is None or diff.returncode or status.returncode:
+        return [], [], {}, f"git could not list what the merge of {branch} touches: {((diff and diff.stderr) or status.stderr or 'no merge base').strip()}"
+    touched, prefix, blockers, restore, kept = set(diff.stdout.split("\0")), _repo_prefix(), [], [], {}
+    for item in filter(None, status.stdout.split("\0")):
+        xy, path = item[:2], item[3:]
+        rel = path[len(prefix):] if prefix and path.startswith(prefix) else (path if not prefix else None)
+        if rel == "works/events.jsonl" and xy == " M" and path in touched:
+            head = _git(["show", f"HEAD:{path}"], check=False).stdout
+            try:
+                disk = (ROOT / rel).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                disk = ""
+            if head and disk.startswith(head):
+                kept[rel] = disk[len(head):]
+        if rel in kept or (rel in CLOSE_MERGE_SIDE_PATHS and "?" not in xy and "A" not in xy):
+            restore.append(rel)
+        elif xy[0] not in " ?":
+            blockers.append(f"{path} (staged)")
+        elif path in touched:
+            blockers.append(f"{path} ({'untracked' if xy == '??' else 'uncommitted'})")
+    return blockers, restore, kept, ""
+
+
+def _close_merge_branch(P: str, branch: str, message: str, dry: bool, rerun: str) -> tuple:
+    """`(state, note)` for close's merge step in the default checkout, `branch` not merged and no merge in progress,
+    once the caller read the pass and the gate. A blocker (_close_merge_blockers) stops, nothing touched. Else what it
+    restores is restored from HEAD (never committed first: that commit is what conflicted), `pull --ff-only` runs with
+    an upstream, then `git merge --no-ff --no-commit` and `_close_mid_merge`; the kept event lines go back last,
+    whatever stopped. --dry-run: `("due", note)`, nothing written."""
+    q = shlex.quote
+    blockers, restore, kept, failed = _close_merge_blockers(branch)
+    if failed or blockers:
+        return "stop", (f"{failed}; {rerun}" if failed else
+                        f"the merge of {branch} would take in or overwrite what close never sets aside: {', '.join(blockers)} -- STOP "
+                        f"and ask the operator; never unstage, discard or commit it for them; once it is settled, {rerun}. Nothing was touched")
+    upstream = _git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], check=False).returncode == 0
+    put_back = " (the new event lines put back after)" if kept else ""
+    if dry:
+        aside = f"restore {', '.join(restore)} from HEAD{put_back}, " if restore else ""
+        return "due", f"would {aside}{'pull --ff-only, ' if upstream else ''}merge {branch} and commit it as {message}"
+    engine_mutation()  # a raised engine stamp is the engine's own change: set aside with the rest
+    _blockers, restore, kept, _failed = _close_merge_blockers(branch)
+    put_back = " (the new event lines put back after)" if kept else ""
+    steps = ([(["checkout", "HEAD", "--", *restore], f"restored {', '.join(restore)} from HEAD{put_back}")] if restore else []) \
+        + ([(["pull", "--ff-only", "-q"], "pulled --ff-only")] if upstream else []) \
+        + [(["merge", "--no-ff", "--no-commit", "-q", branch], f"merged {branch}")]
+    done = []
+    try:
+        for cmd, what in steps:
+            proc = _git(cmd, check=False)
+            if proc.returncode and not (cmd[0] == "merge" and _git_operation_in_progress() == "merge"):
+                return "stop", (f"git {' '.join(map(q, cmd))} failed: {(proc.stderr or proc.stdout).strip() or proc.returncode}"
+                                f"{'; ' + '; '.join(done) + ' (the generated ones are rebuilt by the next close)' if done else ''}; {rerun}")
+            done.append(what)
+        state, note = _close_mid_merge(P, branch, message, False, rerun)
+        return state, "; ".join(done[:-1] + [done[-1] if state == "done" else f"began git merge --no-ff {branch} (mid-merge now)", note])
+    finally:
+        for rel, lines in kept.items():
+            with open(ROOT / rel, "a", encoding="utf-8", newline="") as fh:
+                fh.write(lines)
 
 
 def parallel_merge_finish(args: argparse.Namespace) -> None:

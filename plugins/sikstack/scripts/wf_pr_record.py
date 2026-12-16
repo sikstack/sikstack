@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import json
 import shlex
+import subprocess
+import sys
 
 import wf_release
 from wf_store import HOST_ROOT, NESTED, ROOT, WORKFLOW_CMD
@@ -16,6 +18,7 @@ from wf_section import rebuild_index_and_state
 from wf_phases import require_phase
 import wf_record
 import wf_record_git
+import wf_fast_check
 import wf_tmp_checkout
 
 from wf_repo_base import _is_ancestor, _phase_repo_path, _repo_current_branch
@@ -50,7 +53,7 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     reference/review.md). A carved repo whose carved branches have no PR yet takes it on the working branch only
     (`_pre_pr_working`; the next `pr carve` rebuilds them on it). It never moves releases into `changelog/` (the landing does,
     wf_release's module text): a changelog it leaves above wf_release.WARN_LINE (the read kind's near line, wf_caps) beside an archive gets one
-    warning line."""
+    warning line. After a real merge it runs the repo's fast check there (`_base_in_checks`)."""
     pdir = require_phase(args.phase)
     data = read_json(pdir / "phase.json")
     target = _pr_target(data, args.repo, "pr base-in")
@@ -74,14 +77,16 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
                          f"pass --branch -- nothing was changed")
     branch, base, declared = entry["branch"], _pr_read_base(path, entry["base"]), wf_release.declared(args.release)
     if current == branch:
-        code = base_in(path, target["repo"], target["label"], branch, base, declared, fetch=not args.no_fetch)[0]
+        code, info = base_in(path, target["repo"], target["label"], branch, base, declared, fetch=not args.no_fetch)
+        checks = _base_in_checks(path, target, branch, False) if info["result"] == "merged" else 0
     else:
         # P144: a branch checked out elsewhere takes its base in there; one checked out nowhere in a temporary worktree,
         # removed after (an abort too): the working checkout never switches
         with wf_tmp_checkout.checkout(path, branch) as where:
             temporary = wf_tmp_checkout.temporary(where)
             print(f"base_in_checkout={where} -- {'a temporary worktree, removed after' if temporary else 'the worktree holding ' + branch}")
-            code, _info = base_in(where, target["repo"], target["label"], branch, base, declared, fetch=not args.no_fetch)
+            code, info = base_in(where, target["repo"], target["label"], branch, base, declared, fetch=not args.no_fetch)
+            checks = _base_in_checks(where, target, branch, temporary) if info["result"] == "merged" else 0
         if code and temporary:
             print(f"base_in_checkout={where} was removed: to resolve it by hand, git -C {shlex.quote(str(path))} worktree add "
                   f"<a folder> {shlex.quote(branch)}, then the merge there")
@@ -97,7 +102,44 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
         else:
             print(f"next: pr carve reads the branch checked out in {path} ({current or 'a detached HEAD'}): check out {branch} "
                   f"there, then {WORKFLOW_CMD} pr carve {args.phase}{flag} rebuilds the carved branches on it")
-    return code
+    return code or checks
+
+
+TAIL_LINES = 30
+
+
+def _base_in_checks(where, target: dict, branch: str, temporary: bool) -> int:
+    """P155: after a real merge (`result=merged`; never up-to-date, fast-forward or renumbered, and never the landing's
+    settle, which calls `base_in` itself), the repo's recorded fast check (`repo check`) runs by the shell in the merged
+    checkout `where`, so a merge that broke the tree is seen at the merge: `checks=pass`, or `checks=failed` with its exit
+    and its output's tail (exit 1; the merge stays committed). None recorded: one `checks=due` line naming the repo's
+    rules files. A temporary worktree has no installed dependencies (.venv, node_modules): the line says where it ran."""
+    command = wf_fast_check.fast_check(target["repo"])
+    flag = f" --repo {target['repo']}" if target["repo"] else ""
+    if command is None:
+        rules = wf_fast_check.repo_rules_files(target["repo"])
+        print(f"checks=due -- no fast check recorded for {target['label']}: run the one its rules files state "
+              f"({', '.join(rules) or 'none found'}) on {branch} before the review; the operator's word records it: "
+              f"{WORKFLOW_CMD} repo check --fast \"<command>\"{flag}")
+        return 0
+    there = f"{where} ({'a temporary worktree, removed after' if temporary else 'the checkout holding ' + branch})"
+    sys.stdout.flush()
+    try:
+        done = subprocess.run(command, shell=True, cwd=str(where), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, errors="replace")
+    except OSError as exc:
+        print(f"checks=failed command={command} exit=none -- it did not start in {there}: {exc}")
+        return 1
+    if done.returncode == 0:
+        print(f"checks=pass command={command} -- ran in {there}")
+        return 0
+    lines = done.stdout.rstrip("\n").splitlines()
+    print(f"checks=failed command={command} exit={done.returncode} -- ran in {there}; the merge stays committed: fix "
+          f"the merged tree on {branch}" + (f"; its output's last {TAIL_LINES} of {len(lines)} lines:" if len(lines) > TAIL_LINES
+                                             else "; its output:" if lines else "; no output"))
+    for line in lines[-TAIL_LINES:]:
+        print(f"  {line}")
+    return 1
 
 
 def _pre_pr_working(args: argparse.Namespace, target: dict, path, mine: list, current):

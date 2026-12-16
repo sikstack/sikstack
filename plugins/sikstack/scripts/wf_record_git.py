@@ -1,5 +1,6 @@
 """The pass record's git reads, below wf_record: a diff's added lines and patch-id, the base rule (resolve_base, the
-guard hook calls it too), a phase's scope ranges and the product files a finding may name. Stdlib only: no engine module."""
+guard hook calls it too), a phase's scope ranges and the product files a finding may name. Stdlib only, but for
+R0's own-diff identity (`wf_record_own`, stdlib and wf_release, imported where R0 reads a moved head)."""
 from __future__ import annotations
 
 import re
@@ -70,8 +71,9 @@ def diff_patch_id(cwd, base: str, head: str):
 
 def own_diff_at(r: dict, head: str):
     """R0 across a merge: the full sha of `head` when it is a strict ancestor of range `r`'s tip and the phase's own
-    diff there (from merge-base(the tip's base, head), as `range_at` reads it) has the tip's own diff's patch-id; else
-    None (fail closed: a non-sha head, a git error, another diff)."""
+    diff there (from merge-base(the tip's base, head), as `range_at` reads it) is the tip's own diff
+    (`wf_record_own.same_own_diff`: patch-id outside the release files, their lines with the number base-in picks at the same level masked);
+    else None (fail closed: a non-sha head, a git error, another diff)."""
     cwd, tip, tip_base = r["cwd"], r["head"], r["base"]
     if not (isinstance(head, str) and SHA_HEX_RE.fullmatch(head)):
         return None
@@ -81,8 +83,8 @@ def own_diff_at(r: dict, head: str):
     base = tip_base if tip_base == EMPTY_TREE else merge_base(cwd, tip_base, full)
     if base is None or base == full:
         return None
-    mine = diff_patch_id(cwd, base, full)
-    return full if mine and mine == diff_patch_id(cwd, tip_base, tip) else None
+    import wf_record_own  # late: the guard loads it (and wf_release) only for a head that is not the tip
+    return full if wf_record_own.same_own_diff(cwd, base, full, tip_base, tip) else None
 
 
 def git_has_path(cwd, sha: str, path: str) -> bool:

@@ -390,7 +390,7 @@ def case_fallback(base):
     hook.write_text('#!/bin/sh\nwhile read o n r; do [ "$r" = refs/heads/main ] && { echo "protected branch" >&2; exit 1; }; done\nexit 0\n')
     hook.chmod(0o755)
     rc, out = run(repo, env, "pr", "land", f"{URL}1")
-    writes = [ln for ln in gh_log(env) if not ln.startswith(("pr view ", "run list "))]
+    writes = [ln for ln in gh_log(env) if not ln.startswith(("pr view ", "pr checks ", "run list "))]
     check("fallback: a push to main refused for another reason (a protected branch) falls back to gh pr merge --merge "
           "--match-head-commit, said; the one GitHub write; verified 0.44.0, no pending record left",
           rc == 0 and "[remote rejected]" in out and "falling back to gh pr merge" in out

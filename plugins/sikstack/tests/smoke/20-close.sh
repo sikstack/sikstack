@@ -69,8 +69,9 @@ c_ld=$(cl close P1)
 if printf '%s\n' "$c_rd" | grep -qx 'step=pass state=done -- recorded' && printf '%s\n' "$c_rd" | grep -qx 'stop=ready do=gh pr ready https://github.com/acme/close/pull/1; then sikstack close P1' \
     && [ "$(clj status)" = '"done"' ] && [ "$(clj review.status)" = '"pass"' ] \
     && printf '%s\n' "$c_ld" | grep -qx 'step=ci state=done -- host:feat/close green' && printf '%s\n' "$c_ld" | grep -qx 'step=land state=stop' \
-    && printf '%s\n' "$c_ld" | grep -q '^stop=land do=land host:feat/close by its repo.s custom' && [ "$(clj pr.branches.0.ci)" = '"green"' ]; then
-  ok "close: a PR unchanged since its draft records the pass and stops at Ready (gh pr ready printed, never run); Ready and green, it walks to the landing step"
+    && printf '%s\n' "$c_ld" | grep -q "^stop=land do=the engine cannot read whether feat/close's head holds another PR's merge" \
+    && ! printf '%s\n' "$c_ld" | grep -q 'gh pr merge' && [ "$(clj pr.branches.0.ci)" = '"green"' ]; then
+  ok "close: a PR unchanged since its draft records the pass and stops at Ready (gh pr ready printed, never run); Ready and green, it walks to the landing step, where a head this clone cannot read (the stub's, with no origin) holds, never the custom's gh pr merge"
 else bad "close: the unchanged walk wrong -- $c_rd / $c_ld"; fi
 # (4b) two drafts (PRs 2 and 3) beside a held phase (P9): the ready stop prints each gh pr ready on its own line, and each
 # line, run alone, passes the guard (one `;` list of them would wait at the hold); then the drafts and P9 go again.
@@ -121,8 +122,8 @@ if printf '%s\n' "$c_none" | grep -qx 'step=ci state=done -- host:feat/close non
     && printf '%s\n' "$c_flip" | grep -qx 'step=ci state=stop' \
     && printf '%s\n' "$c_old" | grep -qx 'step=ci state=done -- host:feat/close none (no run started in 10 min)' \
     && printf '%s\n' "$c_new" | grep -qx 'step=ci state=stop' && [ "$(clj pr.branches.0.ci)" = '"pending"' ] \
-    && printf '%s\n' "$c_new" | grep -qx "stop=ci do=host:feat/close: no run on its tip 1111111 yet (its branch's earlier tips had runs): this stop clears at $c_at (10 min after the latest of its commit, its recorded push and its recorded Ready flip); a run GitHub lists before then is waited on: gh pr checks https://github.com/acme/close/pull/1 --watch --fail-fast (pending or unread); then sikstack close P1"; then
-  ok "close: a tip with no checks reads none and goes on with no run anywhere, pending while its recorded Ready flip is fresh, none past the 10 min bound (its recorded push and Ready flip), and pending (the time it clears and the watch named) while its branch's earlier tips had runs"
+    && printf '%s\n' "$c_new" | grep -qx "stop=ci do=host:feat/close: no run on its tip 1111111 yet (its branch's earlier tips had runs): this stop clears at $c_at (10 min after the latest of its committer date, updated_at as pr record read it and ready_at); a run GitHub lists before then is waited on: gh pr checks https://github.com/acme/close/pull/1 --watch --fail-fast (pending or unread); then sikstack close P1"; then
+  ok "close: a tip with no checks reads none and goes on with no run anywhere, pending while its recorded Ready flip is fresh, none past the 10 min bound (its recorded updated_at and ready_at), and pending (the time it clears and the watch named) while its branch's earlier tips had runs"
 else bad "close: the no-checks tip wrong -- $c_none / $c_flip / $c_old / $c_new / clears $c_at"; fi
 # (6) merged: the close records it, checks, and stops for the one commit; committed, it reads close=done.
 cpr MERGED false $H1 2026-11-20T04:00:00Z '{"body":"details"}'; c_mg=$(cl close P1); clg add -A >/dev/null 2>&1; clg commit -qm "chore: close" >/dev/null 2>&1; c_dn=$(cl close P1)
@@ -181,8 +182,8 @@ cwt() {  # <root|nested|multi> <required|waived> <dir>: prints one line, "ok" or
     c1=$(w close P1); files=$(git -C "$WT/$WF" show --name-only --format= HEAD | LC_ALL=C sort | tr '\n' ' ')
     want="works/backlog.md works/events.jsonl works/index.json works/phases/active/P1/phase.json works/phases/active/P1/phase.md works/phases/active/P1/slices/P1.REVIEW/slice.json works/state.json "
     printf '%s\n' "$c1" | grep -q "^step=commit-pass state=done -- committed [0-9a-f]\{7\} chore(works): record P1's pass on its branch" \
-      && printf '%s\n' "$c1" | grep -q "^stop=merge do=the pass is committed on $BR; from this worktree: sikstack worktree gate P1 " \
-      && printf '%s\n' "$c1" | grep -qF "in the main checkout: git -C .sikstack pull --ff-only when its branch has an upstream, then git -C .sikstack merge --no-ff $BR -m " \
+      && printf '%s\n' "$c1" | grep -q "^stop=merge do=the pass is committed on $BR; ExitWorktree (keep)" \
+      && printf '%s\n' "$c1" | grep -qF "in the main checkout: sikstack close P1, which makes the merge of $BR (a GATE CLOSED from worktree gate P1 stops it)" \
       && printf '%s\n' "$c1" | grep -qF "; ExitWorktree (keep), or, when that is a no-op (this session cd'd in, never EnterWorktree), cd $(cd "$H" && pwd -P); in the main checkout: " \
       && ! printf '%s\n' "$c1" | grep -q 'git -C workflow' \
       && [ "$(git -C "$WT/$WF" rev-parse HEAD^)" = "$h0" ] && [ "$files" = "$want" ] \

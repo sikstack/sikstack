@@ -3,7 +3,7 @@
 `run_cases` and tests/base_in_check.py's helpers; nothing leaves this machine):
 
 - land: at a solo repo's `land`, as close.md says, base-in first; a release clash and a plain move merged, pushed with
-  the guard's allow (the same push denied before the pass after the clash) and re-recorded, the branch then merging
+  the guard's allow (the same push allowed before the pass too: the read still holds) and re-recorded, the branch then merging
   clean into the base; no move up to date; a real conflict aborted clean.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 55, or alone:
@@ -30,14 +30,14 @@ def case_land(base):
     runs first where the branch is checked out, a merged result is pushed (the guard holds nothing after the pass) and
     re-recorded, and the branch then merges clean into the base. The base moved with a release clash, moved plainly,
     did not move, and moved with a real conflict (aborted clean: merged by hand). The guard's allow is checked against
-    the same push with the pass not yet recorded: denied after the clash (the renumbered release changed the phase's own
-    diff), so a guard that holds nothing fails here, and allowed after the plain merge (the read still holds R0)."""
+    the same push with the pass not yet recorded: allowed after the clash and after the plain merge (a renumbered
+    release keeps the phase's own diff, so the read still holds R0; tests/record_own_diff_test.py holds a real change)."""
     close = (PLUGIN / "skills/pr/reference/close.md").read_text(encoding="utf-8")
     land = next((ln for ln in close.splitlines() if ln.startswith("- **`land`** (a solo repo):")), "")
-    check("close.md's land step (a solo repo's; a team repo's reads skipped): the engine's landing checked by main's push "
-          "CI; a hand landing takes the base in first: base-in where checked out, a merged result pushed, re-recorded, "
+    check("close.md's land step (a solo repo's; a team repo's reads skipped): the engine's landing checked by the last "
+          "queued PR's run before main moves (P155); a hand landing takes the base in first: base-in where checked out, a merged result pushed, re-recorded, "
           "its CI read; a hand merge then the same",
-          "`close` lands a branch whose release the engine numbers" in land and "main's push CI checks the combined tree" in land
+          "`close` lands a branch whose release the engine numbers" in land and "the last PR's run checks the combined tip before main moves to it" in land
           and "Any other PR lands by hand: `pr base-in` first, where checked out" in land and "`result=merged` is pushed" in land
           and "`pr record --url`" in land and "its CI read" in land
           and "`result=aborted`: merge by hand, then the same." in land
@@ -86,9 +86,9 @@ def case_land(base):
                   rc == 1 and "result=aborted" in out and "conflict=app.txt" in out and clean(repo)
                   and git(repo, "rev-parse", "HEAD") == tip, f"rc={rc} out={out}")
             continue
-        # The control: the same push with the pass not yet recorded. A clean merge (plain) keeps the phase's own diff,
-        # so the read of the old tip still holds R0 and the push passes; a merge that renumbers the release (clash)
-        # changes it, so the merged tip has no read and is held.
+        # The same push with the pass not yet recorded: a clean merge (plain) and a merge that only renumbers the
+        # release (clash) both keep the phase's own diff (wf_record_own), so the read of the old tip still holds R0 and
+        # the push passes (a real change is held: tests/record_own_diff_test.py).
         held = dict(data, review=dict(data["review"], status="pending"))
         (pdir / "phase.json").write_text(json.dumps(held, indent=2) + "\n", encoding="utf-8")
         pending = guard(repo, "git push origin feat/x")
@@ -97,9 +97,9 @@ def case_land(base):
         git(repo, "push", "-q", "origin", "feat/x")
         rc2, out2 = sik(repo, "pr", "record", "P1", "--url", "https://example.invalid/pr/1")
         git(repo, "fetch", "-q", "origin")
-        want, want_pending = ("0.3.0", "deny") if name == "clash" else ("0.2.0", "allow")
+        want, want_pending = ("0.3.0" if name == "clash" else "0.2.0"), "allow"
         check(f"land, the base moved ({name}) after the pass: base-in merges (version {want}), the guard allows the push "
-              + ("(and denies it with the pass not recorded: the renumbered release changed the phase's own diff), "
+              + ("(and allows it with the pass not recorded: a renumbered release keeps the phase's own diff), "
                  if name == "clash" else "(and allows it with the pass not recorded: the clean merge kept the read current), ")
               + "pr record --url rc 0, and the pushed branch merges clean into the base"
               + (" (it did not before the base-in)" if name == "clash" else ""),

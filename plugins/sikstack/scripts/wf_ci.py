@@ -6,21 +6,20 @@ read-only through gh (`gh pr checks`, `gh run list`); nothing here writes.
   `gh run list --branch <head>` read follows: a run on the tip not completed reads pending; a tip with no run, on a
   branch with runs on other shas, reads pending; with no run on the branch, the repo's newest `pull_request` run
   decides; no run anywhere reads none, as before. A PR GitHub reads CONFLICTING (`mergeable` in the reread's view) gets
-  no `pull_request` run until its base is taken in: CONFLICT, never a wait. A runless tip's clock is the latest event
-  the engine recorded: its committer date, the entry's `updated_at` (what `pr record` read: its push) and its
-  `ready_at` (the Ready flip, as the first read seeing it Ready stamped it; wf_pr_sync). Never the reread's live
-  `updatedAt`, which a comment, a label or a review also moves, so none of them restarts it; a run a label starts is
-  waited on only once GitHub lists it. Within CI_BOUND it reads pending, naming the time it clears; past it, none (`no
-  run started in 10 min`). A gh error on either read reads unknown, with gh's why.
+  no `pull_request` run until its base is taken in: CONFLICT, never a wait. A runless tip's clock is the latest of
+  three recorded fields: its committer date, the entry's `updated_at` (as `pr record` read it) and its `ready_at` (as
+  the first read seeing it Ready stamped it; wf_pr_sync). The reread's live `updatedAt` is never read; a run is waited
+  on only once GitHub lists it. Within CI_BOUND it reads pending, naming the time it clears, rounded up to the minute;
+  past it, none (`no run started in 10 min`). A gh error on either read reads unknown, with gh's why.
 - A base's tip (`base_tip`, the landing's read before it settles): the workflows the base's earlier tip ran
   (MAIN_EVENTS only, never a `workflow_dispatch` deploy), plus the tip's own runs of those events, must each be
   completed and green on the tip. One read per event (`--event push`, `--event workflow_run`, filtered by GitHub), so
   no number of `schedule` or `workflow_dispatch` runs fills the window; the earlier tip is the newest other sha among
   them (a landing's roll runs only on its pushed tip). One queued, in progress, failed, or not started yet (the publish
   starts only after CI) is a wait, naming its run and command; one not started yet also says a `paths:` filter or
-  `[skip ci]` may skip it and when the stop clears. Every bound counts from the tip's committer date (git's, no extra
-  read), not from its push: one not started CI_BOUND after it is not waited on, so a tip pushed long after it was
-  committed gets less wait, or none."""
+  `[skip ci]` may skip it and when the stop clears (rounded up to the minute, as a PR tip's). Every bound counts from
+  the tip's committer date (git's, no extra read), not from its push: one not started CI_BOUND after it is not waited
+  on, so a tip pushed long after it was committed gets less wait, or none."""
 from __future__ import annotations
 
 import json
@@ -78,6 +77,11 @@ def _committed(cwd, sha) -> float | None:
         return None
     proc = _git(["log", "-1", "--format=%ct", sha, "--"], cwd=cwd, check=False)
     return float(proc.stdout.strip()) if proc.returncode == 0 and proc.stdout.strip().isdigit() else None
+
+
+def _clears(start: float) -> str:
+    """The minute a stop clears, CI_BOUND after `start`, rounded up: a rerun at the minute shown is past the bound."""
+    return datetime.fromtimestamp(math.ceil((start + CI_BOUND) / 60) * 60).astimezone().isoformat(timespec="minutes")
 
 
 def _past_bound(*starts) -> bool:
@@ -244,9 +248,8 @@ def _fresh(entry: dict, view: dict, cwd) -> tuple:
     runless = f"no run on its tip {str(tip or '?')[:7]} yet ({where})"
     if not clock:
         return "pending", runless
-    at = datetime.fromtimestamp(math.ceil((max(clock) + CI_BOUND) / 60) * 60)  # up to the minute: past it when shown
-    return "pending", (f"{runless}: this stop clears at {at.astimezone().isoformat(timespec='minutes')} ({CI_BOUND // 60} "
-                       f"min after the latest of its commit, its recorded push and its recorded Ready flip)")
+    return "pending", (f"{runless}: this stop clears at {_clears(max(clock))} ({CI_BOUND // 60} min after the latest of "
+                       f"its committer date, updated_at as pr record read it and ready_at)")
 
 
 def base_tip(path, base: str, tip: str, url) -> tuple:
@@ -280,8 +283,7 @@ def base_tip(path, base: str, tip: str, url) -> tuple:
                        f"its commit): not waited on"]
     if missing:
         them, repo = "them" if len(missing) > 1 else "it", "".join(f" {a}" for a in repo_args(url))
-        clears = "" if committed is None else \
-            f"at {datetime.fromtimestamp(committed + CI_BOUND).astimezone().isoformat(timespec='minutes')} "
+        clears = "" if committed is None else f"at {_clears(committed)} "
         waits.append(f"{', '.join(missing)} not started yet on {tip[:7]} ({base}'s earlier tip ran {them}): read it "
                      f"(gh run list --commit {tip}{repo}); a `paths:` filter or `[skip ci]` may skip {them} on this "
                      f"commit: this stop clears {clears}({CI_BOUND // 60} min after its commit)")

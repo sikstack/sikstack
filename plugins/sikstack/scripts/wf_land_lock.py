@@ -1,9 +1,10 @@
-"""The landing's lock and its pending record (wf_land's module text, step 1 and step 3's record), with the PR identity
-they key on (`pr_key`, `pr_identity`) and the landing's typed stop (`LandStop`). wf_land imports this module, never the
-reverse."""
+"""The landing's lock and its pending record (wf_land's module text, step 1 and step 3's record), the batch's queue and
+records (wf_land_batch), with the PR identity they key on (`pr_key`, `pr_identity`) and the landing's typed stop
+(`LandStop`). wf_land and wf_land_batch import this module, never the reverse."""
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -161,6 +162,79 @@ def read_record(at, url: str, number: int):
             return None
     raise LandStop(f"the pending landing record {at} does not read as {url}'s ({why}): read it; when no landing of it by "
                    f"this engine is left to verify, remove it by hand (rm {shlex.quote(str(at))})")
+
+
+def common_dir(path):
+    """The repo's shared git dir (one for every worktree), where the lock, the records, the queue and the batch live;
+    None when `path` is no checkout."""
+    if path is None or not Path(path).is_dir():
+        return None
+    proc = _git(["rev-parse", "--git-common-dir"], cwd=path, check=False)
+    return (Path(path) / proc.stdout.strip()).resolve() if proc.returncode == 0 and proc.stdout.strip() else None
+
+
+def base_key(base: str) -> str:
+    """A file-name-safe key of the base branch a queue entry or a batch names (a branch name may hold `/`)."""
+    return re.sub(r"[^A-Za-z0-9._-]", "-", base)[:40] + "." + hashlib.sha1(base.encode("utf-8")).hexdigest()[:8]
+
+
+def write_whole(at: Path, data) -> None:
+    """A JSON file written whole: its own file, then renamed over the name (a reader never sees it half written)."""
+    engine_mutation()
+    own = at.with_name(f"{at.name}.{os.getpid()}.new")
+    own.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(own, at)
+
+
+def read_json_file(at):
+    """The JSON object in `at`, else None (no file, unreadable, not an object: a stale file reads as none)."""
+    try:
+        data = json.loads(Path(at).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def queue_path(path, number):
+    """PR `number`'s place in the landing queue (wf_land_batch): `sikstack-land.<n>.queued` beside the lock."""
+    common = common_dir(path)
+    return None if common is None or not _number_ok(number) else common / f"sikstack-land.{number}.queued"
+
+
+def read_queue(path, base: str) -> list:
+    """The queued PRs onto `base`, oldest first (by `at`, then number); a file that does not read as one is skipped."""
+    common = common_dir(path)
+    got = []
+    for at in sorted(common.glob("sikstack-land.*.queued")) if common else []:
+        q = read_json_file(at)
+        if (q and _number_ok(q.get("number")) and pr_key(q.get("url")) and q.get("base") == base
+                and isinstance(q.get("branch"), str) and isinstance(q.get("head"), str) and SHA_RE.fullmatch(q["head"])):
+            got.append(q)
+    return sorted(got, key=lambda q: (str(q.get("at")), q["number"]))
+
+
+def batch_path(path, base: str, kind: str = "batch"):
+    """The batch record onto `base` (`kind` batch: the one waiting on its carrier's run; landed: the last one landed)."""
+    common = common_dir(path)
+    return None if common is None else common / f"sikstack-land.{base_key(base)}.{kind}"
+
+
+def queued_head(path, base: str, branch: str, tip):
+    """`tip`, unless it is a combined tip a waiting batch onto `base` pushed to `branch`: then the head its PR was queued
+    with (what the PR itself moves: wf_land.moved_releases reads it, never the other members' releases)."""
+    batch = read_json_file(batch_path(path, base)) if base else None
+    pushed = batch.get("pushed") if batch else None
+    for q in read_queue(path, base) if isinstance(pushed, dict) else []:
+        if q["branch"] == branch and tip in (pushed.get(str(q["number"])) or []):
+            return q["head"]
+    return tip
+
+
+def drop_file(at) -> None:
+    if at is not None:
+        engine_mutation()
+        with contextlib.suppress(FileNotFoundError):
+            Path(at).unlink()
 
 
 def _holder(lock: Path):

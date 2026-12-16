@@ -12,36 +12,37 @@ and matches nothing (`pr_key`, in wf_land_lock).
    the pid, host, PR URL and time. A live holder on this host is waited on (polled,
    at most LAND_LOCK_WAIT, then a stop naming it); a dead pid on this host is taken over with a line; another host's
    holder and a file that does not read as a lock count as live and are never deleted. Released in `finally`.
-2. Settle, in the worktree holding the PR's branch, else a temporary one. Each try first fetches origin <base> and
-   confirms the tip it read (wf_ci.base_tip, `gh run list` reads): a run of the set the base's earlier tip ran (`push`
-   and `workflow_run`, never `workflow_dispatch`) queued, in progress, failed or not started yet on it is a LandStop
-   naming each run and its command, before the settle: the try pushes nothing. On the first try nothing is pushed
-   anywhere, the PR branch and its recorded head stay as they were, so the rerun once the base is green reads the PR's
-   CI unchanged; on a later try (the base moved after an earlier try pushed the branch) the stop says this landing
-   pushed its settle onto a confirmed tip to the PR branch and names that head (the close re-recorded it, `on_push`),
-   and so does every later stop of the tries that does not name it; a stop, never a wait (the lock's is the land's only
-   wait). Then `pr base-in`'s code takes in that confirmed tip by its sha (`tip`: no fetch and no second read of
-   origin/<base>, so a ref another worktree's fetch moved meanwhile is never merged; the release numbered by the
-   branch's bump level applied to the base's version, wf_release.renumber), and a non-force push of
-   the branch hands its new head to the caller (`on_push`: the close re-records the PR entry's head, so its rerun reads
-   the engine's own commits as unchanged). After the first settle, once per landing: a pair at the base read whose
-   version file is a `.claude-plugin/plugin.json` naming the running plugin (its own plugin.json's `name`) above this
-   engine's version prints one `land: warning:` line to update the engine first; never a stop.
-3. Merge without touching a checkout: `git commit-tree <settled tree> -p <the tip confirmed and taken in> -p <settled
-   head>`, message
+2. Settle (P155: wf_land_batch runs steps 2 and 3 for every PR queued onto the base, one batch). Each try first
+   fetches origin <base> and confirms the tip it read (wf_ci.base_tip, `gh run list` reads): a run of the set the
+   base's earlier tip ran (`push` and `workflow_run`, never `workflow_dispatch`) queued, in progress, failed or not
+   started yet on it is a LandStop naming each run and its command, before the settle: the try pushes nothing. On the
+   first try nothing is pushed anywhere, so the rerun once the base is green reads the PR's CI unchanged; on a later
+   try (the base moved after an earlier try pushed a combined tip) the stop says this landing pushed its settle onto a
+   confirmed tip to the PR branch and names that head (the close re-recorded it, `on_push`), and so does every later
+   stop of the tries that does not name it; a stop, never a wait. Then `pr base-in`'s code (`_settle`), in a temporary
+   detached worktree at the PR's queued head (no checkout moves), takes in that confirmed tip, or the batch's previous
+   merge, by its sha (`tip`: no fetch and no second read of origin/<base>, so a ref another worktree's fetch moved
+   meanwhile is never merged; the release numbered by the branch's bump level applied to that tip's version,
+   wf_release.renumber). After the first settle, once per landing: a pair at the base read whose version file is a
+   `.claude-plugin/plugin.json` naming the running plugin (its own plugin.json's `name`) above this engine's version
+   prints one `land: warning:` line to update the engine first; never a stop.
+3. Merge without touching a checkout: `git commit-tree <settled tree> -p <the tip taken in> -p <settled head>`, message
    `Merge pull request #<n> from <owner>/<branch>`, a blank line, the PR title (read with `gh pr view`; written to
-   git on stdin, never into a shell string), then any roll (wf_release.roll_commit: the oldest releases moved
-   to `changelog/` in a commit on top, never on the branch). The tip is pushed non-force with `--porcelain`
-   under `LC_ALL=C` to `refs/heads/<base>`: a compare-and-swap. Refused as `fetch first` / `non-fast-forward`
-   (main moved: another machine landed), it drops both, re-fetches, re-settles and re-pushes, at most LAND_TRIES
-   times, then stops (where the base has push CI, the next try stops on the moved tip, not confirmed yet); refused
-   for any other reason (a protected branch) it falls back to `gh pr merge <url> --merge --match-head-commit <settled head>`, the one GitHub write, and says so. GitHub marks a PR merged when its head reaches the base by a push. Before each
-   push to the base (and before the fallback) the pending record (wf_land_lock) is written, under the lock: a file per PR number
-   beside the lock (`sikstack-land.<n>.pending`) naming the number and gh's URL (together the PR: a record naming
-   another PR's URL reads as no record of this one, never a stop and never removed), the base, the merge (None for
-   the fallback: GitHub's) and the pairs it numbered (`version_file`, `changelog`, `new`). One a holder killed before
-   its push left (the PR still open) is replaced; a try's push refused because main moved drops it at once, so a
-   record names only a push that may have reached the base, or the fallback's.
+   git on stdin, never into a shell string), then any roll (wf_release.roll_commit: the oldest releases moved to
+   `changelog/` in a commit on top of the batch's last merge, never in a branch's own commits). The combined tip goes
+   to the carrier PR's branch and its run there checks it (wf_land_batch), then it is pushed non-force with
+   `--porcelain` under `LC_ALL=C` to `refs/heads/<base>`: a compare-and-swap, a fast-forward. Refused as `fetch
+   first` / `non-fast-forward` (main moved: another machine landed), the batch is rebuilt on the fresh tip, at most
+   LAND_TRIES times, then stops (where the base has push CI, the next try stops on the moved tip, not confirmed yet);
+   refused for any other reason (a protected branch) it falls back to `gh pr merge <carrier url> --merge
+   --match-head-commit <its head>`, the one GitHub write, and says so. GitHub marks a PR merged when its head reaches
+   the base by a push. Before each push to the base (and before the fallback) each PR's pending record (wf_land_lock)
+   is written, under the lock: a file per PR number beside the lock (`sikstack-land.<n>.pending`) naming the number
+   and gh's URL (together the PR: a record naming another PR's URL reads as no record of this one, never a stop and
+   never removed), the base, its merge (None for the fallback's carrier: GitHub's) and the pairs it numbered
+   (`version_file`, `changelog`, `new`). One a holder killed before its push left (the PR still open) is replaced; a
+   try's push refused because main moved drops them at once, so a record names only a push that may have reached the
+   base, or the fallback's.
 4. Verify: fetch; the base's tip is the merge or descends from it; the version at the merge is the settled number,
    above its first parent's; the changelog set (wf_release.changelog_set) holds exactly one heading of it at the
    merge and at the tip; `gh pr view` reads MERGED within LAND_GH_POLLS. Any miss is a LandStop with the fix, the
@@ -79,21 +80,21 @@ import wf_release
 import wf_setup
 from wf_store import WORKFLOW_CMD
 from wf_model import _one_line, ACTIVE, read_json
-from wf_stamp import engine_mutation
 from wf_gitio import _git, _rev_parse
 from wf_repo_base import _is_ancestor
 from wf_pr import _pr_branch_tip, _pr_diff_ref, _pr_read_base, _pr_remotes, _pr_target
 from wf_pr_rules import pr_team_mode
 from wf_pr_sync import _gh, _json_or_none
 from wf_pr_record import base_in
-import wf_tmp_checkout
 from wf_land_lock import (  # noqa: F401 -- the callers' names (wf_close: url_number, LandStop)
-    LandLock, LandStop, pr_identity, pr_key, read_record, record_path, SHA_RE, url_number, _drop_record, _write_record,
+    LandLock, LandStop, pr_identity, pr_key, queued_head, read_record, record_path, SHA_RE, url_number, _drop_record,
+    _write_record,
 )
 
 LAND_TRIES = 3
 LAND_GH_POLLS = (6, 2.0)  # gh pr view reads after the merge, and the pause between them
-LAND_VIEW = "state,isDraft,number,url,title,headRefName,headRefOid,headRepositoryOwner,baseRefName,mergeCommit,mergedAt"
+LAND_VIEW = ("state,isDraft,number,url,title,headRefName,headRefOid,headRepositoryOwner,baseRefName,mergeCommit,mergedAt,"
+             "reviewDecision")
 MAIN_MOVED = ("(fetch first)", "(non-fast-forward)")
 
 
@@ -111,8 +112,9 @@ def _c_fetch(path, base: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "fetch", "origin", base], cwd=str(path), capture_output=True, text=True, env=_c_env())
 
 
-def _c_commit_tree(path, tree: str, first: str, second: str, message: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "commit-tree", tree, "-p", first, "-p", second, "-F", "-"], cwd=str(path),
+def _c_commit_tree(path, tree: str, first: str, second: str, message: str, extra=()) -> subprocess.CompletedProcess:
+    more = [a for sha in extra for a in ("-p", sha)]
+    return subprocess.run(["git", "commit-tree", tree, "-p", first, "-p", second, *more, "-F", "-"], cwd=str(path),
                           capture_output=True, text=True, env=_c_env(), input=message)
 
 
@@ -147,7 +149,8 @@ def moved_releases(path, branch, base, declared=()) -> list:
     try:
         if path is None or not Path(path).is_dir() or not branch:
             return []
-        tip = _pr_branch_tip(path, branch)
+        ref = _pr_branch_tip(path, branch)
+        tip = ref and queued_head(path, _pr_read_base(path, base), branch, _rev_parse(ref, cwd=path))  # a carrier: its own
         full, _shown = _pr_diff_ref(path, _pr_read_base(path, base))
         mb = _git(["merge-base", full, tip], cwd=path, check=False).stdout.strip() if tip and full else ""
         if not mb:
@@ -169,10 +172,10 @@ def _view(url: str, cwd) -> dict:
     return view
 
 
-def _settle(checkout: Path, repo, label: str, branch: str, base: str, declared: list, tip: str) -> dict:
+def _settle(checkout: Path, repo, label: str, branch: str, base: str, declared: list, tip: str, where=None) -> dict:
     """`pr base-in`'s code in the checkout (its lines printed `land: `-prefixed), taking in `tip` (the base's sha
-    _base_read read and _base_confirmed confirmed) by sha, never origin/<base> read again: the info of a settled
-    branch."""
+    _base_read read and _base_confirmed confirmed, or the batch's previous tip) by sha, never origin/<base> read again:
+    the info of a settled branch. `where`: the checkout a stop names (default `checkout`)."""
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
@@ -185,7 +188,7 @@ def _settle(checkout: Path, repo, label: str, branch: str, base: str, declared: 
         print(f"land: {line}")
     if code != 0 or info.get("result") not in ("merged", "up-to-date", "renumbered"):
         raise LandStop(f"taking origin/{base} into {branch} stopped ({' / '.join(lines)[:600]}): do what it names where "
-                       f"{branch} is checked out ({checkout}) (a conflict: merge origin/{base} in by hand), commit and push "
+                       f"{branch} is checked out ({where or checkout}) (a conflict: merge origin/{base} in by hand), commit and push "
                        f"it, then rerun", repush=True)
     return info
 
@@ -237,13 +240,13 @@ def _base_confirmed(checkout: Path, base: str, main_read: str, url: str, said: s
                        f"merge past an unchecked tip): {'; '.join(waits)}; then rerun")
 
 
-def _merge_commit(checkout: Path, view: dict, url: str, branch: str, main_read: str, settled: str) -> str:
+def _merge_commit(checkout: Path, view: dict, url: str, branch: str, main_read: str, settled: str, extra=()) -> str:
     owner = view.get("headRepositoryOwner")
     login = owner.get("login") if isinstance(owner, dict) and isinstance(owner.get("login"), str) else None
     login = login or (url.split("github.com/", 1)[-1].split("/", 1)[0] if "github.com/" in url else "origin")
     title = _one_line(str(view.get("title") or "")).strip()
     message = f"Merge pull request #{view.get('number')} from {login}/{branch}\n" + (f"\n{title}\n" if title else "")
-    proc = _c_commit_tree(checkout, f"{settled}^{{tree}}", main_read, settled, message)
+    proc = _c_commit_tree(checkout, f"{settled}^{{tree}}", main_read, settled, message, extra)
     if proc.returncode != 0 or not proc.stdout.strip():
         raise LandStop(f"git commit-tree failed in {checkout}: {_one_line(proc.stderr.strip())}; nothing was pushed to the "
                        f"base; fix git, then rerun")
@@ -446,10 +449,9 @@ def _size_lines(checkout: Path, base: str, tip: str, plans: list, fallback: bool
               f"near line: {why}")
 
 
-def land(path, repo, label: str, url: str, base_hint=None, declared=(), on_push=None) -> dict:
-    """Land one PR (the module text): `{"version", "merge", "view", "base"}`, or a LandStop with the fix. `path` is the
-    repo's checkout (any worktree of it), `repo` its registry name (None: the one repo), `label` the repo's label
-    (`host`, `root` or the name); `on_push(sha)` is called once the settled branch is pushed at `sha`."""
+def precheck(path, url: str, base_hint=None) -> tuple:
+    """The PR a landing takes (the module text's identity and hold): `(view, gh's URL, gh's number, branch, base)` of an
+    open, Ready PR no unpassed phase holds, its base the recorded one; else a LandStop with the fix."""
     view = _view(url, path)
     pr_url, number = pr_identity(view, url)
     held = held_by(pr_url)
@@ -464,88 +466,15 @@ def land(path, repo, label: str, url: str, base_hint=None, declared=(), on_push=
         raise LandStop(f"gh pr view {url} names no head or base branch: fix gh, then rerun")
     if base_hint and _pr_read_base(path, base_hint) != base:
         raise LandStop(f"{url}'s base on GitHub is {base}, recorded {base_hint}: retarget one of them, then rerun")
-    with wf_tmp_checkout.checkout(path, branch, LandStop) as checkout:  # P144: a temporary one, never a switch
-        return _land_in(checkout, repo, label, url, view, pr_url, number, branch, base, declared, on_push)
-
-
-def _land_in(checkout: Path, repo, label: str, url: str, view: dict, pr_url: str, number: int, branch: str, base: str,
-             declared, on_push) -> dict:
-    if "origin" not in _pr_remotes(checkout):
-        raise LandStop(f"{checkout} has no origin remote to land through: land {url} by its repo's custom")
-    head = _rev_parse("HEAD", cwd=checkout)
-    q, qb, qo = shlex.quote(str(checkout)), shlex.quote(branch), shlex.quote(f"origin/{branch}")
-    if head != view.get("headRefOid"):
-        raise LandStop(f"{branch} in {checkout} is at {(head or '?')[:7]} but the PR's head is "
-                       f"{str(view.get('headRefOid'))[:7]}: push your commits (git -C {q} push origin {qb}) or take the "
-                       f"PR's (git -C {q} fetch origin; git -C {q} merge --ff-only {qo}), then rerun")
-    engine_mutation()
-    lock = LandLock(checkout, url)
-    lock.acquire()
-    moved = None  # the PR branch head this landing's own push gave origin (step 2): every later stop names it
-    try:
-        merge, at = None, record_path(checkout, number)
-        if at.exists():  # read under the lock: the PR reads open, so that landing never reached its base
-            print(f"land: the pending record {at} of an earlier landing of {url} (the PR still open) is replaced at "
-                  f"this landing's push")
-        for attempt in range(1, LAND_TRIES + 1):
-            said = _pushed(base, branch, moved)
-            main_read = _base_read(checkout, base, said)
-            _base_confirmed(checkout, base, main_read, pr_url, said)  # before the settle: this try pushes nothing
-            info = _settle(checkout, repo, label, branch, base, list(declared), main_read)
-            plans, hand = info["plans"], [p for p in info["plans"] if p.get("hand")]
-            if not plans or hand:
-                why = "; ".join(f"{p['folder']}: {p['hand']}" for p in hand) or f"none against origin/{base}"
-                raise LandStop(f"{branch} moves no detected release the engine numbers ({why}): land {url} by its repo's "
-                               f"custom ({said})")
-            settled = _rev_parse("HEAD", cwd=checkout)
-            if attempt == 1:
-                _engine_line(checkout, base, main_read)
-            pushed, line = _push(checkout, settled, f"refs/heads/{branch}")
-            if not pushed:
-                raise LandStop(f"the push of {branch} to origin was refused ({line}): someone pushed to the PR branch; take "
-                               f"it in (git -C {q} fetch origin; git -C {q} merge {qo}), then rerun")
-            moved = settled if settled != head else moved
-            if on_push is not None:
-                on_push(settled)
-            merge = _merge_commit(checkout, view, url, branch, main_read, settled)
-            tip, rolled = _roll(checkout, merge, plans, branch, base)
-            _write_record(at, pr_url, number, base, merge, plans)
-            pushed, line = _push_main(checkout, tip, base)
-            if pushed:
-                also = f"; its roll {tip[:7]} moved {'; '.join(rolled)}" if rolled else ""
-                print(f"land: pushed {merge[:7]} to {base} -- {', '.join(p['folder'] + ' ' + p['new'] for p in plans)}{also}")
-                break
-            if any(m in line for m in MAIN_MOVED):
-                merge = None
-                _drop_record(at)  # this try's push never reached the base
-                if attempt < LAND_TRIES:
-                    print(f"land: {base} moved since the fetch ({line}): {'merge and roll dropped, ' if rolled else ''}"
-                          f"re-fetching and re-numbering (try {attempt + 1} of {LAND_TRIES})")
-                continue
-            print(f"land: the push to {base} was refused ({line}): falling back to gh pr merge {url} --merge "
-                  f"--match-head-commit {settled} (the one GitHub write{', no roll' if rolled else ''})")
-            _write_record(at, pr_url, number, base, None, plans)
-            _out, why = _gh(["pr", "merge", url, "--merge", "--match-head-commit", settled], cwd=checkout)
-            if why is not None:
-                raise LandStop(f"the push to {base} was refused ({line}) and gh pr merge failed ({why}): land {url} by its "
-                               f"repo's custom (its branch {branch} is pushed at {settled[:7]}), then rerun")
-            merge = None
-            break
-        else:
-            raise LandStop(f"{base} moved on every one of {LAND_TRIES} tries (each push refused: {line}): another landing "
-                           f"keeps winning; rerun")
-        moved = None  # the tries are over: a stop of the verify names the merge, which holds the branch
-        fallback = merge is None
-        view, merge = _verify(checkout, base, merge, plans, url, settled)
-        _drop_record(at)
-        _size_lines(checkout, base, merge if fallback else tip, plans, fallback)
-    except LandStop as exc:
-        if moved is None or moved[:7] in exc.do:
-            raise
-        raise LandStop(f"{exc.do}; {_holds(base, branch, moved)}", exc.repush) from None
-    finally:
-        lock.release()
-    return {"version": ", ".join(p["new"] for p in plans), "merge": merge, "view": view, "base": base}
+    if "origin" not in _pr_remotes(path):
+        raise LandStop(f"{path} has no origin remote to land through: land {url} by its repo's custom")
+    local, head = _rev_parse(f"refs/heads/{branch}", cwd=path), view.get("headRefOid")
+    if local and isinstance(head, str) and local != head and not _is_ancestor(path, local, head):
+        q, qb, qo = shlex.quote(str(path)), shlex.quote(branch), shlex.quote(f"origin/{branch}")
+        raise LandStop(f"{branch} in {path} is at {local[:7]} but the PR's head is {head[:7]}: push your commits (git -C "
+                       f"{q} push origin {qb}) or take the PR's (git -C {q} fetch origin; git -C {q} merge --ff-only {qo}), "
+                       f"then rerun")
+    return view, pr_url, number, branch, base
 
 
 def cmd_pr_land(args: argparse.Namespace) -> int:
@@ -568,12 +497,14 @@ def cmd_pr_land(args: argparse.Namespace) -> int:
                 print(f"merged={target['label']}:{branch} url={args.url} -- merged on GitHub; {why}")
                 return 0
             got = {"version": ", ".join(p["new"] for p in checked), "merge": why}  # the merge it verified, not gh's
-        elif not moved_releases(target["path"], branch, view.get("baseRefName"), declared):
-            raise LandStop(f"{branch or args.url} moves no detected release the engine numbers, so it does not land it: "
-                           f"land {args.url} by its repo's custom (its CLAUDE.md, AGENTS.md or CONTRIBUTING; none stated: gh "
-                           f"pr merge {args.url} with the repo's one allowed method)")
         else:
-            got = land(target["path"], target["repo"], target["label"], args.url, None, declared)
+            import wf_land_batch  # the batch imports this module: bound here, at the call
+            if not moved_releases(target["path"], branch, view.get("baseRefName"), declared):
+                wf_land_batch.unlanded(target["path"], view, args.url)  # the head rule (wf_land_batch step 2): a stop first
+                raise LandStop(f"{branch or args.url} moves no detected release the engine numbers, so it does not land "
+                               f"it: land {args.url} by its repo's custom (its CLAUDE.md, AGENTS.md or CONTRIBUTING; none "
+                               f"stated: gh pr merge {args.url} with the repo's one allowed method)")
+            got = wf_land_batch.land(target["path"], target["repo"], target["label"], args.url, None, declared)
     except LandStop as exc:
         print(f"stop=land do={exc.do}; {rerun}")
         return 1

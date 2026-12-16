@@ -21,7 +21,8 @@ machine; `gh run list` answers the stub's `runs`, a headSha `refs/heads/<b>` rea
   workflow not started 10 min after the tip's committer date is not waited on (one `land:` line) and it lands;
 - push: main moved and its tip in progress: the stop pushes nothing (origin's feat/x and main, the local branch and the
   entry's head unchanged), in the worktree holding the branch and through the temporary checkout; once main is green
-  the rerun reads the head unchanged and the PR's CI as before, and lands; main moved after try 1's fetch (`race`):
+  the rerun reads the head unchanged and the PR's CI as before, pushes the combined tip to the PR branch and stops on
+  its run (P155), and once that run is green lands; main moved after try 1's fetch (`race`):
   try 2 stops on the moved tip saying what this landing pushed: nothing when try 1 was up to date; when try 1 made a
   real merge, the PR branch's new head (origin's feat/x; under the close the entry's recorded head too, and the rerun
   once main is green reads it unchanged and lands);
@@ -142,7 +143,7 @@ def case_pr(base):
         tip = git(repo, "rev-parse", "HEAD")
         pj = json.loads((repo / ".sikstack/works/phases/active/P1/phase.json").read_text(encoding="utf-8"))
         stop = (f"stop=ci do=host:feat/x: no run on its tip {tip[:7]} yet ({why}): this stop clears at {clears(repo, tip)} "
-                f"(10 min after the latest of its commit, its recorded push and its recorded Ready flip); a run GitHub "
+                f"(10 min after the latest of its committer date, updated_at as pr record read it and ready_at); a run GitHub "
                 f"lists before then is waited on: {watch}")
         check(f"pr ({name}): a tip gh reads no checks on stops at ci naming when it clears and the watch command (ci "
               f"pending), nothing landed{says}", "step=ci state=stop" in out.splitlines() and stop in out.splitlines()
@@ -205,7 +206,7 @@ def case_main(base):
     set_cfg(env, checks=None)
     tip = origin_main(base / "stops")
     clears = int(git(base / "stops/origin.git", "log", "-1", "--format=%ct", tip)) + 600
-    clears = datetime.fromtimestamp(clears).astimezone().isoformat(timespec="minutes")
+    clears = datetime.fromtimestamp(math.ceil(clears / 60) * 60).astimezone().isoformat(timespec="minutes")  # rounded up
     rerun_land, rerun_close = f"; then sikstack pr land {URL}1", "; then sikstack close P1"
     crowd = [(100 + i, "uptime" if i % 2 else "deploy", "schedule" if i % 2 else "workflow_dispatch", "completed",
               "success") for i in range(70)]
@@ -284,10 +285,20 @@ def case_push(base):
         set_cfg(env, runs=prs + runs_of((40, tip, "ci", "push", "completed", "success", "main"),
                                         (1, EARLIER, "ci", "push", "completed", "success", "main")))
         rc, out = run(repo, env, "close", "P1")
-        check(f"push ({where}): main green, the rerun reads the head unchanged and its CI as before (no wait) and lands",
+        carrier = git(b / "origin.git", "rev-parse", "feat/x")
+        check(f"push ({where}): main green, the rerun reads the head unchanged and its CI as before (no wait), pushes the "
+              "combined tip (its settle merge) to the PR branch and stops on that run (P155: no commit lands unchecked)",
               "step=reread state=done -- unchanged since pr record read it" in out.splitlines()
-              and "step=ci state=done -- host:feat/x none" in out.splitlines()
-              and land_line(out).startswith("step=land state=done -- landed host:feat/x as 0.44.0"), out)
+              and "step=ci state=done -- host:feat/x none" in out.splitlines() and land_line(out) == "step=land state=stop"
+              and carrier != head and "waits on its carrier" in out and origin_main(b) == tip, out)
+        set_cfg(env, runs=prs + runs_of((8, carrier, "smoke", "pull_request", "completed", "success", "feat/x"),
+                                        (40, tip, "ci", "push", "completed", "success", "main"),
+                                        (1, EARLIER, "ci", "push", "completed", "success", "main")))
+        rc, out = run(repo, env, "close", "P1")
+        check(f"push ({where}): once the run on the combined tip is green the rerun lands it",
+              "step=reread state=done -- unchanged since pr record read it" in out.splitlines()
+              and land_line(out).startswith("step=land state=done -- landed host:feat/x as 0.44.0")
+              and origin_main(b) == carrier, out)
     for name, how in (("up to date", "pr land"), ("merged", "pr land"), ("merged", "close")):
         b = base / f"retry-{name.replace(' ', '-')}-{how.replace(' ', '-')}"
         repo, env = ready(b, [])

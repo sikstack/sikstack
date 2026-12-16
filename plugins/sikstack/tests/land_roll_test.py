@@ -4,7 +4,7 @@ leaves this machine):
 
 - roll: a landed changelog above the read cap's near line (wf_caps: 49,152 B) beside `changelog/01.md` gets one commit on
   top of the merge moving its oldest releases into `02.md` (at most the 30,720 B soft cap left, byte for byte, every heading once, wf_stamp's reader
-  unchanged, none on the PR branch); a non-release or twice-held heading among them stops before any push; (noroll)
+  unchanged; the PR branch carries it as part of the combined tip, P155); a non-release or twice-held heading among them stops before any push; (noroll)
   no archive, or one with a gap, lands as before; (whole) a link reference definition or a fenced `## ` line in the text
   that would move: nothing moves, one note line, it lands; (rolltwo) two branches from one padded main land back to back with no
   conflict; (rollrace) a rolling landing's refused push drops its merge and roll and lands on the fresh main.
@@ -101,7 +101,8 @@ def case_roll(base):
     check(f"roll: a landing whose landed CHANGELOG.md is above {ABOVE} B pushes its merge and one commit on top moving the "
           f"oldest releases into rel/changelog/02.md: CHANGELOG.md at most {TO} B, the two byte for byte the merge's "
           "file, every heading once, wf_stamp's reader reading the same text at the merge and the tip; landed= names "
-          "the merge; the PR branch holds no roll commit; no record left",
+          "the merge; the PR branch carries the combined tip, the roll included (P155: its run checks that tree); no "
+          "record left",
           rc == 0 and f"landed=host:feat/x version=0.44.0 merge={merge[:7]} " in out and len(head) > ABOVE
           and len(kept) <= TO and kept + moved == head and moved.startswith(b"## 0.")
           and subjects[0].startswith(ROLL + "rel/changelog/02.md (0.13.0 to ") and subjects[1].startswith("Merge pull request #1")
@@ -109,7 +110,7 @@ def case_roll(base):
           and f"; its roll {tip[:7]} moved rel/changelog/02.md (0.13.0 to " in out
           and archive_at(repo, tip) == ["01.md", "02.md"] and held_once(repo, merge) and held_once(repo, tip)
           and "## v1 — " in reader(repo, tip) and reader(repo, tip) == reader(repo, merge)
-          and ROLL not in git(repo, "log", "--format=%s", "origin/feat/x") and not pending(repo),
+          and git(repo, "rev-parse", "origin/feat/x") == tip and not pending(repo),
           f"{out} sizes={len(head)}/{len(kept)} subjects={subjects}")
     for name, tail, archive, why in (("notes", "\n## Notes\n\n- Not a release.\n", ("01.md",), "is not a release heading"),
                                      ("twice", "", ("01.md", "02.md"), "holds `## 0.13.0` 2 times")):
@@ -205,16 +206,17 @@ def case_rollrace(base):
     first = json.dumps({"argv": [sys.executable, str(ENG), "pr", "land", f"{URL}1"], "cwd": str(repo)})
     rc, out = run(clone, env, "pr", "land", f"{URL}2", patch="race", arg=first)
     git(repo, "fetch", "-q", "origin")
-    rolls = [ln for ln in git(base / "origin.git", "log", "--all", "--format=%H %s").splitlines() if f" {ROLL}" in ln]
-    on_b = [ln for ln in git(repo, "log", "--format=%H %s", "origin/feat/b").splitlines() if f" {ROLL}" in ln]
+    rolls = [ln for ln in git(repo, "log", "--first-parent", "--format=%H %s", "origin/main").splitlines()
+             if f" {ROLL}" in ln]
     check("rollrace: a rolling landing whose push to main is refused (fetch first) drops its merge and its roll, rolls "
-          "again from the fresh main (nothing left to move) and lands 0.45.0; origin holds the first landing's roll "
-          "only, the PR branch none of its own, the archive 01..02",
+          "again from the fresh main (nothing left to move) and lands 0.45.0; main's first parents hold the first "
+          "landing's roll only (the dropped one, pushed to the PR branch as its combined tip, stays reachable as a "
+          "parent of the rebuilt merge, P155), the archive 01..02",
           rc == 0 and "[rejected] (fetch first)" in out and "merge and roll dropped, re-fetching" in out
-          and "landed=host:feat/b version=0.45.0" in out and len(rolls) == 1 and on_b == rolls
+          and "landed=host:feat/b version=0.45.0" in out and len(rolls) == 1
           and git(repo, "rev-parse", "origin/main^") == rolls[0].split()[0]
           and archive_at(repo, "origin/main") == ["01.md", "02.md"] and held_once(repo, "origin/main") and not pending(clone),
-          f"{out} rolls={rolls} on_b={on_b}")
+          f"{out} rolls={rolls}")
 
 
 def case_rolled(base):

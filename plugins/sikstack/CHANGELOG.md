@@ -12,6 +12,62 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.70.0 — 2026-12-16
+
+A moving main costs no review and no wait: another phase landing no longer costs a phase in review a fresh review,
+a broken merge is seen at the merge, and phases accepted together land on one CI run.
+
+- **The pass record keeps a base-in tip.** After `pr base-in`, the pass record still covers the tip when the phase's
+  own diff over main is unchanged, or changed only in the number base-in picks at the same bump level (the version
+  file's `version`, the changelog heading's number), merge or `chore(release)` commit alike. No new review is
+  dispatched. Any other change still breaks it: a bump level changed, a bump added or removed, a release line moved,
+  or a main change inside a non-release hunk's context lines. Older-engine notes in changelog entries and PR bodies
+  are now written version-free ("an engine older than this release").
+- **`pr base-in` runs the repo's fast check after a real merge**, in the merged checkout: `checks=pass`, or
+  `checks=failed` with its exit and output tail (exit 1; the merge stays), or one `checks=due` line naming the repo's
+  rules files when none is recorded. The new `sikstack repo check --fast "<command>" [--repo <name>]` records it on
+  the operator's word (bare: prints it), in the marker's new top-level `fast_checks` key; an engine older than this
+  release reads that key with a warning only. Up-to-date, fast-forward and renumber results and the landing's settle
+  run no check.
+- **`close <P>` in the main checkout makes a worktree phase's merge itself:** it reads the pass committed on the
+  branch, the default branch and `worktree gate`, sets aside only what the engine writes (the generated files and a
+  raised stamp are restored from HEAD and rebuilt after the merge; its own uncommitted event lines are put back), takes
+  `pull --ff-only` with an upstream and merges. A staged file, or an uncommitted or untracked one the merge touches,
+  stops it by name with nothing touched. The close playbook no longer says to commit the workflow state before the
+  merge (that commit is what conflicted). After a stop, a pass already recorded prints `done`.
+- **Accepted phases land as one batch, on one checked tree.** The close's `land` step and `pr land` queue their PR
+  beside the landing lock, then land every PR queued onto the same base together: on main's confirmed tip each is
+  settled onto the one before (numbered above it) and merged by `commit-tree` with the previous tip as first parent,
+  in a temporary detached worktree (no checkout moves but the carrier's, below). The combined tip is pushed to the last
+  PR's branch (the carrier) and its run there checks that tree: pending is a stop (rerun), red a stop naming it and
+  every PR of the batch, main untouched; green, main moves to it by one fast-forward push, and each PR is verified
+  merged. An accept arriving while a batch waits joins it (one wait for accepts that come together); a moved main
+  rebuilds it, every head pushed before kept reachable. A lone PR whose settle makes no commit, its head on GitHub
+  the one it was queued with, lands at once on its own green run. Main moves only to a tree its carrier's run read
+  green, or none as the close's `ci` step reads a PR (no run in the repo, or none started on it in 10 minutes);
+  0.61.0's settle merge landed unchecked. The close's reread and `ci` step read a head a waiting batch pushed as the
+  engine's own.
+- **A PR's head holding merges of PRs not landing with it does not land.** The head rule reads a shape, not who
+  made it: `Merge pull request` commits each on the one before (a roll may sit between), the lowest on a commit of
+  the base, the shape a batch landing builds. A head holding such merges of PRs not landing with it (a batch member
+  left out for a change request, a moved head, a settle stop, closed, retargeted or held by a reopened phase; or
+  stacked PRs GitHub merged into a branch with nothing of its own under them) stops at `land`, in `pr land` and the
+  close alike, or is left out of the batch with a line. The stop names its branch and those PRs, and the ways
+  forward: land them with it unless GitHub reads one merged or closed (a state gh cannot read is named unread), or
+  reset the branch on the operator's word after checking which commits are its own (it lists them and names none;
+  a reset drops every commit not kept). It prints no reset command, and the engine never force-pushes. A merge on
+  a commit of the branch's own, such as GitHub's merge of a stacked PR into a branch with work of its own, is not read. The head is read from any clone,
+  fetched when missing as GitHub serves it (`pull/<n>/head`, a fork's too). A head, base or history that cannot be
+  read stops too. `close --dry-run` fetches nothing and reads no head rule: for a PR the engine does not land, it stops
+  at `land` as the real close does, saying the real close reads the rule on a fetched base, and advises no hand merge.
+- **A change request after Ready never lands:** a PR whose `reviewDecision` reads `CHANGES_REQUESTED` stops at `land`
+  naming `phase reopen`; a queued one is left out of the batch with a line.
+- **A CI stop's clears-at time is never early:** the landing's stop on main's tip now rounds it up to the minute, as
+  the PR-tip stop does, so a rerun at the minute shown goes on. The wait texts (close help, `wf_ci`, the `ci` stop)
+  name the recorded fields (`updated_at` as `pr record` read it, `ready_at`), not events.
+- **Older engines:** an engine older than this release lands one PR at a time as before and ignores the queue and
+  batch files beside the lock; run one engine version for landings in a repo.
+
 ## 0.69.0 — 2026-12-15
 
 A tree that passed is never run again (a repeat on an unchanged tree runs nothing, in under a second), a diff runs

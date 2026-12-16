@@ -9,6 +9,7 @@ from wf_model import PAGE_BYTES, PHASE_MD_BUDGET
 from wf_select import PHASE_ARG_HELP
 from wf_section import phase_section
 from wf_repos import cmd_nested_convention, cmd_nested_repos
+from wf_fast_check import cmd_repo_check
 from wf_merge import parallel_gate, parallel_merge_finish, parallel_status
 from wf_git import parallel_start
 from wf_reopen import parallel_add_repo, parallel_teardown
@@ -21,7 +22,7 @@ def add_git_parsers(sub: argparse._SubParsersAction) -> None:
     def verbs(name: str, help: str):  # a verb's sub-verbs: main() names the command `<verb> <sub-verb>`
         return sub.add_parser(name, help=help).add_subparsers(dest="verb", required=True).add_parser
 
-    p = sub.add_parser("close", help="Walk an accepted phase's close in its fixed order -- gate, reread, pass, ready, ci, land, sync, merge, teardown, check, commit (a worktree phase: commit-pass before merge, committing the pass on its branch): one step=<name> state=done|due|skipped|stop line each, then stop=<name> do=<what> or close=done (a real close=done, not --dry-run, follows one feedback=on|send|off line: [feedback] at_close in config.toml, the pr skill's look-back). Reads its PRs read-only (gh pr view, gh pr checks; when a tip reads no checks, gh run list: a tip with no run on a branch whose earlier tips (else the repo's pull_request runs) had runs reads pending, a conflicting PR stops naming pr base-in, and one runless reads pending until 10 min after the latest of its committer date, the updated_at pr record recorded and the Ready flip a read recorded (ready_at), naming that time, then none: never the live updatedAt, so a comment, label or review restarts nothing, and a run a label starts is waited on only once GitHub lists it) and records what it read; runs the engine's own steps (the pass, merge-finish, teardown, check); never flips a PR Ready. Its land step lands a solo repo's PR whose branch moved a detected release itself, as pr land does; any other PR lands by the repo's custom. Re-run it after each stop. Refused, nothing written: a required gate not cleared with the operator's words, or a waived or legacy gate's phase with no pass")
+    p = sub.add_parser("close", help="Walk an accepted phase's close in its fixed order -- gate, reread, pass, ready, ci, land, sync, merge, teardown, check, commit (a worktree phase: commit-pass before merge, committing the pass on its branch): one step=<name> state=done|due|skipped|stop line each, then stop=<name> do=<what> or close=done (a real close=done, not --dry-run, follows one feedback=on|send|off line: [feedback] at_close in config.toml, the pr skill's look-back). Reads its PRs read-only (gh pr view, gh pr checks; when a tip reads no checks, gh run list: a tip with no run on a branch whose earlier tips (else the repo's pull_request runs) had runs reads pending, a conflicting PR stops naming pr base-in, and one runless reads pending until 10 min after the latest of its committer date, updated_at as pr record read it and ready_at, naming that minute rounded up, then none: the live updatedAt is never read, and a run is waited on only once GitHub lists it) and records what it read; runs the engine's own steps (the pass, merge-finish, teardown, check), and in the main checkout makes a worktree phase's merge itself first (dirty generated files restored from HEAD; any other dirty file stops it); never flips a PR Ready. Its land step lands a solo repo's PR whose branch moved a detected release, as pr land does: with every PR queued beside it, as one batch on main's confirmed tip, whose combined tip the last PR's run checks before main moves to it (a stop while it runs; rerun); any other PR lands by the repo's custom. Re-run it after each stop. Refused, nothing written: a required gate not cleared with the operator's words, or a waived or legacy gate's phase with no pass")
     p.add_argument("phase", help=PHASE_ARG_HELP)
     p.add_argument("--dry-run", action="store_true", dest="dry_run", help="read and print the steps; write nothing and run no engine step")
     p.set_defaults(func=cmd_close)
@@ -62,7 +63,7 @@ def add_git_parsers(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--lost", action="store_true", help="a linked checkout only: release a phase leased to another checkout that cannot release it (its machine lost, its worktree gone, its account removed), from any other default checkout of the project; refused in the holder and its parent, which keep the ordinary teardown. Removes nothing: it clears the execution block and its lease in sikstack and records phase_lease_released with this checkout (by); the phase then runs and closes on this checkout's default stream")
     p.set_defaults(func=parallel_teardown)
 
-    repo = sub.add_parser("repo", help="Nested personal install only: the multi-repo host's registry of product repos and their commit customs -- list (bare), add, remove, rules, detect-rules, map-anchors, convention; writes only .agentic-nested.json; refuses outside a nested install")
+    repo = sub.add_parser("repo", help="Nested personal install only: the multi-repo host's registry of product repos and their commit customs -- list (bare), add, remove, rules, detect-rules, map-anchors, convention, check; writes only .agentic-nested.json; refuses outside a nested install")
     repo.set_defaults(func=cmd_nested_repos, verb="list", add=None, remove=None, rules=None, detect_rules=None, map_anchors=None)
     repo = repo.add_subparsers(dest="verb").add_parser
     repo("list", help="Show the registry: name, path, the branch checked out now, default branch, convention state, rules count")
@@ -83,6 +84,10 @@ def add_git_parsers(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--repo", default=None, metavar="NAME", help="multi-repo host only: show one registered repo's effective conventions (the host-level ones, the rules for every repo, composed with its own), or with --confirm record its own; without --repo, --confirm records the host-level ones")
     p.add_argument("--inherit", action="store_true", help="with --repo: set that repo's own conventions back to null, so it inherits the host-level ones")
     p.set_defaults(func=cmd_nested_convention)
+    p = repo("check", help="Show (bare) or record (--fast, on the operator's word) the repo's fast check, which pr base-in runs in the merged checkout after a real merge (checks=pass|failed; none recorded: checks=due); one per repo, a new one replacing it; writes only .agentic-nested.json")
+    p.add_argument("--fast", default=None, metavar="COMMAND", help="the fast check as the repo's rules files state it, run by the shell from the repo's root")
+    p.add_argument("--repo", default=None, metavar="NAME", help="multi-repo host only: the registered repo (needed with --fast there)")
+    p.set_defaults(func=cmd_repo_check)
 
 
     add_pr_parsers(verbs)

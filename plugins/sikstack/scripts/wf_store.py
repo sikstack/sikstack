@@ -81,8 +81,9 @@ NESTED_RENAME_KINDS = ("skills", "agents")
 # (P40) `repos`, the multi-repo host's registry of its product repos, and (P51) `pr_rules`, the operator's
 # decided team-rule conflicts for PRs (`load_pr_rules`; validate checks it as an error, never a marker problem,
 # so a malformed record never stops the other commands), and (P144) `components`, each repo's confirmed components
-# (wf_components; checked the same way: an error, never a marker problem).
-NESTED_OPTIONAL_KEYS = ("installed", "repos", "pr_rules", "components")
+# (wf_components; checked the same way: an error, never a marker problem), and (P155) `fast_checks`, each repo's fast
+# check (wf_repos.fast_checks_problems; the same way).
+NESTED_OPTIONAL_KEYS = ("installed", "repos", "pr_rules", "components", "fast_checks")
 # P40: one registry entry per product repo of a multi-repo host (a host that tracks nothing and
 # holds its repos at depth 1). The install is multi-repo iff `repos` is a non-empty list
 # (`nested_repos()`); without it every code path is the single-repo nested one, byte-for-byte.

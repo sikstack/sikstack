@@ -25,6 +25,9 @@ SEAMS = {
     "wf_repos": (
         'nested_repo_checks',
     ),
+    "wf_fast_check": (
+        'fast_checks_validate',
+    ),
     "wf_pr_record": (
         'pass_record_shape_problems',
     ),
@@ -258,6 +261,7 @@ def validate() -> int:
             nested_repo_checks(errors, warnings)
     pr_rules_validate(errors)  # P51: the marker's pr_rules key, where present
     components_validate(errors)  # P144: the marker's components key, where present
+    fast_checks_validate(errors)  # P155: the marker's fast_checks key, where present
     warnings.extend(docs_size_warnings())
     for w in warnings:
         print(f"warning: {w}")

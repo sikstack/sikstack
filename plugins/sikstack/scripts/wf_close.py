@@ -7,11 +7,11 @@ import re
 import shlex
 from pathlib import Path
 
-from wf_store import ROOT, shown, STATE_DIR, WORKFLOW_CMD
+from wf_store import ROOT, shown, WORKFLOW_CMD
 from wf_model import nested_repos, now_iso, read_json
 from wf_stamp import stamp_works_files, write_json
 from wf_ids import append_event, phase_execution
-from wf_gitio import _git, _git_available, _phase_json_at_ref, _rev_parse
+from wf_gitio import _git, _git_available, _git_operation_in_progress, _phase_json_at_ref, _rev_parse
 from wf_select import git_current_branch, phase_acceptance
 from wf_section import rebuild_index_and_state
 from wf_validate import validate
@@ -20,17 +20,21 @@ from wf_review import review_phase
 from wf_card import _parallel_branch_merged
 from wf_cold import archived_phase_files as cold_archived_phase_files, linked as cold_linked
 
-from wf_repo_base import _is_ancestor, _repo_default_branch
+from wf_repo_base import _default_branch, _is_ancestor, _repo_default_branch
 from wf_pr import phase_pr, _pr_branch_tip, _pr_entry_path, _pr_label, _pr_one_repo, _pr_read_base, _pr_shown_base
 from wf_pr_rules import pr_team_mode
 from wf_pr_sync import _pr_apply_view, _pr_since_draft, _pr_view
 from wf_pr_preview import pr_body_file, preview_line, preview_match
-from wf_merge import _close_merge_precheck, _close_mid_merge, _close_new_commits, parallel_merge_finish, _pr_checkout_of
+from wf_merge import (
+    _close_merge_branch, _close_merge_precheck, _close_mid_merge, _close_new_commits, parallel_gate, parallel_merge_finish,
+    _pr_checkout_of,
+)
 from wf_discard import teardown_stop
 from wf_teardown import leave_worktree
 from wf_reopen import parallel_teardown
 import wf_ci
 import wf_land
+import wf_land_batch
 import wf_scratch
 import wf_tmp_checkout
 
@@ -93,10 +97,9 @@ def _close_open_line(P: str, pdir: Path, data: dict, e: dict) -> str:
 # Each run computes every step's state from disk, git and gh (read-only: `gh pr view`, `gh pr checks`, and wf_ci's
 # `gh run list` when a tip reads no checks), records what it read on the PR entries, runs the engine's own steps (the
 # pass, merge-finish, teardown, check) and stops at the first step that needs the agent or the operator. It never flips
-# a PR Ready. Its one landing (0.51.0, wf_land): a solo repo's PR whose branch moved a detected release is numbered
-# above current main (whose tip wf_ci confirms first), its branch pushed and merged
-# by a non-force push of a `Merge pull request` commit to the base, then verified; only a push refused for another
-# reason than a moved base falls back to `gh pr merge --match-head-commit`. Every other PR lands by the repo's custom.
+# a PR Ready. Its one landing (wf_land_batch): a solo repo's PR whose branch moved a detected release joins the PRs
+# queued with it, each numbered above the one before on main's confirmed tip; the combined tip, checked by the last
+# one's run, is pushed to main (a fast-forward), then verified. Every other PR lands by the repo's custom.
 # Never `--delete-branch`, `--admin` or a force-push.
 
 CLOSE_STEPS = ("gate", "reread", "pass", "ready", "ci", "land", "sync", "merge", "teardown", "check", "commit")
@@ -149,6 +152,35 @@ def _captured(fn, *args) -> tuple:
     return int(code or 0), [line for line in buf.getvalue().splitlines() if line.strip()]
 
 
+def _close_merge_first(P: str, execution: dict, dry: bool, rerun: str) -> tuple:
+    """`(state, note, passed)` for close in the default checkout while the phase's branch is not merged there and no
+    merge is in progress: the engine makes the merge (wf_merge._close_merge_branch) once the branch holds the pass its
+    close committed past `land` (each PR merged, or a team repo's ready with green or no CI), this checkout is on the
+    default branch and `worktree gate` reads GATE OPEN; else a stop, nothing touched. `passed`: the branch holds the
+    pass. `("done", note)`: the walk goes on with the merged phase."""
+    branch = execution.get("branch")
+    theirs = _phase_json_at_ref(branch, P)
+    theirs = theirs if isinstance(theirs, dict) else {}
+    passed = (theirs.get("review") or {}).get("status") == "pass" and theirs.get("status") == "done"
+    block = phase_pr(theirs)
+    live = [] if block is None or isinstance(block.get("waived"), dict) else [
+        e for e in block["branches"] if e.get("state") != "merged" and not (
+            pr_team_mode(e.get("repo")) == "team" and e.get("state") == "ready" and e.get("ci") in ("green", "none"))]
+    if not passed or live:
+        return "stop", (f"in this phase's worktree: {WORKFLOW_CMD} close {P} there (it commits the pass on {branch}"
+                        f"{' once ' + ', '.join(map(_pr_label, live)) + ' landed' if live else ''}); then {WORKFLOW_CMD} close {P} "
+                        f"here, which makes the merge"), passed
+    current, default = git_current_branch(), re.sub(r"^origin/", "", _default_branch() or "")
+    if not default or current != default:
+        return "stop", (f"this checkout is on {current or 'a detached HEAD'}, not the default branch {default or '(none resolves)'}, "
+                        f"and close merges {branch} only into that: ask the operator before switching; {rerun}. Nothing was touched"), passed
+    code, out = _captured(parallel_gate, argparse.Namespace(phase=P, branch_ref=None, main_ref=None))
+    gate = next((x for x in out if x.startswith("GATE ")), f"no GATE line (exit {code}): {' '.join(out)[:300]}")
+    if gate != "GATE OPEN":
+        return "stop", f"worktree gate {P} reads {gate}: never merge past it; {rerun} once it reads GATE OPEN. Nothing was touched", passed
+    return (*_close_merge_branch(P, branch, f"merge({P}): {theirs.get('name')}", dry, rerun), passed)
+
+
 def cmd_close(args: argparse.Namespace) -> int:
     """`close <P> [--dry-run]`: walk CLOSE_STEPS (a worktree phase: CLOSE_STEPS_WORKTREE) for an accepted phase; one
     `step=<name> state=done|due|skipped|stop` line each, then `stop=<name> do=<what>` or `close=done`; a real
@@ -158,15 +190,30 @@ def cmd_close(args: argparse.Namespace) -> int:
     P, dry = args.phase, args.dry_run
     pdir = require_phase(P)
     path = pdir / "phase.json"
+    rerun = f"then {WORKFLOW_CMD} close {P}"
     # P105: mid-merge with a hand conflict, the phase's own phase.json may hold conflict markers: stop before reading it.
-    early = _close_merge_precheck(P, f"then {WORKFLOW_CMD} close {P}")
+    early = _close_merge_precheck(P, rerun)
     if early is not None:
         committed = _phase_json_at_ref("HEAD", P)
+        held = isinstance(committed, dict) and (committed.get("review") or {}).get("status") == "pass" and committed.get("status") == "done"
         for name in CLOSE_STEPS_WORKTREE if isinstance(committed, dict) and phase_execution(committed) else CLOSE_STEPS:
-            print(f"step={name} state={'stop' if name == 'merge' else 'due'}")
+            print(f"step={name} state={'stop' if name == 'merge' else 'done' if held and name == 'pass' else 'due'}")
         print(f"stop=merge do={early}")
         return 0
     data = read_json(path)
+    execution, made = phase_execution(data), ""
+    if (execution and not cold_linked() and _git_available() and _git_operation_in_progress() is None
+            and git_current_branch() != execution.get("branch") and not _parallel_branch_merged(execution)):
+        # The default checkout, the branch not merged: main's copy of the phase is stale, so close makes the merge first.
+        state, made, held = _close_merge_first(P, execution, dry, rerun)
+        if state != "done":
+            for name in CLOSE_STEPS_WORKTREE:
+                print(f"step={name} state={state if name == 'merge' else 'done' if held and name in ('pass', 'commit-pass') else 'due'}"
+                      + (f" -- {made}" if name == "merge" and state == "due" else ""))
+            print(f"stop=merge do={made}" if state == "stop" else
+                  f"stop=merge do=a dry run reads no further: {WORKFLOW_CMD} close {P} makes this merge, then walks the merged phase")
+            return 0
+        data = read_json(path)
     steps = CLOSE_STEPS_WORKTREE if phase_execution(data) else CLOSE_STEPS
     acceptance = phase_acceptance(data)
     passed = (data.get("review") or {}).get("status") == "pass" and data.get("status") == "done"
@@ -202,7 +249,6 @@ def cmd_close(args: argparse.Namespace) -> int:
             append_event("pr_synced", phase=P, entries=[{"repo": e.get("repo"), "branch": e.get("branch"), "state": e.get("state")}
                                                         for e in entries_of(d)])
 
-    rerun = f"then {WORKFLOW_CMD} close {P}"
     try:
         done("gate", "done" if required else "skipped",
              (f"cleared with the words {words!r}" if words else "cleared before v102, with no words recorded") if required
@@ -218,6 +264,7 @@ def cmd_close(args: argparse.Namespace) -> int:
                 stop("reread", f"{_pr_label(e)} could not be read ({why}); fix gh, {rerun}")
             views[(e.get("repo"), e.get("branch"))] = view
             _pr_apply_view(e, view, now)
+            wf_land_batch.adopt(e, view, _pr_entry_path(e, data))  # a waiting batch's own push is no change
         save(data, before)
         closed = [e for e in entries if e.get("state") == "closed"]
         if closed:
@@ -253,7 +300,8 @@ def cmd_close(args: argparse.Namespace) -> int:
         done("ready", "done" if entries else "skipped")
         live, before, detail = [e for e in entries if e.get("state") != "merged"], mark(data), {}
         for e in live:  # wf_ci: a fresh tip on a branch with runs reads pending, never "no CI"
-            e["ci"], detail[id(e)] = wf_ci.pr_ci(e, data, views.get((e.get("repo"), e.get("branch"))))
+            view = views.get((e.get("repo"), e.get("branch")))
+            e["ci"], detail[id(e)] = wf_land_batch.carrier_ci(e, _pr_entry_path(e, data), view) or wf_ci.pr_ci(e, data, view)
         save(data, before)
         red = [e for e in live if e["ci"] == "red"]
         if red:
@@ -300,7 +348,14 @@ def cmd_close(args: argparse.Namespace) -> int:
                 waits.append((e, lower))
                 continue
             at = _pr_entry_path(e, data)
-            if not wf_land.moved_releases(at, e.get("branch"), e.get("base")):
+            moved = wf_land.moved_releases(at, e.get("branch"), e.get("base"))
+            if not moved:  # the engine does not land it: the close stops here, and so does a dry run
+                if not dry:  # the head rule first (wf_land_batch step 2); a dry run fetches nothing, so reads it not
+                    try:
+                        wf_land_batch.unlanded(at, views.get((e.get("repo"), e.get("branch"))) or {}, e["url"],
+                                               e.get("branch"), e.get("base"))
+                    except wf_land.LandStop as exc:
+                        stop("land", f"{exc.do}; {rerun}")
                 hand.append(e)
             elif dry:
                 landed.append(f"would land {_pr_label(e)} (its branch moved a release), numbered above its base")
@@ -311,8 +366,8 @@ def cmd_close(args: argparse.Namespace) -> int:
                     save(data, was)
                 before = mark(data)
                 try:
-                    got = wf_land.land(at, e.get("repo"), e.get("repo") or _pr_one_repo(), e["url"], e.get("base"),
-                                       on_push=pushed)
+                    got = wf_land_batch.land(at, e.get("repo"), e.get("repo") or _pr_one_repo(), e["url"], e.get("base"),
+                                             on_push=pushed, ci=e.get("ci"), phase=P)
                 except wf_land.LandStop as exc:
                     again = (f"re-record it once pushed: {WORKFLOW_CMD} pr record {P}{' --repo ' + e['repo'] if e.get('repo') else ''}"
                              f" --branch {e.get('branch')} --url {e['url']}; " if exc.repush else "")
@@ -322,6 +377,8 @@ def cmd_close(args: argparse.Namespace) -> int:
                 landed.append(f"landed {_pr_label(e)} as {got['version']} (merge {got['merge'][:7]} on {got['base']})")
         if hand or waits:
             told, steps = (landed if waits else []) + [  # a stack's stop says what landed below it
+                f"would read the head rule for {_pr_label(e)} on a fetched origin/{e.get('base')} (its head fetched as "
+                f"pull/<n>/head when missing), then land it by its repo's custom" if dry else
                 f"land {_pr_label(e)} by its repo's custom (its CLAUDE.md, AGENTS.md or CONTRIBUTING; none stated: "
                 f"gh pr merge {e['url']} with the repo's one allowed method)" for e in hand], []
             for e, lower in waits:
@@ -371,18 +428,16 @@ def cmd_close(args: argparse.Namespace) -> int:
             else:
                 done("commit-pass", "skipped", "the main checkout: the close in the phase's worktree commits it")
             message = f"merge({P}): {data.get('name')}"
-            merge_it = (f"worktree gate {P} (GATE CLOSED: stop, never merge past it); {leave_worktree()}; in the main checkout: "
-                        f"git -C {STATE_DIR} pull --ff-only when its branch has an upstream, then "
-                        f"git -C {STATE_DIR} merge --no-ff {branch} -m \"{message}\"; {rerun} there (a conflict only in the "
-                        f"generated works/ files: close takes a side, regenerates them and commits the merge; any other conflict it names)")
+            merge_it = (f"{leave_worktree()}; in the main checkout: {WORKFLOW_CMD} close {P}, which makes the merge of {branch} "
+                        f"(a GATE CLOSED from worktree gate {P} stops it)")
             if on_branch:
-                stop("merge", f"the pass is committed on {branch}; from this worktree: {WORKFLOW_CMD} {merge_it}")
+                stop("merge", f"the pass is committed on {branch}; {merge_it}")
             state, note = _close_mid_merge(P, branch, message, dry, rerun)  # P105: re-run mid-merge in the main checkout
             if state == "stop":
                 stop("merge", note)
             if state != "due" and not _parallel_branch_merged(execution):
-                stop("merge", f"in this phase's worktree: {rerun} there (it commits the pass on {branch}); then from the worktree: "
-                              f"{WORKFLOW_CMD} {merge_it}")
+                stop("merge", f"in this phase's worktree: {rerun} there (it commits the pass on {branch}); then {merge_it}")
+            note = note or made
             if dry:
                 done("merge", "due", note)
             else:
@@ -417,8 +472,8 @@ def cmd_close(args: argparse.Namespace) -> int:
         last = "close=done"
     except _CloseStop as exc:
         last = str(exc)
-    for name in steps[len(states):]:
-        states.append((name, "due", ""))
+    for name in steps[len(states):]:  # after a stop, a step whose work is recorded reads done: a phase's pass, the merge just made
+        states.append((name, "done", made) if name == "merge" and made else (name, "done" if name == "pass" and passed else "due", ""))
     for name, state, note in states:
         print(f"step={name} state={state}" + (f" -- {note}" if note else ""))
     if last == "close=done" and not dry:

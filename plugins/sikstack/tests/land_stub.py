@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """The landing tests' stub `gh` (`STUB`: it answers from a scratch repo's local bare origin as GitHub would, a PR reading
-MERGED once its head reaches the base, `mergeable` MERGEABLE unless a PR's `view` says; a PR's `checks: none` reads as
+MERGED once its head reaches the base (its merge commit the first-parent merge holding it, or the head itself when the
+base reached it by a fast-forward, as a batch's carrier does), `mergeable` MERGEABLE unless a PR's `view` says, its head
+served as origin's `refs/pull/<n>/head` once viewed (a head only a bare repo beside origin holds, a fork, fetched into
+origin first); a PR's `checks: none` reads as
 gh's "no checks reported", `"fail"` as a gh error, a list as those checks (exit 8 with one pending), else one passing;
 `gh run list` answers prs.json's `runs`, none by default (`"fail"`: a gh error); it logs
 every call, and an unknown call exits 9) and their in-process engine driver, split from tests/land_test.py (whose `stub`
@@ -59,8 +62,9 @@ elif args[:2] == ["run", "list"]:  # cfg "runs" (default none): a headSha "refs/
 elif args[:2] == ["pr", "view"] and pr:
     head, tip = sha("refs/heads/" + pr["branch"]), sha("refs/heads/" + pr["base"])
     merged = bool(head and tip and g("merge-base", "--is-ancestor", head, tip).returncode == 0)
-    mc = next((ln.split()[0] for ln in g("rev-list", "--first-parent", "--parents", tip).stdout.splitlines()
-               if head in ln.split()[2:]), None) if merged else None
+    fp = g("rev-list", "--first-parent", "--parents", tip).stdout.splitlines() if merged else []
+    mc = head if any(ln.split()[0] == head for ln in fp) else \
+        next((ln.split()[0] for ln in fp if head in ln.split()[2:]), None)  # a head the base reached by a fast-forward: itself
     view = {"state": "MERGED" if merged else "OPEN", "isDraft": False, "number": pr["number"],
             "url": pr.get("url") or args[2], "title": pr["title"],
             "headRefName": pr["branch"], "headRefOid": head, "headRepositoryOwner": {"id": "O_x", "login": "acme"},
@@ -68,6 +72,15 @@ elif args[:2] == ["pr", "view"] and pr:
             "mergedAt": "2026-12-11T10:00:00Z" if merged else None, "updatedAt": "2026-12-11T09:00:00Z",
             "comments": [], "reviewDecision": None, "mergeable": "MERGEABLE"}
     view.update(pr.get("view") or {})
+    h = view.get("headRefOid")  # GitHub serves the head as refs/pull/<n>/head, a fork's too (its objects shared)
+    if isinstance(h, str) and not sha(h):
+        for fork in sorted(os.path.join(os.path.dirname(cfg["origin"]), x) for x in os.listdir(os.path.dirname(cfg["origin"]))):
+            if fork.endswith(".git") and fork != cfg["origin"] and not sha(h):
+                g("fetch", "-q", fork, "+refs/heads/*:refs/stub-fork/*")
+                for ref in g("for-each-ref", "--format=%(refname)", "refs/stub-fork").stdout.split():
+                    g("update-ref", "-d", ref)
+    if isinstance(h, str) and sha(h):
+        g("update-ref", "refs/pull/%d/head" % pr["number"], h)
     fields = args[args.index("--json") + 1].split(",") if "--json" in args else list(view)
     print(json.dumps({k: view.get(k) for k in fields}))
 elif args[:2] == ["pr", "merge"] and pr and cfg.get("merge"):

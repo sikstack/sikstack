@@ -41,7 +41,7 @@ def _kill(*_a, **_k):
     os.kill(os.getpid(), signal.SIGKILL)
 
 
-def _ok_save(server, org, project, doc, slug, rel_path, shots, source_repo):
+def _ok_save(server, org, project, doc, slug, rel_path, shots, source_repo, cred=None):
     rel = rel_path or f"{project}/2026-12-15-{slug}.md"
     return {"rel_path": rel, "url": f"{server}/r/{rel}", "version": 2, "share": "members"}
 
@@ -67,8 +67,8 @@ def _landed(stop: str):
 def run(stop: str, argv: list) -> int:
     lib = stop in ("lib_ok", "save_int", "save_kill", "lib_entry")
     if not stop.startswith("landed_"):
-        wf_pr_preview._library_target = ((lambda: ("http://127.0.0.1:9", "org-1", "toy-project", None)) if lib
-                                         else (lambda: (None, None, None, "a stopped-preview fixture: no Library")))
+        wf_pr_preview._library_target = ((lambda: ("http://127.0.0.1:9", "org-1", "toy-project", None, None)) if lib
+                                         else (lambda: (None, None, None, "a stopped-preview fixture: no Library", None)))
     saves = {"lib_ok": _ok_save, "save_int": _interrupt, "save_kill": _kill, "lib_entry": _ok_save}
     saves.update({s: _landed(s) for s in ("landed_int", "landed_kill", "landed_entry", "landed_rel")})
     if stop in saves:

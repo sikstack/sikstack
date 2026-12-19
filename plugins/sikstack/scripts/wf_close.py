@@ -21,10 +21,10 @@ from wf_card import _parallel_branch_merged
 from wf_cold import archived_phase_files as cold_archived_phase_files, linked as cold_linked
 
 from wf_repo_base import _default_branch, _is_ancestor, _repo_default_branch
-from wf_pr import phase_pr, _pr_branch_tip, _pr_entry_path, _pr_label, _pr_one_repo, _pr_read_base, _pr_shown_base
+from wf_pr import latest_preview, phase_pr, _pr_branch_tip, _pr_entry_path, _pr_label, _pr_one_repo, _pr_read_base, _pr_shown_base
 from wf_pr_rules import pr_team_mode
 from wf_pr_sync import _pr_apply_view, _pr_since_draft, _pr_view
-from wf_pr_preview import pr_body_file, preview_line, preview_match
+from wf_pr_preview import phase_previews_note, pr_body_file, preview_line, preview_match
 from wf_merge import (
     _close_merge_branch, _close_merge_precheck, _close_mid_merge, _close_new_commits, parallel_gate, parallel_merge_finish,
     _pr_checkout_of,
@@ -45,6 +45,9 @@ SEAMS = {
     "wf_cloud": (
         'cloud_linked',
         'config_read_table',
+    ),
+    "wf_cloud_boundary": (
+        'cloud_has_capability',
     ),
 }
 
@@ -228,6 +231,7 @@ def cmd_close(args: argparse.Namespace) -> int:
         raise SystemExit(f"close {P}: refused -- with the gate {'waived' if acceptance else 'absent (a legacy phase)'} the close needs the "
                          f"review's pass first: {WORKFLOW_CMD} review {P} --verdict pass -- nothing was written")
     states = []
+    preview_note = None
 
     def done(name, state="done", note=""):
         states.append((name, state, note))
@@ -256,6 +260,10 @@ def cmd_close(args: argparse.Namespace) -> int:
         entries = entries_of(data)
         unopened = [e for e in entries if not e.get("url")]
         if unopened:  # nothing opens before the word; a branch opens only while it matches its preview
+            if cloud_has_capability("phase_previews") is False and any(
+                (latest_preview(data, e) or {}).get("rel_path") for e in unopened
+            ):
+                preview_note = phase_previews_note()
             stop("reread", "; ".join(_close_open_line(P, pdir, data, e) for e in unopened) + f"; {rerun}")
         views, now, before = {}, now_iso(), mark(data)
         for e in entries:
@@ -476,6 +484,8 @@ def cmd_close(args: argparse.Namespace) -> int:
         states.append((name, "done", made) if name == "merge" and made else (name, "done" if name == "pass" and passed else "due", ""))
     for name, state, note in states:
         print(f"step={name} state={state}" + (f" -- {note}" if note else ""))
+    if preview_note:
+        print(preview_note)
     if last == "close=done" and not dry:
         print(close_feedback_line())
     print(last)

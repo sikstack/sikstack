@@ -46,6 +46,7 @@ class CloudSession(CloudPush):
         self.pre = {}
         self.inbox_pending = None  # P1's count, read at the begin step; None: unknown, so the inbox is asked
         self.feedback_untriaged = None  # P1's untriaged feedback count (0.22.0), for next's line; None: not named
+        self.server_capabilities = None  # P1's capabilities list; None until /head is read, frozenset once read
         self.cloud_head = None  # the newest head sikstack named (P1, a manifest, a landed batch): eviction needs base = it
         self.evicted = 0  # files the last eviction took off the disk
         self.leased = {}  # {phase id: holder}: the phases leased to another checkout, read after the begin step's pull
@@ -186,6 +187,8 @@ class CloudSession(CloudPush):
                              "this checkout's link is broken, and nothing was changed")
         self.inbox_pending = info.get("inbox_pending")
         self.feedback_untriaged = _cloud_count(info.get("feedback_untriaged"))
+        raw_caps = info.get("capabilities")
+        self.server_capabilities = frozenset(c for c in raw_caps if isinstance(c, str)) if isinstance(raw_caps, list) else frozenset()
         disk = cloud_scan(self.cache)
         head = info.get("head")
         self.cloud_head = head if isinstance(head, int) else None

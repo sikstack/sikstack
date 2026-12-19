@@ -25,7 +25,7 @@ from wf_pr import (
     _pr_label, PR_LOCKFILES, _pr_read_base, _pr_shown_base, _pr_target, PR_TEMPLATE_DIRS, PR_TEMPLATE_MULTI_DIR,
     PR_TEMPLATE_NAME, branch_key, topic_file,
 )
-from wf_pr_rules import load_pr_rules
+from wf_pr_rules import load_pr_rules, pr_rule_omits_review
 
 
 # --- pr check: size, body budgets, leaks and heading order --------------------------------------
@@ -43,12 +43,12 @@ _PR_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>")
 # A bare `S<n>` counts only in an ID position (after "slice", or in a run like `S6-S12` / `S6, S7`), so an
 # `S3 bucket` passes; `DECOMP` always counts; a bare `REVIEW` counts only with its phase prefix.
 _PR_LEAKS = (
-    ("slice_id", re.compile(r"\bP\d+(?:-[a-z0-9]+)?\.(?:S\d+|F\d+|C\d+|K\d+|DECOMP\d*|REVIEW)\b")),
+    ("slice_id", re.compile(r"(?<![\w&])P\d+(?:-[a-z0-9]+)?\.(?:S\d+|F\d+|C\d+|K\d+|DECOMP\d*|REVIEW)\b")),
     ("slice_id", re.compile(r"\bDECOMP\d*\b")),
     ("slice_id", re.compile(r"(?i:\bslices?)[ \t]+S\d+\b")),
     ("slice_id", re.compile(r"\bS\d+[ \t]*(?:[\u2013\u2014/,-]|\band\b|\bto\b)[ \t]*S\d+\b")),
-    ("phase_id", re.compile(r"\bP\d+(?:-[a-z0-9]{2,4})?\b")),
-    ("phase_id", re.compile(r"\bP-[a-z0-9]{4}\b")),
+    ("phase_id", re.compile(r"(?<![\w&])P\d+(?:-[a-z0-9]{2,4})?\b")),
+    ("phase_id", re.compile(r"(?<![\w&])P-[a-z0-9]{4}\b")),
     # The workspace's own folder, today's `.sikstack/` (bare or as a path) and the old installer's `workflow/`; a
     # domain (`*.sikstack.com`: a dot and a letter after it) is not the folder.
     ("workspace_path", re.compile(r"(?<![\w./-])(?:workflow/|\.sikstack(?![\w-]|\.[A-Za-z]))")),
@@ -533,16 +533,24 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None, title=Non
         lines.append("leaks=none")
     # Headings
     if text is not None:
+        body_heads = _pr_h2(text)
+        body_norm = [_pr_norm(h) for h in body_heads]
         rel, team = pr_team_template(path) if path is not None else (None, None)
-        expected = team if team is not None else PR_DEFAULT_HEADINGS
-        problems = pr_heading_problems(_pr_h2(text), expected)
+        no_review = pr_rule_omits_review(repo)
+        expected = team if team is not None else (
+            tuple(h for h in PR_DEFAULT_HEADINGS if _pr_norm(h) != "review") if no_review else PR_DEFAULT_HEADINGS
+        )
+        problems = pr_heading_problems(body_heads, expected)
         lines.append(f"headings={'ok' if not problems else ','.join(problems)}")
         lines.append(f"template={rel if team is not None else 'default'}" + (f" (ambiguous: {rel} holds several templates)" if rel and team is None else ""))
         if problems:
             mark("fail")
-        if team is not None and "review" not in [_pr_norm(h) for h in _pr_h2(text)]:
-            lines.append("review_heading=missing -- ours fills the team template's gap: add ## Review after its first heading")
-            mark("warn")
+        if "review" not in body_norm:
+            if no_review and (team is None or "review" not in [_pr_norm(h) for h in team]):
+                lines.append(f"review_heading=omitted (pr rule: {_one_line(no_review)})")
+            elif team is not None:
+                lines.append("review_heading=missing -- ours fills the team template's gap: add ## Review after its first heading")
+                mark("warn")
     return lines, status["v"]
 
 

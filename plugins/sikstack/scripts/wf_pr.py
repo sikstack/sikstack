@@ -360,11 +360,23 @@ def branch_key(data, entry: dict):
     return entry.get("branch") if len(mates) >= 2 else None
 
 
+def branch_slug(branch: str) -> str:
+    """The filename slug a branch's topic files use (`topics/pr-body[-<repo>]--<slug>.md`): every character
+    other than letters, digits, `.`, `_` and `-` becomes `-`, stripped of leading/trailing `-`."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", branch).strip("-") if branch else ""
+
+
+def branch_slug_clash(branch: str, others):
+    """The first branch in `others` (excluding `branch` itself) whose `branch_slug` collides with `branch`
+    case-insensitively (matching case-insensitive filesystems like macOS APFS and Windows), else None."""
+    key = branch_slug(branch).lower()
+    return next((o for o in others if isinstance(o, str) and o != branch and branch_slug(o).lower() == key), None)
+
+
 def topic_file(pdir: Path, kind: str, repo, branch=None) -> Path:
     """`topics/<kind>[-<repo>][--<branch slug>].md`: kind pr-body, pr-details or pr-preview (every topic file a branch
-    keys, so pr check, pr preview and close read one name); `branch` from branch_key (every
-    character but letters, digits, `.`, `_` and `-` becomes `-`)."""
-    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", branch).strip("-") if branch else ""
+    keys, so pr check, pr preview and close read one name); `branch` from branch_key (`branch_slug`)."""
+    slug = branch_slug(branch) if branch else ""
     return pdir / "topics" / f"{kind}{'-' + repo if repo else ''}{'--' + slug if slug else ''}.md"
 
 
@@ -553,6 +565,14 @@ def cmd_pr_branch(args: argparse.Namespace) -> None:
         print(f"pr branch: {branch} base re-recorded from {old_shown}" + (" (unchanged)" if old_shown == base else "")
               + f" -- no switch; nothing moved in {path}")
         return
+    if recorded is None and held is not None:
+        clash = branch_slug_clash(branch, (e.get("branch") for e in held["branches"] if e.get("repo") == target["repo"]))
+        if clash is not None:
+            body = topic_file(pdir, "pr-body", target["repo"], branch).relative_to(pdir).as_posix()
+            clash_body = topic_file(pdir, "pr-body", target["repo"], clash).relative_to(pdir).as_posix()
+            same = f"both map to {body}" if body == clash_body else f"{body} collides with {clash_body} on case-insensitive filesystems"
+            raise SystemExit(f"pr branch --name {branch}: body file key collides with already-recorded branch {clash} "
+                             f"({same}); pick another branch name -- nothing was written")
     current = _repo_current_branch(path)
     created = False
     if current != branch:

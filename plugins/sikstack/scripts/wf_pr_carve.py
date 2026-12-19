@@ -52,8 +52,8 @@ from wf_gitio import _git, _rev_parse
 from wf_section import rebuild_index_and_state
 from wf_phases import require_phase
 from wf_repo_base import _repo_current_branch, _repo_default_branch
-from wf_pr import (_ensure_pr, phase_pr, phase_previews, pr_block_problems, _pr_default_base, _pr_diff_ref, _pr_label,
-                   _pr_registry_names, _pr_target)
+from wf_pr import (branch_slug_clash, _ensure_pr, phase_pr, phase_previews, pr_block_problems, _pr_default_base, _pr_diff_ref,
+                   _pr_label, _pr_registry_names, _pr_target, topic_file)
 from wf_pr_preview import preview_files
 import wf_components
 
@@ -378,6 +378,7 @@ def cmd_pr_carve(args) -> int:
     order = sorted(touched, key=rank)
     # Branch names
     default_name = _repo_default_branch(path, target["default"])
+    kept = [e["branch"] for e in mine if e.get("branch") != work and isinstance(e.get("branch"), str)]
     branch = {}
     for c in order:
         if c in carved:
@@ -390,6 +391,12 @@ def cmd_pr_carve(args) -> int:
             _refuse(f"the branch name {b} (for {c}) is the working, base or another carved branch; name one with --name {c}=<branch>")
         if _rev_parse(f"refs/heads/{b}", cwd=path) or any(e.get("branch") == b for e in mine):
             _refuse(f"branch {b} (for {c}) already exists and the carve did not write it; name another with --name {c}=<branch>")
+        clash = branch_slug_clash(b, (*branch.values(), *kept))
+        if clash is not None:
+            body = topic_file(pdir, "pr-body", repo, b).relative_to(pdir).as_posix()
+            clash_body = topic_file(pdir, "pr-body", repo, clash).relative_to(pdir).as_posix()
+            on = f"body file {body}" if body == clash_body else f"body file {body} / {clash_body} (case-insensitive)"
+            _refuse(f"branch {b} (for {c}) collides with branch {clash} on {on}; name another with --name {c}=<branch>")
         branch[c] = b
     # Pass 2: rebuild, lower branches first (objects only; no ref moves until every check passed)
     head_states = _states(path, work_head, {f for _k, f in last})

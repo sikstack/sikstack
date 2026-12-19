@@ -2,6 +2,8 @@
 written and decided (`pr rules-decide`)."""
 from __future__ import annotations
 
+import re
+
 from wf_store import NESTED, NESTED_MARKER, nested_marker_problems, NESTED_REPO_NAME, ROOT, shown, WORKFLOW_CMD
 from wf_model import _one_line, nested_repos, now_iso, read_json
 from wf_stamp import project_facts_mirror, write_json
@@ -99,6 +101,36 @@ def load_pr_rules() -> list:
     if raw is None or pr_rules_problems(raw):
         return []
     return list(raw["decided"])
+
+
+_PR_NO_REVIEW_EXPLICIT = re.compile(
+    r"\bno-review-(?:heading|section)s?\b"
+    r"|\b(?:no|without|omit(?:s|ting)?|drop(?:s|ping)?)\s+(?:a\s+|the\s+)?[`\"']?##\s*review\b"
+    r"|\b(?:no|without|omit(?:s|ting)?|drop(?:s|ping)?)\s+(?:a\s+|the\s+)?[`\"']?review[`\"']?\s+(?:section|heading)s?\b",
+    re.I,
+)
+
+
+def _pr_rule_is_no_review(rule) -> bool:
+    """True when a decided rule explicitly names omitting the PR body's `## Review` heading/section
+    (`no-review-heading`, `no-review-section`, or `no`/`without`/`omit`/`drop` with `## Review`
+    or `Review section`/`heading`). Polarity is strictly `--choice team` (omit) vs `--choice ours`
+    (keep), never negated `--rule` prose."""
+    return isinstance(rule, str) and bool(_PR_NO_REVIEW_EXPLICIT.search(rule))
+
+
+def pr_rule_omits_review(repo=None):
+    """The matching rule text when decided `pr_rules` omit `## Review` for `repo` (`choice == 'team'`),
+    else None. Repo-specific decisions beat global (`repo: None`) ones; within a scope the latest matching
+    entry wins, so a later `--choice ours` re-enables `## Review`."""
+    decided = load_pr_rules()
+    scopes = (repo, None) if repo is not None else (None,)
+    for scope in scopes:
+        matches = [d for d in decided if d.get("repo") == scope and _pr_rule_is_no_review(d.get("rule"))]
+        if matches:
+            last = matches[-1]
+            return last["rule"] if last.get("choice") == "team" else None
+    return None
 
 
 def load_pr_ownership() -> list:

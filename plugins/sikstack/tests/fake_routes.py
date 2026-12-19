@@ -328,9 +328,13 @@ def wire(store, key: str, log_path: str, TIME_SCALE: float):
                     return
                 if route == "head" and method == "GET":
                     entry["base"] = self.headers.get("X-Sikstack-Base")
-                    status, payload = 200, {"head": store.head, "org_id": store.org_id, "project_id": store.project_id,
-                                            "inbox_pending": len(store.pending()),
-                                            "feedback_untriaged": len(store.feedback_untriaged())}
+                    payload = {"head": store.head, "org_id": store.org_id, "project_id": store.project_id,
+                               "inbox_pending": len(store.pending()),
+                               "feedback_untriaged": len(store.feedback_untriaged())}
+                    caps = store.control["capabilities"] if "capabilities" in store.control else ["phase_previews"]
+                    if caps is not None:
+                        payload["capabilities"] = caps
+                    status = 200
                 elif route == "inbox" and method == "GET":
                     status, payload = 200, {"entries": store.pending()}
                     entry["entries"] = len(payload["entries"])

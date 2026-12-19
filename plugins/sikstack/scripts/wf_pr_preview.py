@@ -56,14 +56,28 @@ from wf_pr import (
 PREVIEW_TAGS = ("pr-preview", "review")
 SLUG_MAX = 80  # server/documents.py: slugify's cap
 FILES_HEADING = "## Files changed {#files}"
+SCREENSHOTS_HEADING = "## Screenshots {#screenshots}"
+FIRST_COMMENT_HEADING = "## First comment {#first-comment}"
 MEDIA_EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 LOGIN = "sikstack library login"
+
+SEAMS = {
+    "wf_cloud_boundary": (
+        "cloud_has_capability",
+    ),
+}
 
 
 def pr_body_file(pdir: Path, data: dict, entry: dict) -> Path:
     """The body file `pr check` reads for this branch (wf_pr_check), by the one rule: topics/pr-body[-<repo>].md, with
     `--<branch>` once its repo records two or more branches (wf_pr.branch_key, topic_file)."""
     return topic_file(pdir, "pr-body", entry.get("repo"), branch_key(data, entry))
+
+
+def pr_details_file(pdir: Path, data: dict, entry: dict) -> Path:
+    """The details file `pr check` scans and `close` posts as the PR's first comment: topics/pr-details[-<repo>].md,
+    with `--<branch>` once its repo records two or more branches (wf_pr.branch_key, topic_file)."""
+    return topic_file(pdir, "pr-details", entry.get("repo"), branch_key(data, entry))
 
 
 def preview_line(P: str, entry: dict) -> str:
@@ -141,15 +155,35 @@ def preview_files(pdir: Path, earlier) -> list:
 
 # --- the reread's match (close) ------------------------------------------------------------------------------------
 
-def _body_in_local(text: str):
-    """The body a local preview file holds, cut back out of its fixed frame: after the line that bounds it (and its
-    blank line), up to the blank line before the last `## Files changed {#files}` heading (compose ends a body that
-    has no final newline with one); None when the frame is not there."""
-    start = re.search(r"^(?:From .+ to .+|Everything up to Files changed) is the body, posted as written\.\n\n", text, re.M)
-    end = text.rfind("\n" + FILES_HEADING + "\n")
-    if start is None or end < start.end():
-        return None
-    return text[start.end():end]
+_BOUND_RE = re.compile(r"^(?:From .+ to .+|Everything up to Files changed) is the body, posted as written\.\n\n", re.M)
+_SHOT_BLOCK_RE = r"```figure #shot-\d+\nsrc: [^\n]+\nalt: [^\n]+\ncaption: [^\n]+\nwidth: wide\n```"
+_TAIL_FRAME_RE = re.compile(
+    r"\n" + re.escape(FILES_HEADING) + r"\n\n"
+    r"(?:No file changed\.|\| File \| Added \| Removed \|\n\|:--\|--:\|--:\|(?:\n\| [^\n]+ \|)+)"
+    r"\n\n" + re.escape(SCREENSHOTS_HEADING) + r"\n\n"
+    r"(?:None for this branch\.|" + _SHOT_BLOCK_RE + r"(?:\n\n" + _SHOT_BLOCK_RE + r")*)\n"
+    r"(?=\Z|\n" + re.escape(FIRST_COMMENT_HEADING) + r"\n\n)"
+)
+
+
+def _local_holds_body(shown_doc: str, text: str) -> bool:
+    """True when `shown_doc` holds `text` verbatim right after a matching body-bound line and immediately before a
+    well-formed `## Files changed {#files}` + `## Screenshots {#screenshots}` tail frame (ending at EOF or followed by
+    a non-empty `## First comment {#first-comment}` section)."""
+    start = _BOUND_RE.search(shown_doc)
+    if start is None or _bound_line(text) != start.group(0).rstrip("\n"):
+        return False
+    body_norm = text if text.endswith("\n") else text + "\n"
+    if not shown_doc.startswith(body_norm, start.end()):
+        return False
+    pos = start.end() + len(body_norm)
+    m = _TAIL_FRAME_RE.match(shown_doc, pos)
+    if m is None:
+        return False
+    if m.end() == len(shown_doc):
+        return True
+    fc_prefix = f"\n{FIRST_COMMENT_HEADING}\n\n"
+    return shown_doc.startswith(fc_prefix, m.end()) and bool(shown_doc[m.end() + len(fc_prefix):].strip())
 
 
 def preview_match(pdir: Path, data: dict, entry: dict) -> tuple:
@@ -171,16 +205,12 @@ def preview_match(pdir: Path, data: dict, entry: dict) -> tuple:
             shown_doc = ""
         if f"\ntitle: {json.dumps('PR preview: ' + latest['title'], ensure_ascii=False)}\n" not in shown_doc.split("\n---\n", 1)[0]:
             changed.append("its title")
-    if body_same and latest.get("rel_path") is None:
-        try:
-            held = _body_in_local((pdir / latest["path"]).read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError):
-            held = None
-        try:
-            text = pr_body_file(pdir, data, entry).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            text = None
-        body_same = held is not None and text is not None and (held == text or (not text.endswith("\n") and held == text + "\n"))
+        if body_same:
+            try:
+                text = pr_body_file(pdir, data, entry).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                text = None
+            body_same = text is not None and _local_holds_body(shown_doc, text)
     if not body_same:
         changed.append("its body file")
     if not (tip is not None and tip == latest.get("head")):
@@ -209,6 +239,12 @@ def _h2s(body: str) -> list:
     return out
 
 
+def _bound_line(body: str) -> str:
+    heads = _h2s(body)
+    return (f"From {heads[0]} to {heads[-1]} is the body, posted as written." if heads
+            else "Everything up to Files changed is the body, posted as written.")
+
+
 def _numstat(at: Path, diff_ref: str, tip: str) -> list:
     """[(path, added, removed)] of `git diff --numstat --no-renames <base>...<tip>` (a binary file: `-`)."""
     proc = _git(["diff", "--numstat", "--no-renames", "-z", f"{diff_ref}...{tip}"], cwd=at, check=False)
@@ -226,13 +262,12 @@ def _cell(path: str) -> str:
 
 
 def compose(*, title: str, repo_label: str, branch: str, base: str, commits: int, rows: list, body: str,
-            shots: list) -> str:
-    """The signed native frame around the body, which is kept byte for byte."""
+            shots: list, details: str = "") -> str:
+    """The signed native frame around the body, which is kept byte for byte; when `details` is non-empty, appends it
+    under `## First comment {#first-comment}` after `## Screenshots {#screenshots}`."""
     added = sum(int(a) for _p, a, _r in rows if a.isdigit())
     removed = sum(int(r) for _p, _a, r in rows if r.isdigit())
-    heads = _h2s(body)
-    bound = (f"From {heads[0]} to {heads[-1]} is the body, posted as written." if heads
-             else "Everything up to Files changed is the body, posted as written.")
+    bound = _bound_line(body)
     summary = f"{repo_label}, {branch} into {base}. Not pushed; nothing is on GitHub yet."
     head = ["---", f"title: {json.dumps('PR preview: ' + title, ensure_ascii=False)}", "format: native", "syntax: 1",
             "lang: en", f"summary: {json.dumps(summary, ensure_ascii=False)}", "---"]
@@ -248,12 +283,16 @@ def compose(*, title: str, repo_label: str, branch: str, base: str, commits: int
     else:
         files.append("No file changed.")
     out = "\n".join(head) + "\n" + "\n".join(pr) + "\n" + body + ("" if body.endswith("\n") else "\n")
-    out += "\n" + "\n".join(files) + "\n\n## Screenshots {#screenshots}\n\n"
+    out += "\n" + "\n".join(files) + f"\n\n{SCREENSHOTS_HEADING}\n\n"
     if not shots:
-        return out + "None for this branch.\n"
-    blocks = [f"```figure #shot-{i}\nsrc: {name}\nalt: {json.dumps('Screenshot: ' + name.replace('-', ' '))}\n"
-              f"caption: {json.dumps(name)}\nwidth: wide\n```" for i, (name, _path, _media) in enumerate(shots, 1)]
-    return out + "\n\n".join(blocks) + "\n"
+        out += "None for this branch.\n"
+    else:
+        blocks = [f"```figure #shot-{i}\nsrc: {name}\nalt: {json.dumps('Screenshot: ' + name.replace('-', ' '))}\n"
+                  f"caption: {json.dumps(name)}\nwidth: wide\n```" for i, (name, _path, _media) in enumerate(shots, 1)]
+        out += "\n\n".join(blocks) + "\n"
+    if details and details.strip():
+        out += f"\n{FIRST_COMMENT_HEADING}\n\n{details}" + ("" if details.endswith("\n") else "\n")
+    return out
 
 
 def _shots(values: list) -> list:
@@ -317,45 +356,93 @@ def _link() -> dict:
 
 
 def _library_target() -> tuple:
-    """(server, the linked org, the project's Library name, None) when the preview can be saved in this workspace's own
-    Library project with its linked org's key, else (None, None, None, why) -- the why says what is missing. Reads the
-    link, the key file (the linked org's own entry: --org, never another org's or the newest saved) and GET /api/usage,
-    whose `projects[].id` must hold the link's project_id (a key answers only for its own org)."""
+    """(server, the linked org, the project's Library name, None, Credential) when the preview can be saved in this
+    workspace's own Library project, else (None, None, None, why, None) -- the why says what is missing. Prefers the
+    linked org's saved key in library-keys.json (ignoring SIKSTACK_LIBRARY_KEY / KB_API_TOKEN when the saved key works
+    and lists project_id); if no saved key exists for the org (or it fails and a different env key is set), tries the
+    env key against GET /api/usage?days=1 and accepts it only when `projects[].id` holds the link's project_id
+    (retaining the saved key's failure reason if both fail)."""
     import wf_library
-    from wf_library_core import apex, checked_server, LibraryUnreachable
+    from wf_library_core import (
+        apex, checked_server, Credential, import_knowledge, KEY_ENV, key_file, LibraryUnreachable,
+        OLD_KEY_ENV, pick_entry, read_keys, server_entries,
+    )
     link = _link()
     org, project_id = link.get("org_id"), link.get("project_id")
     if not (link.get("server") and org and project_id):
-        return None, None, None, "this workspace is not linked to sikstack (sikstack link), so it has no Library project"
+        return None, None, None, "this workspace is not linked to sikstack (sikstack link), so it has no Library project", None
     server, refused = checked_server(apex(str(link["server"]).rstrip("/")), "the link's server")
     if refused:
-        return None, None, None, refused
+        return None, None, None, refused, None
     try:
         with contextlib.redirect_stderr(io.StringIO()):
-            _server, _source, cred = wf_library.credential(server, org=org)
+            keys = read_keys()
+            if import_knowledge(server, keys) is not None:
+                keys = read_keys()
     except SystemExit as exc:
-        return None, None, None, f"no Library key for this workspace's org ({org}) here ({_one_line(str(exc.code))})"
-    if cred is None:
-        return None, None, None, f"no Library key for this workspace's org ({org}) is saved on this machine"
+        return None, None, None, f"no Library key for this workspace's org ({org}) here ({_one_line(str(exc.code))})", None
+
+    def _probe(cred):
+        try:
+            answer = wf_library.library_call(cred, "GET", "/api/usage", params={"days": 1})
+        except LibraryUnreachable as exc:
+            return None, f"the Library could not be reached to find this workspace's project ({exc})"
+        if not 200 <= answer.status < 300 or not isinstance(answer.payload, dict):
+            return None, f"the Library key for this workspace's org was refused ({wf_library.refusal(cred, answer)})"
+        projects = answer.payload.get("projects")
+        name = next((p.get("name") for p in (projects if isinstance(projects, list) else [])
+                     if isinstance(p, dict) and str(p.get("id")) == str(project_id) and isinstance(p.get("name"), str)), None)
+        if not name:
+            return None, (f"the Library key here does not list this workspace's project ({project_id}): it is "
+                          f"another org's, or the project is gone")
+        return name, None
+
+    saved_cred, saved_why = None, None
     try:
-        answer = wf_library.library_call(cred, "GET", "/api/usage", params={"days": 1})
-    except LibraryUnreachable as exc:
-        return None, None, None, f"the Library could not be reached to find this workspace's project ({exc})"
-    if not 200 <= answer.status < 300 or not isinstance(answer.payload, dict):
-        return None, None, None, f"the Library key for this workspace's org was refused ({wf_library.refusal(cred, answer)})"
-    projects = answer.payload.get("projects")
-    name = next((p.get("name") for p in (projects if isinstance(projects, list) else [])
-                 if isinstance(p, dict) and str(p.get("id")) == str(project_id) and isinstance(p.get("name"), str)), None)
-    if not name:
-        return None, None, None, (f"the Library key here does not list this workspace's project ({project_id}): it is "
-                                  f"another org's, or the project is gone")
-    return server, str(org), name, None
+        with contextlib.redirect_stderr(io.StringIO()):
+            entry, _why = pick_entry(keys, server, str(org))
+    except SystemExit as exc:
+        saved_why = f"no Library key for this workspace's org ({org}) here ({_one_line(str(exc.code))})"
+    else:
+        if entry is not None:
+            how = "the knowledge CLI's config, imported" if entry.get("imported_from") else "file"
+            saved_cred = Credential(server, "the link's server", entry["key"].strip(), f"{how} ({key_file()})", entry)
+        else:
+            saved_why = f"no Library key for this workspace's org ({org}) is saved on this machine"
+    if saved_cred is not None:
+        name, saved_why = _probe(saved_cred)
+        if name is not None:
+            return server, str(org), name, None, saved_cred
+    env = (os.environ.get(KEY_ENV) or "").strip()
+    old = (os.environ.get(OLD_KEY_ENV) or "").strip()
+    env_name, env_val = (KEY_ENV, env) if env else ((OLD_KEY_ENV, old) if old else (None, ""))
+    if env_val and (saved_cred is None or env_val != saved_cred.key):
+        holder = next((e for e in server_entries(keys, server) if e["key"].strip() == env_val), None)
+        env_cred = Credential(server, "the link's server", env_val, env_name, holder)
+        name, env_why = _probe(env_cred)
+        if name is not None:
+            return server, str(org), name, None, env_cred
+        if saved_cred is None:
+            return None, None, None, env_why, None
+    return None, None, None, saved_why, None
 
 
-def _save(server: str, org: str, project: str, doc: Path, slug: str, rel_path, shots: list, source_repo: str) -> dict:
+def phase_previews_note(server=None):
+    """One non-blocking advisory line when the linked server's /head response omitted `phase_previews` (an older server
+    that cannot render phase-page preview links yet), else None."""
+    if cloud_has_capability("phase_previews") is not False:
+        return None
+    host = server or _link().get("server") or "the linked server"
+    return (f"note: {host} does not advertise phase-page preview links yet (the direct Library URL still works; "
+            f"redeploy the server to see previews on the phase page)")
+
+
+def _save(server: str, org: str, project: str, doc: Path, slug: str, rel_path, shots: list, source_repo: str,
+          cred=None) -> dict:
     """One `sikstack library save` of the composed document, in-process (wf_library_verbs.cmd_save, --json): its
     payload, or SystemExit with the save's own line."""
     import wf_library
+    import wf_library_verbs
     argv = ["save", str(doc), "--server", server, "--org", org, "--format", "native", "--share", "members",
             "--project", project, "--slug", slug, "--new-version", "--source-repo", source_repo, "--json"]
     for tag in PREVIEW_TAGS:
@@ -367,7 +454,7 @@ def _save(server: str, org: str, project: str, doc: Path, slug: str, rel_path, s
     args = wf_library.build_library_parser().parse_args(argv)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        code = args.func(args)
+        code = wf_library_verbs.cmd_save(args, cred=cred)
     if code:
         raise SystemExit(f"the save exited {code}")
     try:
@@ -420,7 +507,7 @@ def _record(data: dict, entry: dict, fields: dict) -> None:
 
 def preview_target_line() -> str:
     """`pr preview --check`'s one line: where a preview would be saved now, and why not the Library."""
-    server, org, project, why = _library_target()
+    server, org, project, why, _cred = _library_target()
     if server is not None:
         return f"preview_target=library server={server} org={org} project={project}"
     return f"preview_target=local why={why}"
@@ -432,7 +519,13 @@ def cmd_pr_preview(args: argparse.Namespace) -> int:
     if getattr(args, "check", False):  # read-only: the target only, nothing composed, written or saved
         if args.repo and not nested_repos():
             raise SystemExit("pr preview --repo: refused -- a multi-repo host only; a single-repo host or a root install has one repo: drop --repo")
-        print(preview_target_line())
+        server, org, project, why, _cred = _library_target()
+        print(f"preview_target=library server={server} org={org} project={project}" if server is not None
+              else f"preview_target=local why={why}")
+        if server is not None:
+            cap_note = phase_previews_note(server)
+            if cap_note:
+                print(cap_note)
         return 0
     path = pdir / "phase.json"
     data = read_json(path)
@@ -483,6 +576,15 @@ def cmd_pr_preview(args: argparse.Namespace) -> int:
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
             raise SystemExit(f"pr preview {args.phase}: {shown(body)} is not UTF-8 -- nothing was written")
+        details_path = pr_details_file(pdir, data, e)
+        details_text = ""
+        if details_path.is_file():
+            try:
+                raw_details = details_path.read_bytes().decode("utf-8")
+            except UnicodeDecodeError:
+                raise SystemExit(f"pr preview {args.phase}: {shown(details_path)} is not UTF-8 -- nothing was written")
+            if raw_details.strip():
+                details_text = raw_details
         earlier = latest_preview(data, e)  # a re-preview keeps the title and screenshots shown, unless a flag replaces them
         kept = (earlier or {}).get("title")
         shots = asked if args.asset or args.no_assets else _kept_shots(pdir, args.phase, e, earlier)
@@ -493,12 +595,13 @@ def cmd_pr_preview(args: argparse.Namespace) -> int:
         repo_label = e.get("repo") or Path(at).name
         doc = compose(title=title, repo_label=repo_label, branch=e["branch"], base=str(base),
                       commits=int(count.stdout.strip() or 0) if count.returncode == 0 else 0,
-                      rows=_numstat(at, diff_ref, tip), body=text, shots=shots)
+                      rows=_numstat(at, diff_ref, tip), body=text, shots=shots, details=details_text)
         plans.append((e, doc, hashlib.sha256(raw).hexdigest(), tip, repo_label, title, shots))
     engine_mutation(path)  # before the save and the local files: an engine older than the workspace's stamp writes nothing
-    server, org, project, why = _library_target()
+    server, org, project, why, cred = _library_target()
     topics = pdir / "topics"
     refused = []
+    saved_library = False
     # Each write only adds (preview_copy: a name is its bytes): the copies, the Library's next version or the local
     # file, then the entry, and only then the removal of what the entry no longer names. A run stopped before the
     # entry leaves the earlier entry naming its own unchanged files and Library version: every link the engine prints
@@ -521,11 +624,12 @@ def cmd_pr_preview(args: argparse.Namespace) -> int:
                     draft = Path(scratch) / local.name
                     draft.write_text(doc, encoding="utf-8")
                     payload = _save(server, org, project, draft, _library_slug(args.phase, repo_label, e),
-                                    earlier.get("rel_path") if earlier else None, placed, repo_label)
+                                    earlier.get("rel_path") if earlier else None, placed, repo_label, cred=cred)
                     rel, version = _saved(payload)
             except SystemExit as exc:  # a failed save (a grammar refusal, a refused request, an answer it cannot pin): local
                 refused.append(f"{_pr_label(e)} stayed local -- the Library save failed ({_one_line(str(exc.code))[:600]})")
             else:
+                saved_library = True
                 fields = {"rel_path": rel, "version": version, "path": None}
                 where = (f"url={pinned_url(payload['url'], version) if payload.get('url') else rel} rel_path={rel} "
                          f"version={version} share={payload.get('share') or 'members'}")
@@ -549,6 +653,10 @@ def cmd_pr_preview(args: argparse.Namespace) -> int:
     for line in refused:
         print(f"pr preview: {line}; its local file above is the preview to show the operator, and any earlier Library "
               f"document of the branch is no longer its preview (the body is posted as written)")
+    if saved_library:
+        cap_note = phase_previews_note(server)
+        if cap_note:
+            print(cap_note)
     if server is None:
         again = ", then ".join(preview_line(args.phase, e) for e, *_rest in plans)
         print(f"pr preview: saved locally -- {why}; to save it Members-only in the workspace's Library project, sign in: "

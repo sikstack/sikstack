@@ -1,4 +1,4 @@
-# tests/smoke/09-pr-rule.sh: the PR rule. Test 19.
+# tests/smoke/09-pr-rule.sh: the PR rule. Tests 19, 19b.
 # One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
 # tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
@@ -311,7 +311,7 @@ newtmp PSF; PS="$PSF/ws"; mkdir -p "$PS"; sg() { git -C "$PS" "$@"; }; psw() { (
 { sg init -q && sg symbolic-ref HEAD refs/heads/main && sg config user.email smoke@example.invalid && sg config user.name smoke && mkhost "$PS" \
   && mkdir -p "$PS/tools/eng" && cp -R "$PLUGIN/scripts" "$PLUGIN/.claude-plugin" "$PS/tools/eng/" && printf '__pycache__/\n' > "$PS/.gitignore" \
   && sg add -A && sg commit -qm "chore: vendor" && sg switch -q -c feat/fix \
-  && sed -i.bak 's/("phase_id", re.compile(r"\\bP\\d+/("phase_id", re.compile(r"\\bP(?!100\\b)\\d+/' "$PS/tools/eng/scripts/wf_pr_check.py" \
+  && sed -i.bak 's/\(("phase_id", re.compile(r"[^"]*\)P\\d+/\1P(?!100\\b)\\d+/' "$PS/tools/eng/scripts/wf_pr_check.py" \
   && rm "$PS/tools/eng/scripts/wf_pr_check.py.bak" && sg commit -qam "fix: accept the P100 model name" \
   && sg switch -q -c feat/other main && echo "# x" >> "$PS/tools/eng/scripts/wf_land.py" && sg commit -qam "chore: note" \
   && sg switch -q -c feat/name main && echo "# x" >> "$PS/tools/eng/scripts/wf_pr_check.py" \
@@ -328,3 +328,130 @@ if [ "$ps_fix" = 1 ] && grep -q '^leak=phase_id:P100 ' "$PSF/c-fix.txt" && grep 
   ok "pr check on a branch changing this plugin's own leak rule prints one pr_check_self= line (the installed fail kept), whose command passes by the branch's rule; another plugin file, or another plugin's name, prints none"
 else bad "pr_check_self wrong (rc $ps_fix/$ps_br/$ps_oth/$ps_nam) -- $(cat "$PSF/c-fix.txt" "$PSF/c-br.txt") / $(grep pr_check "$PSF/c-other.txt" "$PSF/c-name.txt")"; fi
 echo "pr rule test runtime: $(( $(date +%s) - pr_t0 ))s"
+
+# ---------------------------------------------------------------------------
+echo "== Test 19b: pr check no-Review rules, phase-id boundary, and colliding body slugs =="
+prb_t0=$(date +%s)
+newtmp PBW; PBR="$PBW/ws"
+mkhost "$PBR" >/dev/null 2>&1 || bad "pr-19b: mkhost failed"
+pbw() { ( cd "$PBR" && python3 "$ENG" "$@" ); }
+pbg() { git -C "$PBR" "$@"; }
+pb_chk() { pbw pr check "$@" > "$PBW/chk.txt" 2>&1; printf '%s' "$?"; }
+pb_has() { grep -q "$1" "$PBW/chk.txt"; }
+{ pbw phase new --phase P1 --name "PR followups" --objective "toy" && pbw pr branch P1 --name feat/nr \
+  && echo "s&p" > "$PBR/index.txt" && pbg add index.txt && pbg commit -qm "feat: track S&P500 index"; } >/dev/null 2>&1 || bad "pr-19b: setup failed"
+printf '## Summary\n\nTracks S&P500 index.\n\n## What is changed\n\nAdds index.txt.\n\n## Why\n\nBenchmarking.\n\n## Related issue\n\nNone.\n' > "$PBW/no-rev.md"
+# (1) no-Review rule: baseline, process-review & bare free-text rules fail; explicit heading/section rules (plain, scoped, or compound; phase/by-hand, template-less/template) pass; --choice ours re-enables.
+nr_ok=1; nr_bad=""
+[ "$(pb_chk P1 --body "$PBW/no-rev.md")" = 1 ] && pb_has '^headings=missing:Review$' || { nr_ok=0; nr_bad="$nr_bad [base]"; }
+for rule in "no review required for docs PRs" "omit review step on PR template updates" \
+    "no review required for PR template changes" "docs body updates merge without review approval" \
+    "drop review requirement when PR body has checklist" "docs PRs omit review altogether" \
+    "auto-merge PRs drop review completely" "drop review requests on trivial PRs" \
+    "PR template updates merge directly without review" "PR body updates are approved without review" \
+    "PR body typo fixes: no review will be required" \
+    "PR body: no Review" "omit Review in PR body" "omit Review on docs PRs"; do
+  pbw pr rules --rule "$rule" --choice team >/dev/null 2>&1
+  [ "$(pb_chk P1 --body "$PBW/no-rev.md")" = 1 ] && pb_has '^headings=missing:Review$' && ! pb_has '^review_heading=omitted' \
+    || { nr_ok=0; nr_bad="$nr_bad [neg:$rule]"; }
+done
+pbw pr rules --rule "PR template headings: Summary, What is changed, Why, Related issue (no ## Review)" --choice team >/dev/null 2>&1
+for args in "P1 --body $PBW/no-rev.md" "--body $PBW/no-rev.md"; do
+  [ "$(pb_chk $args)" = 0 ] && pb_has '^pr_check=pass$' && pb_has '^headings=ok$' && pb_has '^review_heading=omitted (pr rule: ' || { nr_ok=0; nr_bad="$nr_bad [tpl0:$args]"; }
+done
+mkdir -p "$PBR/.github"; printf '## Summary\n\n## What is changed\n\n## Why\n\n## Related issue\n' > "$PBR/.github/pull_request_template.md"
+for args in "P1 --body $PBW/no-rev.md" "--body $PBW/no-rev.md"; do
+  [ "$(pb_chk $args)" = 0 ] && pb_has '^pr_check=pass$' && pb_has '^review_heading=omitted (pr rule: ' && ! pb_has '^review_heading=missing' || { nr_ok=0; nr_bad="$nr_bad [tpl1:$args]"; }
+done
+pbw pr rules --rule "no ## Review" --choice ours >/dev/null 2>&1
+[ "$(pb_chk P1 --body "$PBW/no-rev.md")" = 0 ] && pb_has '^pr_check=warn$' && pb_has '^review_heading=missing' || { nr_ok=0; nr_bad="$nr_bad [ours-tpl]"; }
+rm -f "$PBR/.github/pull_request_template.md"
+[ "$(pb_chk P1 --body "$PBW/no-rev.md")" = 1 ] && pb_has '^headings=missing:Review$' || { nr_ok=0; nr_bad="$nr_bad [ours-notpl]"; }
+for rule in "bodies carry no Review section" "no Review heading" "without a Review section" \
+    "omit ## Review" "drop the Review section" "no-review-heading" \
+    "PR template: no ## Review by default" "PR template: no Review section for solo repos" \
+    "omit ## Review on docs PRs" "PR body: no Review heading before What is changed" \
+    "PR template does not include ## Review so omit ## Review" \
+    "template doesn't have ## Review and bodies carry no Review section" \
+    "## Review is not used and no Review heading is expected" \
+    "no PR template exists and PR bodies go without ## Review" "no ## Review"; do
+  pbw pr rules --rule "$rule" --choice team >/dev/null 2>&1
+  [ "$(pb_chk P1 --body "$PBW/no-rev.md")" = 0 ] && pb_has '^pr_check=pass$' && grep -qxF "review_heading=omitted (pr rule: $rule)" "$PBW/chk.txt" \
+    || { nr_ok=0; nr_bad="$nr_bad [pos:$rule]"; }
+done
+[ "$nr_ok" = 1 ] && ok "pr check honors explicit no-Review heading/section rules (plain, scoped, or compound; phase & by-hand, template-less & template), ignores process/bare-text rules, and re-enables on --choice ours" \
+  || bad "no-Review rule checks wrong ($nr_bad) -- $(cat "$PBW/chk.txt")"
+# (2) phase-id word boundary: S&P500 passes in body & commit; real phase/slice IDs still fail.
+sp_ok=1
+[ "$(pb_chk P1 --body "$PBW/no-rev.md")" = 0 ] && pb_has '^leaks=none$' && pb_has '^pr_check=pass$' || sp_ok=0
+id_bad=""
+for tok in 'P500' '(P51)' '`P51`' 'phases/P51/' 'P1 & P2' 'P51-b1' 'P12.S3'; do
+  printf '## Summary\n\nMentions %s.\n\n## What is changed\n\nOne.\n\n## Why\n\nCheck.\n\n## Related issue\n\nNone.\n' "$tok" > "$PBW/tok.md"
+  trc=$(pb_chk P1 --body "$PBW/tok.md")
+  [ "$trc" = 1 ] && pb_has '^leak=\(phase_id\|slice_id\):' || id_bad="$id_bad [$tok:$trc]"
+done
+{ pbg switch -qc feat/sp-leak main && echo x > "$PBR/x.txt" && pbg add x.txt && pbg commit -qm "fix: touch P500"; } >/dev/null 2>&1
+[ "$(pb_chk --branch feat/sp-leak --body "$PBW/no-rev.md")" = 1 ] && pb_has '^leak=phase_id:P500 (commit ' || sp_ok=0
+pbg switch -q feat/nr
+[ "$sp_ok" = 1 ] && [ -z "$id_bad" ] && ok "pr check boundary allows S&P500 in body and commit (leaks=none) while catching P500, (P51), \`P51\`, phases/P51/, P1 & P2, P51-b1, P12.S3 and commit leaks" \
+  || bad "phase-id boundary wrong (sp=$sp_ok id_bad=$id_bad) -- $(cat "$PBW/chk.txt")"
+# (3) pr branch refuses exact- and case-colliding body keys before git switch or phase.json write.
+pbw pr branch P1 --name feat/login >/dev/null 2>&1 || bad "pr-19b: feat/login failed"
+h0=$(sha "$PBR/.sikstack/works/phases/active/P1/phase.json")
+pbw pr branch P1 --name feat-login > "$PBW/c1.txt" 2>&1; r1=$?
+pbw pr branch P1 --name FEAT/login > "$PBW/c3.txt" 2>&1; r3=$?
+h1=$(sha "$PBR/.sikstack/works/phases/active/P1/phase.json")
+! pbg show-ref -q refs/heads/feat-login && ng=ok || ng=bad
+pbg switch -qc feat-login main >/dev/null 2>&1
+pbw pr branch P1 --name feat-login > "$PBW/c2.txt" 2>&1; r2=$?
+h2=$(sha "$PBR/.sikstack/works/phases/active/P1/phase.json")
+pbg switch -q feat/login
+if [ "$r1$r2$r3" = 111 ] && [ "$h0" = "$h1" ] && [ "$h0" = "$h2" ] && [ "$ng" = ok ] \
+    && grep -q 'feat-login.*feat/login.*topics/pr-body--feat-login.md.*nothing was written' "$PBW/c1.txt" \
+    && grep -q 'topics/pr-body--feat-login.md' "$PBW/c2.txt" \
+    && grep -q 'FEAT/login.*feat/login.*topics/pr-body--FEAT-login.md.*nothing was written' "$PBW/c3.txt"; then
+  ok "pr branch refuses exact- and case-colliding slugs (feat-login, FEAT/login vs feat/login) before git switch or phase.json write"
+else bad "pr branch slug collision wrong ($r1/$r2/$r3 ng=$ng) -- $(cat "$PBW"/c[123].txt)"; fi
+# (4) multi-repo: repo no-Review overrides global; same-repo case-colliding slug refuses, cross-repo & re-record succeed.
+newtmp PBM; MH="$PBM/host"; mw() { ( cd "$MH" && python3 "$ENG" "$@" ); }
+for r in api web; do mkdir -p "$MH/$r" && git -C "$MH/$r" init -q && echo base > "$MH/$r/f.txt" && git -C "$MH/$r" add f.txt && git -C "$MH/$r" commit -qm "chore: init"; done
+api_b=$(git -C "$MH/api" branch --show-current)
+{ mkhost "$MH" && mw repo add api && mw repo add web && mw phase new --phase P1 --name "Multi" --objective "toy" \
+  && mw pr branch P1 --repo api --name feat/Login && mw pr branch P1 --repo web --name feat-login \
+  && echo a2 >> "$MH/api/f.txt" && git -C "$MH/api" commit -qam "feat: a" \
+  && echo w2 >> "$MH/web/f.txt" && git -C "$MH/web" commit -qam "feat: w"; } >/dev/null 2>&1 || bad "pr-19b: multi-repo setup failed"
+hm0=$(sha "$MH/.sikstack/works/phases/active/P1/phase.json")
+mw pr branch P1 --repo api --name feat-login > "$PBM/mcol.txt" 2>&1; mc_rc=$?
+hm1=$(sha "$MH/.sikstack/works/phases/active/P1/phase.json")
+mw pr branch P1 --repo api --name feat/Login --base "$api_b" >/dev/null 2>&1; mre=$?
+mw pr rules --rule "no ## Review" --choice team >/dev/null 2>&1; mw pr rules --repo api --rule "no ## Review" --choice ours >/dev/null 2>&1
+mw pr check P1 --repo api --body "$PBW/no-rev.md" > "$PBM/a1.txt" 2>&1; ma1=$?; mw pr check P1 --repo web --body "$PBW/no-rev.md" > "$PBM/w1.txt" 2>&1; mw1=$?
+mw pr rules --rule "no ## Review" --choice ours >/dev/null 2>&1; mw pr rules --repo web --rule "no Review section" --choice team >/dev/null 2>&1
+mw pr check P1 --repo api --body "$PBW/no-rev.md" > "$PBM/a2.txt" 2>&1; ma2=$?; mw pr check P1 --repo web --body "$PBW/no-rev.md" > "$PBM/w2.txt" 2>&1; mw2=$?
+if [ "$mc_rc" = 1 ] && [ "$hm0" = "$hm1" ] && [ "$mre" = 0 ] && ! git -C "$MH/api" show-ref -q refs/heads/feat-login \
+    && grep -q 'feat-login.*feat/Login.*topics/pr-body-api--feat-login.md.*nothing was written' "$PBM/mcol.txt" \
+    && [ "$ma1$ma2$mw1$mw2" = 1100 ] && grep -q 'headings=missing:Review' "$PBM/a1.txt" && grep -q 'pr_check=pass' "$PBM/w1.txt" \
+    && grep -q 'headings=missing:Review' "$PBM/a2.txt" && grep -q 'pr_check=pass' "$PBM/w2.txt"; then
+  ok "multi-repo host: repo no-Review overrides global both ways; same-repo case-colliding slug refuses (feat/Login vs feat-login), cross-repo & re-record succeed"
+else bad "multi-repo 19b wrong (mc=$mc_rc mre=$mre ma=$ma1/$ma2 mw=$mw1/$mw2) -- $(cat "$PBM/mcol.txt" "$PBM/a1.txt" "$PBM/w1.txt" "$PBM/a2.txt" "$PBM/w2.txt")"; fi
+# (5) pr carve refuses exact- and case-colliding slugs (including vs kept branch) before touching refs or phase.json.
+newtmp PBC; CR="$PBC/ws"; mkhost "$CR" >/dev/null 2>&1 || bad "pr-19b: carve mkhost failed"
+cw() { ( cd "$CR" && python3 "$ENG" "$@" ); }; cg() { git -C "$CR" "$@"; }
+{ mkdir -p "$CR/api" "$CR/web" && printf '[project]\nname = "a"\n' > "$CR/api/pyproject.toml" && printf '{"name":"w"}\n' > "$CR/web/package.json" \
+  && cg add api web && cg commit -qm "chore: comps" && cw pr components --record --evidence "two" \
+  && cw phase new --phase P1 --name "Carve collide" --objective "toy" && cw pr branch P1 --name feat/Keep \
+  && cg switch -qc feat/work && echo 1 > "$CR/api/x.py" && cg add api/x.py && cg commit -qm "feat(api): x" \
+  && echo 2 > "$CR/web/y.js" && cg add web/y.js && cg commit -qm "feat(web): y"; } >/dev/null 2>&1 || bad "pr-19b: carve setup failed"
+hc0=$(sha "$CR/.sikstack/works/phases/active/P1/phase.json")
+cw pr carve P1 --name api=feat/login --name web=feat-login > "$PBC/cv1.txt" 2>&1; cv1=$?
+cw pr carve P1 --name api=feat/Login --name web=feat-login > "$PBC/cv2.txt" 2>&1; cv2=$?
+cw pr carve P1 --name api=feat-keep --name web=feat/other > "$PBC/cv3.txt" 2>&1; cv3=$?
+hc1=$(sha "$CR/.sikstack/works/phases/active/P1/phase.json"); cnr=ok
+for b in feat/login feat/Login feat-login feat-keep; do cg show-ref -q "refs/heads/$b" && cnr=bad; done
+if [ "$cv1$cv2$cv3" = 111 ] && [ "$hc0" = "$hc1" ] && [ "$cnr" = ok ] \
+    && grep -q 'feat-login.*feat/login.*topics/pr-body--feat-login.md.*nothing was written' "$PBC/cv1.txt" \
+    && grep -q 'feat-login.*feat/Login.*topics/pr-body--feat-login.md.*nothing was written' "$PBC/cv2.txt" \
+    && grep -q 'feat-keep.*feat/Keep.*topics/pr-body--feat-keep.md.*nothing was written' "$PBC/cv3.txt"; then
+  ok "pr carve refuses exact- and case-colliding slugs (feat/login, feat/Login vs feat-login; feat-keep vs kept feat/Keep) before touching refs or phase.json"
+else bad "pr carve slug collision wrong ($cv1/$cv2/$cv3 nr=$cnr) -- $(cat "$PBC"/cv[123].txt)"; fi
+echo "pr rule 19b test runtime: $(( $(date +%s) - prb_t0 ))s"

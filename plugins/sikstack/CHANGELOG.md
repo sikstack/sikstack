@@ -12,6 +12,17 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.73.0 — 2026-12-18
+
+Daily `pr check`, `pr branch`, and `pr preview` follow-ups.
+
+- **`pr check` honors recorded no-Review PR rules.** When a repo's recorded `pr rules --choice team` decision states that PR bodies omit the `## Review` section (e.g. `no ## Review` or `bodies carry no Review section`), `pr check` drops `Review` from a template-less repo's required default headings and suppresses the `review_heading=missing` warning on a template repo, printing `review_heading=omitted`. Repo-specific decisions take precedence over global ones, and a later `--choice ours` re-enables `## Review`.
+- **`pr check` phase-id boundary.** The phase-id leak check requires a boundary that is neither a word character nor `&` before `P`, so ordinary tokens like `S&P500` pass with `leaks=none` while real phase and slice IDs (`P500`, `(P51)`, `phases/P51/`, `P1 & P2`, `P51-b1`, `P12.S3`) still fail.
+- **`pr branch` and `pr carve` refuse colliding body-file keys.** Recording or carving two branches in the same repo whose body-file slugs collide (such as `feat/login` and `feat-login`, both mapping to `topics/pr-body--feat-login.md`) is refused before creating any git branch or writing `phase.json`, naming both branches and the shared file.
+- **`pr preview` prefers the linked org's saved Library key.** Both `pr preview` and `pr preview --check` probe the linked org's saved key in `library-keys.json` first and save with that resolved credential even when `KB_API_TOKEN` or `SIKSTACK_LIBRARY_KEY` is set for another org. If no saved key exists (or it fails and a different env key is set), the env key is accepted only when its `GET /api/usage` lists the workspace's project. Direct `sikstack library` CLI verbs keep their existing env-override contract.
+- **`pr preview` renders `topics/pr-details[-<repo>].md` as `## First comment`.** When a branch has a non-empty details file, `pr preview` appends it under `## First comment {#first-comment}` after `## Screenshots {#screenshots}` in both Library and local previews (omitting it when absent or whitespace-only) and bounds local-preview body extraction before `## Screenshots` so a details file mentioning `## Files changed {#files}` never breaks `close`'s `preview_match`.
+- **Advisory note when a linked server does not advertise `phase_previews`.** `CloudSession` reads `capabilities` from `GET /api/workspace/{project_id}/head`; when `phase_previews` is absent (a server deployed without phase-page preview links), `pr preview` (on Library saves), `pr preview --check` (as a separate line after `preview_target=library ...`), and `close` (at `reread` for unopened Library previews) print a non-blocking note that the direct Library URL still works and redeploying the server enables phase-page links.
+
 ## 0.72.0 — 2026-12-16
 
 A review's fixes: code by a dispatched fix slice, words in place, and a way out when a round cannot fix it.

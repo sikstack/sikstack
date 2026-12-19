@@ -241,6 +241,7 @@ import wf_pr_rules  # noqa: E402
 import wf_pr_sync  # noqa: E402
 import wf_pr_record  # noqa: E402
 import wf_pr_check  # noqa: E402
+import wf_pr_preview  # noqa: E402
 import wf_merge  # noqa: E402
 import wf_teardown  # noqa: E402
 import wf_worktree_nested  # noqa: E402
@@ -414,7 +415,7 @@ def run(args: argparse.Namespace, tokens: list) -> int:
 for _module in (
         wf_store, wf_model, wf_stamp, wf_ids, wf_gitio, wf_select, wf_notebook, wf_streams, wf_section, wf_validate,
         wf_phases, wf_review, wf_card, wf_next, wf_cold, wf_repo_base, wf_repos, wf_scope, wf_pr, wf_pr_rules,
-        wf_pr_sync, wf_pr_record, wf_pr_check, wf_merge, wf_teardown, wf_worktree_nested, wf_git, wf_reopen, wf_retire, wf_restore, wf_close,
+        wf_pr_sync, wf_pr_record, wf_pr_check, wf_pr_preview, wf_merge, wf_teardown, wf_worktree_nested, wf_git, wf_reopen, wf_retire, wf_restore, wf_close,
         wf_design, wf_design_feedback, wf_agenda, wf_agenda_links, wf_agenda_cmds, wf_agenda_items, wf_agenda_parsers,
         wf_feedback, wf_task, wf_find, wf_cloud, wf_cloud_lease, wf_cloud_inbox, wf_cloud_push, wf_cloud_session,
         wf_cloud_checkout, wf_cloud_boundary, wf_cloud_link, wf_cloud_unlink, wf_cloud_sync, wf_mirror, wf_cli_core, wf_cli_git,

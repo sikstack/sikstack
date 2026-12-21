@@ -18,7 +18,42 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 from urllib.parse import parse_qs
+
+_TITLE_BAD_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+_TITLE_WS = re.compile(r"[\s\u2028\u2029]+")
+
+
+def _norm_title(raw) -> tuple:
+    if raw is None:
+        return None, None
+    if not isinstance(raw, str) or _TITLE_BAD_CTRL.search(raw):
+        return None, "title contains a disallowed control character"
+    cleaned = _TITLE_WS.sub(" ", raw).strip()
+    if len(cleaned) > 120:
+        return None, "title must be at most 120 characters"
+    return (cleaned or None), None
+
+
+def _chain_version(builds: list, bid: str) -> dict:
+    by_id = {b["id"]: b for b in builds}
+    anc, cur, seen = [], bid, set()
+    while cur and cur in by_id and cur not in seen:
+        seen.add(cur)
+        anc.append(cur)
+        cur = by_id[cur].get("revises")
+    anc.reverse()
+    tail, cur = [], bid
+    while True:
+        child = next((b["id"] for b in builds if b.get("revises") == cur and b["id"] not in seen), None)
+        if child is None:
+            break
+        seen.add(child)
+        tail.append(child)
+        cur = child
+    chain = anc + tail
+    return {"n": len(anc), "total": len(chain), "latest_id": chain[-1]}
 
 
 def routes(store, key: str, log_path: str, TIME_SCALE: float):
@@ -202,7 +237,8 @@ def routes(store, key: str, log_path: str, TIME_SCALE: float):
             elif len(parts) not in (4, 5) or parts[3] != "builds" or parts[2] != store.project_id:
                 status, payload = 404, {"detail": "Not Found"}
             elif len(parts) == 4 and method == "GET":
-                status, payload = 200, {"builds": list(store.builds)}
+                status, payload = 200, {"builds": [{**b, "version": _chain_version(store.builds, b["id"])}
+                                                   for b in store.builds]}
             elif len(parts) == 4 and method == "POST":
                 try:
                     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tar:
@@ -215,12 +251,39 @@ def routes(store, key: str, log_path: str, TIME_SCALE: float):
                 entry["names"] = sorted(names)
                 # the uploaded manifest's round, as packed ("absent" when it has none)
                 entry["round"] = manifest.get("round", "absent") if isinstance(manifest, dict) else None
+                round_obj = manifest.get("round") if isinstance(manifest, dict) and isinstance(manifest.get("round"), dict) else {}
+                raw_title = (parse_qs(query).get("title") or [None])[0]
+                if raw_title is None:
+                    raw_title = round_obj.get("title")
+                title, title_err = _norm_title(raw_title)
+                parent = next((b for b in store.builds if b["id"] == revises), None) if revises else None
+                raw_changes = round_obj.get("changes") if isinstance(round_obj.get("changes"), dict) else None
+                round_pages_list = round_obj.get("pages") if isinstance(round_obj.get("pages"), list) else None
+                changes_err = None
+                if raw_changes is not None and round_pages_list:
+                    allowed_round = {e for e in round_pages_list if isinstance(e, str)}
+                    for e in (raw_changes.get("pages") or []):
+                        if e not in allowed_round:
+                            changes_err = f"round.changes.pages names a page outside this round: {e}"
+                            break
+                    if changes_err is None and isinstance(raw_changes.get("states"), dict):
+                        for e in raw_changes["states"]:
+                            if e not in allowed_round:
+                                changes_err = f"round.changes.states names a page outside this round: {e}"
+                                break
                 if not isinstance(manifest, dict) or manifest.get("$design") != "sikstack-design-build":
                     status, payload = 400, {"detail": "the build has no marked manifest.json at its root"}
-                elif revises and not any(b["id"] == revises for b in store.builds):
+                elif revises and parent is None:
                     status, payload = 422, {"detail": f"revises={revises} is no build of this project: a build revises "
                                                       "only a build of its own project"}
+                elif title_err is not None:
+                    status, payload = 422, {"detail": title_err}
+                elif changes_err is not None:
+                    status, payload = 422, {"detail": changes_err}
                 else:
+                    if title is None and parent is not None:
+                        title = parent.get("title")
+                    changes = raw_changes if (revises and raw_changes and (raw_changes.get("pages") or raw_changes.get("states"))) else None
                     bid = "b" + "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz234567") for _ in range(25))
                     source = manifest.get("source") if isinstance(manifest.get("source"), dict) else {}
                     rec = manifest.get("recording") if isinstance(manifest.get("recording"), dict) else {}
@@ -231,18 +294,23 @@ def routes(store, key: str, log_path: str, TIME_SCALE: float):
                              "recording": rec.get("file"), "private": str(rec.get("file") or "").startswith("design/data/local/"),
                              "size": sum(m.size for m in members if m.isreg()), "files": sum(1 for m in members if m.isreg()),
                              "published_at": f"2026-11-23T00:00:{len(store.builds):02d}Z",
-                             "published_from": entry["checkout"], "revises": revises or None, "share": {"on": False}}
+                             "published_from": entry["checkout"], "revises": revises or None,
+                             "title": title, "changes": changes, "share": {"on": False}}
                     store.builds.insert(0, build)
-                    status, payload = 201, {"build": build, "viewer": build["viewer"], "url": build["url"]}
+                    out_build = {**build, "version": _chain_version(store.builds, bid)}
+                    status, payload = 201, {"build": out_build, "viewer": build["viewer"], "url": build["url"]}
             elif len(parts) == 5 and method == "DELETE":
+                deleted = next((b for b in store.builds if b["id"] == parts[4]), None)
                 kept = [b for b in store.builds if b["id"] != parts[4]]
-                if len(kept) == len(store.builds):
+                if deleted is None:
                     status, payload = 404, {"detail": "build not found"}
                 else:
                     store.builds[:] = kept
-                    for b in kept:  # ON DELETE SET NULL
+                    for b in kept:  # re-parent children to the deleted build's parent
                         if b.get("revises") == parts[4]:
-                            b["revises"] = None
+                            b["revises"] = deleted.get("revises")
+                            if deleted.get("revises") is None:
+                                b["changes"] = None
                     store.design_notes.pop(parts[4], None)
                     status, payload = 200, {"deleted": parts[4]}
             else:

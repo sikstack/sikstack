@@ -217,7 +217,12 @@ def add_design_parsers(sub) -> None:
                        "(design-builds lists the project's builds). An HTTP error answer keeps its own line.")
     p.add_argument("--folder", required=True, help="the design folder: its path inside the product repo (e.g. web/design) or an absolute path")
     p.add_argument("--repo", default=None, help="the product repo's registered name (a multi-repo host with more than one repo)")
-    # --page and --state append to one list (dest round) as (kind, value), so a --state keeps its place after its --page.
+    # --page, --state, --changed-page and --changed-state append to one list (dest round) as (kind, value), so
+    # --state and --changed-state keep their place after their preceding page flag.
+    p.add_argument("--title", default=None, metavar="TEXT",
+                   help="human-readable round title (single-line, non-empty, at most 120 characters; packed into the "
+                   "tar's manifest.round.title, leaving out/manifest.json on disk untouched). Omit on a revise pass "
+                   "to inherit the parent build's title; pass --title to override it")
     p.add_argument("--page", action="append", dest="round", type=lambda v: ("page", v), default=None,
                    metavar="ENTRY_OR_ROUTE",
                    help="a page the round made (repeatable, in the order given: the review order): a manifest page's "
@@ -235,10 +240,20 @@ def add_design_parsers(sub) -> None:
                    "--page (--page /d/ --state empty --state full). The packed manifest's round gains states: {entry: "
                    "[keys]} in the order given, a repeat dropped; no --state, no states key. A --state before any "
                    "--page, on the options page, or a key the page lacks is refused before anything is sent")
+    p.add_argument("--changed-page", action="append", dest="round", type=lambda v: ("changed_page", v),
+                   metavar="ENTRY_OR_ROUTE",
+                   help="a page changed in this revision (repeatable; manifest entry, route, or options.entry), packed "
+                   "into manifest.round.changes.pages; keep --page / --state for the full round scope")
+    p.add_argument("--changed-state", action="append", dest="round", type=lambda v: ("changed_state", v),
+                   metavar="KEY",
+                   help="a state changed in this revision (repeatable), attached to the most recently preceding "
+                   "--changed-page or --page (automatically adding that page to changes.pages); validated against "
+                   "manifest.json before upload")
     p.add_argument("--slice", default=None, help="the slice this publish is a stop of: the publish is recorded in its "
                    f"folder's {PUBLISHES_FILE} (build, url, when, revises, pages), and it revises that slice's last "
-                   "recorded build the project still holds (the next version of the same design); the command then "
-                   "crosses the cloud boundary, as design-sign does")
+                   "recorded build the project still holds (or a sibling slice's matching-page build when this slice has "
+                   "none); when omitted with no --revises, a single in_progress co-work slice in the current stream is "
+                   "inferred automatically; the command then crosses the cloud boundary, as design-sign does")
     p.add_argument("--revises", default=None, metavar="BUILD|none", help="the build this publish is the next version "
                    "of (one design-builds lists; refused unsent when the project does not hold it), or none (a first "
                    "version); overrides --slice's")
@@ -260,7 +275,8 @@ def add_design_parsers(sub) -> None:
     p.add_argument("--slice", default=None, help="the slice whose feedback.md takes the notes")
     p.set_defaults(func=design_feedback)
     p = sub.add_parser("design-builds", help="List the linked project's design builds, newest first: id, the URL to "
-                       "open (its viewer on sikstack), when, commit, branch, size, files, private, share and its host")
+                       "open (its viewer on sikstack), when, commit, branch, size, files, version and title when "
+                       "present, private, share and its host")
     p.set_defaults(func=design_builds)
     p = sub.add_parser("design-delete", help="Delete one design build of the linked project (an id design-builds lists); "
                        "its host answers 404 and its viewer says it is gone")

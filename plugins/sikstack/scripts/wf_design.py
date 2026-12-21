@@ -18,10 +18,13 @@ import re
 import subprocess
 from pathlib import Path, PurePosixPath
 
-from wf_store import HOST_ROOT, ROOT, shown
+from wf_store import HOST_ROOT, NESTED, ROOT, shown
 from wf_model import ACTIVE, MAIN_HOST, nested_repos, now_iso, read_json
 from wf_stamp import write_json
+from wf_ids import all_active_phases
+from wf_select import current_stream, stream_phases
 from wf_phases import require_slice
+from wf_repos import _host_tracked_count
 
 
 SIGNOFF_FILE = "design-signoff.json"
@@ -115,22 +118,85 @@ def design_sign(args: argparse.Namespace) -> None:
 # design-link is retired to a one-line stub. A local workspace that an older engine gave a design link, config.toml's
 # [design] table (server and project_id, never the key), keeps publishing through it until the checkout links, with
 # one note saying so; `link` then offers that table's project and drops the table in its config commit. [design] is not
-# cloud mode: cloud_linked() reads only [cloud]. The verbs touch no workspace truth, so they run outside the cloud
-# boundary (no pull, no batch, no lock): workflow.run asks design_api_only, which answers DESIGN_API_COMMANDS, the
-# stub among them, but for a design-publish --slice (0.33.0), which records the publish in the slice's folder and so
-# crosses it, as design-feedback (it writes the slice's feedback.md) and design-sign always do.
+# cloud mode: cloud_linked() reads only [cloud]. `design-builds`, `design-delete`, `design-link`, and `design-publish
+# --revises <build|none>` (without `--slice`, when `_needs_cloud_repos(args)` is False: single-repo host, non-nested
+# install, or absolute `--folder`) touch no workspace truth, so they run outside the cloud boundary (no pull, no batch,
+# no lock): workflow.run asks design_api_only. Bare `design-publish`, `design-publish --slice`, and multi-repo relative
+# `--folder` publishes cross the cloud boundary so `project_facts_fold` and `resolve_design_slice` read freshly pulled
+# cloud truth and sync `design-publishes.json` when a slice matches (sending zero batches when none does), as
+# `design-feedback` and `design-sign` always do. Before `cloud_run`, `workflow.run` calls `design_publish(args,
+# prepare_only=True)`: pure CLI argument checks always run pre-cloud (0 HTTP requests), and when `_needs_cloud_repos`
+# is False, folder/manifest/round/stale/cap checks and tar packing also run pre-cloud and cache `_design_prepared`
+# (invalidated if `project_facts_fold` changes `nested_repos()`). Whenever `design-publish` writes no workspace truth
+# (`cloud_scan == session.pre`), `cloud_boundary` clears the journal without pushing dirty `.sikstack/` edits
+# (`wf_cloud_boundary.py`).
 DESIGN_API_COMMANDS = ("design-publish", "design-builds", "design-delete", "design-link")
 PUBLISHES_FILE = "design-publishes.json"
 PUBLISHES_SCHEMA = 1
 FEEDBACK_FILE = "feedback.md"
 BUILD_ID = re.compile(r"b[a-z2-7]{25}")
+TITLE_MAX = 120
+_BAD_TITLE_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+_TITLE_WS = re.compile(r"[\s\u2028\u2029]+")
+
+
+def resolve_design_slice(args: argparse.Namespace) -> None:
+    """After the cloud pull (in `cloud_boundary`, before `cloud_lease_refusal`) or in local mode: when `design-publish`
+    omits both `--slice` and `--revises`, infer the single `in_progress` `co-work` slice in the current stream
+    (`stream_phases(phases, current_stream(phases))`). Idempotent: silent on 0 matches; records `_ambiguous_slices` on >1."""
+    if getattr(args, "cmd", None) != "design-publish":
+        return
+    if getattr(args, "slice", None) or (getattr(args, "revises", None) or "").strip():
+        return
+    try:
+        phases = all_active_phases()
+    except (OSError, ValueError):
+        return
+    scoped = stream_phases(phases, current_stream(phases))
+    matches = [
+        s["id"]
+        for p in scoped
+        if p.get("status") != "done"
+        for s in p.get("slices", [])
+        if isinstance(s, dict) and s.get("kind") == "co-work" and s.get("status") == "in_progress" and s.get("id")
+    ]
+    if len(matches) == 1:
+        args.slice = matches[0]
+        args._inferred_slice = True
+    elif len(matches) > 1:
+        args._ambiguous_slices = matches
+
+
+def _is_multi_repo_host() -> bool:
+    """True on a nested install that holds registered repos or tracks 0 files (`wf_repos.py`)."""
+    if NESTED is None:
+        return False
+    if nested_repos():
+        return True
+    base = MAIN_HOST if MAIN_HOST is not None else HOST_ROOT
+    return base is not None and _host_tracked_count(base) == 0
+
+
+def _needs_cloud_repos(args: argparse.Namespace) -> bool:
+    """True when `design-publish` resolves a relative `--folder` on a multi-repo host (depends on cloud `repos`)."""
+    return not Path(args.folder).expanduser().is_absolute() and _is_multi_repo_host()
 
 
 def design_api_only(args: argparse.Namespace) -> bool:
-    """Whether this command is a design API verb that touches no workspace truth (outside the cloud boundary)."""
+    """Whether this command is a design API verb that touches no workspace truth (outside the cloud boundary).
+    `design-builds`, `design-delete`, and `design-link` always stay outside. `design-publish` stays outside only when
+    `--revises` is given, `--slice` is omitted, and `_needs_cloud_repos(args)` is False (single-repo host, non-nested
+    install, or absolute `--folder`). Otherwise `design-publish` crosses the boundary so `project_facts_fold()` and
+    `resolve_design_slice()` read freshly pulled cloud truth."""
     if args.cmd not in DESIGN_API_COMMANDS:
         return False
-    return not (args.cmd == "design-publish" and getattr(args, "slice", None))
+    if args.cmd == "design-publish":
+        return (
+            bool((getattr(args, "revises", None) or "").strip())
+            and not getattr(args, "slice", None)
+            and not _needs_cloud_repos(args)
+        )
+    return True
 DESIGN_TABLE = "design"
 MANIFEST_MARK = "sikstack-design-build"
 CAP_UNPACKED = 100 * 1024 * 1024  # the server's caps (server/design/settings.py), checked here before anything is sent
@@ -311,6 +377,8 @@ def _round_states(manifest: dict, seq: list, pages: list, prog: str, nothing: st
         if kind == "page":
             value = item
             continue
+        if kind != "state":
+            continue
         if value is None:
             raise SystemExit(f"{prog}: refused -- --state {item!r} comes before any --page: give the page first, then "
                              f"its states ({nothing})")
@@ -331,6 +399,84 @@ def _round_states(manifest: dict, seq: list, pages: list, prog: str, nothing: st
             if item not in kept:
                 kept.append(item)
     return {e: states[e] for e in pages if e in states}
+
+
+def _round_title(raw, prog: str, nothing: str) -> str | None:
+    """Validate and normalize `--title` before anything is sent: no disallowed control chars, collapsed whitespace to
+    single spaces, non-empty, at most TITLE_MAX (120) chars. None when `--title` was omitted."""
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or _BAD_TITLE_CTRL.search(raw):
+        raise SystemExit(f"{prog}: refused -- --title contains a disallowed control character ({nothing})")
+    title = _TITLE_WS.sub(" ", raw).strip()
+    if not title:
+        raise SystemExit(f"{prog}: refused -- --title must not be empty ({nothing})")
+    if len(title) > TITLE_MAX:
+        raise SystemExit(f"{prog}: refused -- --title is {len(title)} characters: the cap is {TITLE_MAX} characters ({nothing})")
+    return title
+
+
+def _round_changes(manifest: dict, seq: list, pages: list, prog: str, nothing: str) -> dict | None:
+    """The round's explicit changes (`--changed-page` / `--changed-state`): validated pre-upload against manifest.json.
+    `--changed-state` attaches to the most recently preceding `--changed-page` or `--page` and automatically adds that
+    page to `changes.pages`. Returns `{"pages": [...], "states": {...}}` in round-then-given order (options last), or
+    None when neither flag was given."""
+    if not any(kind in ("changed_page", "changed_state") for kind, _ in seq):
+        return None
+    by_entry = {p["entry"]: p for p in manifest.get("pages") or [] if isinstance(p, dict) and isinstance(p.get("entry"), str)}
+    options = manifest.get("options") if isinstance(manifest.get("options"), dict) else {}
+    options_entry = options.get("entry") if isinstance(options.get("entry"), str) and options.get("entry") else None
+    changed_pages: list = []
+    changed_states: dict = {}
+    last_page = None  # (flag_name, value)
+    for kind, item in seq:
+        if kind == "page":
+            last_page = ("--page", item)
+            continue
+        if kind == "changed_page":
+            hits = [e for e, p in by_entry.items() if e == item or (p.get("route") is not None and p.get("route") == item)]
+            if item == options_entry and options_entry not in hits:
+                hits.append(options_entry)
+            if not hits:
+                raise SystemExit(f"{prog}: refused -- --changed-page {item!r} is no page of the build: name a page's "
+                                 f"entry or route from its manifest.json, or its options page's entry ({nothing})")
+            if pages:
+                outside = [e for e in hits if e not in pages]
+                if outside:
+                    raise SystemExit(f"{prog}: refused -- --changed-page {item!r} ({', '.join(outside)}) is outside "
+                                     f"this round's --page list ({', '.join(pages)}): add it with --page first ({nothing})")
+            changed_pages.extend(e for e in hits if e not in changed_pages)
+            last_page = ("--changed-page", item)
+            continue
+        if kind != "changed_state":
+            continue
+        if last_page is None:
+            raise SystemExit(f"{prog}: refused -- --changed-state {item!r} comes before any --changed-page or --page: "
+                             f"give the page first, then its changed states ({nothing})")
+        flag, value = last_page
+        if value == options_entry:
+            raise SystemExit(f"{prog}: refused -- --changed-state {item!r} follows {flag} {value!r}, the options page "
+                             f"{options_entry!r}, which has no states ({nothing})")
+        hits = [e for e, p in by_entry.items() if e == value or (p.get("route") is not None and p.get("route") == value)]
+        for entry in hits:
+            listed = by_entry[entry].get("states")
+            keys = [s["key"] for s in (listed if isinstance(listed, list) else [])
+                    if isinstance(s, dict) and isinstance(s.get("key"), str) and s["key"] and isinstance(s.get("label"), str)]
+            if item not in keys:
+                has = f"its states are {', '.join(keys)}" if keys else "it has no states"
+                raise SystemExit(f"{prog}: refused -- --changed-state {item!r} is no state of the page {entry!r} "
+                                 f"({flag} {value!r}): {has} in the build's manifest.json (a state is a {{key, label}} "
+                                 f"object) ({nothing})")
+            if entry not in changed_pages:
+                changed_pages.append(entry)
+            kept = changed_states.setdefault(entry, [])
+            if item not in kept:
+                kept.append(item)
+    ordered = [e for e in pages if e in changed_pages] + [e for e in changed_pages if e not in pages]
+    if options_entry in ordered:
+        ordered.remove(options_entry)
+        ordered.append(options_entry)
+    return {"pages": ordered, "states": {e: changed_states[e] for e in ordered if e in changed_states}}
 
 
 def _stale_line(manifest: dict, folder: Path, prog: str, nothing: str):
@@ -355,69 +501,126 @@ def _stale_line(manifest: dict, folder: Path, prog: str, nothing: str):
     return None
 
 
-def design_publish(args: argparse.Namespace) -> None:
-    """Publish the design folder's build (out/, manifest.json at its root) to the linked project: refused unmarked,
-    over a cap or unlinked before anything is sent; prints the build's URL to open (`url=`, its viewer on sikstack, as
-    the server names it: the build's own host admits only a ticket or a share link, so it is `host=`, last) and
-    whether it is private."""
-    import io
-    import tarfile
-    import tempfile
-    prog, nothing = "design-publish", "nothing was published"
-    folder = _build_folder(args, prog)
-    out = folder / "out"
-    manifest_path = out / "manifest.json"
-    if not manifest_path.is_file():
-        raise SystemExit(f"{prog}: refused -- {folder} has no build: {manifest_path} is missing (build the folder with "
-                         f"its own build command first) ({nothing})")
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, ValueError) as exc:
-        raise SystemExit(f"{prog}: refused -- {manifest_path} cannot be read ({exc.__class__.__name__}) ({nothing})")
-    if not isinstance(manifest, dict) or manifest.get("$design") != MANIFEST_MARK:
-        raise SystemExit(f"{prog}: refused -- {manifest_path} is not a design build's manifest (no "
-                         f"\"$design\": \"{MANIFEST_MARK}\") ({nothing})")
+def validate_design_publish_args(
+    args: argparse.Namespace,
+    prog: str = "design-publish",
+    nothing: str = "nothing was published",
+) -> tuple[str | None, str | None]:
+    """Pure CLI argument validation for `design-publish` (zero disk I/O): relative `--folder` syntax,
+    `--state`/`--changed-state` pairing (before any `--page` / `--changed-page`), `--title`, and `--revises`.
+    Runs before `cloud_run` so invalid flags refuse with zero HTTP requests, online or offline."""
+    raw = Path(args.folder).expanduser()
+    if not raw.is_absolute():
+        rel = PurePosixPath(args.folder.strip().strip("/"))
+        if not str(rel) or ".." in rel.parts or str(rel) == ".":
+            raise SystemExit(f"{prog}: --folder {args.folder!r} must be the design folder's path inside the product "
+                             "repo (e.g. web/design) or an absolute path")
     seq = getattr(args, "round", None) or []
-    round_pages = _round_pages(manifest, [v for k, v in seq if k == "page"], prog, nothing)
-    round_states = _round_states(manifest, seq, round_pages, prog, nothing)
-    sdir = require_slice(args.slice) if getattr(args, "slice", None) else None
+    seen_page = False
+    seen_any_page = False
+    for kind, item in seq:
+        if kind == "page":
+            seen_page = True
+            seen_any_page = True
+        elif kind == "state" and not seen_page:
+            raise SystemExit(f"{prog}: refused -- --state {item!r} comes before any --page: give the page first, then "
+                             f"its states ({nothing})")
+        elif kind == "changed_page":
+            seen_any_page = True
+        elif kind == "changed_state" and not seen_any_page:
+            raise SystemExit(f"{prog}: refused -- --changed-state {item!r} comes before any --changed-page or --page: "
+                             f"give the page first, then its changed states ({nothing})")
+    round_title = _round_title(getattr(args, "title", None), prog, nothing)
     asked = (getattr(args, "revises", None) or "").strip() or None
     if asked is not None and asked != "none" and not BUILD_ID.fullmatch(asked):
         raise SystemExit(f"{prog}: refused -- --revises {asked!r} is not a build id (design-builds lists them) or "
                          f"none ({nothing})")
-    stale = _stale_line(manifest, folder, prog, nothing)
-    size, files = _measure(out, prog)
-    if files > CAP_FILES:
-        raise SystemExit(f"{prog}: refused -- the build holds {files:,} files: the cap is {CAP_FILES:,} files ({nothing})")
-    if size > CAP_UNPACKED:
-        raise SystemExit(f"{prog}: refused -- the build is {size:,} bytes ({_mb(size)}) unpacked: the cap is "
-                         f"{_mb(CAP_UNPACKED)} unpacked ({nothing})")
+    return round_title, asked
+
+
+def design_publish(args: argparse.Namespace, *, prepare_only: bool = False) -> None:
+    """Publish the design folder's build (out/, manifest.json at its root) to the linked project: refused unmarked,
+    over a cap or unlinked before anything is sent; prints the build's URL (`url=`, viewer on sikstack) and `host=`
+    last. With `prepare_only=True`, pure CLI checks always run pre-cloud (0 HTTP requests); when `_needs_cloud_repos`
+    is False, folder, manifest, round, stale-commit, and cap checks also run pre-cloud and cache the packed build
+    (invalidated if `project_facts_fold()` changes `nested_repos()` for a relative `--folder`)."""
+    import io
+    import tarfile
+    import tempfile
+    prog, nothing = "design-publish", "nothing was published"
+    prepared = getattr(args, "_design_prepared", None)
+    if prepared is not None:
+        delattr(args, "_design_prepared")
+        prep_repos, round_pages, asked, stale, packed, body = prepared
+        if not Path(args.folder).expanduser().is_absolute() and prep_repos != nested_repos():
+            prepared = None
+    if prepared is None:
+        round_title, asked = validate_design_publish_args(args, prog, nothing)
+        if prepare_only and _needs_cloud_repos(args):
+            return
+        prep_repos = list(nested_repos())
+        folder = _build_folder(args, prog)
+        out = folder / "out"
+        manifest_path = out / "manifest.json"
+        if not manifest_path.is_file():
+            raise SystemExit(f"{prog}: refused -- {folder} has no build: {manifest_path} is missing (build the folder with "
+                             f"its own build command first) ({nothing})")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            raise SystemExit(f"{prog}: refused -- {manifest_path} cannot be read ({exc.__class__.__name__}) ({nothing})")
+        if not isinstance(manifest, dict) or manifest.get("$design") != MANIFEST_MARK:
+            raise SystemExit(f"{prog}: refused -- {manifest_path} is not a design build's manifest (no "
+                             f"\"$design\": \"{MANIFEST_MARK}\") ({nothing})")
+        seq = getattr(args, "round", None) or []
+        round_pages = _round_pages(manifest, [v for k, v in seq if k == "page"], prog, nothing)
+        round_states = _round_states(manifest, seq, round_pages, prog, nothing)
+        round_changes = _round_changes(manifest, seq, round_pages, prog, nothing)
+        stale = _stale_line(manifest, folder, prog, nothing)
+        size, files = _measure(out, prog)
+        if files > CAP_FILES:
+            raise SystemExit(f"{prog}: refused -- the build holds {files:,} files: the cap is {CAP_FILES:,} files ({nothing})")
+        if size > CAP_UNPACKED:
+            raise SystemExit(f"{prog}: refused -- the build is {size:,} bytes ({_mb(size)}) unpacked: the cap is "
+                             f"{_mb(CAP_UNPACKED)} unpacked ({nothing})")
+        packed_round = {}
+        if round_pages:
+            packed_round["pages"] = round_pages
+        if round_states:
+            packed_round["states"] = round_states
+        if round_title is not None:
+            packed_round["title"] = round_title
+        if round_changes is not None:
+            packed_round["changes"] = round_changes
+        with tempfile.TemporaryFile(prefix="sikstack-design-") as tmp:
+            with tarfile.open(fileobj=tmp, mode="w:gz", compresslevel=6) as tar:
+                for child in sorted(out.iterdir()):
+                    if child.name == "manifest.json" and packed_round:
+                        # The round goes into the packed manifest only: out/manifest.json on disk stays as built.
+                        data = json.dumps({**manifest, "round": packed_round}, ensure_ascii=False).encode("utf-8")
+                        info = tar.gettarinfo(str(child), arcname=child.name)
+                        info.size = len(data)
+                        tar.addfile(info, io.BytesIO(data))
+                    else:
+                        tar.add(str(child), arcname=child.name)
+            packed = tmp.tell()
+            if packed > CAP_COMPRESSED:
+                raise SystemExit(f"{prog}: refused -- the build is {packed:,} bytes ({_mb(packed)}) compressed: the cap is "
+                                 f"{_mb(CAP_COMPRESSED)} compressed ({nothing})")
+            tmp.seek(0)
+            body = tmp.read()
+        if prepare_only:
+            args._design_prepared = (prep_repos, round_pages, asked, stale, packed, body)
+            return
+    sdir = require_slice(args.slice) if getattr(args, "slice", None) else None
     link = _design_link(prog, nothing)
-    with tempfile.TemporaryFile(prefix="sikstack-design-") as tmp:
-        with tarfile.open(fileobj=tmp, mode="w:gz", compresslevel=6) as tar:
-            for child in sorted(out.iterdir()):
-                if child.name == "manifest.json" and round_pages:
-                    # The round goes into the packed manifest only: out/manifest.json on disk stays as built.
-                    packed_round = {"pages": round_pages, **({"states": round_states} if round_states else {})}
-                    data = json.dumps({**manifest, "round": packed_round}, ensure_ascii=False).encode("utf-8")
-                    info = tar.gettarinfo(str(child), arcname=child.name)
-                    info.size = len(data)
-                    tar.addfile(info, io.BytesIO(data))
-                else:
-                    tar.add(str(child), arcname=child.name)
-        packed = tmp.tell()
-        if packed > CAP_COMPRESSED:
-            raise SystemExit(f"{prog}: refused -- the build is {packed:,} bytes ({_mb(packed)}) compressed: the cap is "
-                             f"{_mb(CAP_COMPRESSED)} compressed ({nothing})")
-        tmp.seek(0)
-        body = tmp.read()
     # The key first, by one small request: the server refuses a key before it reads a body, so a refused key on a
     # megabytes upload would reach this checkout as a broken pipe instead of the server's one line. Its list of the
     # project's builds also says which build this publish may revise.
     held = _design_call(link, prog, nothing, "GET").get("builds")
     held = {b.get("id") for b in held if isinstance(b, dict)} if isinstance(held, list) else set()
     record = _publishes(sdir, args.slice) if sdir is not None else None
-    revises, gone = _revises(asked, record, held, prog, nothing)
+    revises, gone = _revises(asked, record, held, prog, nothing, sdir=sdir, round_pages=round_pages)
     suffix = f"?revises={revises}" if revises else ""
     # The connect (with the TLS handshake) waits up to 10 s. Once connected, the upload waits up to
     # wf_net.CLOUD_UPLOAD_IDLE (90 s) with no byte moving, from sending the body through to the answer. A connection
@@ -442,6 +645,9 @@ def design_publish(args: argparse.Namespace) -> None:
         print(f"revises={revises}")
     if gone:
         print(f"note: {gone}")
+    ambiguous = getattr(args, "_ambiguous_slices", None)
+    if ambiguous:
+        print(f"note: multiple active co-work slices ({', '.join(ambiguous)}): pass --slice <id> to record and chain this publish")
     if stale:
         print(stale)
     if private:
@@ -459,10 +665,44 @@ def _publishes(sdir: Path, slice_id: str) -> dict:
     return record
 
 
-def _revises(asked, record, held: set, prog: str, nothing: str) -> tuple:
+def _sibling_revises(sdir: Path | None, held: set, round_pages: list | None) -> tuple:
+    """When the current slice has no held publishes and `--page` is non-empty, scan sibling slices under `sdir.parent`
+    for held publishes whose recorded `pages` overlap `round_pages`; return `(newest_build, note)` or `(None, None)`."""
+    if sdir is None or not round_pages or not sdir.parent.is_dir():
+        return None, None
+    want = set(round_pages)
+    candidates = []
+    for sib in sorted(sdir.parent.iterdir()):
+        if sib == sdir or not sib.is_dir():
+            continue
+        path = sib / PUBLISHES_FILE
+        if not path.is_file():
+            continue
+        try:
+            rec = read_json(path)
+        except (OSError, ValueError):
+            continue
+        entries = rec.get("publishes") if isinstance(rec, dict) else None
+        if not isinstance(entries, list):
+            continue
+        for idx, entry in enumerate(entries):
+            if not isinstance(entry, dict) or entry.get("build") not in held:
+                continue
+            pages = entry.get("pages") if isinstance(entry.get("pages"), list) else []
+            if want.intersection(pages):
+                candidates.append((str(entry.get("published_at") or ""), idx, sib.name, entry["build"]))
+    if not candidates:
+        return None, None
+    _, _, sib_name, bid = max(candidates)
+    return bid, f"revising {bid} from sibling slice {sib_name} (matching pages); pass --revises none to start a new chain"
+
+
+def _revises(asked, record, held: set, prog: str, nothing: str, sdir: Path | None = None,
+             round_pages: list | None = None) -> tuple:
     """(the build this publish revises, or None; a note line, or None). --revises none: none. --revises <build>:
     that build, refused before the upload when the project does not hold it. Else, with --slice, the slice's last
-    recorded publish the project still holds (a note says so when the slice's earlier builds are all gone)."""
+    recorded publish the project still holds; if none, a sibling slice's newest held publish with overlapping `--page`
+    (with a note naming `--revises none`); else a first version (noting when this slice's earlier builds are all gone)."""
     if asked == "none":
         return None, None
     if asked is not None:
@@ -470,13 +710,17 @@ def _revises(asked, record, held: set, prog: str, nothing: str) -> tuple:
             raise SystemExit(f"{prog}: refused -- --revises {asked} is no build of this project (design-builds lists "
                              f"them) ({nothing})")
         return asked, None
-    if not record or not record["publishes"]:
-        return None, None
-    for entry in reversed(record["publishes"]):
-        if isinstance(entry, dict) and entry.get("build") in held:
-            return entry["build"], None
-    return None, ("the slice's earlier builds are not found in this project (deleted, pruned, or another project's "
-                  "builds): this publish is its design's first version")
+    if record and record["publishes"]:
+        for entry in reversed(record["publishes"]):
+            if isinstance(entry, dict) and entry.get("build") in held:
+                return entry["build"], None
+    sib_build, sib_note = _sibling_revises(sdir, held, round_pages)
+    if sib_build is not None:
+        return sib_build, sib_note
+    if record and record["publishes"]:
+        return None, ("the slice's earlier builds are not found in this project (deleted, pruned, or another project's "
+                      "builds): this publish is its design's first version")
+    return None, None
 
 
 def _open_url(build: dict, answer: dict | None = None):
@@ -495,9 +739,17 @@ def design_builds(args: argparse.Namespace) -> None:
     print(f"builds={len(builds)} project={link.project}")
     for b in builds:
         share = b.get("share") if isinstance(b.get("share"), dict) else {}
+        extra = ""
+        ver = b.get("version") if isinstance(b.get("version"), dict) else None
+        if ver and isinstance(ver.get("n"), int) and isinstance(ver.get("total"), int):
+            extra += f" version=v{ver['n']}/{ver['total']}"
+        title = b.get("title")
+        if isinstance(title, str) and title:
+            safe_title = title.replace("\\", "\\\\").replace('"', '\\"')
+            extra += f' title="{safe_title}"'
         print(f"{b.get('id')} url={_open_url(b)} published_at={b.get('published_at')} "
               f"commit={str(b.get('commit') or 'none')[:12]} branch={b.get('branch') or 'none'} size={b.get('size')} "
-              f"files={b.get('files')} private={'yes' if b.get('private') else 'no'} "
+              f"files={b.get('files')}{extra} private={'yes' if b.get('private') else 'no'} "
               f"share={'on' if share.get('on') else 'off'} host={b.get('url')}")
 
 

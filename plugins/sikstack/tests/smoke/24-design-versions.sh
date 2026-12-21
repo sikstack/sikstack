@@ -391,3 +391,195 @@ if grep -rqF "$DPK" "$DPH" "$DPW"/*.txt "$DPW/fake" 2>/dev/null || printf '%s\n'
 fi
 kill "$DP_PID" 2>/dev/null; wait "$DP_PID" 2>/dev/null
 export SIKSTACK_TEST_TIME_SCALE="$dp_scale0"
+
+# ---------------------------------------------------------------------------
+echo "== Test 33d: design round titles, per-version change flags, cloud-safe slice inference and cross-slice fallback -- --title validates pre-upload and packs manifest.round.title (v2 inherits, v3 overrides, design-builds prints version= and title=); --changed-page and --changed-state validate pre-upload and pack manifest.round.changes; omitted --slice in cloud mode is silent on 0 matches, infers 1 active co-work slice scoped by stream_phases (syncing design-publishes.json), and notes >1 matches; cross-slice fallback chains overlapping --page with a --revises none note =="
+dv_scale0=$SIKSTACK_TEST_TIME_SCALE; export SIKSTACK_TEST_TIME_SCALE=1
+newtmp DVW; DVX="$DVW/xdg"; DVH="$DVW/host"
+dv() { _h=$1; shift; ( cd "$_h" && XDG_CONFIG_HOME="$DVX" python3 "$ENG" "$@" ) 2>&1; }
+{ mkhost "$DVH" && printf 'prod\n' > "$DVH/README.md" && git -C "$DVH" add README.md && git -C "$DVH" commit -qm "chore: product" && git -C "$DVH/.sikstack" add -A && git -C "$DVH/.sikstack" commit -q --allow-empty -m install; } > "$DVW/setup.txt" 2>&1 \
+  || bad "design versions probe: setup failed -- $(tail -3 "$DVW/setup.txt")"
+dp_build "$DVH/web/design" design/data/sample/recording.json
+python3 - "$DVH/web/design/out/manifest.json" <<'PY2'
+import json, sys
+m = json.load(open(sys.argv[1]))
+for p in m["pages"]:
+    p["states"] = {"/d/": [{"key": "empty", "label": "Empty"}, {"key": "full", "label": "Full"}],
+                   "/f/1/": [{"key": "a", "label": "A"}, {"key": "b", "label": "B"}],
+                   "/f/2/": [{"key": "a", "label": "A"}]}.get(p["entry"], [])
+m["pages"].append({"name": "Odd", "entry": "/odd/", "states": ["bare", {"key": "nolabel"}, {"key": "ok", "label": "OK"}]})
+m["options"] = {"name": None, "entry": "/options/", "directions": [{"key": "a", "label": "A", "entry": "/options/?direction=a"}]}
+json.dump(m, open(sys.argv[1], "w"))
+PY2
+DVK="dv-smoke-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+printf '%s\n' "$DVK" > "$DVW/key"; chmod 600 "$DVW/key"
+python3 "$REPO_ROOT/tests/fake_sikstack.py" --dir "$DVW/fake" --port-file "$DVW/port" --key-file "$DVW/key" \
+  --project proj-dv --org org-dv --lifetime 900 > "$DVW/fake.txt" 2>&1 &
+DV_PID=$!
+for _ in $(seq 1 100); do [ -s "$DVW/port" ] && break; sleep 0.1; done
+DVS="http://127.0.0.1:$(cat "$DVW/port" 2>/dev/null)"; DVL="$DVW/fake/requests.jsonl"
+printf '%s\n' "$DVK" | ( cd "$DVH" && XDG_CONFIG_HOME="$DVX" python3 "$ENG" link "$DVS/projects/proj-dv" --paste-key ) > "$DVW/link.txt" 2>&1 \
+  || bad "design versions probe: link failed -- $(tail -2 "$DVW/link.txt")"
+dv_n() { grep -c '"route": "design"' "$DVL" 2>/dev/null || true; }
+dv_all() { grep -c '' "$DVL" 2>/dev/null || true; }
+dv_ws_commits() { grep '"path": "/api/workspace/' "$DVL" 2>/dev/null | grep -c '/commit"' || true; }
+dv_round() { python3 - "$DVL" "$1" <<'PY2'
+import json, sys
+posts = [json.loads(l) for l in open(sys.argv[1]) if '"route": "design"' in l and '"method": "POST"' in l]
+print(json.dumps(posts[int(sys.argv[2])].get("round", "unlogged"), ensure_ascii=False))
+PY2
+}
+# (a) 0 active co-work slices: omitted --slice crosses cloud_run with 0 workspace commits and emits 1 line; explicit
+# --revises (and design-builds) make 0 workspace requests; --title packs round.title while out/manifest.json stays
+# untouched; v2 inherits title, v3 overrides; design-builds prints version= and title=.
+dv_m0=$(sha_stdin < "$DVH/web/design/out/manifest.json"); dv_ws0=$(ws_requests "$DVL"); dv_wc0=$(dv_ws_commits); dv_hd0=$(fake_head "$DVS")
+dv_o1=$(dv "$DVH" design-publish --folder web/design --title "  Round   One  " --page /d/ --state empty --state full); dv_rc1=$?
+dv_id1=$(printf '%s\n' "$dv_o1" | sed -n 's/^published=\([^ ]*\) .*/\1/p')
+dv_r1=$(dv_round -1); dv_ws1=$(ws_requests "$DVL"); dv_wc1=$(dv_ws_commits); dv_hd1=$(fake_head "$DVS")
+dv_o2=$(dv "$DVH" design-publish --folder web/design --revises "$dv_id1" --page /d/ --state empty --state full --changed-page /d/ --changed-state full); dv_rc2=$?
+dv_id2=$(printf '%s\n' "$dv_o2" | sed -n 's/^published=\([^ ]*\) .*/\1/p'); dv_r2=$(dv_round -1)
+dv_o3=$(dv "$DVH" design-publish --folder web/design --revises "$dv_id2" --title "Round Three" --page /d/ --state empty --state full --changed-state empty); dv_rc3=$?
+dv_id3=$(printf '%s\n' "$dv_o3" | sed -n 's/^published=\([^ ]*\) .*/\1/p'); dv_r3=$(dv_round -1)
+dv_ls=$(dv "$DVH" design-builds); dv_lrc=$?
+dv_ws2a=$(ws_requests "$DVL")
+dv_o4=$(dv "$DVH" design-publish --folder web/design --page /options/ --page '/f/[id]' --changed-page /options/ --changed-page '/f/[id]' --changed-state a); dv_rc4=$?
+dv_r4=$(dv_round -1)
+[ "$dv_rc1$dv_rc2$dv_rc3$dv_rc4$dv_lrc" = 00000 ] && [ "$(printf '%s\n' "$dv_o1" | grep -c '')" = 1 ] \
+  && [ "$dv_ws1" -gt "$dv_ws0" ] && [ "$dv_wc1" = "$dv_wc0" ] && [ "$dv_hd1" = "$dv_hd0" ] && [ "$dv_ws2a" = "$dv_ws1" ] \
+  && [ "$(sha_stdin < "$DVH/web/design/out/manifest.json")" = "$dv_m0" ] \
+  && [ "$dv_r1" = '{"pages": ["/d/"], "states": {"/d/": ["empty", "full"]}, "title": "Round One"}' ] \
+  && [ "$dv_r2" = '{"pages": ["/d/"], "states": {"/d/": ["empty", "full"]}, "changes": {"pages": ["/d/"], "states": {"/d/": ["full"]}}}' ] \
+  && [ "$dv_r3" = '{"pages": ["/d/"], "states": {"/d/": ["empty", "full"]}, "title": "Round Three", "changes": {"pages": ["/d/"], "states": {"/d/": ["empty"]}}}' ] \
+  && [ "$dv_r4" = '{"pages": ["/f/1/", "/f/2/", "/options/"], "changes": {"pages": ["/f/1/", "/f/2/", "/options/"], "states": {"/f/1/": ["a"], "/f/2/": ["a"]}}}' ] \
+  && printf '%s\n' "$dv_ls" | grep -q "^$dv_id1 .* version=v1/3 title=\"Round One\" " \
+  && printf '%s\n' "$dv_ls" | grep -q "^$dv_id2 .* version=v2/3 title=\"Round One\" " \
+  && printf '%s\n' "$dv_ls" | grep -q "^$dv_id3 .* version=v3/3 title=\"Round Three\" " \
+  && ok "design-publish packs --title and --changed-page/--changed-state into manifest.round (leaving out/manifest.json untouched); v2 inherits v1's title, v3 overrides it; design-builds prints version=v<n>/<total> and title=\"...\"; 0 active co-work slices emits 1 line with 0 workspace commits while explicit --revises makes 0 workspace requests" \
+  || bad "title/changes publish or design-builds is wrong -- rc=$dv_rc1$dv_rc2$dv_rc3$dv_rc4$dv_lrc ws=$dv_ws0/$dv_ws1/$dv_ws2a wc=$dv_wc0/$dv_wc1 hd=$dv_hd0/$dv_hd1 r1=[$dv_r1] r2=[$dv_r2] r3=[$dv_r3] r4=[$dv_r4] ls=[$dv_ls]"
+# (b) pre-upload refusals (zero total HTTP requests, workspace + design, and dirty .sikstack/ truth untouched).
+cp "$DVH/.sikstack/docs/current/product.md" "$DVW/product.saved"
+printf '\nunrelated dirty truth edit\n' >> "$DVH/.sikstack/docs/current/product.md"
+dv_n0=$(dv_n); dv_t0=$(dv_all); dv_ws_b0=$(ws_requests "$DVL"); dv_hd_b0=$(fake_head "$DVS")
+dv_long=$(python3 -c 'print("x" * 121)'); dv_ctrl=$(python3 -c 'print("bad\x07title", end="")')
+dv_e1=$(dv "$DVH" design-publish --folder web/design --title "   "); dv_erc=$?
+dv_e2=$(dv "$DVH" design-publish --folder web/design --title "$dv_ctrl"); dv_erc=$dv_erc$?
+dv_e3=$(dv "$DVH" design-publish --folder web/design --title "$dv_long"); dv_erc=$dv_erc$?
+dv_e4=$(dv "$DVH" design-publish --folder web/design --changed-page /nope/); dv_erc=$dv_erc$?
+dv_e5=$(dv "$DVH" design-publish --folder web/design --changed-state full); dv_erc=$dv_erc$?
+dv_e6=$(dv "$DVH" design-publish --folder web/design --changed-page /options/ --changed-state a); dv_erc=$dv_erc$?
+dv_e7=$(dv "$DVH" design-publish --folder web/design --changed-page /d/ --changed-state nope); dv_erc=$dv_erc$?
+dv_e8=$(dv "$DVH" design-publish --folder web/design --changed-page '/f/[id]' --changed-state b); dv_erc=$dv_erc$?
+dv_e9=$(dv "$DVH" design-publish --folder web/design --changed-page /odd/ --changed-state bare); dv_erc=$dv_erc$?
+dv_e10=$(dv "$DVH" design-publish --folder web/design --page /d/ --changed-page /f/1/); dv_erc=$dv_erc$?
+dv_e11=$(dv "$DVH" design-publish --folder web/design --page /d/ --changed-page /options/); dv_erc=$dv_erc$?
+dv_t1=$(dv_all); dv_ws_b1=$(ws_requests "$DVL"); dv_hd_b1=$(fake_head "$DVS")
+grep -q 'unrelated dirty truth edit' "$DVH/.sikstack/docs/current/product.md"; dv_dirty=$?
+cp "$DVW/product.saved" "$DVH/.sikstack/docs/current/product.md"
+[ "$dv_erc" = 11111111111 ] && [ "$(dv_n)" = "$dv_n0" ] && [ "$dv_t1" = "$dv_t0" ] \
+  && [ "$dv_ws_b1" = "$dv_ws_b0" ] && [ "$dv_hd_b1" = "$dv_hd_b0" ] && [ "$dv_dirty" = 0 ] \
+  && printf '%s\n' "$dv_e1" | grep -q '^design-publish: refused -- --title must not be empty' \
+  && printf '%s\n' "$dv_e2" | grep -q '^design-publish: refused -- --title contains a disallowed control character' \
+  && printf '%s\n' "$dv_e3" | grep -q '^design-publish: refused -- --title is 121 characters: the cap is 120 characters' \
+  && printf '%s\n' "$dv_e4" | grep -q "^design-publish: refused -- --changed-page '/nope/' is no page of the build" \
+  && printf '%s\n' "$dv_e5" | grep -q "^design-publish: refused -- --changed-state 'full' comes before any --changed-page or --page" \
+  && printf '%s\n' "$dv_e6" | grep -q "^design-publish: refused -- --changed-state 'a' follows --changed-page '/options/'" \
+  && printf '%s\n' "$dv_e7" | grep -q "^design-publish: refused -- --changed-state 'nope' is no state of the page '/d/'" \
+  && printf '%s\n' "$dv_e8" | grep -q "^design-publish: refused -- --changed-state 'b' is no state of the page '/f/2/'" \
+  && printf '%s\n' "$dv_e9" | grep -q "^design-publish: refused -- --changed-state 'bare' is no state of the page '/odd/'" \
+  && printf '%s\n' "$dv_e10" | grep -q "^design-publish: refused -- --changed-page '/f/1/' (/f/1/) is outside this round's --page list" \
+  && printf '%s\n' "$dv_e11" | grep -q "^design-publish: refused -- --changed-page '/options/' (/options/) is outside this round's --page list" \
+  && ok "pre-upload refusals send zero total HTTP requests (workspace + design) and never commit dirty .sikstack/ truth: empty, control-char and >120-char --title, unknown or out-of-round --changed-page, misplaced/options/unknown/route-mismatched/malformed --changed-state" \
+  || bad "pre-upload refusals wrong -- rc=$dv_erc sent=$dv_n0/$(dv_n) all=$dv_t0/$dv_t1 ws=$dv_ws_b0/$dv_ws_b1 hd=$dv_hd_b0/$dv_hd_b1 dirty=$dv_dirty [$dv_e1] [$dv_e2] [$dv_e3] [$dv_e4] [$dv_e5] [$dv_e6] [$dv_e7] [$dv_e8] [$dv_e9] [$dv_e10] [$dv_e11]"
+# (c) cloud-mode omitted --slice inference (1 match, stream_phases worktree isolation, >1 matches) + cross-slice fallback.
+{ dv "$DVH" phase new --phase P1 --name "Main design" --objective "default stream" \
+  && dv "$DVH" slice new --phase P1 --slice P1.S1 --name "round 1" --kind co-work \
+  && dv "$DVH" slice new --phase P1 --slice P1.S2 --name "round 2" --kind co-work \
+  && dv "$DVH" slice new --phase P1 --slice P1.S3 --name "round 3" --kind co-work \
+  && dv "$DVH" slice new --phase P1 --slice P1.S4 --name "round 4" --kind co-work \
+  && dv "$DVH" slice start P1.S1 \
+  && dv "$DVH" phase new --phase P2 --name "Parallel design" --objective "worktree stream" \
+  && dv "$DVH" worktree start P2 --host-branch feat/dv-p2 > "$DVW/wt.txt"; } > "$DVW/c-setup.txt" 2>&1 \
+  || bad "design versions probe: phases/worktree setup failed -- $(tail -3 "$DVW/c-setup.txt")"
+DVT=$(sed -n 's/^host_worktree=//p' "$DVW/wt.txt")
+{ dv "$DVT" slice new --phase P2 --slice P2.S1 --name "wt round" --kind co-work \
+  && dv "$DVT" slice start P2.S1; } >> "$DVW/c-setup.txt" 2>&1 \
+  || bad "design versions probe: worktree slice start failed -- $(tail -3 "$DVW/c-setup.txt")"
+dp_build "$DVT/web/design" design/data/sample/recording.json
+# 1 active co-work slice on default stream (P2.S1 is in its own worktree stream, excluded by stream_phases)
+dv_ws2=$(ws_requests "$DVL")
+dv_c1=$(dv "$DVH" design-publish --folder web/design --title "Main Round" --page /d/); dv_crc1=$?
+dv_cid1=$(printf '%s\n' "$dv_c1" | sed -n 's/^published=\([^ ]*\) .*/\1/p')
+dv_ws3=$(ws_requests "$DVL")
+dv_c2=$(dv "$DVH" design-publish --folder web/design --page /d/); dv_crc2=$?
+dv_cid2=$(printf '%s\n' "$dv_c2" | sed -n 's/^published=\([^ ]*\) .*/\1/p')
+dv_held1=$(curl -s "$DVS/_fake/file?path=works/phases/active/P1/slices/P1.S1/design-publishes.json" | python3 -c 'import base64,json,sys; print(len(json.loads(base64.b64decode(json.load(sys.stdin)["content"]))["publishes"]))' 2>/dev/null)
+# 1 active co-work slice in P2's worktree stream (P1.S1 on default stream excluded by stream_phases)
+dv_wt1=$(dv "$DVT" design-publish --folder web/design --title "WT Round" --page /d/); dv_wtrc=$?
+dv_held2=$(curl -s "$DVS/_fake/file?path=works/phases/active/P2/slices/P2.S1/design-publishes.json" | python3 -c 'import base64,json,sys; print(len(json.loads(base64.b64decode(json.load(sys.stdin)["content"]))["publishes"]))' 2>/dev/null)
+# Cross-slice fallback: P1.S2 overlaps /d/ -> revises P1.S1's newest build; P1.S3 --revises none -> none; P1.S4 /f/1/ -> none
+dv_x1=$(dv "$DVH" design-publish --folder web/design --slice P1.S2 --page /d/); dv_xrc1=$?
+dv_x2=$(dv "$DVH" design-publish --folder web/design --slice P1.S3 --page /d/ --revises none); dv_xrc2=$?
+dv_x3=$(dv "$DVH" design-publish --folder web/design --slice P1.S4 --page /f/1/); dv_xrc3=$?
+# >1 active co-work slices in same stream -> disambiguation note, 0 workspace commits
+dv "$DVH" slice start P1.S2 >/dev/null
+dv_ws4=$(ws_requests "$DVL"); dv_wc4=$(dv_ws_commits); dv_hd4=$(fake_head "$DVS")
+dv_amb=$(dv "$DVH" design-publish --folder web/design --page /d/); dv_ambrc=$?
+dv_ws5=$(ws_requests "$DVL"); dv_wc5=$(dv_ws_commits); dv_hd5=$(fake_head "$DVS")
+[ "$dv_crc1$dv_crc2$dv_wtrc$dv_xrc1$dv_xrc2$dv_xrc3$dv_ambrc" = 0000000 ] \
+  && [ "$dv_ws3" -gt "$dv_ws2" ] && [ "$dv_held1" = 2 ] && [ "$dv_held2" = 1 ] \
+  && printf '%s\n' "$dv_c1" | grep -q "^revises=none slice=P1.S1 publishes=1 " \
+  && printf '%s\n' "$dv_c2" | grep -q "^revises=$dv_cid1 slice=P1.S1 publishes=2 " \
+  && printf '%s\n' "$dv_wt1" | grep -q "^revises=none slice=P2.S1 publishes=1 " \
+  && printf '%s\n' "$dv_x1" | grep -q "^revises=$dv_cid2 slice=P1.S2 publishes=1 " \
+  && printf '%s\n' "$dv_x1" | grep -q "^note: revising $dv_cid2 from sibling slice P1.S1 (matching pages); pass --revises none to start a new chain\$" \
+  && printf '%s\n' "$dv_x2" | grep -q "^revises=none slice=P1.S3 publishes=1 " \
+  && ! printf '%s\n' "$dv_x2" | grep -q '^note:' \
+  && printf '%s\n' "$dv_x3" | grep -q "^revises=none slice=P1.S4 publishes=1 " \
+  && ! printf '%s\n' "$dv_x3" | grep -q '^note:' \
+  && [ "$dv_ws5" -gt "$dv_ws4" ] && [ "$dv_wc5" = "$dv_wc4" ] && [ "$dv_hd5" = "$dv_hd4" ] \
+  && printf '%s\n' "$dv_amb" | grep -q "^note: multiple active co-work slices (P1.S1, P1.S2): pass --slice <id> to record and chain this publish\$" \
+  && ok "cloud-mode omitted --slice infers the single active co-work slice scoped by stream_phases (syncing design-publishes.json and chaining v1->v2 on default and worktree streams independently) and prints one disambiguation note with 0 workspace commits on >1 matches; cross-slice fallback revises sibling P1.S1 on overlapping --page with a --revises none note, while --revises none and non-overlapping --page start new chains" \
+  || bad "slice inference or cross-slice fallback wrong -- rc=$dv_crc1$dv_crc2$dv_wtrc$dv_xrc1$dv_xrc2$dv_xrc3$dv_ambrc ws=$dv_ws2/$dv_ws3/$dv_ws4/$dv_ws5 wc=$dv_wc4/$dv_wc5 hd=$dv_hd4/$dv_hd5 held=$dv_held1/$dv_held2 c1=[$dv_c1] c2=[$dv_c2] wt=[$dv_wt1] x1=[$dv_x1] x2=[$dv_x2] x3=[$dv_x3] amb=[$dv_amb]"
+# (d) multi-checkout cloud boundary: omitted --slice reads pulled cloud truth (Scenario A: remotely started slice
+# inferred & pushed; Scenario B: remotely finished done slice not written with 0 commits; Scenario C: remotely added
+# second active slice triggers disambiguation note with 0 commits).
+DVH2="$DVW/host2"
+{ mkhost "$DVH2" && git -C "$DVH2/.sikstack" add -A && git -C "$DVH2/.sikstack" commit -q --allow-empty -m install \
+  && dp_build "$DVH2/web/design" design/data/sample/recording.json \
+  && printf '%s\n' "$DVK" | ( cd "$DVH2" && XDG_CONFIG_HOME="$DVX" python3 "$ENG" link "$DVS/projects/proj-dv" --paste-key ) \
+  && dv "$DVH" slice finish P1.S1 --outcome done && dv "$DVH" slice finish P1.S2 --outcome done \
+  && dv "$DVH" slice new --phase P1 --slice P1.S5 --name "remote round" --kind co-work \
+  && dv "$DVH2" sync; } > "$DVW/d-setup.txt" 2>&1 \
+  || bad "design versions probe: multi-checkout setup failed -- $(tail -3 "$DVW/d-setup.txt")"
+dv "$DVH" slice start P1.S5 >/dev/null
+dv_ra=$(dv "$DVH2" design-publish --folder web/design --page /f/2/); dv_rarc=$?
+dv_held5a=$(curl -s "$DVS/_fake/file?path=works/phases/active/P1/slices/P1.S5/design-publishes.json" | python3 -c 'import base64,json,sys; print(len(json.loads(base64.b64decode(json.load(sys.stdin)["content"]))["publishes"]))' 2>/dev/null)
+dv "$DVH" slice finish P1.S5 --outcome done >/dev/null
+dv_wcb0=$(dv_ws_commits); dv_hdb0=$(fake_head "$DVS")
+dv_rb=$(dv "$DVH2" design-publish --folder web/design --page /f/2/); dv_rbrc=$?
+dv_wcb1=$(dv_ws_commits); dv_hdb1=$(fake_head "$DVS")
+dv_held5b=$(curl -s "$DVS/_fake/file?path=works/phases/active/P1/slices/P1.S5/design-publishes.json" | python3 -c 'import base64,json,sys; print(len(json.loads(base64.b64decode(json.load(sys.stdin)["content"]))["publishes"]))' 2>/dev/null)
+dv "$DVH" slice start P1.S3 >/dev/null && dv "$DVH2" sync >/dev/null && dv "$DVH" slice start P1.S4 >/dev/null
+dv_wcc0=$(dv_ws_commits); dv_hdc0=$(fake_head "$DVS")
+dv_rc=$(dv "$DVH2" design-publish --folder web/design --page /f/2/); dv_rcrc=$?
+dv_wcc1=$(dv_ws_commits); dv_hdc1=$(fake_head "$DVS")
+[ "$dv_rarc$dv_rbrc$dv_rcrc" = 000 ] && [ "$dv_held5a" = 1 ] && [ "$dv_held5b" = 1 ] \
+  && printf '%s\n' "$dv_ra" | grep -q "^revises=none slice=P1.S5 publishes=1 " \
+  && [ "$(printf '%s\n' "$dv_rb" | grep -c '')" = 1 ] && ! printf '%s\n' "$dv_rb" | grep -q 'slice=' \
+  && [ "$dv_wcb1" = "$dv_wcb0" ] && [ "$dv_hdb1" = "$dv_hdb0" ] \
+  && [ "$dv_wcc1" = "$dv_wcc0" ] && [ "$dv_hdc1" = "$dv_hdc0" ] \
+  && printf '%s\n' "$dv_rc" | grep -q "^note: multiple active co-work slices (P1.S3, P1.S4): pass --slice <id> to record and chain this publish\$" \
+  && ok "multi-checkout cloud boundary: omitted --slice pulls cloud truth before inference (remotely started P1.S5 inferred & pushed; remotely finished done P1.S5 left unmodified with 0 commits; remotely started second slice emits disambiguation note with 0 commits)" \
+  || bad "multi-checkout slice inference wrong -- rc=$dv_rarc$dv_rbrc$dv_rcrc held5=$dv_held5a/$dv_held5b wcb=$dv_wcb0/$dv_wcb1 hdb=$dv_hdb0/$dv_hdb1 wcc=$dv_wcc0/$dv_wcc1 hdc=$dv_hdc0/$dv_hdc1 ra=[$dv_ra] rb=[$dv_rb] rc=[$dv_rc]"
+kill "$DV_PID" 2>/dev/null; wait "$DV_PID" 2>/dev/null
+# (e) offline/unreachable cloud server does not mask local flag/manifest refusals on bare design-publish.
+dv_off1=$(dv "$DVH" design-publish --folder web/design --page /d/ --changed-page /f/1/); dv_offrc=$?
+dv_off2=$(dv "$DVH" design-publish --folder web/design --title "   "); dv_offrc=$dv_offrc$?
+dv_off3=$(dv "$DVH" design-publish --folder "$DVW/no-such-folder"); dv_offrc=$dv_offrc$?
+[ "$dv_offrc" = 111 ] \
+  && printf '%s\n' "$dv_off1" | grep -q "^design-publish: refused -- --changed-page '/f/1/' (/f/1/) is outside this round's --page list" \
+  && printf '%s\n' "$dv_off2" | grep -q '^design-publish: refused -- --title must not be empty' \
+  && printf '%s\n' "$dv_off3" | grep -q '^design-publish: refused -- no design folder at ' \
+  && ok "offline/unreachable cloud server does not mask local flag/manifest refusals on bare design-publish" \
+  || bad "offline local refusal wrong -- rc=$dv_offrc [$dv_off1] [$dv_off2] [$dv_off3]"
+export SIKSTACK_TEST_TIME_SCALE="$dv_scale0"

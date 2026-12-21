@@ -85,7 +85,7 @@ dl_note="^note: the \[design\] table in .*/dlhost/\.sikstack/config\.toml is ret
   && ok "an old [design] table in the main checkout still publishes, from the main checkout and from the local-mode worktree cut before it, each publish printing one note that the table is retired naming /sikstack:link; design-builds lists both; no workspace request, and next stays local" \
   || bad "publishing through an old [design] table is wrong -- rc=$dl_prc1/$dl_prc2/$dl_lrc [$dl_p1] [$dl_p2] [$dl_ls] next=[$dl_nx2]"
 # (d) a [cloud] link beside an old [design] table naming another project: the link wins, and no retired note.
-mkhost "$DLW/both" >/dev/null 2>&1 && set_link "$DLW/both/.sikstack" "$DLS"
+mkhost "$DLW/both" >/dev/null 2>&1 && mkdir -p "$DLW/both/.sikstack/.hi2vi" && set_link "$DLW/both/.sikstack" "$DLS"
 sed -i.bak 's/^project_id = "proj-1"$/project_id = "proj-d"/' "$DLW/both/.sikstack/config.toml" && rm -f "$DLW/both/.sikstack/config.toml.bak"
 printf '\n[design]\nschema = 1\nserver = "%s"\nproject_id = "proj-elsewhere"\n' "$DLS" >> "$DLW/both/.sikstack/config.toml"
 dp_build "$DLW/both/web/design" design/data/sample/recording.json

@@ -29,7 +29,7 @@ slice; one starting from zero gets an options page first.
 open    the operator's words + a screenshot of the page today + TASTE.md → the brief   [INLINE]
 draft   sikstack:design-drafter edits the design folder, runs the layout check   [DISPATCHED]
         (critic only when the operator asked: one critique, one answer pass)   [DISPATCHED]
-show    commit the folder, build, serve on loopback, layout check, design-publish --page …
+show    commit the folder, build, serve on loopback, layout check, design-publish --title … --page …
         → slice status <S> pending --stop-kind wave, url= first   [INLINE]
 words   their words + design-feedback → feedback.md → one revise pass → show again
         sign-off → sikstack design-sign --slice <S> --words "…" --folder <f> → slice finish
@@ -52,11 +52,15 @@ apply   a separate slice moves the signed files into production
   2. **Build and serve** with the folder's own commands on a free loopback port, for the layout check only. Run the
      layout check (`reference/folder.md`, *The layout check*), never only the production-exclusion check, and read
      its failures yourself.
-  3. **Publish** to sikstack web: `sikstack design-publish --folder <folder> [--repo <name>] --page '<entry or route>'`
-     … `--slice <S>`, one `--page` per page in play in `brief.md`, in the brief's review order, each value quoted (a
-     bracketed route is a shell glob), and the manifest's `options.entry` when the round made the options page; after
-     a `--page`, a `--state '<key>'` per state the round made or changed there. It prints `url=`, the build's list page.
-     Versions, states, no link yet, the local fallback and sharing: `reference/publish.md`.
+  3. **Publish** to sikstack web: `sikstack design-publish --folder <folder> [--repo <name>] [--title '<round title>'] --page '<entry or route>'`
+     … `--slice <S>`. On v1, derive a concise human-readable `--title` (≤ 120 chars, single-line) from `brief.md`'s
+     topic; on revise passes, omit `--title` to inherit it (or pass `--title` to rename). Pass one `--page` per page
+     in play in `brief.md`, in the brief's review order, each value quoted (a bracketed route is a shell glob), and the
+     manifest's `options.entry` when the round made the options page; after a `--page`, a `--state '<key>'` per state
+     the round made or changed there. On revise passes, keep the full `--page` / `--state` round scope and add
+     `--changed-page` / `--changed-state` for what changed in this pass. It prints `url=`, the build's list page. In
+     local mode (not `store=cloud`), commit the slice's `design-publishes.json` by path after `design-publish`.
+     Titles, changes, versions, no link yet, the local fallback and sharing: `reference/publish.md`.
   4. **Stop** `pending --stop-kind wave`. The report leads with `url=`, then the pages and states, the screenshots,
      what the drafter left open.
 

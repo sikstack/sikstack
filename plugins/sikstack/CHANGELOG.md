@@ -12,6 +12,29 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.75.0 — 2026-12-18
+
+Design round titles, per-version change flags, reliable version chaining, and updated `design-cowork` guidance.
+
+- **Round titles and per-version change flags on `design-publish`.** `--title <text>` validates a single-line,
+  non-empty round title (at most 120 characters, no disallowed control characters) before upload and packs it into the
+  archive's `manifest.round.title` without modifying `out/manifest.json` on disk; omitting `--title` on a revision
+  inherits the parent build's title, while passing `--title` overrides it. `--changed-page <entry|route>` and
+  `--changed-state <key>` (attaching to the most recently preceding `--changed-page` or `--page` and automatically
+  adding that page to `changes.pages`) validate against `manifest.json` before upload and pack into
+  `manifest.round.changes` while keeping `--page` / `--state` for the full round scope. `design-builds` prints
+  `version=v<n>/<total>` and `title="<...>"` when present and omits them cleanly when absent.
+- **Cloud-safe `--slice` inference and cross-slice chaining.** When `design-publish` omits both `--slice` and
+  `--revises`, the engine scopes active phases to the current stream and infers the slice automatically when exactly
+  one `in_progress` `co-work` slice exists, crossing the cloud boundary so `design-publishes.json` syncs to sikstack
+  (silent on zero matches; one disambiguation note on multiple matches). When a slice has no held publishes yet and
+  `--page` is given, `design-publish` chains onto the newest held publish of a sibling slice with overlapping pages
+  and prints a note naming `--revises none` to start a fresh chain.
+- **`design-cowork` skill guidance.** The `design-cowork` skill and `reference/publish.md` now instruct deriving a
+  concise human-readable `--title` on v1 from `brief.md`, passing `--changed-page` / `--changed-state` on revise
+  passes while keeping full `--page` / `--state` scope, and committing `design-publishes.json` after `design-publish`
+  in local mode.
+
 ## 0.74.0 — 2026-12-19
 
 PR lifecycle edges across `phase reopen`, `phase rotate` / `phase archive`, `close`, `pr base-in`, `pr land`, and the publish gate.

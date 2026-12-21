@@ -22,6 +22,7 @@ from wf_section import rebuild_index_and_state
 from wf_phases import require_slice
 from wf_repo_base import _in_worktree_set, NOT_IN_SET, _phase_repo_path, PRODUCT_PATHSPEC, _status_product_files
 from wf_scope import product_pathspec, REPO_PATHSPEC
+from wf_design import resolve_design_slice
 from wf_net import CLOUD_HOOK_BUDGET
 
 from wf_cloud import (
@@ -120,11 +121,15 @@ def cloud_boundary(args: argparse.Namespace, tokens: list, fail_open: bool = Fal
     try:
         engine_verdict()  # after the begin step's pull, before the command: the stamp sikstack holds is judged
         normalize_id_args(args)
+        resolve_design_slice(args)  # infer sole active co-work slice from pulled truth before lease check
         leased = cloud_lease_refusal(args, session)
         if leased:
             raise SystemExit(leased)
         result = args.func(args)
     except SystemExit as stop:
+        if args.cmd == "design-publish" and cloud_scan(session.cache) == session.pre:
+            session.clear_journal()
+            raise
         line = cloud_commit_step(session)
         if line is not None:
             if fail_open:
@@ -136,13 +141,16 @@ def cloud_boundary(args: argparse.Namespace, tokens: list, fail_open: bool = Fal
         raise
     except BrokenPipeError as crash:  # stdout's reader went away (`agenda | head -1`): not a crash when nothing changed
         if cloud_scan(session.cache) == session.pre:  # a read: the commit step has nothing to send and clears the journal
-            cloud_commit_step(session)
+            session.clear_journal() if args.cmd == "design-publish" else cloud_commit_step(session)
         else:  # a write cut short mid-print: the journal stays `running` and names it, as any crash
             session.mark_crashed(crash)
         raise
     except BaseException as crash:  # a crash, not a refusal: no commit, the journal stays `running` and names it
         session.mark_crashed(crash)
         raise
+    if args.cmd == "design-publish" and cloud_scan(session.cache) == session.pre:
+        session.clear_journal()
+        return result
     line = cloud_commit_step(session)
     if line is not None:
         if fail_open:

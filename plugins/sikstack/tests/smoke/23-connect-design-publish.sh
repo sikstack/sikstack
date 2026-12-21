@@ -114,10 +114,10 @@ kill "$si_hp" 2>/dev/null; wait "$si_hp" 2>/dev/null
   || bad "the look-back's send form -- [$si_hm] out=[$(cat "$SIW/ac/out.txt")] shim=[$(cat "$SIW/ac/shim.log" 2>/dev/null)] marker=$(ls "$SIW/repo2/acmark" 2>/dev/null)"
 
 # ---------------------------------------------------------------------------
-echo "== Test 33: the design publish verbs against the local fake sikstack -- design-publish refuses an unlinked checkout with the sign-in line, a folder with no manifest or an unmarked one, and a build over a cap (files, unpacked, compressed) naming the size and the cap, each before any request; it uploads out/ as one tar.gz (manifest.json at its root) with the workspace key as a Bearer, outside the cloud boundary, and prints the build's viewer on sikstack first (url=, as the server answers it), private= and the build's host last (host=); a second publish is a second row listed first; a local/ recording is private; design-delete removes one (a second delete is the server's 404 line); a wrong key and the server's 403 and 413 are one line each; --page names the round's pages (an entry or a route) into the packed manifest's round, a value no page has refused unsent; --state after a --page names that page's states into round.states, a misplaced or unknown key, or one whose entry is no {key, label}, refused unsent; a build from another commit than its repo's HEAD is refused unsent, a dirty one publishes with a stale: line =="
+echo "== Test 33: the design publish verbs against the local fake sikstack -- design-publish refuses an unlinked checkout with the sign-in line, a folder with no manifest or an unmarked one, and a build over a cap (files, unpacked, compressed) naming the size and the cap, each before any request; it uploads out/ as one tar.gz (manifest.json at its root) with the workspace key as a Bearer (bare design-publish crosses the cloud boundary with 0 workspace commits when no co-work slice is active, while --revises none and design-builds stay outside with 0 workspace requests), and prints the build's viewer on sikstack first (url=, as the server answers it), private= and the build's host last (host=); a second publish is a second row listed first; a local/ recording is private; design-delete removes one (a second delete is the server's 404 line); a wrong key and the server's 403 and 413 are one line each; --page names the round's pages (an entry or a route) into the packed manifest's round, a value no page has refused unsent; --state after a --page names that page's states into round.states, a misplaced or unknown key, or one whose entry is no {key, label}, refused unsent; a build from another commit than its repo's HEAD is refused unsent, a dirty one publishes with a stale: line =="
 newtmp DPW; DPX="$DPW/xdg"; DPH="$DPW/prod"; DPU="$DPW/unlinked"
 dp() { _h=$1; shift; ( cd "$_h" && XDG_CONFIG_HOME="$DPX" python3 "$ENG" "$@" ) 2>&1; }
-{ mkhost "$DPH" && git -C "$DPH/.sikstack" add -A && git -C "$DPH/.sikstack" commit -q --allow-empty -m install && mkhost "$DPU"; } > "$DPW/setup.txt" 2>&1 \
+{ mkhost "$DPH" && printf 'prod\n' > "$DPH/README.md" && git -C "$DPH" add README.md && git -C "$DPH" commit -qm "chore: product" && git -C "$DPH/.sikstack" add -A && git -C "$DPH/.sikstack" commit -q --allow-empty -m install && mkhost "$DPU"; } > "$DPW/setup.txt" 2>&1 \
   || bad "design publish probe: the installs failed -- $(tail -3 "$DPW/setup.txt")"
 dp_build "$DPH/web/design" design/data/sample/recording.json; dp_build "$DPW/private" design/data/local/acme/recording.json
 dp_build "$DPW/unmarked" design/data/sample/recording.json nomark; mkdir -p "$DPW/nobuild/out"
@@ -132,6 +132,8 @@ printf '%s\n' "$DPK" | ( cd "$DPH" && XDG_CONFIG_HOME="$DPX" python3 "$ENG" link
   || bad "design publish probe: the link failed -- $(tail -2 "$DPW/link.txt")"
 DPL="$DPW/fake/requests.jsonl"
 dp_n() { grep -c "\"route\": \"design\"" "$DPL" 2>/dev/null || true; }
+dp_all() { grep -c '' "$DPL" 2>/dev/null || true; }
+dp_ws_commits() { grep '"path": "/api/workspace/' "$DPL" 2>/dev/null | grep -c '/commit"' || true; }
 # (a) unlinked: the sign-in line, nothing sent.
 dp_o1=$(dp "$DPU" design-publish --folder "$DPH/web/design"); dp_rc1=$?
 dp_o1b=$(dp "$DPU" design-builds); dp_rc1b=$?
@@ -140,10 +142,12 @@ dp_o1b=$(dp "$DPU" design-builds); dp_rc1b=$?
   && ok "an unlinked checkout is refused with the one sign-in line, publish and list alike" \
   || bad "the unlinked refusal is wrong -- rc=$dp_rc1/$dp_rc1b [$dp_o1] [$dp_o1b]"
 # (b) two publishes of the same commit: two rows, newest first; the body is one tar.gz with manifest.json at its root;
-# no workspace request around them (outside the boundary).
-dp_ws0=$(ws_requests "$DPL")
+# bare design-publish crosses the cloud boundary to check for an active co-work slice (0 workspace commits when none
+# exists), while --revises none and design-builds stay outside the boundary (0 workspace requests).
+dp_ws0=$(ws_requests "$DPL"); dp_wc0=$(dp_ws_commits); dp_hd0=$(fake_head "$DPS")
 dp_o2=$(dp "$DPH" design-publish --folder web/design); dp_rc2=$?
-dp_o3=$(dp "$DPH" design-publish --folder web/design); dp_rc3=$?
+dp_ws1=$(ws_requests "$DPL"); dp_wc1=$(dp_ws_commits); dp_hd1=$(fake_head "$DPS")
+dp_o3=$(dp "$DPH" design-publish --folder web/design --revises none); dp_rc3=$?
 dp_id2=$(printf '%s\n' "$dp_o2" | sed -n 's/^published=\([^ ]*\) .*/\1/p'); dp_id3=$(printf '%s\n' "$dp_o3" | sed -n 's/^published=\([^ ]*\) .*/\1/p')
 dp_o4=$(dp "$DPH" design-builds); dp_rc4=$?
 dp_post=$(grep '"route": "design"' "$DPL" | grep '"method": "POST"' | head -1)
@@ -153,9 +157,9 @@ dp_post=$(grep '"route": "design"' "$DPL" | grep '"method": "POST"' | head -1)
   && printf '%s\n' "$dp_o4" | sed -n 2p | grep -q "^$dp_id3 " && printf '%s\n' "$dp_o4" | sed -n 3p | grep -q "^$dp_id2 url=$DPS/projects/proj-1/design/$dp_id2 published_at=.* private=no share=off host=http://$dp_id2.design.fake.localhost/\$" \
   && printf '%s\n' "$dp_post" | grep -q '"auth": "ok"' && printf '%s\n' "$dp_post" | grep -q '"content_type": "application/gzip"' \
   && printf '%s\n' "$dp_post" | grep -q '"names": \["_next", "_next/static", "_next/static/a.js", "index.html", "manifest.json", "system", "system/index.html"\]' \
-  && [ "$(ws_requests "$DPL")" = "$dp_ws0" ] \
-  && ok "design-publish uploads out/ as one tar.gz (manifest.json at its root) with the key as a Bearer, prints published= led by the build's viewer on sikstack (url=), private=no and its host last (host=); design-builds leads each row with the id and that url=; a second publish of the same commit is a second row, listed first by design-builds; no workspace request around them" \
-  || bad "publish and list are wrong -- rc=$dp_rc2/$dp_rc3/$dp_rc4 [$dp_o2] [$dp_o4] post=[$dp_post] ws=$dp_ws0/$(ws_requests "$DPL")"
+  && [ "$dp_ws1" -gt "$dp_ws0" ] && [ "$dp_wc1" = "$dp_wc0" ] && [ "$dp_hd1" = "$dp_hd0" ] && [ "$(ws_requests "$DPL")" = "$dp_ws1" ] \
+  && ok "design-publish uploads out/ as one tar.gz (manifest.json at its root) with the key as a Bearer, prints published= led by the build's viewer on sikstack (url=), private=no and its host last (host=); design-builds leads each row with the id and that url=; a second publish of the same commit is a second row, listed first by design-builds; bare design-publish crosses the cloud boundary with 0 workspace commits when no co-work slice is active, while --revises none and design-builds make 0 workspace requests" \
+  || bad "publish and list are wrong -- rc=$dp_rc2/$dp_rc3/$dp_rc4 [$dp_o2] [$dp_o4] post=[$dp_post] ws=$dp_ws0/$dp_ws1/$(ws_requests "$DPL") wc=$dp_wc0/$dp_wc1 hd=$dp_hd0/$dp_hd1"
 # (c) a local/ recording publishes as private, and the verb says so.
 dp_o5=$(dp "$DPH" design-publish --folder "$DPW/private"); dp_rc5=$?
 [ "$dp_rc5" = 0 ] && printf '%s\n' "$dp_o5" | sed -n 1p | grep -q "^published=b[a-z2-7]* url=$DPS/projects/proj-1/design/b[a-z2-7]* private=yes " \
@@ -167,20 +171,20 @@ mkdir -p "$DPW/files/out" && printf '{"$design": "sikstack-design-build"}' > "$D
   && ( cd "$DPW/files/out" && for i in $(seq 1 10000); do : > "f$i"; done )
 mkdir -p "$DPW/big/out" && cp "$DPW/files/out/manifest.json" "$DPW/big/out/" && dd if=/dev/zero of="$DPW/big/out/blob" bs=1048576 count=101 2>/dev/null
 mkdir -p "$DPW/packed/out" && cp "$DPW/files/out/manifest.json" "$DPW/packed/out/" && head -c 34000000 /dev/urandom > "$DPW/packed/out/noise"
-dp_n0=$(dp_n)
+dp_n0=$(dp_n); dp_t0=$(dp_all)
 dp_o6=$(dp "$DPH" design-publish --folder "$DPW/nobuild"); dp_rc6=$?
 dp_o7=$(dp "$DPH" design-publish --folder "$DPW/unmarked"); dp_rc7=$?
 dp_o8=$(dp "$DPH" design-publish --folder "$DPW/files"); dp_rc8=$?
 dp_o9=$(dp "$DPH" design-publish --folder "$DPW/big"); dp_rc9=$?
 dp_o10=$(dp "$DPH" design-publish --folder "$DPW/packed"); dp_rc10=$?
-[ "$dp_rc6$dp_rc7$dp_rc8$dp_rc9$dp_rc10" = 11111 ] && [ "$(dp_n)" = "$dp_n0" ] \
+[ "$dp_rc6$dp_rc7$dp_rc8$dp_rc9$dp_rc10" = 11111 ] && [ "$(dp_n)" = "$dp_n0" ] && [ "$(dp_all)" = "$dp_t0" ] \
   && printf '%s\n' "$dp_o6" | grep -q "^design-publish: refused -- .*nobuild has no build: .*manifest.json is missing" \
   && printf '%s\n' "$dp_o7" | grep -q '^design-publish: refused -- .*manifest.json is not a design build.s manifest (no "\$design": "sikstack-design-build")' \
   && printf '%s\n' "$dp_o8" | grep -q '^design-publish: refused -- the build holds 10,001 files: the cap is 10,000 files (nothing was published)$' \
   && printf '%s\n' "$dp_o9" | grep -q '^design-publish: refused -- the build is 105,906,[0-9,]* bytes (101.0 MB) unpacked: the cap is 100 MB unpacked' \
   && printf '%s\n' "$dp_o10" | grep -q '^design-publish: refused -- the build is [0-9,]* bytes (32.[2-9] MB) compressed: the cap is 32 MB compressed' \
   && ok "a folder with no manifest, an unmarked manifest, and a build over each cap (10,000 files, 100 MB unpacked, 32 MB compressed) are refused naming the size and the cap, before any request" \
-  || bad "a pre-upload refusal is wrong -- rc=$dp_rc6$dp_rc7$dp_rc8$dp_rc9$dp_rc10 sent=$dp_n0/$(dp_n) [$dp_o6] [$dp_o7] [$dp_o8] [$dp_o9] [$dp_o10]"
+  || bad "a pre-upload refusal is wrong -- rc=$dp_rc6$dp_rc7$dp_rc8$dp_rc9$dp_rc10 sent=$dp_n0/$(dp_n) all=$dp_t0/$(dp_all) [$dp_o6] [$dp_o7] [$dp_o8] [$dp_o9] [$dp_o10]"
 # (e) delete: gone from the list; a second delete is the server's 404 line; a bad id is refused unsent.
 dp_o11=$(dp "$DPH" design-delete "$dp_id2"); dp_rc11=$?
 dp_o12=$(dp "$DPH" design-builds)
@@ -211,7 +215,9 @@ fake_ctl "$DPS" '{"design_answer": {"status": 403, "detail": "this key'"'"'s sco
 dp_o16s=$(dp "$DPH" design-builds); dp_rc16=$dp_rc16$?
 fake_ctl "$DPS" '{"design_answer": {"status": 413, "detail": "the build is 104,857,601 bytes (100.0 MB) unpacked: the cap is 100 MB", "method": "POST"}}'
 dp_o17=$(dp "$DPH" design-publish --folder web/design); dp_rc17=$?
-# a wrong key on a big upload: the server refuses before reading the body, so the key is checked before the upload.
+# a wrong key on a big upload: the server refuses before reading the body, so the key is checked before the upload
+# (--revises none hits the design API's 1 small GET with 0 workspace requests; bare design-publish hits cloud begin's
+# 1 small workspace head request with 0 design requests, both before uploading 4 MB).
 mkdir -p "$DPW/wide/out" && cp "$DPW/files/out/manifest.json" "$DPW/wide/out/" && head -c 4000000 /dev/urandom > "$DPW/wide/out/noise"
 python3 - "$DPX/sikstack/workspace-keys.json" <<'PY2'
 import json, sys
@@ -221,18 +227,25 @@ for projects in d.values():
         entry["key"] = "wrong-key"
 open(p, "w").write(json.dumps(d))
 PY2
-dp_n18=$(dp_n); dp_o18=$(dp "$DPH" design-publish --folder "$DPW/wide"); dp_rc18=$?
+dp_n18=$(dp_n); dp_ws18=$(ws_requests "$DPL")
+dp_o18=$(dp "$DPH" design-publish --folder "$DPW/wide" --revises none); dp_rc18=$?
+dp_n18b=$(dp_n); dp_ws18b=$(ws_requests "$DPL")
+dp_o18b=$(dp "$DPH" design-publish --folder "$DPW/wide"); dp_rc18b=$?
+dp_n18c=$(dp_n); dp_ws18c=$(ws_requests "$DPL")
 cp "$DPW/keys.saved" "$DPX/sikstack/workspace-keys.json"; chmod 600 "$DPX/sikstack/workspace-keys.json"
-dp_refused() { printf '%s' "$1: sikstack refused this checkout's workspace key (HTTP $2 at $DPS): the key was revoked, or its account was removed from the project's org; run \`sikstack link\` to get a new key through the connect page (an account still in the org gets back in), or \`sikstack unlink --from-disk\` to go back to local mode with the disk as it is ($3)"; }
-[ "$dp_rc15$dp_rc16$dp_rc17$dp_rc18" = 11111 ] \
+dp_refused_body() { printf '%s' "sikstack refused this checkout's workspace key (HTTP $1 at $DPS): the key was revoked, or its account was removed from the project's org; run \`sikstack link\` to get a new key through the connect page (an account still in the org gets back in), or \`sikstack unlink --from-disk\` to go back to local mode with the disk as it is ($2)"; }
+dp_refused() { printf '%s: %s' "$1" "$(dp_refused_body "$2" "$3")"; }
+[ "$dp_rc15$dp_rc16$dp_rc17$dp_rc18$dp_rc18b" = 111111 ] \
   && [ "$dp_o18" = "$(dp_refused design-publish 401 'nothing was published')" ] \
-  && [ "$(dp_n)" = "$((dp_n18 + 1))" ] \
+  && [ "$dp_n18b" = "$((dp_n18 + 1))" ] && [ "$dp_ws18b" = "$dp_ws18" ] \
+  && [ "$dp_o18b" = "$(dp_refused_body 401 'nothing was changed')" ] \
+  && [ "$dp_n18c" = "$dp_n18b" ] && [ "$dp_ws18c" = "$((dp_ws18b + 1))" ] \
   && [ "$dp_o15" = "$(dp_refused design-builds 401 'nothing was read')" ] \
   && [ "$dp_o16s" = "$(dp_refused design-builds 403 'nothing was read')" ] \
   && [ "$dp_o16" = "design-builds: sikstack refused (HTTP 403): this key cannot reach a workspace (nothing was read)" ] \
   && [ "$dp_o17" = "design-publish: sikstack refused (HTTP 413): the build is 104,857,601 bytes (100.0 MB) unpacked: the cap is 100 MB (nothing was published)" ] \
-  && ok "a wrong key's 401 and the server's scope 403 read as the workspace key refused, naming link and unlink --from-disk; another 403 and a 413 end the verb in one line naming the status and the server's words; a wrong key on a 4 MB publish is refused by one small request before the upload" \
-  || bad "the server's refusals are wrong -- rc=$dp_rc15$dp_rc16$dp_rc17$dp_rc18 [$dp_o15] [$dp_o16] [$dp_o16s] [$dp_o17] [$dp_o18]"
+  && ok "a wrong key's 401 and the server's scope 403 read as the workspace key refused, naming link and unlink --from-disk; another 403 and a 413 end the verb in one line naming the status and the server's words; a wrong key on a 4 MB publish is refused in 1 small request before the upload (--revises none via design GET with 0 workspace requests; bare design-publish via cloud begin with 0 design requests)" \
+  || bad "the server's refusals are wrong -- rc=$dp_rc15$dp_rc16$dp_rc17$dp_rc18$dp_rc18b n=$dp_n18/$dp_n18b/$dp_n18c ws=$dp_ws18/$dp_ws18b/$dp_ws18c [$dp_o15] [$dp_o16] [$dp_o16s] [$dp_o17] [$dp_o18] [$dp_o18b]"
 # (g) the round (--page): entries and routes (a route selects every page with it) give round.pages, unique, in the
 # order given (the manifest holds /f/1/, /f/2/, /d/: /d/ first stays first; a route's pages sit at its place in the
 # manifest's order; a page named again keeps its first place), in the packed manifest only (out/manifest.json
@@ -247,14 +260,14 @@ dp_sum0=$(sha_stdin < "$DPH/web/design/out/manifest.json")
 dp_o19=$(dp "$DPH" design-publish --folder web/design --page /d/ --page '/f/[id]' --page /f/2/); dp_rc19=$?
 dp_r19=$(dp_round -1); dp_r2=$(dp_round 0)
 dp_o19b=$(dp "$DPH" design-publish --folder web/design --page /f/2/ --page '/f/[id]'); dp_rc19=$dp_rc19$?; dp_r19b=$(dp_round -1)
-dp_n20=$(dp_n); dp_o20=$(dp "$DPH" design-publish --folder web/design --page /d/ --page /nope/); dp_rc20=$?
+dp_n20=$(dp_n); dp_t20=$(dp_all); dp_o20=$(dp "$DPH" design-publish --folder web/design --page /d/ --page /nope/); dp_rc20=$?
 [ "$dp_rc19" = 00 ] && printf '%s\n' "$dp_o19" | grep -q '^published=b' && [ "$dp_r19" = '{"pages": ["/d/", "/f/1/", "/f/2/"]}' ] \
   && [ "$dp_r19b" = '{"pages": ["/f/2/", "/f/1/"]}' ] \
   && [ "$dp_r2" = '"absent"' ] && [ "$(sha_stdin < "$DPH/web/design/out/manifest.json")" = "$dp_sum0" ] \
-  && [ "$dp_rc20" = 1 ] && [ "$(dp_n)" = "$dp_n20" ] && [ "$(printf '%s\n' "$dp_o20" | grep -c '')" = 1 ] \
+  && [ "$dp_rc20" = 1 ] && [ "$(dp_n)" = "$dp_n20" ] && [ "$(dp_all)" = "$dp_t20" ] && [ "$(printf '%s\n' "$dp_o20" | grep -c '')" = 1 ] \
   && printf '%s\n' "$dp_o20" | grep -q "^design-publish: refused -- --page '/nope/' is no page of the build.*(nothing was published)\$" \
   && ok "design-publish --page takes a page's entry or route (a route selects both pages that share it): the packed manifest's round.pages are the matched entries, unique, in the order given (a route's pages at its place in the manifest's order, a repeat keeping its first place), and out/manifest.json is unchanged; a publish with no --page uploads no round; --page /nope/ is refused in one line naming it, before any request" \
-  || bad "the round's publish is wrong -- rc=$dp_rc19/$dp_rc20 round=[$dp_r19] [$dp_r19b] plain=[$dp_r2] sent=$dp_n20/$(dp_n) [$dp_o19] [$dp_o20]"
+  || bad "the round's publish is wrong -- rc=$dp_rc19/$dp_rc20 round=[$dp_r19] [$dp_r19b] plain=[$dp_r2] sent=$dp_n20/$(dp_n) all=$dp_t20/$(dp_all) [$dp_o19] [$dp_o20]"
 # (g2) an options round: in a build with an options page, --page <options.entry> is the options page, recorded last
 # in round.pages (after the pages, even when given first); a round may name only the options page; a build with no
 # options page refuses that value, unsent.
@@ -266,13 +279,13 @@ json.dump(m, open(sys.argv[1], "w"))
 PY2
 dp_o21=$(dp "$DPH" design-publish --folder "$DPW/opts" --page /options/ --page /d/); dp_rc21=$?; dp_r21=$(dp_round -1)
 dp_o22=$(dp "$DPH" design-publish --folder "$DPW/opts" --page /options/); dp_rc22=$?; dp_r22=$(dp_round -1)
-dp_n23=$(dp_n); dp_o23=$(dp "$DPH" design-publish --folder web/design --page /options/); dp_rc23=$?
+dp_n23=$(dp_n); dp_t23=$(dp_all); dp_o23=$(dp "$DPH" design-publish --folder web/design --page /options/); dp_rc23=$?
 [ "$dp_rc21" = 0 ] && printf '%s\n' "$dp_o21" | grep -q '^published=b' && [ "$dp_r21" = '{"pages": ["/d/", "/options/"]}' ] \
   && [ "$dp_rc22" = 0 ] && printf '%s\n' "$dp_o22" | grep -q '^published=b' && [ "$dp_r22" = '{"pages": ["/options/"]}' ] \
-  && [ "$dp_rc23" = 1 ] && [ "$(dp_n)" = "$dp_n23" ] \
+  && [ "$dp_rc23" = 1 ] && [ "$(dp_n)" = "$dp_n23" ] && [ "$(dp_all)" = "$dp_t23" ] \
   && printf '%s\n' "$dp_o23" | grep -q "^design-publish: refused -- --page '/options/' is no page of the build.*(nothing was published)\$" \
   && ok "design-publish --page takes the options page's entry (manifest options.entry): round.pages records it last, after the pages, even when given first; a round may name only the options page; a build with no options page refuses it unsent" \
-  || bad "the options round's publish is wrong -- rc=$dp_rc21/$dp_rc22/$dp_rc23 round=[$dp_r21] [$dp_r22] [$dp_o21] [$dp_o22] [$dp_o23]"
+  || bad "the options round's publish is wrong -- rc=$dp_rc21/$dp_rc22/$dp_rc23 all=$dp_t23/$(dp_all) round=[$dp_r21] [$dp_r22] [$dp_o21] [$dp_o22] [$dp_o23]"
 # (g3) the round's states (--state, after its --page): packed as round.states {entry: [keys]} in the order given, a
 # repeat dropped, a page with none absent from it (round.pages as before; (g)'s rounds have no states key); a route's
 # --state goes to each page it selects. Refused unsent, naming the key and the entry: a --state before any --page, one
@@ -291,7 +304,7 @@ json.dump(m, open(sys.argv[1], "w"))
 PY2
 dp_o24=$(dp "$DPH" design-publish --folder "$DPW/states" --page /d/ --state full --state empty --state full --page /f/2/); dp_rc24=$?; dp_r24=$(dp_round -1)
 dp_o25=$(dp "$DPH" design-publish --folder "$DPW/states" --page '/f/[id]' --state a); dp_rc24=$dp_rc24$?; dp_r25=$(dp_round -1)
-dp_n26=$(dp_n)
+dp_n26=$(dp_n); dp_t26=$(dp_all)
 dp_o26=$(dp "$DPH" design-publish --folder "$DPW/states" --state full --page /d/); dp_rc26=$?
 dp_o27=$(dp "$DPH" design-publish --folder "$DPW/states" --page /d/ --page /options/ --state a); dp_rc26=$dp_rc26$?
 dp_o28=$(dp "$DPH" design-publish --folder "$DPW/states" --page /d/ --state nope); dp_rc26=$dp_rc26$?
@@ -303,7 +316,7 @@ dp_odd="(--page '/odd/'): its states are ok in the build's manifest.json (a stat
 [ "$dp_rc24" = 00 ] && printf '%s\n' "$dp_o24" | grep -q '^published=b' \
   && [ "$dp_r24" = '{"pages": ["/d/", "/f/2/"], "states": {"/d/": ["full", "empty"]}}' ] \
   && [ "$dp_r25" = '{"pages": ["/f/1/", "/f/2/"], "states": {"/f/1/": ["a"], "/f/2/": ["a"]}}' ] \
-  && [ "$dp_rc26" = 111111 ] && [ "$(dp_n)" = "$dp_n26" ] && [ "$dp_ref26" = 6 ] \
+  && [ "$dp_rc26" = 111111 ] && [ "$(dp_n)" = "$dp_n26" ] && [ "$(dp_all)" = "$dp_t26" ] && [ "$dp_ref26" = 6 ] \
   && [ "$dp_o29b" = "design-publish: refused -- --state 'bare' is no state of the page '/odd/' $dp_odd" ] \
   && [ "$dp_o29c" = "design-publish: refused -- --state 'nolabel' is no state of the page '/odd/' $dp_odd" ] \
   && printf '%s\n' "$dp_o26" | grep -q "^design-publish: refused -- --state 'full' comes before any --page" \
@@ -311,7 +324,7 @@ dp_odd="(--page '/odd/'): its states are ok in the build's manifest.json (a stat
   && printf '%s\n' "$dp_o28" | grep -q "^design-publish: refused -- --state 'nope' is no state of the page '/d/' (--page '/d/'): its states are empty, full " \
   && printf '%s\n' "$dp_o29" | grep -q "^design-publish: refused -- --state 'b' is no state of the page '/f/2/' (--page '/f/\[id\]'): its states are a " \
   && ok "design-publish --state names a state of the --page before it: round.states packs each page's keys in the order given, a repeat dropped, a page with none left out, round.pages as before; a route's --state goes to each page it selects; a --state before any --page, on the options page, a key the page lacks, a key one of a route's pages lacks, and a bare-string state or a {key} with no label (the shapes the host drops) are each refused in one line naming the key and the entry, before any request" \
-  || bad "the round's states are wrong -- rc=$dp_rc24/$dp_rc26 round=[$dp_r24] [$dp_r25] sent=$dp_n26/$(dp_n) refused=$dp_ref26 [$dp_o24] [$dp_o26] [$dp_o27] [$dp_o28] [$dp_o29] [$dp_o29b] [$dp_o29c]"
+  || bad "the round's states are wrong -- rc=$dp_rc24/$dp_rc26 round=[$dp_r24] [$dp_r25] sent=$dp_n26/$(dp_n) all=$dp_t26/$(dp_all) refused=$dp_ref26 [$dp_o24] [$dp_o26] [$dp_o27] [$dp_o28] [$dp_o29] [$dp_o29b] [$dp_o29c]"
 # (h) the stale-commit check, in a repo of its own: a build from another commit than HEAD is refused (both commits
 # named, no request); one from a dirty tree publishes with one stale: line; one with no source is not checked.
 DPR="$DPW/stalerepo"; mkdir -p "$DPR" && git -C "$DPR" init -q && git -C "$DPR" commit -q --allow-empty -m one \
@@ -320,13 +333,13 @@ dp_old=$(git -C "$DPR" rev-parse HEAD~1); dp_head=$(git -C "$DPR" rev-parse HEAD
 dp_build "$DPR/old" design/data/sample/recording.json "" "$dp_old"
 dp_build "$DPR/dirty" design/data/sample/recording.json "" "$dp_head" dirty
 dp_build "$DPR/nosource" design/data/sample/recording.json "" none
-dp_n21=$(dp_n); dp_o21=$(dp "$DPH" design-publish --folder "$DPR/old"); dp_rc21=$?; dp_n21b=$(dp_n)
+dp_n21=$(dp_n); dp_t21=$(dp_all); dp_o21=$(dp "$DPH" design-publish --folder "$DPR/old"); dp_rc21=$?; dp_n21b=$(dp_n); dp_t21b=$(dp_all)
 dp_o22=$(dp "$DPH" design-publish --folder "$DPR/dirty"); dp_rc22=$?
 dp_o23=$(dp "$DPH" design-publish --folder "$DPR/nosource"); dp_rc23=$?
-[ "$dp_rc21" = 1 ] && [ "$dp_n21b" = "$dp_n21" ] && [ "$(printf '%s\n' "$dp_o21" | grep -c '')" = 1 ] \
+[ "$dp_rc21" = 1 ] && [ "$dp_n21b" = "$dp_n21" ] && [ "$dp_t21b" = "$dp_t21" ] && [ "$(printf '%s\n' "$dp_o21" | grep -c '')" = 1 ] \
   && printf '%s\n' "$dp_o21" | grep -q "^design-publish: refused -- the build was made from commit ${dp_old:0:7}, but its repo is at ${dp_head:0:7}: build the design folder again after the commit, then publish (nothing was published)\$" \
   && [ "$dp_rc22" = 0 ] && [ "$(printf '%s\n' "$dp_o22" | grep -c '')" = 2 ] && printf '%s\n' "$dp_o22" | sed -n 1p | grep -q '^published=b' \
   && printf '%s\n' "$dp_o22" | sed -n 2p | grep -q "^stale: the build was made from uncommitted changes on ${dp_head:0:7}" \
   && [ "$dp_rc23" = 0 ] && [ "$(printf '%s\n' "$dp_o23" | grep -c '')" = 1 ] && printf '%s\n' "$dp_o23" | grep -q '^published=b.* commit=none ' \
   && ok "the stale-commit check: a build made from a commit that is not its repo's HEAD is refused in one line naming both, before any request; a dirty tree's build publishes with one stale: line; a manifest with no source publishes with no line" \
-  || bad "the stale-commit check is wrong -- rc=$dp_rc21/$dp_rc22/$dp_rc23 sent=$dp_n21/$dp_n21b [$dp_o21] [$dp_o22] [$dp_o23]"
+  || bad "the stale-commit check is wrong -- rc=$dp_rc21/$dp_rc22/$dp_rc23 sent=$dp_n21/$dp_n21b all=$dp_t21/$dp_t21b [$dp_o21] [$dp_o22] [$dp_o23]"

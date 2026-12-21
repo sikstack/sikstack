@@ -71,9 +71,11 @@ and {detail} (the API's own JSON 403, ...); one-shot.
 The design API (S1's, P77): POST /api/design/<project>/builds (the raw tar.gz of a build folder; a marked
 manifest.json at its root, else 400; a recording under design/data/local/ is private) -> 201 {build, viewer, url}
 (viewer: the build's viewer on this server, http://<Host>/projects/<project>/design/<id>; url: its own host);
-GET .../builds -> {builds}, newest first; DELETE .../builds/<id> -> {deleted}, an unknown id 404; a wrong key 401,
+GET .../builds -> {builds}, newest first (each build includes title, changes and chain version {n, total, latest_id});
+DELETE .../builds/<id> -> {deleted} (re-parenting children to the deleted build's revises), an unknown id 404; a wrong key 401,
 another project 404. A POST's `?revises=<id>` (0.33.0) must name one of the builds, else 422 (the server's line),
-nothing stored; the build keeps it as `revises` (null without one, and once that build is deleted). GET
+nothing stored; the build keeps it as `revises` (null without one), inherits its parent's `title` when neither `?title=`
+nor `manifest.round.title` is given, and keeps `manifest.round.changes` when revising. GET
 .../builds/<id>/notes -> {build, notes} (the server's read: each note {id, author, guest, at, text, pins: [{n, entry,
 state, anchor: {css, text?}}]}), an unknown id 404; test-only POST /_fake/design_notes {build, notes} sets a build's
 notes. Each request is logged (route "design": method, bytes, Content-Type, the tar's names, the

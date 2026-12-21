@@ -72,18 +72,34 @@ def _require_acceptance_cleared(phase_id: str, data: dict) -> None:
             f"  {WORKFLOW_CMD} gate {phase_id} clear --words \"<the operator's words>\"   (after the operator walks it)")
 
 
-def _left_to_close(phase_id: str, data: dict) -> bool:
-    """True while the close still has work a pass's archive would skip (code-read-0215520 C04): the phase's own worktree
-    set, a recorded PR branch not merged (opened or not), or, with no branch recorded in an unwaived block, product
-    files in its scope (the PR the pass's pr_preview advice asks for). A legacy phase with no `pr` block has none."""
-    if phase_execution(data):
-        return True
+def _left_to_close_holds(phase_id: str, data: dict) -> list:
+    """What the close still has left to do for `phase_id`, typed as `[(kind, text)]` — one definition shared by
+    `review --verdict pass`, `phase rotate` and `phase archive --all`:
+    - `"pr"` for every unmerged branch in an unwaived `pr` block (opened on GitHub or recorded with no URL yet),
+      or when an unwaived `pr` block has no branch recorded yet and the phase scope holds product files;
+    - `"set"` when the phase holds its own worktree set (`phase_execution(data)`).
+    A legacy phase with no `pr` block, or a waived one, has no PR hold."""
+    holds = []
     block = phase_pr(data)
-    if block is None or isinstance(block.get("waived"), dict):
-        return False
-    if block["branches"]:
-        return any(e.get("state") != "merged" for e in block["branches"])
-    return bool(_phase_scope_product_files(phase_id))
+    if block is not None and not isinstance(block.get("waived"), dict):
+        if block["branches"]:
+            for entry in block["branches"]:
+                if entry.get("state") == "merged":
+                    continue
+                if entry.get("url"):
+                    holds.append(("pr", f"PR {_pr_label(entry)} is {entry.get('state') or 'unsynced'}, not merged (pr sync {phase_id} reads it)"))
+                else:
+                    holds.append(("pr", f"PR branch {_pr_label(entry)} is not opened yet (close {phase_id} opens it, or pr record {phase_id} --waive)"))
+        elif _phase_scope_product_files(phase_id):
+            holds.append(("pr", f"product files in scope have no PR recorded yet (close {phase_id} opens it, or pr record {phase_id} --waive)"))
+    if phase_execution(data):
+        holds.append(("set", None))
+    return holds
+
+
+def _left_to_close(phase_id: str, data: dict) -> bool:
+    """True while the close still has work a pass's archive would skip (code-read-0215520 C04)."""
+    return bool(_left_to_close_holds(phase_id, data))
 
 
 def review_phase(args: argparse.Namespace) -> None:
@@ -97,15 +113,25 @@ def review_phase(args: argparse.Namespace) -> None:
         require_pass_record(args.phase, data, f"review {args.phase} --verdict pass", legacy_line=True)  # P125: R0, R1
         _pr_preview_advice(args.phase, data)  # advice only (v102): a branch with no preview prints advice: pr_preview=due
         to_close = _left_to_close(args.phase, data)
-    if args.verdict == "changes_requested" and data.get("status") == "done" and _pr_open_entries(data):
-        # P52: a done phase with an open PR reopens through phase reopen (any change request, the team's or the
-        # operator's), which also cuts a nested install's worktree on the PR branch; recorded here it would reopen
-        # with no worktree. A done phase with no open PR is unchanged.
-        open_prs = ", ".join(f"{_pr_label(e)} ({e.get('state') or 'unsynced'})" for e in _pr_open_entries(data))
-        raise SystemExit(f"review {args.phase} --verdict changes_requested: refused -- {args.phase} is done and its PR is still open "
-                         f"({open_prs}); a change request (the team's or the operator's) reopens it on the PR branch: "
-                         f"{WORKFLOW_CMD} phase reopen {args.phase} --note \"team-reported: <what>\" (or \"operator-reported: <what>\"; "
-                         f"pr sync {args.phase} first) -- nothing was written")
+    if args.verdict == "changes_requested" and data.get("status") == "done":
+        unmerged = _pr_open_entries(data)
+        if unmerged:
+            reopenable = [e for e in unmerged if e.get("state") != "closed"]
+            if not reopenable:
+                closed_prs = ", ".join(f"{_pr_label(e)} (closed)" for e in unmerged)
+                cmd = f"gh pr reopen {unmerged[0]['url']}" if len(unmerged) == 1 else "gh pr reopen <url>"
+                raise SystemExit(f"review {args.phase} --verdict changes_requested: refused -- {args.phase} is done and its PR was closed without merging "
+                                 f"({closed_prs}); reopen it on GitHub first ({cmd}) and refresh with {WORKFLOW_CMD} pr sync {args.phase}, "
+                                 f"then {WORKFLOW_CMD} phase reopen {args.phase} --note \"team-reported: <what>\" "
+                                 f"(or {WORKFLOW_CMD} phase archive {args.phase}) -- nothing was written")
+            # P52: a done phase with an open PR reopens through phase reopen (any change request, the team's or the
+            # operator's), which also cuts a nested install's worktree on the PR branch; recorded here it would reopen
+            # with no worktree. A done phase with no open PR is unchanged.
+            open_prs = ", ".join(f"{_pr_label(e)} ({e.get('state') or 'unsynced'})" for e in reopenable)
+            raise SystemExit(f"review {args.phase} --verdict changes_requested: refused -- {args.phase} is done and its PR is still open "
+                             f"({open_prs}); a change request (the team's or the operator's) reopens it on the PR branch: "
+                             f"{WORKFLOW_CMD} phase reopen {args.phase} --note \"team-reported: <what>\" (or \"operator-reported: <what>\"; "
+                             f"pr sync {args.phase} first) -- nothing was written")
     # The fix rounds this review cycle has asked for: one per `changes_requested`. A pass ends the cycle and
     # clears the count; a reopen is itself a change request, so `_reopen_apply` starts its cycle at one.
     earlier = (data.get("review") or {}).get("fix_passes")

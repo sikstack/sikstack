@@ -15,9 +15,9 @@ from wf_gitio import _branch_exists, _git, _git_available, _rev_parse
 from wf_select import git_current_branch
 
 from wf_repo_base import (
-    _default_branch, _diff_product_files, EMPTY_TREE, _find_phase_dir, NOT_IN_SET, _phase_creation_commit,
-    _phase_repo_path, _phase_review_commit, PRODUCT_PATHSPEC, _repo_current_branch, resolve_repo_base, SCOPE_HINT,
-    _status_product_files,
+    _active_set_repos, _default_branch, _diff_product_files, EMPTY_TREE, _find_phase_dir, NOT_IN_SET,
+    _phase_creation_commit, _phase_repo_path, _phase_repo_store, _phase_review_commit, PRODUCT_PATHSPEC,
+    _repo_current_branch, resolve_repo_base, _resolve_store_ref, SCOPE_HINT, _status_product_files, _store_branch_tip,
 )
 from wf_repos import _nested_dir_name
 from wf_diffkind import diff_kind, diff_line
@@ -521,6 +521,8 @@ def _phase_scope_multi(args: argparse.Namespace, data: dict, out: dict, header: 
                  "range": None, "commits": 0, "pathspec": list(REPO_PATHSPEC), "files": [], "uncommitted": [], "notes": []}
         out.setdefault("repos", []).append(entry)
         path, why = _phase_repo_path(repo, data)
+        store_only = False
+        set_entry = _active_set_repos(data).get(name)
         if path is None and why.startswith(NOT_IN_SET) and per_repo_override and (args.base or args.head):
             # P40.S6: the explicit override S2 §17 names -- `--repo <name> --base/--head` reads a repo
             # outside this set from its main checkout, said so in a note (Decision 27).
@@ -529,6 +531,12 @@ def _phase_scope_multi(args: argparse.Namespace, data: dict, out: dict, header: 
                 path, why = main, None
                 entry["notes"].append(f"{name}: read from its main checkout {main} ({NOT_IN_SET}): another stream's working state, "
                                       f"measured only because --repo {name} --base/--head asked for it")
+        elif path is None and not why.startswith(NOT_IN_SET) and isinstance(set_entry, dict):
+            # An in-set repo whose worktree folder was removed on disk: read its committed range from the
+            # shared git store by explicit frozen commit / set branch ref only (never store HEAD or status).
+            store_path, _ = _phase_repo_store(repo, data)
+            if store_path is not None:
+                path, store_only = store_path, True
         if path is None:
             if why.startswith(NOT_IN_SET):
                 line = f"repo={name} path={prefix} {why} -- pass --repo {name} --base/--head to read it"
@@ -538,15 +546,64 @@ def _phase_scope_multi(args: argparse.Namespace, data: dict, out: dict, header: 
             entry["notes"].append(f"{name} skipped: {why}")
             blocks.append([f"repo={name} path={prefix} skipped ({why})"])
             continue
-        branch_now = _repo_current_branch(path)
+        anchor = anchors.get(name) if isinstance(anchors.get(name), dict) else None
+        if store_only:
+            branch_now, repo_head, tip_ref = _store_branch_tip(path, set_entry)
+        else:
+            branch_now = _repo_current_branch(path)
+            repo_head = _rev_parse("HEAD", cwd=path)
+            tip_ref = branch_now
         entry["branch"] = branch_now
         branch_txt = branch_now or "(detached)"
-        anchor = anchors.get(name) if isinstance(anchors.get(name), dict) else None
-        repo_head = _rev_parse("HEAD", cwd=path)
+        if per_repo_override and args.head:
+            if store_only:
+                head, refused = _resolve_store_ref(args.head, path)
+                if refused:
+                    raise SystemExit(
+                        f"--head {args.head} cannot be used for {name}: its worktree is missing and the shared git "
+                        f"store's HEAD belongs to another stream; pass --head {tip_ref or '<commit>'}")
+            else:
+                head = _rev_parse(args.head, cwd=path)
+            if not head:
+                raise SystemExit(f"--head {args.head}: not a commit in {name} ({path})")
+            head_kind = f"from --head {args.head}"
+        else:
+            head = head_kind = None
+            frozen_head = anchor.get("review_pass") if (anchor and passed) else None
+            if frozen_head:
+                head = _rev_parse(frozen_head, cwd=path)
+                if head:
+                    if store_only:
+                        tip_hint = f"; pass --repo {name} --head {tip_ref} to read to the tip" if tip_ref else ""
+                        head_kind = f"{name}'s HEAD when the review passed: repo_anchors.{name}.review_pass{tip_hint}"
+                    else:
+                        head_kind = f"{name}'s HEAD when the review passed: repo_anchors.{name}.review_pass; pass --repo {name} --head HEAD to read to the tip"
+                else:
+                    entry["notes"].append(f"repo_anchors.{name}.review_pass {frozen_head} is not a commit in {name} -- read to its tip instead")
+            if not head:
+                if store_only:
+                    head = repo_head
+                    head_kind = f"the tip of {name}'s branch {tip_ref}" if head and tip_ref else None
+                else:
+                    head, head_kind = repo_head, f"the tip of {name}'s HEAD"
+                    recorded = anchor.get("branch") if anchor else None
+                    if recorded and branch_now != recorded:
+                        entry["notes"].append(f"{name} is on {branch_txt}, the phase recorded {recorded} -- pass --repo {name} --head {recorded}")
+        if store_only and not head:
+            entry["notes"].append(f"{name} skipped: {why}")
+            blocks.append([f"repo={name} path={prefix} skipped ({why})"])
+            continue
         base = base_kind = None
         why_none = None
         if per_repo_override and args.base:
-            base = _rev_parse(args.base, cwd=path)
+            if store_only:
+                base, refused = _resolve_store_ref(args.base, path)
+                if refused:
+                    raise SystemExit(
+                        f"--base {args.base} cannot be used for {name}: its worktree is missing and the shared git "
+                        f"store's HEAD belongs to another stream; pass --base {tip_ref or '<commit>'}")
+            else:
+                base = _rev_parse(args.base, cwd=path)
             if not base:
                 raise SystemExit(f"--base {args.base}: not a commit in {name} ({path})")
             base_kind = f"from --base {args.base}"
@@ -562,14 +619,14 @@ def _phase_scope_multi(args: argparse.Namespace, data: dict, out: dict, header: 
                     entry["notes"].append(f"repo_anchors.{name}.review_base {frozen} is not a commit in {name} -- the base rule decides instead")
             if base is None:
                 res = resolve_repo_base(path, anchor.get("created"), repo.get("default_branch"), f"repo_anchors.{name}.created",
-                                        branch_now, f"--repo {name} --base <sha>")
+                                        branch_now, f"--repo {name} --base <sha>", head=head if store_only else None)
                 base, base_kind = res["base"], res["kind"]
                 if res["note"] and base:
                     entry["notes"].append(f"{name}: {res['note']}")
                 elif not base:
                     why_none = f"{res['note']} -- pass --repo {name} --base <sha>"
         if base is None:
-            unc = _prefixed(_status_product_files(cwd=path, pathspec=REPO_PATHSPEC), prefix)
+            unc = [] if store_only else _prefixed(_status_product_files(cwd=path, pathspec=REPO_PATHSPEC), prefix)
             entry["uncommitted"] = unc
             union_unc += unc
             touched += bool(unc)
@@ -580,32 +637,15 @@ def _phase_scope_multi(args: argparse.Namespace, data: dict, out: dict, header: 
             blocks.append(block)
             out["notes"] += entry["notes"]
             continue
-        if per_repo_override and args.head:
-            head = _rev_parse(args.head, cwd=path)
-            if not head:
-                raise SystemExit(f"--head {args.head}: not a commit in {name} ({path})")
-            head_kind = f"from --head {args.head}"
-        else:
-            head = head_kind = None
-            frozen_head = anchor.get("review_pass") if (anchor and passed) else None
-            if frozen_head:
-                head = _rev_parse(frozen_head, cwd=path)
-                if head:
-                    head_kind = f"{name}'s HEAD when the review passed: repo_anchors.{name}.review_pass; pass --repo {name} --head HEAD to read to the tip"
-                else:
-                    entry["notes"].append(f"repo_anchors.{name}.review_pass {frozen_head} is not a commit in {name} -- read to its tip instead")
-            if not head:
-                head, head_kind = repo_head, f"the tip of {name}'s HEAD"
-                recorded = anchor.get("branch") if anchor else None
-                if recorded and branch_now != recorded:
-                    entry["notes"].append(f"{name} is on {branch_txt}, the phase recorded {recorded} -- pass --repo {name} --head {recorded}")
         if not head:
             raise SystemExit(f"cannot resolve {name}'s HEAD to a commit in {path}")
+        if store_only:
+            entry["notes"].append(f"{name}: {why}; read committed range from shared git store {path}")
         rng = head if base == EMPTY_TREE else f"{base}..{head}"
         count = int(_git(["rev-list", "--count", rng], cwd=path, check=False).stdout.strip() or "0")
         files = _diff_product_files(base, head, cwd=path, pathspec=REPO_PATHSPEC)
         entry["notes"] += size_notes(base, head, files, cwd=path, prefix=prefix)
-        uncommitted = _status_product_files(cwd=path, pathspec=REPO_PATHSPEC) if head == repo_head else []
+        uncommitted = [] if store_only else (_status_product_files(cwd=path, pathspec=REPO_PATHSPEC) if head == repo_head else [])
         pfiles, punc = _prefixed(files, prefix), _prefixed(uncommitted, prefix)
         entry.update({"base": base, "base_kind": base_kind, "head": head, "head_kind": head_kind,
                       "range": f"{base[:7]}..{head[:7]}", "commits": count, "files": pfiles, "uncommitted": punc})

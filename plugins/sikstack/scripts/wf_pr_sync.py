@@ -313,7 +313,9 @@ def cmd_pr_team(args: argparse.Namespace) -> None:
 
 def _pr_open_entries(phase: dict) -> list:
     """A phase's recorded PRs that are still open business: the entries with a URL whose `state` is not
-    merged, in an unwaived `pr` block. Empty for a phase without a block (pre-P51), a waived one, or all merged."""
+    merged, in an unwaived `pr` block. Empty for a phase without a block (pre-P51), a waived one, or all merged.
+    Intentionally keeps `state=closed` so `next` and archive holds never drop a closed-unmerged PR silently;
+    `phase reopen` and `review --verdict changes_requested` exclude `state=closed` so fix rounds never push to one."""
     block = phase_pr(phase)
     if block is None or isinstance(block.get("waived"), dict):
         return []

@@ -8,12 +8,15 @@ CHANGELOG.md of `## <semver>` entries) bumped on the branch while the base publi
   (and pr check names the clash as info first);
 - the base above the branch: the same, above the base;
 - the branch already above the base: a plain merge, the version unchanged (the entries in version order);
-- a real conflict elsewhere, and one inside the changelog's older entries: the merge aborted, the tree clean, rc 1, the
-  files listed;
+- a real conflict elsewhere beside a settling release: in a persistent checkout, the release pair is settled and staged
+  and only the non-release conflict stays unmerged (result=conflicts, rc 1; resolving and committing keeps the settled
+  version); in a temporary worktree or leave_conflicts=False, the numbering prints and the merge aborts clean; a
+  conflict inside the changelog's older entries (alone or beside another conflict) aborts clean, the file listed;
 - uncommitted tracked changes: refused before anything;
 - two release folders, only one touched by the branch: only that one moves; both touched (and the second one
   conflicting): nothing settled -- the merge aborted clean, the folders named, a re-run not refused; the second
-  folder's own conflict with only the first settling: aborted clean;
+  folder's own conflict with only the first settling: first settled and staged, only the second folder's changelog left
+  in conflict (result=conflicts, merge --abort restores every byte);
 - nothing new on the base: up to date, nothing committed;
 - a release file that is not UTF-8 with LF endings (latin-1, CRLF): never settled, the merge aborted clean, its bytes
   unchanged, rc 1; pr check over non-UTF-8 changelogs and JSON prints its lines and no release_clash= line;
@@ -43,7 +46,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # base_in_check leaves no tests/__pycache__ behind
 from base_in_check import (  # noqa: E402
-    add_entry, bump_bytes, CHANGELOG, check, clean, commit, ENG, entry_of, ENV, git, guard, headings,
+    add_entry, bump_bytes, CHANGELOG, check, clean, commit, ENG, entry_of, ENV, git, headings,
     lockfile, lockfile_dep, make, merged_from_base, PLUGIN_JSON, push_base, rbytes, read,
     set_version, share, sik, tree_bytes, version, wbytes, write,
 )
@@ -144,24 +147,119 @@ def case_real_conflict(base):
     push_base(other, "feat: base")
     head0 = git(repo, "rev-parse", "HEAD")
     rc, out = sik(repo, "pr", "base-in", "P1")
-    check("a real conflict elsewhere: the merge aborted, the tree clean, HEAD unmoved, rc 1, the file listed",
-          rc == 1 and git(repo, "rev-parse", "HEAD") == head0 and clean(repo) and "conflict=app.txt" in out
-          and "result=aborted" in out and version(repo) == "0.2.0", f"rc={rc} out={out}")
-    # A conflict inside the changelog's older entries is a real one too.
-    repo2, other2 = make(base / "older")
-    set_version(repo2, PLUGIN_JSON, "0.2.0")
-    add_entry(repo2, CHANGELOG, "0.2.0 — 2026-12-10", "Branch feature.")
-    write(repo2, CHANGELOG, read(repo2, CHANGELOG).replace("- Older bullet.", "- Older bullet, as the branch says."))
-    commit(repo2, "feat: branch")
-    set_version(other2, PLUGIN_JSON, "0.2.0")
-    add_entry(other2, CHANGELOG, "0.2.0 — 2026-12-09", "Base feature.")
-    write(other2, CHANGELOG, read(other2, CHANGELOG).replace("- Older bullet.", "- Older bullet, as the base says."))
-    push_base(other2, "feat: base")
-    head0 = git(repo2, "rev-parse", "HEAD")
+    gd = Path(git(repo, "rev-parse", "--absolute-git-dir"))
+    unmerged = git(repo, "diff", "--name-only", "--diff-filter=U").splitlines()
+    staged = set(git(repo, "diff", "--cached", "--name-only").splitlines())
+    check("a real conflict elsewhere beside a release clash in a persistent checkout: release pair settled and staged "
+          "(0.3.0), only app.txt left unmerged, HEAD unmoved, result=conflicts, rc 1",
+          rc == 1 and git(repo, "rev-parse", "HEAD") == head0 and (gd / "MERGE_HEAD").exists() and not clean(repo)
+          and "release=rel version_file=rel/.claude-plugin/plugin.json base_version=0.2.0 version=0.2.0->0.3.0" in out
+          and "conflict=app.txt" in out
+          and "result=conflicts -- settled the release files; 1 other file(s) conflict (merge left in progress): "
+              "resolve each, git add, then git commit --no-edit --cleanup=strip (or git merge --abort to drop it)" in out
+          and unmerged == ["app.txt"] and {PLUGIN_JSON, CHANGELOG}.issubset(staged)
+          and version(repo) == "0.3.0"
+          and headings(repo) == ["0.3.0 — 2026-12-10", "0.2.0 — 2026-12-09", "0.1.0 — 2026-12-01"]
+          and "<<<<<<<" not in read(repo, CHANGELOG), f"rc={rc} unmerged={unmerged} staged={staged} out={out}")
+    # Resolving the non-release conflict and committing keeps the settled release version and clean merge message.
+    write(repo, "app.txt", "line1\nline2 both\nline3\n")
+    git(repo, "add", "app.txt")
+    git(repo, "commit", "--no-edit", "--cleanup=strip", "-q")
+    msg = git(repo, "log", "-1", "--format=%B")
+    check("after resolving app.txt, git add, and git commit --no-edit --cleanup=strip: merge retains settled 0.3.0 and "
+          "clean changelog and merge message",
+          merged_from_base(repo) and git(repo, "rev-parse", "HEAD^1") == head0 and clean(repo)
+          and version(repo) == "0.3.0" and read(repo, "app.txt") == "line1\nline2 both\nline3\n"
+          and headings(repo) == ["0.3.0 — 2026-12-10", "0.2.0 — 2026-12-09", "0.1.0 — 2026-12-01"]
+          and msg.startswith("Merge ") and "#" not in msg, f"msg={msg!r} headings={headings(repo)}")
+    # A conflict inside the changelog's older entries is a real one too (even beside another file conflict): aborted clean.
+    for sub, with_app in (("older", False), ("older-and-app", True)):
+        repo2, other2 = make(base / sub)
+        set_version(repo2, PLUGIN_JSON, "0.2.0")
+        add_entry(repo2, CHANGELOG, "0.2.0 — 2026-12-10", "Branch feature.")
+        write(repo2, CHANGELOG, read(repo2, CHANGELOG).replace("- Older bullet.", "- Older bullet, as the branch says."))
+        if with_app:
+            write(repo2, "app.txt", "line1\nline2 branch\nline3\n")
+        commit(repo2, "feat: branch")
+        set_version(other2, PLUGIN_JSON, "0.2.0")
+        add_entry(other2, CHANGELOG, "0.2.0 — 2026-12-09", "Base feature.")
+        write(other2, CHANGELOG, read(other2, CHANGELOG).replace("- Older bullet.", "- Older bullet, as the base says."))
+        if with_app:
+            write(other2, "app.txt", "line1\nline2 base\nline3\n")
+        push_base(other2, "feat: base")
+        head0 = git(repo2, "rev-parse", "HEAD")
+        rc, out = sik(repo2, "pr", "base-in", "P1")
+        check(f"a conflict inside the changelog's older entries ({sub}): aborted, the tree clean, rc 1, the changelog listed",
+              rc == 1 and git(repo2, "rev-parse", "HEAD") == head0 and clean(repo2) and "conflict=rel/CHANGELOG.md" in out
+              and "result=aborted" in out and "older entries" in out and version(repo2) == "0.2.0", f"rc={rc} out={out}")
+
+
+def case_conflict_checkouts(base):
+    """Mixed release clash + real conflict across checkout modes: temporary worktree aborts clean while printing
+    release numbering; existing non-temporary worktree settles the release pair in place; direct base_in default
+    (leave_conflicts=False, as wf_land._settle calls it) prints numbering and aborts clean."""
+    def setup_mixed(where):
+        repo, other = make(where)
+        set_version(repo, PLUGIN_JSON, "0.2.0")
+        add_entry(repo, CHANGELOG, "0.2.0 — 2026-12-10", "Branch feature.")
+        write(repo, "app.txt", "line1\nline2 branch\nline3\n")
+        commit(repo, "feat: branch")
+        set_version(other, PLUGIN_JSON, "0.2.0")
+        add_entry(other, CHANGELOG, "0.2.0 — 2026-12-09", "Base feature.")
+        write(other, "app.txt", "line1\nline2 base\nline3\n")
+        push_base(other, "feat: base")
+        return repo, other, git(repo, "rev-parse", "HEAD")
+
+    # (1) Temporary worktree (feat/x checked out nowhere): prints numbering, aborts clean, removes worktree.
+    repo, _other, head0 = setup_mixed(base / "tmp")
+    git(repo, "switch", "-q", "main")
+    wt_before = git(repo, "worktree", "list", "--porcelain")
+    rc, out = sik(repo, "pr", "base-in", "P1")
+    wt_after = git(repo, "worktree", "list", "--porcelain")
+    tmp_line = next((ln for ln in out.splitlines() if ln.startswith("base_in_checkout=")
+                     and ln.endswith("-- a temporary worktree, removed after")), "")
+    tmp_path = tmp_line.split("=", 1)[1].split(" -- ", 1)[0] if tmp_line else ""
+    check("temporary worktree on mixed conflict: prints release numbering (0.2.0->0.3.0), aborts clean, removes worktree",
+          rc == 1 and bool(tmp_path) and not Path(tmp_path).exists() and wt_before == wt_after
+          and git(repo, "rev-parse", "feat/x") == head0 and clean(repo)
+          and "release=rel version_file=rel/.claude-plugin/plugin.json base_version=0.2.0 version=0.2.0->0.3.0" in out
+          and "conflict=app.txt" in out and "result=aborted" in out
+          and f"base_in_checkout={tmp_path} was removed: to resolve it by hand" in out, f"rc={rc} out={out}")
+
+    # (2) Existing non-temporary worktree holding feat/x: settles release pair in place there (result=conflicts).
+    repo2, _other2, head0 = setup_mixed(base / "existing")
+    git(repo2, "switch", "-q", "main")
+    wt = base / "existing-wt"
+    git(repo2, "worktree", "add", "-q", str(wt), "feat/x")
     rc, out = sik(repo2, "pr", "base-in", "P1")
-    check("a conflict inside the changelog's older entries: aborted, the tree clean, rc 1, the changelog listed",
-          rc == 1 and git(repo2, "rev-parse", "HEAD") == head0 and clean(repo2) and "conflict=rel/CHANGELOG.md" in out
-          and "older entries" in out, f"rc={rc} out={out}")
+    gd = Path(git(wt, "rev-parse", "--absolute-git-dir"))
+    unmerged = git(wt, "diff", "--name-only", "--diff-filter=U").splitlines()
+    check("existing non-temporary worktree on mixed conflict: settles release pair in place (0.3.0), leaves app.txt "
+          "unmerged, result=conflicts, rc 1",
+          rc == 1 and wt.is_dir() and "the worktree holding feat/x" in out and "was removed" not in out
+          and "release=rel version_file=rel/.claude-plugin/plugin.json base_version=0.2.0 version=0.2.0->0.3.0" in out
+          and "conflict=app.txt" in out and "result=conflicts -- settled the release files; 1 other file(s) conflict" in out
+          and (gd / "MERGE_HEAD").exists() and unmerged == ["app.txt"] and version(wt) == "0.3.0"
+          and headings(wt) == ["0.3.0 — 2026-12-10", "0.2.0 — 2026-12-09", "0.1.0 — 2026-12-01"], f"rc={rc} out={out}")
+    git(wt, "merge", "--abort")
+    check("git merge --abort in that worktree cleanly drops the in-progress merge",
+          clean(wt) and git(wt, "rev-parse", "HEAD") == head0 and version(wt) == "0.2.0", git(wt, "status", "--porcelain"))
+
+    # (3) Direct base_in default (leave_conflicts=False, as wf_land._settle calls it): prints numbering, aborts clean.
+    repo3, _other3, head0 = setup_mixed(base / "default")
+    git(repo3, "fetch", "-q", "origin")
+    probe = ("import json, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import wf_pr_record\n"
+             "code, info = wf_pr_record.base_in(Path(sys.argv[2]), None, 'host', 'feat/x', 'main', [], fetch=False)\n"
+             "print('INFO=' + json.dumps({'code': code, 'result': info['result']}))\n")
+    proc = subprocess.run([sys.executable, "-c", probe, str(ENG.parent), str(repo3)], cwd=str(repo3),
+                          capture_output=True, text=True, env=ENV)
+    out3 = (proc.stdout + proc.stderr).strip()
+    check("base_in default (leave_conflicts=False, wf_land._settle contract): prints release numbering, aborts clean, "
+          "returns (1, result='aborted')",
+          proc.returncode == 0 and clean(repo3) and git(repo3, "rev-parse", "HEAD") == head0 and version(repo3) == "0.2.0"
+          and "release=rel version_file=rel/.claude-plugin/plugin.json base_version=0.2.0 version=0.2.0->0.3.0" in out3
+          and "conflict=app.txt" in out3 and "result=aborted" in out3
+          and 'INFO={"code": 1, "result": "aborted"}' in out3, f"rc={proc.returncode} out={out3}")
 
 
 def case_dirty(base):
@@ -359,7 +457,8 @@ def case_two_settle(base):
               and clean(repo) and git(repo, "rev-parse", "HEAD") == head0 and tree_bytes(repo, files) == before
               and rc2 == 1 and "result=aborted" in out2 and "uncommitted tracked changes" not in out2 and clean(repo),
               f"rc={rc} out={out} rc2={rc2} out2={out2} status={git(repo, 'status', '--porcelain')}")
-    # Only rel settles; rel2's older entry conflicts (its version untouched by the branch): aborted before any write.
+    # Only rel settles; rel2's older entry conflicts (its version untouched by the branch): rel settles and stages,
+    # leaving only rel2/CHANGELOG.md unmerged (result=conflicts), and git merge --abort restores every byte.
     repo, other = make(base / "second-only", two=True)
     set_version(repo, PLUGIN_JSON, "0.2.0")
     add_entry(repo, CHANGELOG, "0.2.0 — 2026-12-10", "Branch feature.")
@@ -373,9 +472,16 @@ def case_two_settle(base):
     files = [PLUGIN_JSON, CHANGELOG, "rel2/CHANGELOG.md"]
     before, head0 = tree_bytes(repo, files), git(repo, "rev-parse", "HEAD")
     rc, out = sik(repo, "pr", "base-in", "P1")
-    check("one folder to settle, the other folder's changelog in conflict: aborted clean, its file listed, bytes unchanged",
-          rc == 1 and "conflict=rel2/CHANGELOG.md" in out and clean(repo) and git(repo, "rev-parse", "HEAD") == head0
-          and tree_bytes(repo, files) == before, f"rc={rc} out={out}")
+    unmerged = git(repo, "diff", "--name-only", "--diff-filter=U").splitlines()
+    check("one folder to settle, the other folder's changelog in conflict: first settled (0.3.0), only the second "
+          "folder's changelog left unmerged (result=conflicts)",
+          rc == 1 and "version=0.2.0->0.3.0" in out and "conflict=rel2/CHANGELOG.md" in out
+          and "result=conflicts" in out and version(repo) == "0.3.0" and unmerged == ["rel2/CHANGELOG.md"]
+          and git(repo, "rev-parse", "HEAD") == head0, f"rc={rc} unmerged={unmerged} out={out}")
+    git(repo, "merge", "--abort")
+    check("one folder to settle, second folder's changelog in conflict: git merge --abort restores every byte",
+          clean(repo) and git(repo, "rev-parse", "HEAD") == head0 and tree_bytes(repo, files) == before,
+          git(repo, "status", "--porcelain"))
 
 
 def case_npm(base):
@@ -493,6 +599,50 @@ def case_rule(base):
           and clean(repo) and rc2 == 0 and "result=up-to-date" in out2, f"rc={rc} out={out} / rc2={rc2} out2={out2}")
 
 
+def case_stale_holder(base):
+    """a8a48f6/C03 + a7ce968/C01: wf_tmp_checkout shares _live_worktree/_stale_worktree_prune with wf_merge:
+    any non-live registered worktree (missing folder OR .git-less dir, unlocked OR locked) is unlocked & pruned by
+    holder() (leaving any .git-less folder on disk untouched) so checkout() opens a clean temporary worktree."""
+    import shutil
+    host = base / "host"
+    app = host / "app"
+    host.mkdir()
+    git(host, "init", "-q", "-b", "main")
+    git(host, "commit", "--allow-empty", "-qm", "init host")
+    app.mkdir()
+    git(app, "init", "-q", "-b", "main")
+    write(app, "a.txt", "v1\n")
+    commit(app, "init app")
+    assert sik(host, "init")[0] == 0
+    wt_empty = host / "wt_empty"
+    git(app, "worktree", "add", "-q", "-b", "feat/empty", str(wt_empty))
+    (wt_empty / ".git").unlink()
+    wt_locked_empty = host / "wt_locked_empty"
+    git(app, "worktree", "add", "-q", "-b", "feat/locked-empty", str(wt_locked_empty))
+    git(app, "worktree", "lock", str(wt_locked_empty))
+    (wt_locked_empty / ".git").unlink()
+    wt_locked = base / "wt_locked"
+    git(app, "worktree", "add", "-q", "-b", "feat/locked", str(wt_locked))
+    git(app, "worktree", "lock", str(wt_locked))
+    shutil.rmtree(wt_locked)
+    probe = (
+        "import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path\n"
+        "import wf_tmp_checkout, wf_merge\n"
+        "assert wf_merge._live_worktree is wf_tmp_checkout._live_worktree\n"
+        "assert wf_merge._stale_worktree_prune is wf_tmp_checkout._stale_worktree_prune\n"
+        "p = Path(sys.argv[2])\n"
+        "for br in ('feat/empty', 'feat/locked-empty', 'feat/locked'):\n"
+        "    with wf_tmp_checkout.checkout(p, br) as w:\n"
+        "        assert w.is_dir() and (w / '.git').exists() and wf_tmp_checkout.temporary(w)\n"
+        "    assert not w.exists()\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", probe, str(ENG.parent), str(app)], cwd=str(host),
+                          capture_output=True, text=True, env=ENV)
+    check("wf_tmp_checkout.holder/checkout: unlocks & prunes unlocked/locked .git-less and missing worktrees, single source",
+          proc.returncode == 0 and wt_empty.is_dir() and wt_locked_empty.is_dir(),
+          f"rc={proc.returncode} out={proc.stdout} err={proc.stderr}")
+
+
 def run_cases(cases, prefix="base-in-test-") -> int:
     """Run `cases` (`(name, fn)`; the ones named after the plugin folder in argv, else all) by base_in_check's
     `run_cases`: each case in its own process and folder, under a private git config; exit 1 when any check failed.
@@ -501,11 +651,12 @@ def run_cases(cases, prefix="base-in-test-") -> int:
 
 
 CASES = (("same", case_same_version), ("above", case_base_above), ("below", case_branch_above),
-         ("conflict", case_real_conflict), ("dirty", case_dirty), ("two", case_two_folders),
-         ("uptodate", case_up_to_date), ("latin1", case_not_utf8_release),
+         ("conflict", case_real_conflict), ("conflict_wt", case_conflict_checkouts), ("dirty", case_dirty),
+         ("two", case_two_folders), ("uptodate", case_up_to_date), ("latin1", case_not_utf8_release),
          ("vendor", case_pr_check_vendor), ("crlf", case_crlf_release), ("mentions", case_odd_mentions),
          ("npm", case_npm), ("exception", case_exception_mid_merge),
-         ("lock", case_lock_and_equal_line), ("twosettle", case_two_settle), ("rule", case_rule))
+         ("lock", case_lock_and_equal_line), ("twosettle", case_two_settle), ("rule", case_rule),
+         ("stale_holder", case_stale_holder))
 
 if __name__ == "__main__":
     raise SystemExit(run_cases(CASES))

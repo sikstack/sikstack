@@ -338,6 +338,16 @@ def _load_nested() -> tuple:
 
 
 NESTED, NESTED_PROBLEMS = _load_nested()
+
+
+def reload_nested() -> None:
+    """Re-read `.agentic-nested.json` in place so module-level `NESTED` (imported by reference) reflects
+    a merge that updated the marker on disk."""
+    data, problems = _load_nested()
+    if isinstance(NESTED, dict):
+        NESTED.clear()
+        NESTED.update(data)
+    NESTED_PROBLEMS[:] = problems
 HOST_ROOT = None
 if NESTED is not None and isinstance(NESTED.get("host_root"), str) and NESTED["host_root"].strip() and not os.path.isabs(NESTED["host_root"]):
     HOST_ROOT = (ROOT / NESTED["host_root"]).resolve()

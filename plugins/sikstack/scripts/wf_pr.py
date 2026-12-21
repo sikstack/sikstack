@@ -13,7 +13,7 @@ from wf_gitio import _git, _git_available, _git_operation_in_progress, _rev_pars
 from wf_section import rebuild_index_and_state
 from wf_phases import require_phase
 
-from wf_repo_base import _phase_repo_path, _repo_current_branch, _repo_default_branch
+from wf_repo_base import _phase_repo_path, _phase_repo_store, _repo_current_branch, _repo_default_branch
 from wf_scope import product_pathspec, REPO_PATHSPEC
 
 
@@ -380,9 +380,10 @@ def topic_file(pdir: Path, kind: str, repo, branch=None) -> Path:
     return pdir / "topics" / f"{kind}{'-' + repo if repo else ''}{'--' + slug if slug else ''}.md"
 
 
-def _pr_target(data: dict, repo_arg, cmd: str) -> dict:
+def _pr_target(data: dict, repo_arg, cmd: str, store: bool = False) -> dict:
     """Where a PR command works: `{label, repo, path, default}`. A multi-repo host needs `--repo` (the
-    registered repo's checkout, through `_phase_repo_path`); a single-repo nested host is HOST_ROOT
+    registered repo's checkout, through `_phase_repo_path`, or `_phase_repo_store` when `store=True`
+    for ref-only operations that never switch or read HEAD); a single-repo nested host is HOST_ROOT
     and a root install is ROOT, both refusing `--repo`. `default` is the registry's default_branch."""
     repos = nested_repos()
     if repos:
@@ -392,7 +393,7 @@ def _pr_target(data: dict, repo_arg, cmd: str) -> dict:
         repo = next((r for r in repos if r["name"] == repo_arg), None)
         if repo is None:
             raise SystemExit(f"{cmd} --repo {repo_arg}: no registered repo has that name (registered: {', '.join(names)}) -- nothing was written")
-        path, why = _phase_repo_path(repo, data)
+        path, why = (_phase_repo_store if store else _phase_repo_path)(repo, data)
         if path is None:
             raise SystemExit(f"{cmd} --repo {repo_arg}: cannot be read here: {why} -- nothing was written")
         return {"label": repo_arg, "repo": repo_arg, "path": path, "default": repo.get("default_branch")}
@@ -486,12 +487,14 @@ def _pr_diff_ref(path: Path, base):
 
 
 def _pr_entry_path(entry: dict, data):
-    """The checkout a recorded branch entry lives in (the host or root, or its registered repo), or None."""
+    """The shared git store checkout a recorded branch entry lives in (the host or root, or its
+    registered repo via `_phase_repo_store`), or None. Callers use named refs, commits, or common
+    git-dir state only (never `HEAD` or working-tree mutations)."""
     repo = entry.get("repo")
     if repo is None:
         return HOST_ROOT if NESTED is not None else ROOT
     reg = next((r for r in nested_repos() if r["name"] == repo), None)
-    return _phase_repo_path(reg, data)[0] if reg else None
+    return _phase_repo_store(reg, data)[0] if reg else None
 
 
 def _pr_shown_base(entry: dict, data):
@@ -528,7 +531,10 @@ def cmd_pr_branch(args: argparse.Namespace) -> None:
     pdir = require_phase(args.phase)
     data = read_json(pdir / "phase.json")
     branch = (args.name or "").strip()
-    target = _pr_target(data, args.repo, "pr branch")
+    held = phase_pr(data)
+    rerecord = bool(args.base and held is not None and any(
+        e.get("repo") == args.repo and e.get("branch") == branch for e in held["branches"]))
+    target = _pr_target(data, args.repo, "pr branch", store=rerecord)
     path, label = target["path"], f"{target['label']}:{branch}"
     if not branch or _git(["check-ref-format", "--branch", branch], cwd=path, check=False).returncode != 0:
         raise SystemExit(f"pr branch --name {args.name!r}: not a valid branch name -- nothing was written")

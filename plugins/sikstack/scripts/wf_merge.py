@@ -23,6 +23,7 @@ from wf_card import _parallel_branch_merged
 
 from wf_repo_base import _default_branch
 from wf_pr import _pr_entry_path
+from wf_tmp_checkout import _live_worktree, _stale_worktree_prune
 
 
 def _pr_checkout_of(path: Path, branch: str):
@@ -237,19 +238,37 @@ def _close_merge_precheck(P: str, rerun: str):
             f"(git -C {shlex.quote(str(ROOT))} merge --abort drops it); {rerun}. Nothing was touched")
 
 
+def _branch_pull_cmd(path, branch, held) -> tuple:
+    """`(command, is_live_held)` for pulling `origin/<branch>` without touching another branch's working tree:
+    when `held` is a live git checkout directory, fetch and `--ff-only` merge there; when `held` is stale
+    (missing on disk), unlock if locked and prune first then ref-only fetch on `path`; else ref-only fetch."""
+    live_held = _live_worktree(held)
+    git_p = f"git -C {shlex.quote(str(path))}" if path is not None else "git"
+    if live_held is not None:
+        git_h = f"git -C {shlex.quote(str(live_held))}"
+        if branch:
+            return f"{git_h} fetch origin; {git_h} merge --ff-only {shlex.quote(f'origin/{branch}')}", True
+        return f"{git_h} fetch origin", True
+    prune = _stale_worktree_prune(path, held)
+    if branch:
+        return f"{prune}{git_p} fetch origin {shlex.quote(f'{branch}:{branch}')}", False
+    return f"{git_p} fetch origin", False
+
+
 def _close_new_commits(P: str, entry: dict, data: dict) -> str:
     """close's `reread` step for one changed PR: how commits pushed to it since the draft come into its checkout (the
-    worktree holding the branch, else the repo's), and the pr check that follows."""
+    live worktree holding the branch, else pruning a stale worktree entry if any and doing a ref-only fetch on the
+    shared store), and the pr check that follows."""
     branch = entry.get("branch")
     try:
         path = _pr_entry_path(entry, data)
     except (OSError, SystemExit):
         path = None
-    where = (_pr_checkout_of(path, branch) if path is not None and branch else None) or path
-    git = f"git -C {shlex.quote(str(where))}" if where is not None else "git"
+    held = _pr_checkout_of(path, branch) if path is not None and branch else None
+    pull, is_live = _branch_pull_cmd(path, branch, held)
+    where = held if is_live else path
     repo_flag = f" --repo {entry['repo']}" if entry.get("repo") else ""
-    text = (f"new commits on it: {git} fetch origin; {git} merge --ff-only origin/{branch} (a non-fast-forward stops); "
-            f"{WORKFLOW_CMD} pr check {P}{repo_flag}")
+    text = f"new commits on it: {pull} (a non-fast-forward stops); {WORKFLOW_CMD} pr check {P}{repo_flag}"
     import wf_pr_check  # read here, at the reread: wf_pr_check sits above this module's imports
     from wf_pr import _pr_branch_tip, _pr_diff_ref
     base = _pr_diff_ref(path, entry.get("base"))[0] if path is not None and branch else None
@@ -258,9 +277,8 @@ def _close_new_commits(P: str, entry: dict, data: dict) -> str:
     if own is None:
         return text
     argv = ["pr", "check", P] + (["--repo", entry["repo"]] if entry.get("repo") else []) + ["--branch", branch]
-    held = _pr_checkout_of(path, branch) is not None
     return (f"{text}, and as it changes this engine's own pr check rules ({', '.join(own[1])}), also by the branch's own "
-            f"rule{'' if held else f' ({branch} checked out there first)'}: "
+            f"rule{'' if is_live else f' ({branch} checked out there first)'}: "
             f"{wf_pr_check.pr_check_self_cmd(where, own[0], argv)} (its pr_check=pass counts for this close)")
 
 

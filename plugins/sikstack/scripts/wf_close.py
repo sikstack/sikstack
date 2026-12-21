@@ -7,8 +7,8 @@ import re
 import shlex
 from pathlib import Path
 
-from wf_store import ROOT, shown, WORKFLOW_CMD
-from wf_model import nested_repos, now_iso, read_json
+from wf_store import HOST_ROOT, NESTED, reload_nested, ROOT, shown, WORKFLOW_CMD
+from wf_model import _one_line, MAIN_HOST, nested_repo_path, nested_repos, now_iso, read_json
 from wf_stamp import stamp_works_files, write_json
 from wf_ids import append_event, phase_execution
 from wf_gitio import _git, _git_available, _git_operation_in_progress, _phase_json_at_ref, _rev_parse
@@ -16,18 +16,23 @@ from wf_select import git_current_branch, phase_acceptance
 from wf_section import rebuild_index_and_state
 from wf_validate import validate
 from wf_phases import require_phase
-from wf_review import review_phase
+from wf_review import _left_to_close_holds, review_phase
 from wf_card import _parallel_branch_merged
 from wf_cold import archived_phase_files as cold_archived_phase_files, linked as cold_linked
 
-from wf_repo_base import _default_branch, _is_ancestor, _repo_default_branch
-from wf_pr import latest_preview, phase_pr, _pr_branch_tip, _pr_entry_path, _pr_label, _pr_one_repo, _pr_read_base, _pr_shown_base
-from wf_pr_rules import pr_team_mode
+from wf_repo_base import _default_branch, _is_ancestor, _repo_current_branch, _repo_default_branch
+from wf_scope import _phase_scope_nested
+from wf_pr import (
+    latest_preview, phase_pr, _pr_branch_tip, _pr_diff_ref, _pr_entry_path, _pr_label, _pr_one_repo, _pr_read_base,
+    _pr_remotes, _pr_shown_base,
+)
+from wf_pr_rules import pr_team_mode, pr_team_mode_for_branch
 from wf_pr_sync import _pr_apply_view, _pr_since_draft, _pr_view
+from wf_pr_record import _phase_scope_product_files
 from wf_pr_preview import phase_previews_note, pr_body_file, preview_line, preview_match
 from wf_merge import (
-    _close_merge_branch, _close_merge_precheck, _close_mid_merge, _close_new_commits, parallel_gate, parallel_merge_finish,
-    _pr_checkout_of,
+    _close_merge_blockers, _close_merge_branch, _close_merge_precheck, _close_mid_merge, _close_new_commits,
+    _live_worktree, parallel_gate, parallel_merge_finish, _pr_checkout_of, _stale_worktree_prune,
 )
 from wf_discard import teardown_stop
 from wf_teardown import leave_worktree
@@ -72,7 +77,7 @@ def close_feedback_line() -> str:
     return on
 
 
-def _close_open_line(P: str, pdir: Path, data: dict, e: dict) -> str:
+def _close_open_line(P: str, pdir: Path, data: dict, e: dict, passed: bool = False) -> str:
     """What the reread stop says for one unopened branch (one stop, three texts): no preview yet; a match (its
     body file's sha256 and its tip are the ones its latest `previews` entry recorded: open it, on the operator's word,
     with the title the preview showed, shell-quoted); or a body or tip changed since the preview (preview it again:
@@ -88,11 +93,109 @@ def _close_open_line(P: str, pdir: Path, data: dict, e: dict) -> str:
     at = _pr_entry_path(e, data)
     where = f"in {shown(at)}: " if e.get("repo") and at is not None else ""
     body = shlex.quote(str(pr_body_file(pdir, data, e).resolve()))
-    return (f"{label} matches its preview: on the operator's word (pr skill: Open on the word), {where}push it "
-            f"(git push -u origin {branch}, never --force), open it (gh pr create --base {_pr_shown_base(e, data)} "
+    base = _pr_shown_base(e, data)
+    repo_flag = f" --repo {e['repo']}" if e.get("repo") else ""
+    line = (f"{label} matches its preview: on the operator's word (pr skill: Open on the word), {where}push it "
+            f"(git push -u origin {branch}, never --force), open it (gh pr create --base {base} "
             f"--head {branch} --title {shlex.quote(latest['title'])} --body-file {body}: a plain PR, "
             f"never a draft), then {WORKFLOW_CMD} pr record {P}"
-            f"{' --repo ' + e['repo'] if e.get('repo') else ''} --branch {branch} --url <url>")
+            f"{repo_flag} --branch {branch} --url <url>")
+    if not passed:
+        full, base_shown = _pr_diff_ref(at, e.get("base")) if at is not None else (None, None)
+        tip = _pr_branch_tip(at, branch) if at is not None and branch else None
+        if full and tip and not _is_ancestor(at, full, tip):
+            line += (f" ({base_shown} moved ahead of this reviewed tip: open and record the PR at this reviewed tip first "
+                     f"so {WORKFLOW_CMD} close {P} records pass while R0 holds, then take {base} in with "
+                     f"{WORKFLOW_CMD} pr base-in {P}{repo_flag} --branch {branch} after pass lifts R0; never merge {base} "
+                     f"by hand before pass)")
+    return line
+
+
+def _unrecorded_pr_stop(P: str, rerun: str) -> str:
+    repo_flag = " --repo <name>" if nested_repos() else ""
+    return (f"product files in scope have no PR branch recorded yet: record it ({WORKFLOW_CMD} pr branch {P}{repo_flag} "
+            f"--name <branch>), or waive it ({WORKFLOW_CMD} pr record {P} --waive --note \"why\"); {rerun}")
+
+
+def _branch_has_product_files(P: str, theirs: dict, execution: dict) -> bool:
+    """True when an unmerged worktree phase's committed `phase.json` (`theirs`) has product files in scope."""
+    if NESTED is None:
+        return bool(_phase_scope_product_files(P))
+    head = None
+    if not nested_repos() and not (theirs.get("host_anchors") or {}).get("review_pass"):
+        hb = execution.get("host_branch")
+        if hb and HOST_ROOT is not None and _rev_parse(hb, cwd=HOST_ROOT):
+            head = hb
+    ns = argparse.Namespace(phase=P, base=None, head=head, json=True, repo=None, pathspec=False)
+    out = {"files": [], "uncommitted": [], "notes": []}
+    try:
+        _phase_scope_nested(ns, theirs, out, [], lambda _lines: None)
+    except (SystemExit, Exception):  # noqa: BLE001 - unreadable scope never crashes close
+        out = {"files": []}
+    return bool(out.get("files"))
+
+
+def _ff_default_checkouts(entries: list, done_repos: set) -> None:
+    """After a solo PR lands or a worktree tears down (non-dry-run), fast-forward each merged solo repo's clean
+    default checkout currently on its default branch to origin/<default> (`--ff-only`) when behind, and print a note
+    saying so (or why it was skipped when behind on a dirty or non-default checkout). Never touches a dirty checkout
+    or switches branches; silent when already up to date or no origin remote."""
+    for e in entries:
+        repo = e.get("repo")
+        if repo in done_repos or e.get("state") != "merged" or pr_team_mode(repo) != "solo":
+            continue
+        if repo is not None:
+            reg = next((r for r in nested_repos() if r.get("name") == repo), None)
+            if reg is None:
+                continue
+            default_path, configured = nested_repo_path(reg), reg.get("default_branch")
+        else:
+            default_path, configured = (MAIN_HOST if NESTED is not None else ROOT), None
+        if default_path is None or not default_path.is_dir() or not _git_available(cwd=default_path):
+            continue
+        if "origin" not in _pr_remotes(default_path):
+            continue
+        default = _repo_default_branch(default_path, configured)
+        if not default:
+            continue
+        done_repos.add(repo)
+        label = repo or _pr_one_repo()
+        local = _rev_parse(f"refs/heads/{default}", cwd=default_path)
+        if not local:
+            continue
+        current = _repo_current_branch(default_path)
+        got = _git(["fetch", "-q", "origin", default], cwd=default_path, check=False)
+        if got.returncode != 0:
+            print(f"close: skipped fast-forwarding {label}:{default} in {default_path} "
+                  f"(git fetch origin {default} failed: {_one_line((got.stderr or got.stdout).strip())})")
+            continue
+        remote = _rev_parse(f"refs/remotes/origin/{default}", cwd=default_path)
+        if not remote or local == remote:
+            continue
+        if not _is_ancestor(default_path, local, remote):
+            print(f"close: skipped fast-forwarding {label}:{default} in {default_path} "
+                  f"(local {local[:7]} is not an ancestor of origin/{default} {remote[:7]})")
+            continue
+        if current != default:
+            print(f"close: skipped fast-forwarding {label}:{default} in {default_path} "
+                  f"(checkout is on {current or 'a detached HEAD'}, not {default}; run git fetch origin {default} && "
+                  f"git merge --ff-only origin/{default} once on {default})")
+            continue
+        op = _git_operation_in_progress(cwd=default_path)
+        if op:
+            print(f"close: skipped fast-forwarding {label}:{default} in {default_path} (mid-{op})")
+            continue
+        dirty = _git(["status", "--porcelain"], cwd=default_path, check=False).stdout.strip()
+        if dirty:
+            print(f"close: skipped fast-forwarding {label}:{default} in {default_path} "
+                  f"(uncommitted changes; run git fetch origin {default} && git merge --ff-only origin/{default} once clean)")
+            continue
+        merged = _git(["merge", "--ff-only", "-q", f"origin/{default}"], cwd=default_path, check=False)
+        if merged.returncode == 0:
+            print(f"close: fast-forwarded {label}:{default} ({local[:7]}..{remote[:7]}) in {default_path}")
+        else:
+            print(f"close: skipped fast-forwarding {label}:{default} in {default_path} "
+                  f"({_one_line((merged.stderr or merged.stdout).strip())})")
 
 
 # --- close <P> (v102): the close's fixed order, step by step ----------------------------------------
@@ -156,32 +259,52 @@ def _captured(fn, *args) -> tuple:
 
 
 def _close_merge_first(P: str, execution: dict, dry: bool, rerun: str) -> tuple:
-    """`(state, note, passed)` for close in the default checkout while the phase's branch is not merged there and no
-    merge is in progress: the engine makes the merge (wf_merge._close_merge_branch) once the branch holds the pass its
-    close committed past `land` (each PR merged, or a team repo's ready with green or no CI), this checkout is on the
-    default branch and `worktree gate` reads GATE OPEN; else a stop, nothing touched. `passed`: the branch holds the
-    pass. `("done", note)`: the walk goes on with the merged phase."""
+    """`(stop_step, state, note, passed, verified)` for close in the default checkout while the phase's branch is not
+    merged there and no merge is in progress: checks that the branch holds the pass its close committed past `land`
+    (each PR merged, or a team repo's ready with green or no CI), this checkout is on the default branch, `worktree
+    gate` reads GATE OPEN, and no merge blockers sit in the checkout; then verifies any pending solo landing records
+    before making the merge (wf_merge._close_merge_branch); else a stop, nothing touched. `passed`: the branch holds
+    the pass. `("merge", "done", note, passed, verified)`: the walk goes on with the merged phase."""
     branch = execution.get("branch")
     theirs = _phase_json_at_ref(branch, P)
     theirs = theirs if isinstance(theirs, dict) else {}
     passed = (theirs.get("review") or {}).get("status") == "pass" and theirs.get("status") == "done"
     block = phase_pr(theirs)
+    team_mode = pr_team_mode_for_branch(branch)
+    verified = []
     live = [] if block is None or isinstance(block.get("waived"), dict) else [
         e for e in block["branches"] if e.get("state") != "merged" and not (
-            pr_team_mode(e.get("repo")) == "team" and e.get("state") == "ready" and e.get("ci") in ("green", "none"))]
-    if not passed or live:
-        return "stop", (f"in this phase's worktree: {WORKFLOW_CMD} close {P} there (it commits the pass on {branch}"
-                        f"{' once ' + ', '.join(map(_pr_label, live)) + ' landed' if live else ''}); then {WORKFLOW_CMD} close {P} "
-                        f"here, which makes the merge"), passed
+            team_mode(e.get("repo")) == "team" and e.get("state") == "ready" and e.get("ci") in ("green", "none"))]
+    unrecorded = (passed and block is not None and not isinstance(block.get("waived"), dict)
+                  and not block["branches"] and _branch_has_product_files(P, theirs, execution))
+    if not passed or live or unrecorded:
+        why = (f" once {', '.join(map(_pr_label, live))} landed" if live else
+               " once its PR is recorded and landed (or waived)" if unrecorded else "")
+        return "merge", "stop", (f"in this phase's worktree: {WORKFLOW_CMD} close {P} there (it commits the pass on {branch}"
+                                 f"{why}); then {WORKFLOW_CMD} close {P} here, which makes the merge"), passed, verified
     current, default = git_current_branch(), re.sub(r"^origin/", "", _default_branch() or "")
     if not default or current != default:
-        return "stop", (f"this checkout is on {current or 'a detached HEAD'}, not the default branch {default or '(none resolves)'}, "
-                        f"and close merges {branch} only into that: ask the operator before switching; {rerun}. Nothing was touched"), passed
+        return "merge", "stop", (f"this checkout is on {current or 'a detached HEAD'}, not the default branch {default or '(none resolves)'}, "
+                                 f"and close merges {branch} only into that: ask the operator before switching; {rerun}. Nothing was touched"), passed, verified
     code, out = _captured(parallel_gate, argparse.Namespace(phase=P, branch_ref=None, main_ref=None))
     gate = next((x for x in out if x.startswith("GATE ")), f"no GATE line (exit {code}): {' '.join(out)[:300]}")
     if gate != "GATE OPEN":
-        return "stop", f"worktree gate {P} reads {gate}: never merge past it; {rerun} once it reads GATE OPEN. Nothing was touched", passed
-    return (*_close_merge_branch(P, branch, f"merge({P}): {theirs.get('name')}", dry, rerun), passed)
+        return "merge", "stop", f"worktree gate {P} reads {gate}: never merge past it; {rerun} once it reads GATE OPEN. Nothing was touched", passed, verified
+    blockers, _restore, _kept, failed = _close_merge_blockers(branch)
+    if failed or blockers:
+        return "merge", *_close_merge_branch(P, branch, f"merge({P}): {theirs.get('name')}", dry, rerun), passed, verified
+    if block is not None and not isinstance(block.get("waived"), dict):
+        for e in block["branches"]:
+            if e.get("state") != "merged" or team_mode(e.get("repo")) != "solo":
+                continue
+            try:
+                held_pairs, _why = wf_land.verify_merged(_pr_entry_path(e, theirs), e.get("url") or "",
+                                                         wf_land.url_number(e.get("url")), e.get("merge_sha"), fetch=not dry)
+            except wf_land.LandStop as exc:
+                return "land", "stop", f"{exc.do}; {rerun}", passed, verified
+            if held_pairs:
+                verified.append(f"{_pr_label(e)} holds {', '.join(p['new'] for p in held_pairs)} once on its base")
+    return "merge", *_close_merge_branch(P, branch, f"merge({P}): {theirs.get('name')}", dry, rerun), passed, verified
 
 
 def cmd_close(args: argparse.Namespace) -> int:
@@ -204,18 +327,20 @@ def cmd_close(args: argparse.Namespace) -> int:
         print(f"stop=merge do={early}")
         return 0
     data = read_json(path)
-    execution, made = phase_execution(data), ""
+    execution, made, verified_landed = phase_execution(data), "", []
     if (execution and not cold_linked() and _git_available() and _git_operation_in_progress() is None
             and git_current_branch() != execution.get("branch") and not _parallel_branch_merged(execution)):
         # The default checkout, the branch not merged: main's copy of the phase is stale, so close makes the merge first.
-        state, made, held = _close_merge_first(P, execution, dry, rerun)
+        stop_step, state, made, held, verified_landed = _close_merge_first(P, execution, dry, rerun)
         if state != "done":
+            prefix = "; ".join(verified_landed) + "; " if verified_landed else ""
             for name in CLOSE_STEPS_WORKTREE:
-                print(f"step={name} state={state if name == 'merge' else 'done' if held and name in ('pass', 'commit-pass') else 'due'}"
-                      + (f" -- {made}" if name == "merge" and state == "due" else ""))
-            print(f"stop=merge do={made}" if state == "stop" else
+                print(f"step={name} state={state if name == stop_step else 'done' if held and name in ('pass', 'commit-pass') else 'due'}"
+                      + (f" -- {made}" if name == stop_step and state == "due" else ""))
+            print(f"stop={stop_step} do={prefix}{made}" if state == "stop" else
                   f"stop=merge do=a dry run reads no further: {WORKFLOW_CMD} close {P} makes this merge, then walks the merged phase")
             return 0
+        reload_nested()
         data = read_json(path)
     steps = CLOSE_STEPS_WORKTREE if phase_execution(data) else CLOSE_STEPS
     acceptance = phase_acceptance(data)
@@ -258,13 +383,15 @@ def cmd_close(args: argparse.Namespace) -> int:
              (f"cleared with the words {words!r}" if words else "cleared before v102, with no words recorded") if required
              else ("waived" if acceptance else "no gate (legacy)"))
         entries = entries_of(data)
+        if not entries and passed and any(k == "pr" for k, _ in _left_to_close_holds(P, data)):
+            stop("reread", _unrecorded_pr_stop(P, rerun))
         unopened = [e for e in entries if not e.get("url")]
         if unopened:  # nothing opens before the word; a branch opens only while it matches its preview
             if cloud_has_capability("phase_previews") is False and any(
                 (latest_preview(data, e) or {}).get("rel_path") for e in unopened
             ):
                 preview_note = phase_previews_note()
-            stop("reread", "; ".join(_close_open_line(P, pdir, data, e) for e in unopened) + f"; {rerun}")
+            stop("reread", "; ".join(_close_open_line(P, pdir, data, e, passed=passed) for e in unopened) + f"; {rerun}")
         views, now, before = {}, now_iso(), mark(data)
         for e in entries:
             view, why = _pr_view(e, data)
@@ -299,6 +426,8 @@ def cmd_close(args: argparse.Namespace) -> int:
             data = read_json(path)
             done("pass", "done", "; ".join(x for x in out if x.startswith(("advice:", "pr:", "acceptance:"))) or "recorded")
         entries = entries_of(data)
+        if not entries and any(k == "pr" for k, _ in _left_to_close_holds(P, data)):
+            stop("ready", _unrecorded_pr_stop(P, rerun))
         drafts = [e for e in entries if e.get("state") == "draft"]
         if len(drafts) == 1:
             stop("ready", f"gh pr ready {drafts[0]['url']}; {rerun}")
@@ -324,12 +453,17 @@ def cmd_close(args: argparse.Namespace) -> int:
                                  f"--branch {e.get('branch')} --url {e['url']})" for e in torn) + f"; {rerun}")
         waiting = [e for e in live if e["ci"] in ("pending", "unknown")]
         if waiting:  # a runless tip first says why and when it clears: --watch exits at once while no run is listed
-            fresh = lambda e: (f"{_pr_label(e)}: {detail[id(e)]}; a run GitHub lists before then is waited on: "
-                               if detail[id(e)].startswith("no run on its tip") else "")
+            def pending_text(e):
+                d = detail[id(e)]
+                if d.startswith("no run on its tip"):
+                    lead = f"{_pr_label(e)}: {d}; a run GitHub lists before then is waited on: "
+                elif d:
+                    lead = f"{_pr_label(e)}: {d}; "
+                else:
+                    lead = ""
+                return f"{lead}gh pr checks {e['url']} --watch --fail-fast (pending or unread)"
             unread = lambda e: f"{_pr_label(e)}: its CI could not be read ({detail[id(e)]}): fix gh"
-            stop("ci", "; ".join(unread(e) if e["ci"] == "unknown" else
-                                 f"{fresh(e)}gh pr checks {e['url']} --watch --fail-fast (pending or unread)"
-                                 for e in waiting) + f"; {rerun}")
+            stop("ci", "; ".join(unread(e) if e["ci"] == "unknown" else pending_text(e) for e in waiting) + f"; {rerun}")
         done("ci", "done" if live else "skipped",
              ", ".join(f"{_pr_label(e)} {e['ci']}" + (f" ({detail[id(e)]})" if e["ci"] == "none" and detail[id(e)] else "")
                        for e in live))
@@ -339,7 +473,14 @@ def cmd_close(args: argparse.Namespace) -> int:
             stop("land", "; ".join(f"record whether {e.get('repo') or _pr_one_repo()} is solo or team: {WORKFLOW_CMD} pr team"
                                    f"{' --repo ' + e['repo'] if e.get('repo') else ''}, then --record solo|team --evidence \"...\" "
                                    f"as the walkthrough's accepted detection line says (nothing signed: ask)" for e in unknown))
-        landed, hand, waits = [], [], []
+        landed, hand, waits, solo_landed, ff_done = list(verified_landed), [], [], False, set()
+
+        def land_stop(msg: str) -> None:
+            if not dry and solo_landed:
+                _ff_default_checkouts(entries, ff_done)
+            prefix = "; ".join(landed) + "; " if landed else ""
+            stop("land", f"{prefix}{msg}")
+
         for e in entries:  # a merged solo PR: an engine landing of it left unverified is finished (wf_land step 5)
             if e.get("state") != "merged" or pr_team_mode(e.get("repo")) != "solo":
                 continue
@@ -347,7 +488,7 @@ def cmd_close(args: argparse.Namespace) -> int:
                 held, _why = wf_land.verify_merged(_pr_entry_path(e, data), e.get("url") or "",
                                                    wf_land.url_number(e.get("url")), e.get("merge_sha"), fetch=not dry)
             except wf_land.LandStop as exc:
-                stop("land", f"{exc.do}; {rerun}")
+                land_stop(f"{exc.do}; {rerun}")
             if held:
                 landed.append(f"{_pr_label(e)} holds {', '.join(p['new'] for p in held)} once on its base")
         for e in (e for e in live if modes[id(e)] == "solo"):  # 0.51.0: a moved release lands by the engine (wf_land)
@@ -363,7 +504,7 @@ def cmd_close(args: argparse.Namespace) -> int:
                         wf_land_batch.unlanded(at, views.get((e.get("repo"), e.get("branch"))) or {}, e["url"],
                                                e.get("branch"), e.get("base"))
                     except wf_land.LandStop as exc:
-                        stop("land", f"{exc.do}; {rerun}")
+                        land_stop(f"{exc.do}; {rerun}")
                 hand.append(e)
             elif dry:
                 landed.append(f"would land {_pr_label(e)} (its branch moved a release), numbered above its base")
@@ -379,12 +520,15 @@ def cmd_close(args: argparse.Namespace) -> int:
                 except wf_land.LandStop as exc:
                     again = (f"re-record it once pushed: {WORKFLOW_CMD} pr record {P}{' --repo ' + e['repo'] if e.get('repo') else ''}"
                              f" --branch {e.get('branch')} --url {e['url']}; " if exc.repush else "")
-                    stop("land", f"{exc.do}; {again}{rerun}")
+                    land_stop(f"{exc.do}; {again}{rerun}")
                 _pr_apply_view(e, got["view"], now_iso())
                 save(data, before)
+                solo_landed = True
                 landed.append(f"landed {_pr_label(e)} as {got['version']} (merge {got['merge'][:7]} on {got['base']})")
+        if not dry and solo_landed:
+            _ff_default_checkouts(entries, ff_done)
         if hand or waits:
-            told, steps = (landed if waits else []) + [  # a stack's stop says what landed below it
+            told, steps = list(landed) + [
                 f"would read the head rule for {_pr_label(e)} on a fetched origin/{e.get('base')} (its head fetched as "
                 f"pull/<n>/head when missing), then land it by its repo's custom" if dry else
                 f"land {_pr_label(e)} by its repo's custom (its CLAUDE.md, AGENTS.md or CONTRIBUTING; none stated: "
@@ -449,6 +593,7 @@ def cmd_close(args: argparse.Namespace) -> int:
             if dry:
                 done("merge", "due", note)
             else:
+                reload_nested()
                 code, out = _captured(parallel_merge_finish, argparse.Namespace())
                 if code:
                     stop("merge", " ".join(out))
@@ -462,6 +607,8 @@ def cmd_close(args: argparse.Namespace) -> int:
                 if code:
                     stop("teardown", f"{teardown_stop(out, WORKFLOW_CMD, P)}; {rerun}")
                 done("teardown", "done", next((x for x in out if x.startswith("discarded ")), ""))
+        if not dry and entries:
+            _ff_default_checkouts(entries, ff_done)
         swept = wf_scratch.sweep(P, dry)  # P156: the phase's leftover scratch worktrees under the temp root
         if dry:
             done("check", "due", swept)
@@ -545,8 +692,7 @@ def _pr_stack_check(phase_id: str, phase: dict, entry: dict, lower_phases) -> tu
     # P144: the steps run in the worktree holding the branch, else in a temporary one they add and remove (a fixed name
     # in the OS temp folder, wf_tmp_checkout.step_path): never a switch of the checkout the phase works in
     where, tmp = _pr_checkout_of(path, branch), wf_tmp_checkout.step_path(path, branch)
-    prune = f"git -C {path} worktree prune; " if where is not None and not where.is_dir() else ""
-    where = None if prune else where
+    prune, where = _stale_worktree_prune(path, where), _live_worktree(where)
     own = where is None or where.resolve() == tmp.resolve()  # a temporary one an earlier run left is still ours to drop
     git = f"git -C {where or shlex.quote(str(tmp))}"
     add = "" if where else f"{prune}git -C {path} worktree add {shlex.quote(str(tmp))} {branch}; "

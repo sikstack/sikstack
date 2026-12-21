@@ -4,7 +4,8 @@
 
 - land: at a solo repo's `land`, as close.md says, base-in first; a release clash and a plain move merged, pushed with
   the guard's allow (the same push allowed before the pass too: the read still holds) and re-recorded, the branch then merging
-  clean into the base; no move up to date; a real conflict aborted clean.
+  clean into the base; no move up to date; a non-release-only conflict aborted clean; a release clash beside a real
+  conflict settled in place (`result=conflicts`), resolved, committed and pushed cleanly.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 55, or alone:
 
@@ -42,7 +43,7 @@ def case_land(base):
           and "`pr record --url`" in land and "its CI read" in land
           and "`result=aborted`: merge by hand, then the same." in land
           and "A team repo's `land` reads `skipped` (the team merges)" in land, land)
-    for name in ("clash", "plain", "unmoved", "aborted"):
+    for name in ("clash", "plain", "unmoved", "aborted", "conflicts"):
         repo, other = make(base / name)
         pdir = next((repo / ".sikstack/works/phases/active").glob("P1*"))
         set_version(repo, PLUGIN_JSON, "0.2.0")
@@ -72,6 +73,11 @@ def case_land(base):
         elif name == "aborted":
             write(other, "app.txt", "line1\nline2 base\nline3\n")
             push_base(other, "fix: base")
+        elif name == "conflicts":
+            set_version(other, PLUGIN_JSON, "0.2.0")
+            add_entry(other, CHANGELOG, "0.2.0 — 2026-12-11", "Base feature.")
+            write(other, "app.txt", "line1\nline2 base\nline3\n")
+            push_base(other, "feat: base releases 0.2.0 and edits app.txt")
         git(repo, "fetch", "-q", "origin")
         stale = merges_clean(repo, "origin/feat/x", "origin/main")
         # land: pr base-in first.
@@ -85,6 +91,25 @@ def case_land(base):
             check("land, the base moved with a real conflict: base-in aborts clean (merge by hand), HEAD unmoved, rc 1",
                   rc == 1 and "result=aborted" in out and "conflict=app.txt" in out and clean(repo)
                   and git(repo, "rev-parse", "HEAD") == tip, f"rc={rc} out={out}")
+            continue
+        if name == "conflicts":
+            unmerged = git(repo, "diff", "--name-only", "--diff-filter=U").splitlines()
+            ok_mid = (rc == 1 and "result=conflicts" in out and "conflict=app.txt" in out and "version=0.2.0->0.3.0" in out
+                      and version(repo) == "0.3.0" and unmerged == ["app.txt"] and git(repo, "rev-parse", "HEAD") == tip)
+            write(repo, "app.txt", "line1\nline2 resolved\nline3\n")
+            git(repo, "add", "app.txt")
+            git(repo, "commit", "--no-edit", "--cleanup=strip", "-q")
+            allowed = guard(repo, "git push origin feat/x")
+            git(repo, "push", "-q", "origin", "feat/x")
+            rc2, out2 = sik(repo, "pr", "record", "P1", "--url", "https://example.invalid/pr/1")
+            git(repo, "fetch", "-q", "origin")
+            check("land, the base moved with a release clash and a real conflict after the pass: base-in settles the "
+                  "release pair (0.3.0) leaving only app.txt unmerged (result=conflicts), and resolving/committing "
+                  "keeps 0.3.0, passes the guard, re-records and merges clean into origin/main",
+                  rc0 == 0 and ok_mid and clean(repo) and version(repo) == "0.3.0" and merged_from_base(repo)
+                  and allowed == "allow" and rc2 == 0 and git(repo, "rev-parse", "origin/feat/x") == git(repo, "rev-parse", "HEAD")
+                  and merges_clean(repo, "origin/feat/x", "origin/main"),
+                  f"rc={rc} out={out} unmerged={unmerged} guard={allowed} record={rc2} {out2}")
             continue
         # The same push with the pass not yet recorded: a clean merge (plain) and a merge that only renumbers the
         # release (clash) both keep the phase's own diff (wf_record_own), so the read of the old tip still holds R0 and

@@ -128,11 +128,12 @@ def case_engine(base):
     higher = f"{major}.{minor + 1}.0"
     rc, out = named(base, "higher", higher, me)
     lines = warned(out, ENGINE)
-    want = (f"{ENGINE}{version}) is older than {PLUGIN_JSON} on main ({higher}): main may hold landing rules this engine "
-            f"lacks (a changelog roll); update it (claude plugin update sikstack@sikstack), restart Claude Code, then land")
+    want = (f"{ENGINE}{version}) is older than {PLUGIN_JSON} on main ({higher}): this landing runs under {version}'s "
+            f"rules (such as its changelog roll threshold) and may miss newer landing rules on main; update it (claude "
+            f"plugin update sikstack@sikstack) and restart before the next landing")
     check(f"engine (higher): main's {PLUGIN_JSON} names the running plugin ({me}) at {higher}, above this engine's "
-          f"{version}: exactly one warning line naming the update, and it lands (a warning, never a stop)",
-          rc == 0 and lines == [want] and "landed=host:feat/x" in out, out)
+          f"{version}: exactly one warning line agreeing with action (never 'then land'), and it lands",
+          rc == 0 and lines == [want] and "then land" not in lines[0] and "landed=host:feat/x" in out, out)
     for name, v, who in (("equal", version, me), ("lower", "0.0.1", me), ("other", higher, me + "-other")):
         rc, out = named(base, name, v, who)
         check(f"engine ({name}): main's plugin.json naming {who} at {v} (this engine {version}) prints no engine line",

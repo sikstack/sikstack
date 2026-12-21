@@ -308,7 +308,7 @@ def _hold_text(path, m: dict, h: str, merges: list, bad: list, base: str, url_of
     return (f"{b}'s head {h[:7]} holds {what}, in the shape a batch landing builds (each on the one before, the lowest "
             f"on a commit of {base}; the top {merges[0][1][:7]}): landing {m['url']} now would put those commits in "
             f"{base}'s history; nothing was pushed to {base}. {ways}on the operator's word, reset {b} after checking "
-            f"which of its commits are its own (git log --oneline origin/{base}..{h[:7]} lists them all; a reset "
+            f"which of its commits are its own (git log --oneline --graph origin/{base}..{h[:7]} lists them all; a reset "
             f"drops every commit not under the one it keeps, merged work too); the engine never force-pushes; then rerun")
 
 

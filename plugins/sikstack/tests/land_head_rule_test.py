@@ -297,7 +297,7 @@ print(json.dumps(said))
 
 def bare(text, h) -> bool:
     """The hold's promise: no head named as the branch's own, its commits listed, the reset's cost said, no command."""
-    return (not any(w in text for w in UNSAID) and f"git log --oneline origin/main..{h[:7]} lists them all" in text
+    return (not any(w in text for w in UNSAID) and f"git log --oneline --graph origin/main..{h[:7]} lists them all" in text
             and "a reset drops every commit not under the one it keeps" in text)
 
 

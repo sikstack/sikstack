@@ -25,7 +25,8 @@ and matches nothing (`pr_key`, in wf_land_lock).
    meanwhile is never merged; the release numbered by the branch's bump level applied to that tip's version,
    wf_release.renumber). After the first settle, once per landing: a pair at the base read whose version file is a
    `.claude-plugin/plugin.json` naming the running plugin (its own plugin.json's `name`) above this engine's version
-   prints one `land: warning:` line to update the engine first; never a stop.
+   prints one `land: warning:` line noting that this landing runs under the older engine's rules and may miss newer
+   rules on the base, advising an update before the next landing; never a stop.
 3. Merge without touching a checkout: `git commit-tree <settled tree> -p <the tip taken in> -p <settled head>`, message
    `Merge pull request #<n> from <owner>/<branch>`, a blank line, the PR title (read with `gh pr view`; written to
    git on stdin, never into a shell string), then any roll (wf_release.roll_commit: the oldest releases moved to
@@ -421,9 +422,10 @@ def _engine_line(checkout: Path, base: str, main_read: str) -> None:
             text = wf_release.show(checkout, main_read, vf)
             data, v = json.loads(text), wf_release.json_version(text)
             if isinstance(data, dict) and data.get("name") == name and v and wf_release.semver_gt(v, running):
-                print(f"land: warning: this engine (sikstack {running}) is older than {vf} on {base} ({v}): {base} may "
-                      f"hold landing rules this engine lacks (a changelog roll); update it (claude plugin update "
-                      f"sikstack@sikstack), restart Claude Code, then land")
+                print(f"land: warning: this engine (sikstack {running}) is older than {vf} on {base} ({v}): this landing "
+                      f"runs under {running}'s rules (such as its changelog roll threshold) and may miss newer landing "
+                      f"rules on {base}; update it (claude plugin update sikstack@sikstack) and restart before the next "
+                      f"landing")
                 return
     except Exception:  # noqa: BLE001 - a warning only: an unreadable file never stops a landing
         return
@@ -470,10 +472,12 @@ def precheck(path, url: str, base_hint=None) -> tuple:
         raise LandStop(f"{path} has no origin remote to land through: land {url} by its repo's custom")
     local, head = _rev_parse(f"refs/heads/{branch}", cwd=path), view.get("headRefOid")
     if local and isinstance(head, str) and local != head and not _is_ancestor(path, local, head):
-        q, qb, qo = shlex.quote(str(path)), shlex.quote(branch), shlex.quote(f"origin/{branch}")
+        from wf_merge import _branch_pull_cmd, _pr_checkout_of
+        p = Path(path)
+        take, _ = _branch_pull_cmd(p, branch, _pr_checkout_of(p, branch))
+        q, qb = shlex.quote(str(path)), shlex.quote(branch)
         raise LandStop(f"{branch} in {path} is at {local[:7]} but the PR's head is {head[:7]}: push your commits (git -C "
-                       f"{q} push origin {qb}) or take the PR's (git -C {q} fetch origin; git -C {q} merge --ff-only {qo}), "
-                       f"then rerun")
+                       f"{q} push origin {qb}) or take the PR's ({take}), then rerun")
     return view, pr_url, number, branch, base
 
 

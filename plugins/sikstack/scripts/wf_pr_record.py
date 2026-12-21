@@ -21,7 +21,7 @@ import wf_record_git
 import wf_fast_check
 import wf_tmp_checkout
 
-from wf_repo_base import _is_ancestor, _phase_repo_path, _repo_current_branch
+from wf_repo_base import _is_ancestor, _phase_repo_store, _repo_current_branch
 from wf_scope import phase_scope
 from wf_pr import (
     _ensure_pr, latest_preview, phase_pr, PR_BRANCH_OPTIONAL_KEYS, _pr_diff_ref, PR_PREVIEW_DUE, _pr_entry_path, _pr_label,
@@ -31,14 +31,14 @@ from wf_pr_preview import preview_line
 from wf_pr_sync import _gh, _json_or_none, PR_DRAFT_FIELDS, PR_DRAFT_KEYS, _pr_apply_view, _pr_draft_state, _pr_gh_state
 
 
-def _base_in_abort(path: Path, repo, files: list, why: str, ref: str) -> int:
-    """Abort the merge `pr base-in` started (`git merge --abort`), list what stopped it, exit 1."""
+def _base_in_abort(path: Path, repo, files: list, why: str, ref: str) -> tuple:
+    """Abort the merge `pr base-in` started (`git merge --abort`), list what stopped it, return `(1, 'aborted')`."""
     _git(["merge", "--abort"], cwd=path, check=False)
     for f in files:
         print(f"conflict={f}")
     print(f"result=aborted -- {why}; the merge was aborted ({'tree clean' if not _pr_tracked_changes(path, repo) else 'TREE NOT CLEAN'}, "
           f"HEAD unmoved): resolve it by hand (git -C {shlex.quote(str(path))} merge {ref}), or stop for the operator")
-    return 1
+    return 1, "aborted"
 
 
 def cmd_pr_base_in(args: argparse.Namespace) -> int:
@@ -46,8 +46,11 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     number a release the branch moved against the base in one release folder (wf_release.renumber: its version file's
     `version` and its changelog's entry order, no other file or line) before committing the merge; a branch already
     holding its base whose number the rule changes gets one `chore(release): <new>` commit. Every check runs before the first
-    write; more than one folder to settle, any other conflict, a release file it does not settle (not UTF-8 with LF
-    endings) and any error once the merge started abort the merge and list why (exit 1); uncommitted tracked changes
+    write; when one release folder settles cleanly and other files also conflict, a persistent checkout writes and stages
+    the settled release files and leaves only those other conflicts in progress (`result=conflicts`, exit 1), while a
+    temporary worktree prints the release numbering and aborts clean (`result=aborted`, exit 1). More than one folder to
+    settle, non-release-only conflicts, a release file it does not settle (not UTF-8 with LF endings) and any error once
+    the merge started abort the merge and list why (exit 1); uncommitted tracked changes
     are refused before anything. Runs where the branch is checked out, else in a temporary worktree removed after (P144,
     wf_tmp_checkout): never a switch. The orchestrator runs it before each review dispatch (do-whole-phase
     reference/review.md). A carved repo whose carved branches have no PR yet takes it on the working branch only
@@ -77,7 +80,8 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
                          f"pass --branch -- nothing was changed")
     branch, base, declared = entry["branch"], _pr_read_base(path, entry["base"]), wf_release.declared(args.release)
     if current == branch:
-        code, info = base_in(path, target["repo"], target["label"], branch, base, declared, fetch=not args.no_fetch)
+        code, info = base_in(path, target["repo"], target["label"], branch, base, declared, fetch=not args.no_fetch,
+                             leave_conflicts=True)
         checks = _base_in_checks(path, target, branch, False) if info["result"] == "merged" else 0
     else:
         # P144: a branch checked out elsewhere takes its base in there; one checked out nowhere in a temporary worktree,
@@ -85,7 +89,8 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
         with wf_tmp_checkout.checkout(path, branch) as where:
             temporary = wf_tmp_checkout.temporary(where)
             print(f"base_in_checkout={where} -- {'a temporary worktree, removed after' if temporary else 'the worktree holding ' + branch}")
-            code, info = base_in(where, target["repo"], target["label"], branch, base, declared, fetch=not args.no_fetch)
+            code, info = base_in(where, target["repo"], target["label"], branch, base, declared, fetch=not args.no_fetch,
+                                 leave_conflicts=not temporary)
             checks = _base_in_checks(where, target, branch, temporary) if info["result"] == "merged" else 0
         if code and temporary:
             print(f"base_in_checkout={where} was removed: to resolve it by hand, git -C {shlex.quote(str(path))} worktree add "
@@ -231,13 +236,15 @@ def _base_in_renumber(path: Path, repo, branch: str, ref: str, head: str, theirs
 
 
 def base_in(path: Path, repo, label: str, branch: str, base: str, declared: list, fetch: bool = True,
-            tip: str | None = None) -> tuple:
+            tip: str | None = None, leave_conflicts: bool = False) -> tuple:
     """`(exit code, info)` of taking `base` into `branch`, checked out in `path` (the caller checked that): the fetch,
     the merge and the release settle `cmd_pr_base_in` describes. `info`: `result` (merged, up-to-date, renumbered,
-    fast-forward, aborted or refused), `plans` (the releases the branch moved, as settled) and `theirs` (the base's sha
-    taken in). `tip` (the landing's: the base's sha it confirmed) is what is taken in, by sha, whatever the base's ref
-    reads by then; `pr base-in` passes none and takes the ref. Prints its lines; raises SystemExit before anything is
-    changed."""
+    fast-forward, conflicts, aborted or refused), `plans` (the releases the branch moved, as settled) and `theirs` (the
+    base's sha taken in). `tip` (the landing's: the base's sha it confirmed) is what is taken in, by sha, whatever the
+    base's ref reads by then; `pr base-in` passes none and takes the ref. `leave_conflicts`: when true and one release
+    folder settles cleanly beside other conflicting files, stage the settled release pair and leave the merge in progress
+    (`result=conflicts`, exit 1); when false (temporary worktrees, `wf_land._settle`), print the numbering and abort
+    clean. Prints its lines; raises SystemExit before anything is changed."""
     if _git_operation_in_progress(cwd=path):
         raise SystemExit(f"pr base-in: {path} is mid-{_git_operation_in_progress(cwd=path)}; finish it first -- nothing was changed")
     dirty = _pr_tracked_changes(path, repo)
@@ -271,19 +278,21 @@ def base_in(path: Path, repo, label: str, branch: str, base: str, declared: list
         print(f"conflict={bad.file}")
         print(f"result=refused -- {bad.why}; nothing was changed")
         return 1, {"result": "refused", "plans": [], "theirs": theirs}
-    code = _base_in_merge(path, repo, branch, ref, mb, head, theirs, plans, missed, what)
-    return code, {"result": "merged" if code == 0 else "aborted", "plans": plans, "theirs": theirs}
+    code, result = _base_in_merge(path, repo, branch, ref, mb, head, theirs, plans, missed, what,
+                                  leave_conflicts=leave_conflicts)
+    return code, {"result": result, "plans": plans, "theirs": theirs}
 
 
 def _base_in_merge(path: Path, repo, branch: str, ref: str, mb: str, head: str, theirs: str, plans: list, missed: dict,
-                   what: list) -> int:
-    """The merge `base_in` starts (`git merge` of `what`: the ref, or base_in's tip by sha) and commits, or aborts
-    (exit 1) with the tree as it was."""
+                   what: list, leave_conflicts: bool = False) -> tuple:
+    """The merge `base_in` starts (`git merge` of `what`: the ref, or base_in's tip by sha) and commits, leaves the
+    settled release files staged beside non-release conflicts when `leave_conflicts` is true and one release folder
+    settles (`result=conflicts`, exit 1), or aborts (exit 1) with the tree as it was."""
     engine_mutation()  # the merge, the settled release files and the commit: an older engine than the stamp writes none
     proc = _git(["merge", "--no-ff", "--no-commit", *what], cwd=path, check=False)
     if _git_operation_in_progress(cwd=path) != "merge":
         print(f"result=refused -- git merge {ref} did not start: {(proc.stderr or proc.stdout).strip()}")
-        return 1
+        return 1, "refused"
     try:  # from here any failure aborts the merge; every check runs before the first write, so the tree stays clean
         settle = [p for p in plans if p["settle"]]
         release_files = {f for p in settle for f in (p["version_file"], p["changelog"])}
@@ -292,7 +301,7 @@ def _base_in_merge(path: Path, repo, branch: str, ref: str, mb: str, head: str, 
         if len(settle) > 1:
             return _base_in_abort(path, repo, other, f"{len(settle)} release folders need settling "
                                   f"({', '.join(p['folder'] for p in settle)}); pr base-in settles one", ref)
-        if other:
+        if other and not settle:
             why = f"{len(other)} file(s) conflict outside the release files it settles"
             unsettled = wf_release.missed_lines(missed, other)
             if unsettled:
@@ -301,6 +310,30 @@ def _base_in_merge(path: Path, repo, branch: str, ref: str, mb: str, head: str, 
             return _base_in_abort(path, repo, other, why, ref)
         files = {rel: text.encode("utf-8") for p in settle for rel, text in wf_release.resolve(path, p, mb, head, theirs).items()}
         notes = _release_notes(plans)
+        if other:
+            unsettled = wf_release.missed_lines(missed, other)
+            missed_note = (f" ({'; '.join(unsettled)}; name a pair with --release <version file>:<changelog>, and only "
+                           f"UTF-8 release files with LF endings settle)" if unsettled else "")
+            if not leave_conflicts:
+                for line in notes:
+                    print(line)
+                why = f"{len(other)} file(s) conflict outside the release files it settles" + missed_note
+                return _base_in_abort(path, repo, other, why, ref)
+            for rel, data in files.items():  # the first write: one folder's two files, staged; leave only `other` unmerged
+                (path / rel).write_bytes(data)
+            if files:
+                _git(["add", "--", *files], cwd=path)
+            left = [f for f in _git(["diff", "--name-only", "-z", "--diff-filter=U"], cwd=path).stdout.split("\0") if f]
+            if not left or set(left) != set(other):
+                return _base_in_abort(path, repo, left or other, "conflicts changed unexpectedly after the release files settled", ref)
+            for line in notes:
+                print(line)
+            for f in left:
+                print(f"conflict={f}")
+            print(f"result=conflicts -- settled the release files; {len(left)} other file(s) conflict{missed_note} "
+                  f"(merge left in progress): resolve each, git add, then git commit --no-edit --cleanup=strip "
+                  f"(or git merge --abort to drop it)")
+            return 1, "conflicts"
         for rel, data in files.items():  # the first write: one folder's two files
             (path / rel).write_bytes(data)
         if files:
@@ -319,7 +352,7 @@ def _base_in_merge(path: Path, repo, branch: str, ref: str, mb: str, head: str, 
     for line in notes:
         print(line)
     print(f"result=merged head={_rev_parse('HEAD', cwd=path)[:7]} -- {ref} merged into {branch}; never pushed")
-    return 0
+    return 0, "merged"
 
 
 def cmd_pr_record(args: argparse.Namespace) -> None:
@@ -462,7 +495,7 @@ def _pass_record_ranges(phase_id: str, data: dict):
         for block in out["repos"]:
             if not (block.get("files") and block.get("base") and block.get("head")) or block.get("name") not in regs:
                 continue
-            path, _why = _phase_repo_path(regs[block["name"]], data)
+            path, _why = _phase_repo_store(regs[block["name"]], data)
             if path is not None:
                 entries.append(entry(block["name"], path, block, block["path"].rstrip("/") + "/"))
         prefixes = tuple(r["path"].rstrip("/") + "/" for r in regs.values())

@@ -1,6 +1,7 @@
 """The CI reader (P148): is a tip checked yet? One rule serves the close's `ci` step (a PR's tip) and the landing (its
 base's tip): a tip with no run yet, on a ref whose earlier tips had runs, is unconfirmed, never "no CI". Every read is
-read-only through gh (`gh pr checks`, `gh run list`); nothing here writes.
+read-only through gh (`gh pr checks`, `gh run list`, and `gh api graphql` for a Ready flip's `ReadyForReviewEvent`);
+nothing here writes.
 
 - A PR's tip (`pr_ci`): `gh pr checks` is the verdict (a third-party check counts). Only when it reads no checks, one
   `gh run list --branch <head>` read follows: a run on the tip not completed reads pending; a tip with no run, on a
@@ -10,7 +11,11 @@ read-only through gh (`gh pr checks`, `gh run list`); nothing here writes.
   three recorded fields: its committer date, the entry's `updated_at` (as `pr record` read it) and its `ready_at` (as
   the first read seeing it Ready stamped it; wf_pr_sync). The reread's live `updatedAt` is never read; a run is waited
   on only once GitHub lists it. Within CI_BOUND it reads pending, naming the time it clears, rounded up to the minute;
-  past it, none (`no run started in 10 min`). A gh error on either read reads unknown, with gh's why.
+  past it, none (`no run started in 10 min`). When a PR recorded a draft was later read Ready (`ready_at` after
+  `opened_at`) and its checks read green, or red from cancelled checks only, `_since_flip` checks the tip's runs with
+  one `gh run list --commit <tip>` (with `createdAt`) and, when needed, GitHub's `ReadyForReviewEvent` GraphQL query
+  (`gh api graphql`) so a draft run's checks never mask a missing or in-progress Ready run. A gh error on any read
+  reads unknown, with gh's why.
 - A base's tip (`base_tip`, the landing's read before it settles): the workflows the base's earlier tip ran
   (MAIN_EVENTS only, never a `workflow_dispatch` deploy), plus the tip's own runs of those events, must each be
   completed and green on the tip. One read per event (`--event push`, `--event workflow_run`, filtered by GitHub), so

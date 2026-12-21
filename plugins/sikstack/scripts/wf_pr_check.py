@@ -18,7 +18,7 @@ from wf_gitio import _git, _rev_parse
 from wf_phases import require_phase
 import wf_components
 
-from wf_repo_base import _phase_repo_path, _repo_current_branch, _repo_default_branch
+from wf_repo_base import _phase_repo_store, _repo_current_branch, _repo_default_branch
 from wf_repos import effective_repo_convention, _repo_conventions_line, single_repo_commit_style_line
 from wf_pr import (
     phase_pr, _pr_base_branch, PR_BODY_BUDGETS, _pr_branch_tip, _pr_default_base, PR_DEFAULT_HEADINGS, _pr_diff_ref,
@@ -422,7 +422,7 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None, title=Non
 
     if repo is not None:
         reg = next((r for r in nested_repos() if r["name"] == repo), None)
-        path, why = _phase_repo_path(reg, data) if reg else (None, f"{repo} is not a registered repo")
+        path, why = _phase_repo_store(reg, data) if reg else (None, f"{repo} is not a registered repo")
     else:
         path, why = (HOST_ROOT if NESTED is not None else ROOT), None
     # Size: against origin/<base> when it exists (what GitHub diffs), else the local <base>
@@ -483,8 +483,8 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None, title=Non
             mark("fail")
     if size is not None and diff_full is not None:
         own = pr_check_self(path, diff_full, size["tip"])
-        from wf_merge import _pr_checkout_of  # read here: wf_merge sits above this module (wf_git's order)
-        where = _pr_checkout_of(path, entry.get("branch")) if own is not None else None
+        from wf_merge import _live_worktree, _pr_checkout_of  # read here: wf_merge sits above this module (wf_git's order)
+        where = _live_worktree(_pr_checkout_of(path, entry.get("branch"))) if own is not None else None
         if own is not None and (where is None or (where / own[0]).resolve() != PLUGIN_ROOT.resolve()):  # not the branch's own run
             name, version = wf_setup.plugin_meta().get("name"), wf_setup.plugin_version()
             cmd = pr_check_self_cmd(where or path, own[0], _pr_check_argv(entry, data, body_arg, limit, title, pdir is None))

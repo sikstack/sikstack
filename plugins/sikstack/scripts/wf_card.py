@@ -17,6 +17,7 @@ from wf_notebook import notebook_step
 from wf_section import rebuild_index_and_state
 from wf_validate import validate
 from wf_phases import require_phase
+from wf_review import _left_to_close_holds
 
 
 # The names this module calls in a module above it. It never imports that module: the entry (workflow.py) binds
@@ -306,12 +307,10 @@ def _phase_blocker_kinds(pdir: Path) -> list:
     review_status = phase.get("review", {}).get("status")
     if review_status != "pass":
         reasons.append(("review", f"review is {review_status!r}, not pass"))
-    # A recorded, unwaived PR GitHub has not merged (as pr sync last read it): phase rotate's sweep leaves the
-    # phase active (its pr_open= line stays in next); phase archive <P> archives it with advice.
-    for entry in _pr_open_entries(phase):
-        reasons.append(("pr", f"PR {_pr_label(entry)} is {entry.get('state') or 'unsynced'}, not merged (pr sync {phase['id']} reads it)"))
-    if phase_execution(phase):  # 0.14.0 (leased) and P130-3g (any set): no sweep moves a phase with its own worktree set
-        reasons.append(("set", _phase_set_text(phase)))
+    # One "left to close" definition shared with `review --verdict pass` (`wf_review._left_to_close_holds`):
+    # unmerged PRs (opened or recorded with no URL yet), unrecorded product files in scope, and any live worktree set.
+    for kind, text in _left_to_close_holds(phase["id"], phase):
+        reasons.append((kind, _phase_set_text(phase) if kind == "set" else text))
     return reasons
 
 
@@ -406,18 +405,22 @@ def cmd_phase_archive(args: argparse.Namespace) -> None:
     if sets:  # 0.14.0 a leased phase, P130-3g any set: --force or not, only phase archive <P> moves it, after its retire
         raise SystemExit("phase archive --all refused: " + "; ".join(f"phase {phase['id']}: {_phase_set_text(phase)}" for phase in sets)
                          + " (nothing was written)")
-    held =[(pdir, _phase_blocker_kinds(pdir)) for pdir in pdirs] if not args.force else []
-    advice = [f"advice: {read_json(pdir / 'phase.json')['id']}: {text}; archived anyway, so next no longer lists it"
-              for pdir, kinds in held for kind, text in kinds if kind == "pr"]
-    blockers = [(pdir, [text for kind, text in kinds if kind != "pr"]) for pdir, kinds in held]
-    blockers = [(pdir, reasons) for pdir, reasons in blockers if reasons]
+    held = [(pdir, _phase_blocker_kinds(pdir)) for pdir in pdirs] if not args.force else []
+    if args.all_phases:
+        advice = []
+        blockers = [(pdir, [text for _, text in kinds]) for pdir, kinds in held if kinds]
+    else:
+        advice = [f"advice: {read_json(pdir / 'phase.json')['id']}: {text}; archived anyway, so next no longer lists it"
+                  for pdir, kinds in held for kind, text in kinds if kind == "pr"]
+        blockers = [(pdir, [text for kind, text in kinds if kind != "pr"]) for pdir, kinds in held]
+        blockers = [(pdir, reasons) for pdir, reasons in blockers if reasons]
     if blockers and not args.all_phases:
         raise SystemExit(f"phase {args.phase} is not archivable ({'; '.join(blockers[0][1])}). Finish/review it, or use --force for exceptional cleanup.")
     if blockers:
-        print("not archiving: every active phase must be done (the last review slice complete) before a batch archive.")
+        print("not archiving: every active phase must be done (the last review slice complete) with nothing left to close before a batch archive.")
         for pdir, reasons in blockers:
             print(f"- {read_json(pdir / 'phase.json')['id']}: {'; '.join(reasons)}")
-        raise SystemExit("Finish the open phases first, or use --force for exceptional cleanup.")
+        raise SystemExit("Finish or close the active phases first, or use --force for exceptional cleanup.")
     archived = [(read_json(pdir / "phase.json")["id"], _archive_one(pdir, forced=args.force)) for pdir in pdirs]
     rebuild_index_and_state()
     for line in advice:
@@ -474,8 +477,10 @@ def _rotate_sweep(include_open_prs: bool = False) -> None:
         phase = read_json(pdir / "phase.json")
         phase_id = phase["id"]
         kinds = _phase_blocker_kinds(pdir)
+        open_prs = _pr_open_entries(phase)
         if (include_open_prs and kinds and all(kind == "pr" for kind, _ in kinds)  # every hold a PR open on GitHub, as last synced
-                and all(entry.get("state") in ("draft", "ready") for entry in _pr_open_entries(phase))):
+                and len(open_prs) == len(kinds)
+                and all(entry.get("state") in ("draft", "ready") for entry in open_prs)):
             advice += [f"advice: {phase_id}: {text}; archived anyway, so next no longer lists it" for _, text in kinds]
             kinds = []
         (blocked if kinds else ready).append((phase_id, pdir))

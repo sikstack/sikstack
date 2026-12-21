@@ -23,19 +23,70 @@ def temporary(where: Path) -> bool:
     return Path(where).parent.name.startswith(PREFIX)
 
 
+def _live_worktree(p: Path | None):
+    """`p` when it is an existing git checkout directory (has `.git`), else None."""
+    return p if p is not None and p.is_dir() and (p / ".git").exists() else None
+
+
+def _worktree_is_locked(path: Path, held: Path) -> bool:
+    """True when `git worktree list --porcelain` in `path` marks `held` as `locked`."""
+    try:
+        proc = _git(["worktree", "list", "--porcelain"], cwd=path, check=False)
+    except (SystemExit, OSError):
+        return False
+    if proc.returncode != 0:
+        return False
+    targets = {str(held)}
+    try:
+        targets.add(str(held.resolve()))
+    except OSError:
+        pass
+    cur, locked = None, False
+    for line in proc.stdout.splitlines() + [""]:
+        if line.startswith("worktree "):
+            cur, locked = line[len("worktree "):], False
+        elif line == "locked" or line.startswith("locked "):
+            locked = True
+        elif not line.strip() and cur is not None:
+            cur_paths = {cur}
+            try:
+                cur_paths.add(str(Path(cur).resolve()))
+            except OSError:
+                pass
+            if targets & cur_paths:
+                return locked
+            cur, locked = None, False
+    return False
+
+
+def _stale_worktree_prune(path: Path | None, held: Path | None) -> str:
+    """Shell prefix to clear a non-live registered worktree (`held`) in `path`, unlocking first when locked."""
+    if path is None or held is None or _live_worktree(held) is not None:
+        return ""
+    q_p = shlex.quote(str(path))
+    if _worktree_is_locked(path, held):
+        return f"git -C {q_p} worktree unlock {shlex.quote(str(held))}; git -C {q_p} worktree prune; "
+    return f"git -C {q_p} worktree prune; "
+
+
 def holder(path, branch: str):
-    """The worktree holding `branch` checked out in the repo at `path` (`git worktree list`), else None. A listed
-    worktree whose folder is gone (a temporary one the OS cleared) holds nothing: it is pruned, so git lets the branch
-    out again."""
+    """The live worktree holding `branch` checked out in the repo at `path` (`git worktree list`), else None. Any
+    listed worktree that is not live (folder gone or missing `.git`) holds nothing: it is unlocked if locked and
+    pruned (`git worktree prune` clears only `.git/worktrees/` metadata and leaves any directory on disk untouched),
+    so git lets the branch out again."""
     try:
         entries = _worktree_entries(cwd=path)
     except (SystemExit, OSError):
         return None
     where = next((Path(p) for p, ref in entries if ref == f"refs/heads/{branch}"), None)
-    if where is not None and not where.is_dir():
-        _git(["worktree", "prune"], cwd=path, check=False)
+    if where is None:
         return None
-    return where
+    if _live_worktree(where) is not None:
+        return where
+    if _worktree_is_locked(path, where):
+        _git(["worktree", "unlock", str(where)], cwd=path, check=False)
+    _git(["worktree", "prune"], cwd=path, check=False)
+    return None
 
 
 def step_path(path, branch: str) -> Path:

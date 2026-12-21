@@ -204,6 +204,11 @@ def main() -> int:
         got, _ = read({"checks": checks(), "runs": [draft], "flip": "junk"}, 30, None)
         check("unread: a timeline answer that holds none reads unknown, never green",
               got == ("unknown", "gh api graphql answered no Ready-flip timeline"), got)
+        doc = wf_ci.__doc__ or ""
+        check("doc: wf_ci's module docstring names both Ready-flip reads (gh run list --commit <tip> with createdAt and "
+              "ReadyForReviewEvent via gh api graphql)",
+              "gh run list --commit <tip>" in doc and "createdAt" in doc
+              and "ReadyForReviewEvent" in doc and "gh api graphql" in doc, doc)
     print(f"ready_flip_ci_test: {'PASS' if not FAILED else 'FAIL'} ({len(FAILED)} failed)")
     return 1 if FAILED else 0
 

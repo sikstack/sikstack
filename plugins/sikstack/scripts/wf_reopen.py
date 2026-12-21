@@ -17,7 +17,7 @@ from wf_select import current_stream, git_current_branch, phase_acceptance
 from wf_section import rebuild_index_and_state
 from wf_phases import require_phase
 from wf_review import _drive_review_slices
-from wf_cold import linked as cold_linked
+from wf_cold import linked as cold_linked, logged_events
 
 from wf_repo_base import _in_worktree_set, _repo_default_branch
 from wf_pr import phase_pr, _pr_diff_ref, _pr_label, _pr_one_repo
@@ -48,6 +48,39 @@ SEAMS = {
 # checkout that holds it (see `_reopen_root`). Local only: no push, merge, force-push or gh call.
 
 REOPEN_REFUSED = "nothing was written"
+
+
+def _same_path(a, b) -> bool:
+    return isinstance(a, str) and os.path.realpath(a) == os.path.realpath(str(b))
+
+
+def _branch_at(path: Path):
+    """Current branch name checked out in `path`, or None (detached HEAD / error)."""
+    proc = _git(["symbolic-ref", "--short", "-q", "HEAD"], cwd=path, check=False)
+    return (proc.stdout.strip() or None) if proc.returncode == 0 else None
+
+
+def _previous_host_branch(phase_id: str, old):
+    """The host branch of an earlier run of `phase_id`: from `execution` if still present, else from the
+    latest `phase_parallel_torndown` / `phase_parallel_started` / `phase_reopened` event (through
+    `wf_cold.logged_events`, which reads local disk or sikstack's event log in linked checkouts)."""
+    hb = (old or {}).get("host_branch") if isinstance(old, dict) else None
+    if isinstance(hb, str) and hb.strip():
+        return hb.strip()
+    for ev in reversed(logged_events()):
+        if ev.get("phase") != phase_id:
+            continue
+        if ev.get("type") in ("phase_parallel_torndown", "phase_parallel_started"):
+            cand = ev.get("host_branch")
+            if not (isinstance(cand, str) and cand.strip()) and isinstance(ev.get("execution"), dict):
+                cand = ev["execution"].get("host_branch")
+            if isinstance(cand, str) and cand.strip():
+                return cand.strip()
+        elif ev.get("type") == "phase_reopened" and isinstance(ev.get("previous_execution"), dict):
+            cand = ev["previous_execution"].get("host_branch")
+            if isinstance(cand, str) and cand.strip():
+                return cand.strip()
+    return None
 
 
 def _reopen_refuse(phase_id: str, why: str) -> None:
@@ -175,7 +208,24 @@ def cmd_reopen_phase(args: argparse.Namespace) -> None:
                                      f"change request (the team's or the operator's) a new phase (create-phase)")
         raise SystemExit(f"phase not found: {phase_id}")
     data = read_json(pdir / "phase.json")
+    old = data.get("execution")
+    execution = phase_execution(data)
     if data.get("status") != "done":
+        if NESTED is not None and execution is not None:
+            wt = execution.get("host_worktree") or execution.get("worktree")
+            in_own_wt = (
+                (execution.get("host_worktree") is not None or execution.get("worktree") is not None)
+                and (HOST_ROOT is not None and _same_path(execution.get("host_worktree"), HOST_ROOT) if execution.get("host_worktree") else True)
+                and (_same_path(execution.get("worktree"), ROOT) if execution.get("worktree") else True)
+            )
+            if wt and Path(wt).is_dir() and not in_own_wt:
+                _reopen_refuse(
+                    phase_id,
+                    f"{phase_id}'s live worktree is still active (worktree={wt}) and this checkout's copy is "
+                    f"{data.get('status')!r} (not merged yet); run phase reopen inside that live worktree "
+                    f"(cd {shlex.quote(str(wt))} && {WORKFLOW_CMD} phase reopen {phase_id} --note \"...\"), "
+                    f"or finish its integration and {WORKFLOW_CMD} worktree teardown {phase_id} first",
+                )
         _reopen_refuse(phase_id, f"{phase_id} is {data.get('status')!r}, not 'done'; a phase still in flight takes the change request in its "
                                  f"own fix round ({WORKFLOW_CMD} review {phase_id} --verdict changes_requested)"
                        + ("" if NESTED is not None else f" -- at root a phase's record is only as current as this checkout's branch: if {phase_id} "
@@ -192,31 +242,64 @@ def cmd_reopen_phase(args: argparse.Namespace) -> None:
         else:
             why = "it records no opened PR (no pr branch entry with a URL)"
         _reopen_refuse(phase_id, why)
+    closed = [e for e in entries if e.get("state") == "closed"]
+    open_entries = [e for e in entries if e.get("state") != "closed"]
+    branch_arg = getattr(args, "branch", None)
+    if not open_entries:
+        labels_closed = ", ".join(_pr_label(e) for e in closed)
+        cmd = f"gh pr reopen {closed[0]['url']}" if len(closed) == 1 else "gh pr reopen <url>"
+        _reopen_refuse(phase_id, f"every unmerged PR reads state=closed without merging ({labels_closed}); "
+                                 f"reopen it on GitHub first ({cmd}), then refresh with {WORKFLOW_CMD} pr sync {phase_id}")
+    if branch_arg:
+        closed_hit = next((e for e in closed if e.get("branch") == branch_arg), None)
+        if closed_hit and not any(e.get("branch") == branch_arg for e in open_entries):
+            _reopen_refuse(phase_id, f"--branch {branch_arg} ({_pr_label(closed_hit)}) reads state=closed without merging; "
+                                     f"reopen it on GitHub first (gh pr reopen {closed_hit['url']}), then refresh with {WORKFLOW_CMD} pr sync {phase_id}")
     if not note:
         _reopen_refuse(phase_id, "--note is empty; say whose change request it is and what it asks: --note \"team-reported: <what>\" or --note \"operator-reported: <what>\"")
     _require_git_repo()
     phases = all_active_phases()
     stream = current_stream(phases)
-    old = data.get("execution")
-    own_branch = (phase_execution(data) or {}).get("branch")
-    if stream and not (NESTED is None and stream == own_branch):
+    own_branch = (execution or {}).get("branch")
+    in_own_nested_wt = (
+        NESTED is not None
+        and execution is not None
+        and bool(stream)
+        and stream == own_branch
+        and _same_path(execution.get("worktree"), ROOT)
+        and _same_path(execution.get("host_worktree"), HOST_ROOT)
+    )
+    if stream and not (NESTED is None and stream == own_branch) and not in_own_nested_wt:
+        live_wt = (execution or {}).get("host_worktree") or (execution or {}).get("worktree")
+        if NESTED is not None and live_wt and Path(live_wt).is_dir():
+            _reopen_refuse(phase_id, f"this checkout is on parallel stream {stream}, not {phase_id}'s worktree; run phase reopen inside "
+                                     f"{phase_id}'s live worktree (cd {shlex.quote(str(live_wt))} && {WORKFLOW_CMD} phase reopen {phase_id} --note \"...\"), "
+                                     f"or from the default stream after worktree teardown {phase_id}")
         _reopen_refuse(phase_id, f"this checkout is on parallel stream {stream}; run phase reopen from the default stream")
     busy = _git_operation_in_progress()
     if busy:
         _reopen_refuse(phase_id, f"a {busy} is in progress in this checkout; finish or abort it first")
-    picked = _reopen_pick(phase_id, entries, getattr(args, "branch", None))
+    picked = _reopen_pick(phase_id, open_entries, branch_arg)
     if NESTED is None:
         _reopen_root(args, pdir, data, picked, note, stream)
+        return
+    if in_own_nested_wt:
+        _reopen_nested_in_place(args, pdir, data, execution, picked, note, stream)
         return
     if getattr(args, "host_branch", None) and not nested_repos():
         _reopen_refuse(phase_id, "--host-branch is for a multi-repo host only; a single-repo host's worktree goes on the PR branch itself")
     if phase_pinned(data):
         _reopen_refuse(phase_id, f"{phase_id} carries v42's legacy pin to the default stream (execution.mode=default); un-pin it by hand: "
                                  f"delete the execution block from {shown(pdir)}/phase.json first")
-    if old is not None and phase_execution(data) is None:
+    if old is not None and execution is None:
         _reopen_refuse(phase_id, f"{phase_id} carries an execution block that is not a parallel stamp: {json.dumps(old, ensure_ascii=False)}")
     if old is not None and (old.get("worktree") is not None or old.get("host_worktree") is not None):
-        _reopen_refuse(phase_id, f"{phase_id}'s earlier worktree pair is still stamped (worktree={old.get('host_worktree') or old.get('worktree')}); "
+        wt = old.get("host_worktree") or old.get("worktree")
+        if wt and Path(wt).is_dir():
+            _reopen_refuse(phase_id, f"{phase_id}'s worktree pair is still active (worktree={wt}); reopen it in place inside that checkout "
+                                     f"(cd {shlex.quote(str(wt))} && {WORKFLOW_CMD} phase reopen {phase_id} --note \"...\"), or finish its "
+                                     f"integration and {WORKFLOW_CMD} worktree teardown {phase_id} first, then re-run")
+        _reopen_refuse(phase_id, f"{phase_id}'s earlier worktree pair is still stamped (worktree={wt}); "
                                  f"finish its integration and {WORKFLOW_CMD} worktree teardown {phase_id} first, then re-run")
     host = HOST_ROOT
     if host is None or not _git_available(cwd=host):
@@ -235,7 +318,7 @@ def cmd_reopen_phase(args: argparse.Namespace) -> None:
                 _reopen_refuse(phase_id, f"{_pr_label(e)}: its recorded base {e.get('base')} is neither origin/{e.get('base')} nor a local branch in "
                                          f"{main} (the engine never fetches)")
             set_repos.append((repo, e["branch"], base))
-        host_branch = (getattr(args, "host_branch", None) or (old or {}).get("host_branch") or "").strip() or None
+        host_branch = (getattr(args, "host_branch", None) or "").strip() or _previous_host_branch(phase_id, old)
         if host_branch is None:
             _reopen_refuse(phase_id, "a multi-repo host's worktree needs a host branch (it carries no product), and no earlier run of this phase "
                                      "recorded one; name it by the host's custom: --host-branch <name>")
@@ -282,6 +365,77 @@ def cmd_reopen_phase(args: argparse.Namespace) -> None:
     if old is not None:
         print(f"replaced the earlier run's execution block (branch={old.get('branch')}, worktree=null); its facts are in the phase_reopened event")
     _reopen_report(phase_id, labels, host_wt, outcome)
+
+
+def _reopen_nested_in_place(args: argparse.Namespace, pdir: Path, data: dict, execution: dict, picked: list, note: str, stream: str) -> None:
+    """In-place reopen inside a done-but-unlanded worktree phase's own live checkout (both local and linked/cloud):
+    keeps the existing `execution` block and lease intact, cuts no second worktree, verifies every picked PR branch
+    is checked out in this worktree set with no git op in progress, and applies `_reopen_apply`."""
+    phase_id = args.phase
+    if args.worktree or args.slug or getattr(args, "host_branch", None):
+        _reopen_refuse(phase_id, "--worktree, --slug and --host-branch cut a new worktree; this checkout is already "
+                                 f"{phase_id}'s active worktree, where phase reopen runs in place (drop those flags)")
+    host = HOST_ROOT
+    if host is None or not _git_available(cwd=host):
+        _reopen_refuse(phase_id, f"the nested install's host worktree {host} is not a git work tree")
+    host_busy = _git_operation_in_progress(cwd=host)
+    if host_busy:
+        _reopen_refuse(phase_id, f"a {host_busy} is in progress in the host worktree {host}; finish or abort it first")
+    repos = nested_repos()
+    if repos:
+        registry = {r["name"]: r for r in repos}
+        stamped = execution.get("repos") if isinstance(execution.get("repos"), dict) else {}
+        for e in picked:
+            rname, pr_branch = e.get("repo"), e["branch"]
+            if rname not in registry:
+                _reopen_refuse(phase_id, f"{_pr_label(e)} names no registered repo")
+            if rname not in stamped:
+                _reopen_refuse(phase_id, f"repo {rname} (PR branch {pr_branch}) is not active in this worktree set; add it here first "
+                                         f"({WORKFLOW_CMD} worktree add-repo {phase_id} --repo {rname}={pr_branch}), then re-run")
+            r_stamp = stamped.get(rname) if isinstance(stamped.get(rname), dict) else None
+            rwt_str = (r_stamp or {}).get("worktree")
+            if not rwt_str or not Path(rwt_str).is_dir():
+                if rwt_str:
+                    q = shlex.quote
+                    main = nested_repo_path(registry[rname])
+                    _reopen_refuse(
+                        phase_id,
+                        f"repo {rname} (PR branch {pr_branch}) is already stamped in this worktree set, but its worktree "
+                        f"{rwt_str} is missing on disk; recreate it first "
+                        f"(git -C {q(str(main))} worktree prune && git -C {q(str(main))} worktree add {q(str(rwt_str))} {q(pr_branch)}), "
+                        f"or finish integration and run {WORKFLOW_CMD} worktree teardown {phase_id} then reopen from the default stream",
+                    )
+                _reopen_refuse(
+                    phase_id,
+                    f"repo {rname} (PR branch {pr_branch}) is already stamped in this worktree set with no active worktree on disk "
+                    f"(worktree=null); finish integration and run {WORKFLOW_CMD} worktree teardown {phase_id}, then reopen from the default stream",
+                )
+            rwt = Path(rwt_str)
+            if not _git_available(cwd=rwt):
+                _reopen_refuse(phase_id, f"repo {rname}'s worktree {rwt} is not a git work tree")
+            rbusy = _git_operation_in_progress(cwd=rwt)
+            if rbusy:
+                _reopen_refuse(phase_id, f"a {rbusy} is in progress in repo {rname}'s worktree {rwt}; finish or abort it first")
+            cur = _branch_at(rwt)
+            if cur != pr_branch:
+                _reopen_refuse(phase_id, f"repo {rname}'s worktree ({rwt}) is on {cur or 'a detached HEAD'}, not the open PR branch "
+                                         f"{pr_branch}; switch it first (git -C {shlex.quote(str(rwt))} switch {pr_branch}), then re-run")
+    else:
+        pr_branch = picked[0]["branch"]
+        cur = _branch_at(host)
+        if cur != pr_branch:
+            _reopen_refuse(phase_id, f"this worktree ({host}) is on {cur or 'a detached HEAD'}, not the open PR branch {pr_branch}; "
+                                     f"switch it first (git -C {shlex.quote(str(host))} switch {pr_branch}), then re-run")
+    labels = ",".join(_pr_label(e) for e in picked)
+    outcome = _reopen_apply(pdir, data, note)
+    write_json(pdir / "phase.json", data)
+    append_event("phase_reopened", phase=phase_id, note=note, branch=labels, worktree=str(host), nested_branch=stream,
+                 in_place=True, previous_execution=execution)
+    rebuild_index_and_state()
+    lease = (execution.get("lease") or {}).get("checkout") if isinstance(execution.get("lease"), dict) else None
+    kept = f" (execution and lease {lease} kept)" if lease else " (execution kept)"
+    print(f"reopen: in place -- {phase_id}'s active worktree on {stream} already holds {labels}{kept}; no second worktree was cut")
+    _reopen_report(phase_id, labels, host, outcome)
 
 
 def _reopen_root(args: argparse.Namespace, pdir: Path, data: dict, picked: list, note: str, stream) -> None:
@@ -359,11 +513,8 @@ def parallel_add_repo(args: argparse.Namespace) -> None:
     phases = all_active_phases()
     stream = current_stream(phases)
 
-    def same(a, b):
-        return isinstance(a, str) and os.path.realpath(a) == os.path.realpath(str(b))
-
-    if not (execution and stream and execution.get("branch") == stream and same(execution.get("worktree"), ROOT)
-            and same(execution.get("host_worktree"), HOST_ROOT)):
+    if not (execution and stream and execution.get("branch") == stream and _same_path(execution.get("worktree"), ROOT)
+            and _same_path(execution.get("host_worktree"), HOST_ROOT)):
         mine = next((p.get("id") for p in phases if stream and (phase_execution(p) or {}).get("branch") == stream), None)
         where = f"this set runs {mine}, on {stream}" if mine else "this checkout is on no phase's stream"
         raise SystemExit(f"phase {args.phase} is not this worktree set's phase ({where}); run worktree add-repo inside {args.phase}'s own set "

@@ -1,4 +1,5 @@
 #!/bin/sh
-# The Claude Code adapter (route, meter, compact-resume) as a bare command, kept apart from the engine.
+# The Claude Code adapter (route, meter, compact-resume) as a bare command, kept apart from the engine. Like bin/sikstack,
+# its entry runs the shared engine's adapter instead when that one is later (scripts/wf_shared.py).
 here=$(cd "$(dirname "$0")" && pwd -P)
 exec python3 "$here/../adapters/claude_code/adapter.py" "$@"

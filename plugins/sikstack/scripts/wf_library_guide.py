@@ -18,7 +18,7 @@ zero exit.
 ## 1. Install
 
 `sikstack` is the sikstack Claude Code plugin's command (`/plugin install sikstack@sikstack`). Inside Claude Code it is
-on the Bash tool's PATH; `/sikstack:setup` also puts it in your terminal (`~/.local/bin/sikstack`). It needs only
+on the Bash tool's PATH; each session start also puts it in your terminal (`~/.local/bin/sikstack`). It needs only
 Python 3 (the standard library). The old `knowledge` CLI (`knowledge-cli`) is now a shim that prints the
 `sikstack library …` form of each command and runs it.
 

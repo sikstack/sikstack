@@ -1,5 +1,5 @@
 """`sikstack setup`: one setup per machine, run by the `/sikstack:setup` skill. It runs before any workspace exists, so
-it imports no other engine module (wf_store finds the state at import, or exits 2).
+it imports no other engine module but wf_shared, stdlib only (wf_store finds the state at import, or exits 2).
 
     sikstack setup [--email <address>] --data-dir <the plugin's data folder>
 
@@ -14,14 +14,11 @@ it imports no other engine module (wf_store finds the state at import, or exits 
   hook retries once per session (`retry_pending`), clearing the mark when it lands.
 - `autoCompactWindow: 500000` in the user's Claude Code settings (`$CLAUDE_CONFIG_DIR/settings.json`, else
   `~/.claude/settings.json`), a setting a plugin cannot ship; nothing else in that file changes.
-- `sikstack` in the user's terminal: Claude Code puts the plugin's `bin/` on the PATH of its own shell only, so
-  setup writes `~/.local/bin/sikstack`, a small script that runs the `bin/sikstack` of the version Claude Code has
-  installed (read from `installed_plugins.json` at each run, where `installed_plugins_file` finds it, so it outlives
-  updates). A file there that setup did not write is left alone. `link`, whose workspace key is typed at a prompt, runs from that terminal. A machine set up
-  before setup wrote it gets it once from the SessionStart hook (`terminal_once`); `<data-dir>/terminal.json` marks it
-  written, so a command the user removes stays removed. Inside Claude Code a session's PATH keeps the `bin/` of the
-  version it started on, so the engine and the adapter entries follow a newer user-scope install themselves
-  (`follow_installed`).
+- `sikstack` in the user's terminal: `~/.local/bin/sikstack` and `sikstack-adapter`, the machine's one shared engine
+  (wf_shared.py: the newest any harness's plugin carries, which each SessionStart hook installs). Setup installs it from
+  the plugin it runs from when that one is later (or none is there yet) and says where it is, with a PATH hint; a file
+  there that sikstack did not write is left alone. `link`, whose workspace key is typed at a prompt, runs from that
+  terminal.
 
 `sikstack feedback [--data-dir <the plugin's data folder>] [--message TEXT]` (the `/sikstack:feedback` skill and the
 close's look-back, after the user's yes or unasked under `[feedback] at_close = "send"`; the report from stdin when --message is not given; no --data-dir: the folder
@@ -40,125 +37,36 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import wf_shared  # noqa: E402 -- stdlib only, never the finder
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SERVER = "https://sikstack.com"
 SERVER_ENV = "SIKSTACK_SERVER"
 SETUP_TIMEOUT = 5.0   # seconds: setup waits this long for the server, then marks the registration pending
 HOOK_TIMEOUT = 3.0    # the SessionStart retry's budget (the hook's own timeout is 15 s)
 INSTALL_FILE = "install.json"            # {"install_id", "created_at"}
-TERMINAL_FILE = "terminal.json"          # {"path", "at", "line"}: the terminal command was written once; the hook never writes it again
 REGISTRATION_FILE = "registration.json"  # {"state": "registered"|"pending", "email", "server", "plugin_version", "at", "error"?}
 AUTO_COMPACT_KEY = "autoCompactWindow"
 AUTO_COMPACT_VALUE = 500000
-PLUGIN_KEY = "sikstack@sikstack"
 PLUGIN_DATA_ID = "sikstack-sikstack"  # the plugin's data folder under <config>/plugins/data/: its id with @ made -
-TERMINAL_MARK = "# sikstack-terminal-command"  # the line that makes ~/.local/bin/sikstack setup's own to rewrite
-TERMINAL_SCRIPT = f"""#!/bin/sh
-{TERMINAL_MARK}: written by `sikstack setup`. Claude Code puts the plugin's bin/ on the PATH
-# of its own shell only; this runs the sikstack plugin Claude Code has installed now, whatever its version.
-plugins="${{CLAUDE_CODE_PLUGIN_CACHE_DIR:-${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins}}/installed_plugins.json"
-root=$(python3 -c 'import json, sys
-rows = json.load(open(sys.argv[1])).get("plugins", {{}}).get("{PLUGIN_KEY}") or []
-rows.sort(key=lambda row: row.get("scope") != "user")
-print(next(row["installPath"] for row in rows if row.get("installPath")))' "$plugins" 2>/dev/null)
-if [ -z "$root" ] || [ ! -x "$root/bin/sikstack" ]; then
-  echo "sikstack: Claude Code has no sikstack plugin installed ($plugins lists none): claude plugin install {PLUGIN_KEY}" >&2
-  exit 127
-fi
-exec "$root/bin/sikstack" "$@"
-"""
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
-
-
-def installed_plugins_file() -> Path:
-    """Claude Code's install record, at the top of its plugins root: $CLAUDE_CODE_PLUGIN_CACHE_DIR when it is set, else
-    ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins (code.claude.com/docs/en/plugins/loading, "Find plugins on disk"). The
-    one rule for every reader of it: installed_plugin_rows (the entries' follow_installed and the engine's installed
-    roots, wf_stamp) and TERMINAL_SCRIPT, which spells it in sh."""
-    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-    return Path(os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR") or os.path.join(config, "plugins")) / "installed_plugins.json"
-
-
-def installed_plugin_rows() -> list:
-    """[(scope, resolved installPath)] of every sikstack@sikstack row in installed_plugins_file(), user scope first
-    (the launcher's order). The one row reader: wf_stamp.installed_engine_roots judges "installed" over every row,
-    follow_installed picks from the user rows. An absent, unreadable or malformed file, or no row, lists none, never
-    raising."""
-    try:
-        with open(installed_plugins_file(), encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return []
-    plugins = data.get("plugins") if isinstance(data, dict) else None
-    rows = plugins.get(PLUGIN_KEY) if isinstance(plugins, dict) else None
-    rows = [r for r in rows if isinstance(r, dict) and isinstance(r.get("installPath"), str)
-            and r["installPath"].strip()] if isinstance(rows, list) else []
-    rows.sort(key=lambda row: row.get("scope") != "user")
-    out = []
-    for row in rows:
-        try:
-            out.append((row.get("scope"), Path(os.path.expanduser(row["installPath"].strip())).resolve()))
-        except (OSError, RuntimeError, ValueError):
-            continue
-    return out
-
-
-# Claude Code keeps each installed version at <plugins root>/cache/<marketplace>/<plugin>/<version>.
-CACHE_SHAPE = ("cache",) + tuple(reversed(PLUGIN_KEY.split("@")))
-VERSION_FOLDER_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
-
-
-def _folder_version(root: Path):
-    m = VERSION_FOLDER_RE.fullmatch(root.name)
-    return tuple(int(part) for part in m.groups()) if m else None
-
-
-def follow_installed(entry) -> None:
-    """Called first by the engine's and the adapter's entry when run as a script: a session's PATH keeps the plugin
-    `bin/` of the version it started on, so after an update this execs the same entry of the newer version Claude Code
-    has installed at user scope, argv, env and interpreter flags unchanged. Only when this root is no installed root
-    (any scope), the first user-scope row's root is a sibling version folder of it (both under
-    .../cache/sikstack/sikstack/) whose name is a later X.Y.Z than this one's, the entry was started as a file and the
-    target exists; anything else (project or local rows only, an older or unparsed version, a checkout's or
-    --plugin-dir's bin/, no or a bad file, a missing target, a failed exec) returns silently and the entry runs itself.
-    The target is an installed root, so it never forwards again."""
-    try:
-        rows = installed_plugin_rows()
-        if not rows or PLUGIN_ROOT in (root for _, root in rows):
-            return
-        user = [root for scope, root in rows if scope == "user"]
-        if not user:
-            return
-        root = user[0]
-        if root.parent != PLUGIN_ROOT.parent or PLUGIN_ROOT.parent.parts[-len(CACHE_SHAPE):] != CACHE_SHAPE:
-            return
-        there, here = _folder_version(root), _folder_version(PLUGIN_ROOT)
-        if there is None or here is None or there <= here:
-            return
-        script = Path(entry).resolve()
-        if not sys.argv or Path(sys.argv[0]).resolve() != script:
-            return
-        target = root / script.relative_to(PLUGIN_ROOT)
-        if not target.is_file() or not sys.executable:
-            return
-        import subprocess  # noqa: PLC0415 -- only on a forward
-        flags = subprocess._args_from_interpreter_flags()  # -I, -B, -X ... as this run was started
-        os.execv(sys.executable, [sys.executable, *flags, str(target), *sys.argv[1:]])
-    except Exception:  # noqa: BLE001 -- any failure runs this version, as before
-        return
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+def _is_antigravity() -> bool:
+    """True when this run serves Antigravity (wf_shared.calling_harness): its data folder and its setup lines."""
+    return wf_shared.calling_harness() == "antigravity"
+
+
 def plugin_meta() -> dict:
-    """The running plugin's own plugin.json ({} when unreadable): the one reader of its name and version."""
-    try:
-        meta = json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return meta if isinstance(meta, dict) else {}
+    """The running engine's manifest ({} when unreadable): the one reader of its name and version (wf_shared.manifest:
+    a bundle's plugin.json or .claude-plugin/plugin.json, or a shared folder's engine.json)."""
+    return wf_shared.manifest(PLUGIN_ROOT)
 
 
 def plugin_version() -> str:
@@ -377,18 +285,23 @@ def data_dir_arg(raw: str, prog: str) -> Path:
 
 
 def data_folder(raw, prog: str) -> Path:
-    """The plugin's data folder: --data-dir when given (data_dir_arg's rules), else $CLAUDE_PLUGIN_DATA when it is an
-    absolute path, else `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/data/sikstack-sikstack`, where Claude Code keeps it
-    (its plugins reference: `~/.claude/plugins/data/<id>/`, the id's @ made -). A terminal run, which sees neither the
-    flag nor the variable, finds the same folder the skills pass."""
+    """The plugin's data folder: --data-dir when given (data_dir_arg's rules), else $CLAUDE_PLUGIN_DATA (or
+    $PLUGIN_DATA in Antigravity) when it is an absolute path, else Claude Code's data folder
+    (`${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/data/sikstack-sikstack`) when it holds install.json, else the calling
+    harness's default data folder. So a run that names no folder (a terminal, Claude Code's Bash, the shared engine
+    taken to serve Antigravity) reads Claude Code's registered install whenever there is one; Antigravity's folder is
+    never read to decide."""
     if raw is not None:
         return data_dir_arg(raw, prog)
-    env = (os.environ.get("CLAUDE_PLUGIN_DATA") or "").strip()
-    if env and "${" not in env and os.path.isabs(env):
-        return Path(env)
-    cfg = (os.environ.get("CLAUDE_CONFIG_DIR") or "").strip()
-    base = Path(cfg).expanduser() if cfg else Path.home() / ".claude"
-    return base / "plugins" / "data" / PLUGIN_DATA_ID
+    env_keys = ("PLUGIN_DATA", "CLAUDE_PLUGIN_DATA") if _is_antigravity() else ("CLAUDE_PLUGIN_DATA", "PLUGIN_DATA")
+    for key in env_keys:
+        env = (os.environ.get(key) or "").strip()
+        if env and "${" not in env and os.path.isabs(env):
+            return Path(env)
+    claude = wf_shared.claude_config_dir() / "plugins" / "data" / PLUGIN_DATA_ID
+    if (claude / INSTALL_FILE).is_file() or not _is_antigravity():
+        return claude
+    return Path.home() / ".gemini" / "antigravity" / "plugin_data" / "sikstack"
 
 
 def link_install(data_dir: Path) -> str:
@@ -561,67 +474,6 @@ def ensure_auto_compact(path: Path) -> str:
     return f"compaction window: set to 500k in {path} (nothing else there changed)"
 
 
-def terminal_path() -> Path:
-    return Path.home() / ".local" / "bin" / "sikstack"
-
-
-def _on_path(folder: Path) -> bool:
-    real = os.path.realpath(str(folder))
-    return any(part and os.path.realpath(os.path.expanduser(part)) == real
-               for part in os.environ.get("PATH", "").split(os.pathsep))
-
-
-def ensure_terminal_command(path: Path) -> str:
-    """Write the terminal command (TERMINAL_SCRIPT) at `path` unless a file setup did not write is there; one line."""
-    shown = str(path).replace(str(Path.home()), "~", 1)
-    try:
-        if path.is_symlink() or (path.exists() and not path.is_file()):
-            return f"terminal command: not written -- {shown} is not a file setup wrote (nothing was changed there)"
-        if path.exists():
-            text = path.read_text(encoding="utf-8", errors="replace")
-            if TERMINAL_MARK not in text:
-                return f"terminal command: not written -- {shown} exists and setup did not write it (nothing was changed there)"
-            if text == TERMINAL_SCRIPT and os.access(str(path), os.X_OK):
-                line = f"terminal command: `sikstack` already in {shown} (unchanged)"
-            else:
-                line = None
-        else:
-            line = None
-        if line is None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp_", suffix=path.name)
-            try:
-                os.fchmod(fd, 0o755)
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(TERMINAL_SCRIPT)
-                os.replace(tmp, str(path))
-            except BaseException:
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
-                raise
-            line = f"terminal command: `sikstack` written to {shown}; it runs the installed plugin's engine in any terminal"
-    except OSError as exc:
-        return f"terminal command: not written -- {shown}: {exc.strerror or exc}"
-    if not _on_path(path.parent):
-        line += f" -- {shown.rsplit('/', 1)[0]} is not on your PATH: add it to your shell profile to use it"
-    return line
-
-
-def terminal_once(data_dir) -> None:
-    """The SessionStart hook's part: on a machine set up before setup wrote the terminal command, write it once and
-    mark the data folder, so a command the user removes stays removed. Prints nothing and never raises."""
-    try:
-        folder = Path(data_dir)
-        if not (folder / INSTALL_FILE).is_file() or (folder / TERMINAL_FILE).exists():
-            return
-        path = terminal_path()
-        _write_json(folder / TERMINAL_FILE, {"path": str(path), "at": _now(), "line": ensure_terminal_command(path)})
-    except Exception:  # noqa: BLE001 - the session never waits on, or fails for, the terminal command
-        return
-
-
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 
@@ -669,12 +521,15 @@ def setup_main(argv: list) -> int:
             _write_json(data_dir / REGISTRATION_FILE, reg)
             print(f"registration: pending -- {server} did not take it ({why}); it registers itself at the next "
                   "session start, and setup is done")
-    print(ensure_auto_compact(settings_path()))
-    line = ensure_terminal_command(terminal_path())
-    _write_json(data_dir / TERMINAL_FILE, {"path": str(terminal_path()), "at": _now(), "line": line})
-    print(line)
-    print("next: /sikstack:sik-mode in a repo (it makes the workspace with sikstack init when there is none); "
-          "/sikstack:link links a repo to sikstack web")
+    if _is_antigravity():
+        print(wf_shared.setup_line())
+        print("next: run the `sik-mode` skill in a repo (`sikstack init` when there is none); "
+              "`link` skill connects a repo to sikstack web")
+    else:
+        print(ensure_auto_compact(settings_path()))
+        print(wf_shared.setup_line())
+        print("next: /sikstack:sik-mode in a repo (it makes the workspace with sikstack init when there is none); "
+              "/sikstack:link links a repo to sikstack web")
     return 0
 
 

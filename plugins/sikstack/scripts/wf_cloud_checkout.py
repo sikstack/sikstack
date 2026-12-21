@@ -9,7 +9,7 @@ from pathlib import Path
 
 from wf_store import ENGINE, ROOT, ROOT_ENV, shown
 from wf_model import now_iso, read_json
-from wf_stamp import engine_refuse_stale, write_json
+from wf_stamp import engine_judge_join, engine_refuse_stale, ENGINE_STAMP_REL, write_json
 from wf_ids import append_event
 import wf_section
 from wf_section import rebuild_index_and_state
@@ -197,12 +197,12 @@ def cloud_phase_checkout_join(nested_wt, host_wt, child: str) -> tuple:
 def cloud_phase_join() -> int:
     """`link --phase-join`, run by worktree start in a worktree phase's new checkout (its nested worktree, whose
     [cloud] table worktree start wrote): its tracked files never count as truth, so the truth set on disk is cleared
-    and sikstack's taken (the cold set recorded, never fetched), under its own lock and its own .hi2vi/ base. Its
+    and sikstack's taken (the cold set recorded, never fetched), under its own lock and its own .hi2vi/ base. The
+    engine stamp it judges, before anything is written, is the one sikstack holds (engine_judge_join). Its
     rebuilds never refresh the default checkout: worktree start, its parent, holds that checkout's lock all along (a
     refresh only waited on it), and rendered it before cutting; the stream's own commands refresh it after."""
     prog = "sikstack link --phase-join"
     wf_section.REFRESH_DEFAULT = False
-    engine_refuse_stale()
     try:
         link = cloud_read_link()
     except (OSError, ValueError) as exc:
@@ -213,10 +213,16 @@ def cloud_phase_join() -> int:
     if (ROOT / CLOUD_DIR / "base.json").exists():
         raise SystemExit(f"{prog}: this checkout has joined sikstack already ({shown(ROOT / CLOUD_DIR)}/base.json): "
                          "nothing was written")
+    try:  # the stamp sikstack holds, read before anything is written: the tracked one is never judged here
+        session = CloudSession(["link", "--phase-join"])
+        held = session.fetch([ENGINE_STAMP_REL]).get(ENGINE_STAMP_REL)
+    except Exception as exc:  # noqa: BLE001 - one line, whatever stopped the read
+        raise SystemExit(f"{prog}: {cloud_stop_line(exc, 'link')}")
+    engine_judge_join(held[1] if held else None, f"{ENGINE_STAMP_REL} in sikstack")
+    engine_refuse_stale()
     (ROOT / CLOUD_DIR).mkdir(exist_ok=True)
     try:
         with CloudLock():
-            session = CloudSession(["link", "--phase-join"])
             for rel in sorted(cloud_scan({})):  # the tracked copy: never truth here
                 _cloud_remove(rel)
             session.cache = {}

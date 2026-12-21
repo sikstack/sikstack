@@ -33,10 +33,10 @@ sys.dont_write_bytecode = sys.dont_write_bytecode or getattr(sys, "pycache_prefi
 ADAPTER = Path(__file__).resolve()
 if sys.path[:1] != [str(ADAPTER.parent)]:
     sys.path.insert(0, str(ADAPTER.parent))  # its siblings (adapter_*.py), however it was started, as workflow.py does
-if __name__ == "__main__":  # a session's bin/ is the version it started on: run the one Claude Code has installed now
+if __name__ == "__main__":  # a harness's bundle runs the machine's shared engine when that one is later (wf_shared.py)
     sys.path.insert(1, str(ADAPTER.parents[2] / "scripts"))
-    import wf_setup  # noqa: E402 -- stdlib only, never the finder
-    wf_setup.follow_installed(ADAPTER)
+    import wf_shared  # noqa: E402 -- stdlib only, never the finder
+    wf_shared.follow_shared(ADAPTER)
 
 
 # --- usage: which shipped text this install's agents really open. Needs no workspace, so it is defined and run
@@ -57,7 +57,7 @@ _USAGE_TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 def _usage_add_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--since", metavar="YYYY-MM-DD", help=f"only transcript lines from this day on (default: {USAGE_DAYS} days back)")
     p.add_argument("--transcripts", action="append", metavar="DIR", help="scan this folder (recursively, every *.jsonl) instead of every project (repeatable)")
-    p.add_argument("--plugin", metavar="DIR", help="the plugin root whose shipped text and name (.claude-plugin/plugin.json) are counted; default: the plugin this command ships in")
+    p.add_argument("--plugin", metavar="DIR", help="the plugin root whose shipped text and name (plugin.json or .claude-plugin/plugin.json) are counted; default: the calling harness's plugin")
     p.add_argument("--json", action="store_true", help="print everything as one JSON object")
 
 
@@ -180,11 +180,14 @@ def usage_scan(files: list, plugin: str, since: str) -> dict:
 def cmd_usage(args: argparse.Namespace) -> int:
     """`sikstack-adapter usage`: the report USAGE_HELP describes. Writes nothing, calls nothing."""
     from datetime import date, timedelta
-    root = Path(args.plugin).expanduser().resolve() if args.plugin else ADAPTER.parents[2]
-    try:
-        plugin = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["name"]
-    except (OSError, ValueError, KeyError, TypeError):
-        raise SystemExit(f"usage: no plugin name in {root / '.claude-plugin' / 'plugin.json'}")
+    if str(ADAPTER.parents[2] / "scripts") not in sys.path:
+        sys.path.insert(1, str(ADAPTER.parents[2] / "scripts"))
+    import wf_shared  # noqa: PLC0415 -- stdlib only
+    # the calling harness's own plugin (where its shipped text is), not the shared engine folder this may run from
+    root = Path(args.plugin).expanduser().resolve() if args.plugin else wf_shared.harness_plugin_root("claude_code")
+    plugin = wf_shared.manifest(root).get("name")
+    if not isinstance(plugin, str) or not plugin.strip():
+        raise SystemExit(f"usage: no plugin name in {root}'s plugin.json or .claude-plugin/plugin.json")
     if args.since:
         try:
             since = datetime.strptime(args.since, "%Y-%m-%d").date().isoformat()

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from wf_store import HOST_ROOT, ROOT, ROOT_ENV, shown
 from wf_model import now_iso, read_json
-from wf_stamp import engine_judge_held, engine_judge_linking, engine_refuse_stale, ENGINE_STAMP_REL, write_text
+from wf_stamp import engine_judge_held, engine_refuse_stale, ENGINE_STAMP_REL, write_text
 from wf_gitio import _git
 from wf_net import cloud_device_sign_in, SIGNIN_DIR
 
@@ -190,10 +190,9 @@ def cloud_link(args: argparse.Namespace) -> int:
     import wf_setup
     prog = "sikstack link"
     cloud_refuse_mirror()
-    engine_judge_linking()  # the disk's stamp, the one a link would send, by the linked checkout's rule
+    if getattr(args, "phase_join", False):  # worktree start's own step in a worktree phase's new checkout: it judges
+        return cloud_phase_join()  # the stamp sikstack holds, never the one its tracked files carry
     engine_refuse_stale()  # before a key is read or asked for, and before any request
-    if getattr(args, "phase_join", False):  # worktree start's own step in a worktree phase's new checkout
-        return cloud_phase_join()
     default = cloud_link_default()
     if default is not None:  # a phase's worktree links through its default checkout
         return cloud_link_from_default(default)

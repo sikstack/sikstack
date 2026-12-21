@@ -557,14 +557,12 @@ def _write(path: Path, text: str) -> None:
 
 
 def _stamp(state: Path) -> None:
-    """The engine stamp (wf_stamp ENGINE_STAMP_REL) at this plugin's version: the moved state is now this engine's."""
-    try:
-        version = json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")).get("version")
-    except (OSError, ValueError, AttributeError):
-        return
-    if isinstance(version, str) and version.strip():
+    """The engine stamp (wf_stamp ENGINE_STAMP_REL) at this engine's version: the moved state is now this engine's."""
+    import wf_shared  # noqa: PLC0415 -- stdlib only, beside this file
+    version = wf_shared.version_of(PLUGIN_ROOT)
+    if version:
         (state / "works").mkdir(parents=True, exist_ok=True)
-        _write(state / STAMP_FILE, json.dumps({"version": version.strip()}, indent=2) + "\n")
+        _write(state / STAMP_FILE, json.dumps({"version": version}, indent=2) + "\n")
 
 
 def _engine(host: Path, state: Path, *args: str) -> subprocess.CompletedProcess:

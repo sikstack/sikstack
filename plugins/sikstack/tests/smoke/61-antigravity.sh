@@ -1,0 +1,8 @@
+# tests/smoke/61-antigravity.sh: the Antigravity harness (its adapter, hooks and plugin builder). Test 110.
+# One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
+# tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
+# what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
+
+# ---------------------------------------------------------------------------
+echo "== Test 110: the Antigravity harness -- tests/antigravity_test.py: its session start injects the contract (the start line only in the main session); its guard denies a force push, a slice-executor's commit and a code-reader's read of .sikstack/, and allows rm -rf only strictly inside an absolute artifactDirectoryPath's scratch/ or ~/.gemini/antigravity*/brain/<id>/scratch/ (the home, a repo, ~/.gemini, the brain, the scratch folders themselves, a .. way out and a relative artifact folder denied); its route table inherits the model and reads [antigravity.<row>]; its meter sums a transcript's tokens per slice; the built bundle (scripts/build_antigravity_plugin.py, skipped outside the platform repo) passes --check, ships every adapters/ module, resolves the feedback skill's plugin.json and names slice-executor, never self, for the approach judge and the fresh-eyes reader, and --check fails naming each seeded bad path and subagent type =="
+python3 "$PLUGIN/tests/antigravity_test.py" "$PLUGIN" && ok "the Antigravity harness: tests/antigravity_test.py (its lines above)" || bad "the Antigravity harness: tests/antigravity_test.py failed (its FAIL lines above)"

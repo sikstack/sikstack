@@ -1,4 +1,5 @@
-"""`route <slice>`'s extra lines below adapter_route.py: the grounding advice= of a decomposition and the branch_* lines
+"""`route <slice>`'s lines below each harness's adapter_route.py: the playbook= lines (every harness's route prints
+them from here, each into its own plugin), the grounding advice= of a decomposition, and Claude Code's branch_* lines
 that run a checkout's own agent text."""
 from __future__ import annotations
 
@@ -7,30 +8,72 @@ import re
 import subprocess
 from pathlib import Path
 
+import wf_shared
 from wf_store import HOST_ROOT, ROOT
 from wf_model import nested_repos
 from wf_record_git import default_merge_base, repo_default_branch, rev_parse
 
-PLUGIN_ROOT = Path(__file__).resolve().parents[2]  # the plugin this adapter runs from: its agents are the installed ones
+# The calling Claude Code plugin (its agents are the installed ones), which the shared engine runs outside of.
+PLUGIN_ROOT = wf_shared.harness_plugin_root("claude_code")
 
+# The paths below are read inside the calling harness's own plugin (wf_shared.harness_plugin_root: the shared engine
+# runs from outside it; an executor's shell has no plugin-root variable). scripts/build_antigravity_plugin.py --check
+# reads these three names and each adapter's playbook table, and fails a bundle that lacks a file they name.
+PLAYBOOKS_REL = "skills/do-whole-phase/playbooks"
+# A plan.md heading that adds a playbook beside the kind's: `## Wave` adds wave.md; `## Writer` (the texts the operator
+# asked the writer for; it runs only on their ask) adds writer.md.
+PLAN_PLAYBOOKS = (("Wave", "wave.md"), ("Writer", "writer.md"))
+GROUND_REL = "skills/do-whole-phase/reference/ground.md"
 # Grounding runs by default (playbooks/decompose.md): a decomposition whose plan.md names neither the read
 # (reference/ground.md) nor its output (topics/grounding.md) gets one advice= line; advice, never a refusal.
 GROUNDING_RE = re.compile(r"ground(?:ing)?\.md")
-GROUND_DOC = PLUGIN_ROOT / "skills" / "do-whole-phase" / "reference" / "ground.md"
 
 
-def grounding_advice(kind, sdir: Path) -> list:
-    """The advice= line for a decomposition whose plan.md neither runs nor names the grounding read; else []."""
-    if kind != "decomposition":
-        return []
+def _plan_text(sdir: Path) -> str:
     try:
-        plan = (sdir / "plan.md").read_text(encoding="utf-8")
+        return (sdir / "plan.md").read_text(encoding="utf-8")
     except OSError:
-        plan = ""
-    if GROUNDING_RE.search(plan):
+        return ""
+
+
+def slice_plan_lines(kind, sdir: Path, table: dict, harness: str) -> list:
+    """`route <slice>`'s playbook= line(s) from `table` (an adapter's {kind: [playbook names]}): the kind's playbooks,
+    then one per PLAN_PLAYBOOKS heading plan.md carries; co-work and a kind with none print why there is none."""
+    if kind == "co-work":
+        lines = ["playbook=none (co-work runs inline on the orchestrator: the design-cowork skill)"]
+    elif table.get(kind):
+        lines = [playbook_line(name, harness) for name in table[kind]]
+    elif kind in table:
+        lines = [f"playbook=none ({kind}: no playbook; the plan and its phase are the brief)"]
+    else:
+        lines = [f"playbook=none (unknown kind {kind if kind not in (None, '') else 'unset'})"]
+    plan = _plan_text(sdir)
+    for heading, name in PLAN_PLAYBOOKS:
+        if re.search(rf"^##[ \t]+{heading}[ \t]*$", plan, re.M):
+            lines.append(playbook_line(name, harness))
+    return lines
+
+
+def playbook_line(name: str, harness: str) -> str:
+    """`playbook=<path>` when the calling harness's plugin holds it, else a `playbook=missing (...)` line saying where
+    it looked."""
+    path = wf_shared.harness_plugin_root(harness) / PLAYBOOKS_REL / name
+    if path.is_file():
+        return f"playbook={path}"
+    name = wf_shared.HARNESS_NAME[harness]
+    return (f"playbook=missing ({path} is not there: the shared sikstack-adapter reads the plugin folder {name}'s "
+            f"session start names, so run route from a {name} session; in one, update the plugin "
+            f"({wf_shared.UPDATE_HOW[harness]}), then restart {name})")
+
+
+def grounding_advice(kind, sdir: Path, harness: str) -> list:
+    """The advice= line for a decomposition whose plan.md neither runs nor names the grounding read, naming the
+    calling harness's own ground.md; else []."""
+    if kind != "decomposition" or GROUNDING_RE.search(_plan_text(sdir)):
         return []
+    ground = wf_shared.harness_plugin_root(harness) / GROUND_REL
     return [f"advice=this decomposition's plan.md neither runs nor names the grounding read, which runs by default "
-            f"({GROUND_DOC}): run it, or say in plan.md why this cut needs none, naming ground.md"]
+            f"({ground}): run it, or say in plan.md why this cut needs none, naming ground.md"]
 
 
 # A phase that changes the plugin's own agent texts runs them (59271105): Claude Code dispatches `sikstack:<agent>` from

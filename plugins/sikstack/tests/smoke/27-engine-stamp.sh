@@ -4,7 +4,7 @@
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
 
 # ---------------------------------------------------------------------------
-echo "== Test 40: the engine stamp (works/engine.json) -- init commits it; against a stamp of a later release a write refuses in one line (both versions, restart Claude Code, the rollback way out, no friction offer) with nothing written, in-process through workflow.run too, and next and check run with one warning line and no rebuild; a newer engine raises it at its first real change (not at a same-bytes rewrite) and records (old, new) once; with no stamp the backlog's version line seeds old by release order (2.1.0 before 0.3.0), never refusing; a worktree's start commit carries it, the gate's exemption counts it, and merge-finish keeps the later release of the two sides; in cloud mode the refusal comes before any effect: unlink --from-disk keeps .hi2vi/ and the link, and a linked next leaves the web inbox pending for a current engine; with work for each effect to do, the commit step (a hand edit on disk), an online unlink, sync --keep local and cloud against a stamp only sikstack holds, link joining it and sign-in each send nothing and keep nothing =="
+echo "== Test 40: the engine stamp (works/engine.json) -- init commits it; against a stamp of a later release a write refuses in one line (both versions, the update for Claude Code and for Antigravity, the rollback way out, no friction offer) with nothing written, in-process through workflow.run too, and next and check run with one warning line and no rebuild; a newer engine raises it at its first real change (not at a same-bytes rewrite) and records (old, new) once; with no stamp the backlog's version line seeds old by release order (2.1.0 before 0.3.0), never refusing; a worktree's start commit carries it, the gate's exemption counts it, and merge-finish keeps the later release of the two sides; in cloud mode the refusal comes before any effect: unlink --from-disk keeps .hi2vi/ and the link, and a linked next leaves the web inbox pending for a current engine; with work for each effect to do, the commit step (a hand edit on disk), an online unlink, sync --keep local and cloud against a stamp only sikstack holds, link joining it and sign-in each send nothing and keep nothing =="
 # es_copy <var> <version>: a copy of this plugin whose plugin.json says <version>, listed atop its CHANGELOG like a release.
 es_copy() { local _esd; newtmp _esd; cp -R "$PLUGIN/." "$_esd/"; python3 - "$_esd" "$2" <<'PY'
 import json, sys
@@ -30,11 +30,11 @@ es_set "$ES" 99.0.0; es_t0=$(es_tree "$ES"); es_bad=""
 for es_cmd in "phase new --phase P2 --name x --objective y" "slice status P1.DECOMP in_progress" "section P1 Now --append"; do
   es_o=$( cd "$ES" && printf -- '- a note\n' | env -u SIKSTACK_NO_OFFER python3 "$ENG" $es_cmd 2>&1 ); es_rc=$?  # shellcheck disable=SC2086
   { [ "$es_rc" = 1 ] && [ "$(printf '%s\n' "$es_o" | grep -c .)" = 1 ] \
-      && printf '%s\n' "$es_o" | grep -qF "sikstack $ES_RUN is older than sikstack 99.0.0, which last wrote this workspace (.sikstack/works/engine.json), so it writes nothing: restart Claude Code to load the updated plugin, after updating it first if this machine's install is older (\`claude plugin update sikstack@sikstack\`) -- nothing was written (on a deliberate rollback to $ES_RUN: set that file's version to \"$ES_RUN\" and commit it)"; } \
+      && printf '%s\n' "$es_o" | grep -qF "sikstack $ES_RUN is older than sikstack 99.0.0, which last wrote this workspace (.sikstack/works/engine.json), so it writes nothing: restart the app this sikstack runs in to load the updated plugin, after updating it there first if this machine's install is older (Claude Code: \`claude plugin update sikstack@sikstack\`; Antigravity: \`agy plugin install\` its newer sikstack bundle) -- nothing was written (on a deliberate rollback to $ES_RUN: set that file's version to \"$ES_RUN\" and commit it)"; } \
     || es_bad="$es_bad [$es_cmd rc=$es_rc: $es_o]"
 done
 [ -z "$es_bad" ] && [ "$es_t0" = "$(es_tree "$ES")" ] && [ -z "$(git -C "$ES" status --short)" ] \
-  && ok "against a stamp of 99.0.0, phase new, slice status and section --append each refuse in one line naming both versions, restart Claude Code and the rollback way out, exit 1, no friction offer, nothing written" \
+  && ok "against a stamp of 99.0.0, phase new, slice status and section --append each refuse in one line naming both versions, each harness's update and the rollback way out, exit 1, no friction offer, nothing written" \
   || bad "a write against a later stamp did not refuse cleanly --$es_bad -- $(git -C "$ES" status --short)"
 es_o=$( cd "$ES" && python3 - "$PLUGIN/scripts" <<'PY' 2>&1
 import sys
@@ -46,14 +46,14 @@ args.cmd = f"{args.cmd} {args.verb}"
 print(f"rc={workflow.with_offer(lambda: workflow.run(args, tokens), tokens)}")
 PY
 )
-printf '%s\n' "$es_o" | grep -qx 'rc=1' && printf '%s\n' "$es_o" | grep -q "^sikstack $ES_RUN is older than sikstack 99.0.0, .*restart Claude Code" && [ "$es_t0" = "$(es_tree "$ES")" ] \
+printf '%s\n' "$es_o" | grep -qx 'rc=1' && printf '%s\n' "$es_o" | grep -q "^sikstack $ES_RUN is older than sikstack 99.0.0, .*Claude Code: .*; Antigravity: " && [ "$es_t0" = "$(es_tree "$ES")" ] \
   && ok "the same write run in-process through workflow.run (the adapter's path) refuses the same way, nothing written" || bad "the in-process write did not refuse: $es_o"
 # (b) reads still run: one warning line on stderr, no rebuild (the backlog keeps its inode).
 es_ino=$(ls -i "$ES/works/backlog.md" | awk '{print $1}'); es_rbad=""
 for es_cmd in "next" "check --no-rebuild" "check"; do
   es_out=$( cd "$ES" && python3 "$ENG" $es_cmd 2>"$ESH/err.txt" ); es_rc=$?  # shellcheck disable=SC2086
   { [ "$es_rc" = 0 ] && [ -n "$es_out" ] && [ "$(grep -c . "$ESH/err.txt")" = 1 ] \
-      && grep -qx "warning: sikstack $ES_RUN is older than sikstack 99.0.0, which last wrote this workspace (.sikstack/works/engine.json): this command ran read-only and rebuilt nothing; restart Claude Code to load the updated plugin, after updating it first if this machine's install is older (\`claude plugin update sikstack@sikstack\`)" "$ESH/err.txt"; } \
+      && grep -qx "warning: sikstack $ES_RUN is older than sikstack 99.0.0, which last wrote this workspace (.sikstack/works/engine.json): this command ran read-only and rebuilt nothing; restart the app this sikstack runs in to load the updated plugin, after updating it there first if this machine's install is older (Claude Code: \`claude plugin update sikstack@sikstack\`; Antigravity: \`agy plugin install\` its newer sikstack bundle)" "$ESH/err.txt"; } \
     || es_rbad="$es_rbad [$es_cmd rc=$es_rc: $(cat "$ESH/err.txt")]"
 done
 [ -z "$es_rbad" ] && [ "$es_ino" = "$(ls -i "$ES/works/backlog.md" | awk '{print $1}')" ] && [ "$es_t0" = "$(es_tree "$ES")" ] \
@@ -320,8 +320,8 @@ mn_check "$mn_cmp" "$mn_card" resume && [ "$mn_fit" = True ] \
   || bad "the compact notes are wrong (fit: $mn_fit): $(printf '%s' "$mn_cmp" | grep -n 'updated from\|compaction=done')"
 mn_set "$MNH" 99.0.0 >/dev/null 2>&1
 mn_new=$(mn_hook "$MNH" startup; echo x); mn_new=${mn_new%x}
-[ "$mn_new" = "$mn_card"$'\n'$'\n'"this workspace was last written by sikstack 99.0.0, newer than this install's $ES_RUN: update the plugin (\`claude plugin update sikstack@sikstack\`), then restart Claude Code"$'\n' ] \
-  && ok "a stamp of a later release: one line after the card, update the plugin, then restart Claude Code" || bad "the newer-stamp line is wrong: $(printf '%s' "$mn_new" | tail -2)"
+[ "$mn_new" = "$mn_card"$'\n'$'\n'"this workspace was last written by sikstack 99.0.0, newer than this install's $ES_RUN: update the plugin, then restart the app this sikstack runs in (Claude Code: \`claude plugin update sikstack@sikstack\`; Antigravity: \`agy plugin install\` its newer sikstack bundle)"$'\n' ] \
+  && ok "a stamp of a later release: one line after the card, update the plugin, then restart, naming Claude Code's and Antigravity's update" || bad "the newer-stamp line is wrong: $(printf '%s' "$mn_new" | tail -2)"
 # the first command that raises the stamp: the same block on stderr, once; the next prints none.
 mn_set "$MNH" 0.8.0 >/dev/null 2>&1
 mn_w1=$( cd "$MNH" && python3 "$ENG" phase new --phase P1 --name probe --objective o 2>"$MNH/err1.txt" ); mn_rc1=$?

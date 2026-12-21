@@ -1,4 +1,6 @@
 #!/bin/sh
-# The sikstack engine as a bare command: the plugin's bin/ is on the Bash tool's PATH while the plugin is enabled.
+# The sikstack engine as a bare command (on the Bash tool's PATH, after the user's, while the plugin is enabled). It
+# runs this plugin's own scripts/, whose entry runs the machine's shared engine instead when that one is later
+# (scripts/wf_shared.py); it never looks `sikstack` up on PATH.
 here=$(cd "$(dirname "$0")" && pwd -P)
 exec python3 "$here/../scripts/workflow.py" "$@"

@@ -15,7 +15,7 @@ this machine).
 - a current engine sends nothing and writes nothing in the source: with unsent hand edits (left out and counted), with
   sikstack ahead of the source (the copy is taken at sikstack's head; nothing is pulled), with a cold file on disk
   (nothing is thinned); the source (cache included), base.json and the fake's head stay as they were;
-- under the engine-origin guard (a non-installed engine of a later release on the linked source): mirror still
+- under the stamp's guard (an engine older than the stamp on the linked source): mirror still
   writes the copy, ends with the one warning line, sends nothing and leaves the stamp and the unsent edits;
 - the copy's marker file `.sikstack/mirror.json` alone marks it: a copy of a source whose path holds a tab reads back
   whole and is refused, and so is a copy whose marker is hand-broken; a checkout with no marker and a config.toml that
@@ -31,6 +31,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -121,9 +122,9 @@ def main() -> int:
         home.mkdir()
         (home / "gitconfig").write_text("[user]\n\temail = smoke@example.invalid\n\tname = smoke\n[init]\n\tdefaultBranch = main\n")
         ENV.update({k: v for k, v in os.environ.items() if k not in ("CLAUDE_PLUGIN_DATA", "SIKSTACK_ROOT", "WORKFLOW_CMD",
-                                                                     "SIKSTACK_ENGINE_RAISE", "CLAUDE_CODE_PLUGIN_CACHE_DIR")})
+                                                                     "SIKSTACK_HARNESS", "SIKSTACK_HARNESS_ROOT")})
         ENV.update(GIT_CONFIG_GLOBAL=str(home / "gitconfig"), GIT_CONFIG_NOSYSTEM="1", CLAUDE_CONFIG_DIR=str(home / "claude"),
-                   XDG_CONFIG_HOME=str(home / "xdg"), SIKSTACK_NO_OFFER="1")
+                   XDG_CONFIG_HOME=str(home / "xdg"), SIKSTACK_NO_OFFER="1", SIKSTACK_LOCAL=str(home / "local"))
         repo = tmp / "repo"
         repo.mkdir()
         git(repo, "init", "-q")
@@ -318,29 +319,29 @@ def main() -> int:
               rc == 0 and (ws / cold).is_file() and state() == before and not changes_sent(log, mark),
               f"rc={rc} on_disk={(ws / cold).is_file()} {out}{err}")
 
-        # under the engine-origin guard: a non-installed later engine still mirrors, read-only
-        later = tmp / "later"
-        shutil.copytree(str(PLUGIN), str(later), ignore=shutil.ignore_patterns(".git", "__pycache__"))
-        pj = later / ".claude-plugin" / "plugin.json"
+        # under the stamp's guard: an engine older than the stamp still mirrors, read-only (a copy of this plugin whose
+        # plugin.json names the release before this one, its changelog unchanged, so this release is the later one)
+        older = tmp / "older"
+        shutil.copytree(str(PLUGIN), str(older), ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        pj = older / ".claude-plugin" / "plugin.json"
         meta = json.loads(pj.read_text())
         old = meta["version"]
-        meta["version"] = "0.98.0"
+        heads = re.findall(r"^## (\S+) — ", (older / "CHANGELOG.md").read_text(), re.M)
+        prev = heads[heads.index(old) + 1]
+        meta["version"] = prev
         pj.write_text(json.dumps(meta, indent=2) + "\n")
-        cl = later / "CHANGELOG.md"
-        text = cl.read_text()
-        at = text.index(f"## {old} — ")
-        cl.write_text(text[:at] + "## 0.98.0 — 2099-01-01\n\n- a later release.\n\n" + text[at:])
         stamp0 = (ws / "works/engine.json").read_bytes()
         before, mark = state(), len(log.read_text().splitlines())
-        rc, out, err = sik(repo, "mirror", str(tmp / "mguard"), eng=later / "scripts" / "workflow.py")
+        rc, out, err = sik(repo, "mirror", str(tmp / "mguard"), eng=older / "scripts" / "workflow.py")
         guarded = (state() == before, changes_sent(log, mark), note.is_file())
         rows = [json.loads(line) for line in log.read_text().splitlines()[mark:]]
         changed = [r["path"] for r in rows if not r["path"].endswith(("/head", "/fetch")) and "/manifest" not in r["path"]
                    and not r["path"].endswith("/inbox")]
-        check("a non-installed 0.98.0 on the linked source (the guard's stale verdict): mirror writes the copy, exits 0 "
-              "with one warning line, sends nothing and leaves the stamp on disk and in sikstack",
+        check(f"an engine older than the stamp ({prev} under {old}) on the linked source (the guard's stale verdict): "
+              "mirror writes the copy, exits 0 with one warning line, sends nothing and leaves the stamp on disk and in "
+              "sikstack",
               rc == 0 and (tmp / "mguard" / ".sikstack" / "works/phases/archived").is_dir()
-              and len(err.strip().splitlines()) == 1 and err.startswith("warning: sikstack 0.98.0 is a later release")
+              and len(err.strip().splitlines()) == 1 and err.startswith(f"warning: sikstack {prev} is older than sikstack {old}")
               and not changed and (ws / "works/engine.json").read_bytes() == stamp0
               and json.loads(base64.b64decode(fake_get(server, "/_fake/file?path=works/engine.json")["content"]))["version"] == old,
               f"rc={rc} {out[-300:]} err={err!r} changed={changed}")

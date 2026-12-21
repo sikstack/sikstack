@@ -61,9 +61,11 @@ class Case:
         (home / "bin" / "gh").write_text("#!/bin/sh\necho \"stub gh: no network in this test\" >&2\nexit 1\n")
         (home / "bin" / "gh").chmod(0o755)
         (home / "gitconfig").write_text("[user]\n\temail = smoke@example.invalid\n\tname = smoke\n[init]\n\tdefaultBranch = main\n")
-        drop = ("SIKSTACK_ROOT", "WORKFLOW_CMD", "CLAUDE_PLUGIN_DATA", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "GIT_DIR", "GIT_WORK_TREE")
+        drop = ("SIKSTACK_ROOT", "WORKFLOW_CMD", "CLAUDE_PLUGIN_DATA", "SIKSTACK_HARNESS", "SIKSTACK_HARNESS_ROOT", "GIT_DIR",
+                "GIT_WORK_TREE")
         self.env = {k: v for k, v in os.environ.items() if k not in drop}
         self.env.update(GIT_CONFIG_GLOBAL=str(home / "gitconfig"), GIT_CONFIG_NOSYSTEM="1", SIKSTACK_NO_OFFER="1",
+                        SIKSTACK_LOCAL=str(home / "local"),
                         PYTHONPYCACHEPREFIX=str(home / "pycache"), CLAUDE_CONFIG_DIR=str(home / "claude"),
                         PATH=os.pathsep.join((str(home / "bin"), str(PLUGIN / "bin"), os.environ.get("PATH", ""))))
         self.root, self.H = root, root / "host"

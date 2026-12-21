@@ -4,7 +4,7 @@
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
 
 # ---------------------------------------------------------------------------
-echo "== Test 30: setup, the registration retry and the rules card -- setup registers {install_id, email, plugin_version} once per new email under one install id and sets only autoCompactWindow in the user settings; it writes the terminal command, which runs the installed plugin's engine, and leaves a file it did not write alone; with the server down it finishes, marks the registration pending, and the next SessionStart hook run registers it and clears the mark; the card is the contract inside a .sikstack/ repo (at most 5,000 characters, the hook kind's soft cap in scripts/wf_caps.py) and one line elsewhere =="
+echo "== Test 30: setup, the registration retry and the rules card -- setup registers {install_id, email, plugin_version} once per new email under one install id and sets only autoCompactWindow in the user settings; it installs the shared engine's terminal commands (~/.local/bin/sikstack and sikstack-adapter, which run it; a re-run keeps them), replaces an older setup's and leaves a file it did not write alone; with the server down it finishes, marks the registration pending, and the next SessionStart hook run registers it and clears the mark; the card is the contract inside a .sikstack/ repo (at most 5,000 characters, the hook kind's soft cap in scripts/wf_caps.py) and one line elsewhere =="
 newtmp SUW; printf 'setup-smoke\n' > "$SUW/key"
 su_fake() {  # su_fake <name> [port]: a fake server logging into $SUW/<name>/, its port in $SUW/<name>.port; prints its PID
   python3 "$PLUGIN/tests/fake_sikstack.py" --dir "$SUW/$1" --port-file "$SUW/$1.port" --key-file "$SUW/key" --project p --org o \
@@ -65,44 +65,27 @@ su_bad2=$( cd "$SUW" && python3 "$ENG" setup --email e@example.com --data-dir '$
   && printf '%s\n' "$su_bad" | grep -q 'rc=2' && printf '%s\n' "$su_bad2" | grep -q 'rc=2' && [ ! -e "$SUW/data4" ] && [ ! -e "$SUW/\${CLAUDE_PLUGIN_DATA}" ] \
   && ok "setup makes a missing settings file with the one key, and refuses a bad email or an unsubstituted data folder with nothing written" \
   || bad "setup's edges -- $(cat "$SUW/cfg2/settings.json" 2>&1) / $su_bad / $su_bad2"
-# (e) the terminal command: written once into the scratch HOME's ~/.local/bin, executable, kept on a re-run; it runs the
-# engine of the plugin installed_plugins.json names, says how to install when none is, and a file setup did not write
-# stays as it was.
-su_term="$SUW/home/.local/bin/sikstack"
-mkdir -p "$SUW/cfg/plugins" && printf '{"version": 2, "plugins": {"sikstack@sikstack": [{"scope": "user", "installPath": "%s", "version": "0"}]}}\n' "$PLUGIN" > "$SUW/cfg/plugins/installed_plugins.json"
-su_run=$( cd "$SUW" && CLAUDE_CONFIG_DIR="$SUW/cfg" "$su_term" setup --help 2>&1; echo "rc=$?" )
-su_none=$( cd "$SUW" && CLAUDE_CONFIG_DIR="$SUW/cfg2" "$su_term" setup --help 2>&1; echo "rc=$?" )
-mkdir -p "$SUW/home2/.local/bin" && printf '#!/bin/sh\necho mine\n' > "$SUW/home2/.local/bin/sikstack"
-( cd "$SUW" && HOME="$SUW/home2" CLAUDE_CONFIG_DIR="$SUW/cfg2" SIKSTACK_SERVER="http://127.0.0.1:$su_gp" python3 "$ENG" setup --email d@example.com --data-dir "$SUW/data3" ) > "$SUW/e1.txt" 2>&1
-grep -q '^terminal command: `sikstack` written to ~/.local/bin/sikstack; ' "$SUW/a1.txt" && grep -q '^terminal command: `sikstack` already in ~/.local/bin/sikstack (unchanged)' "$SUW/a2.txt" \
-  && [ -x "$su_term" ] && grep -q '^# sikstack-terminal-command' "$su_term" \
-  && printf '%s\n' "$su_run" | grep -q '^usage: sikstack setup' && printf '%s\n' "$su_run" | grep -q '^rc=0$' \
-  && printf '%s\n' "$su_none" | grep -q 'claude plugin install sikstack@sikstack' && printf '%s\n' "$su_none" | grep -q '^rc=127$' \
-  && grep -q '^terminal command: not written -- ~/.local/bin/sikstack exists and setup did not write it' "$SUW/e1.txt" \
-  && [ "$(cat "$SUW/home2/.local/bin/sikstack")" = "$(printf '#!/bin/sh\necho mine')" ] \
-  && [ -f "$SUW/data/terminal.json" ] \
-  && ok "setup writes the terminal command into ~/.local/bin (kept on a re-run), which runs the installed plugin's engine or says how to install it, and leaves a file it did not write alone" \
-  || bad "the terminal command -- run=[$su_run] none=[$su_none] $(grep '^terminal' "$SUW/a1.txt" "$SUW/a2.txt" "$SUW/e1.txt")"
-# (e2) the terminal command reads installed_plugins.json where the engine does: at the top of $CLAUDE_CODE_PLUGIN_CACHE_DIR
-# (Claude Code's plugins root) when it is set, else under ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins.
-su_c1=$( cd "$SUW" && CLAUDE_CONFIG_DIR="$SUW/cfg2" CLAUDE_CODE_PLUGIN_CACHE_DIR="$SUW/cfg/plugins" "$su_term" setup --help 2>&1; echo "rc=$?" )
-su_c2=$( cd "$SUW" && CLAUDE_CONFIG_DIR="$SUW/cfg" CLAUDE_CODE_PLUGIN_CACHE_DIR="$SUW/cfg2/plugins" "$su_term" setup --help 2>&1; echo "rc=$?" )
-su_c3=$( cd "$SUW" && env -u CLAUDE_CONFIG_DIR HOME="$SUW/hc" CLAUDE_CODE_PLUGIN_CACHE_DIR="$SUW/cfg/plugins" "$su_term" setup --help 2>&1; echo "rc=$?" )
-printf '%s\n' "$su_c1" | grep -q '^usage: sikstack setup' && printf '%s\n' "$su_c1" | grep -q '^rc=0$' \
-  && printf '%s\n' "$su_c2" | grep -qF "($SUW/cfg2/plugins/installed_plugins.json lists none)" && printf '%s\n' "$su_c2" | grep -q '^rc=127$' \
-  && printf '%s\n' "$su_c3" | grep -q '^rc=0$' \
-  && ok "the terminal command finds the installed plugin through CLAUDE_CODE_PLUGIN_CACHE_DIR (with or without CLAUDE_CONFIG_DIR set), and that root wins over CLAUDE_CONFIG_DIR's" \
-  || bad "the terminal command's plugins root -- cache=[$su_c1] both=[$su_c2] cache-only=[$su_c3]"
-# (f) a machine set up before setup wrote the terminal command: the next SessionStart hook writes it once; once the
-# user removes it, later hook runs leave it removed; a data folder with no install gets nothing.
-mkdir -p "$SUW/data5" "$SUW/data6" && cp "$SUW/data/install.json" "$SUW/data5/install.json"
-su_once() { printf '{"source":"startup","cwd":"%s"}' "$SUW" | env -u CLAUDE_PROJECT_DIR HOME="$SUW/$2" CLAUDE_PLUGIN_DATA="$SUW/$1" python3 "$PLUGIN/hooks/session_start.py" >/dev/null 2>&1; }
-su_once data5 home5; su_o1=$([ -x "$SUW/home5/.local/bin/sikstack" ] && echo yes || echo no)
-rm -f "$SUW/home5/.local/bin/sikstack"; su_once data5 home5; su_o2=$([ -e "$SUW/home5/.local/bin/sikstack" ] && echo back || echo gone)
-su_once data6 home6; su_o3=$([ -e "$SUW/home6/.local/bin/sikstack" ] && echo written || echo none)
-[ "$su_o1" = yes ] && [ "$su_o2" = gone ] && [ "$su_o3" = none ] && [ -f "$SUW/data5/terminal.json" ] \
-  && ok "on a machine set up before it, the SessionStart hook writes the terminal command once, leaves it removed once the user removes it, and writes nothing without an install" \
-  || bad "the hook's terminal command -- first=$su_o1 after-removal=$su_o2 no-install=$su_o3"
+# (e) the terminal command: setup makes this plugin's engine the machine's shared one (scripts/wf_shared.py) in the
+# scratch ~/.local ($SIKSTACK_LOCAL), and both wrappers run it; a re-run (the skill's command as written, a wrapper
+# already there) keeps them byte for byte; a file sikstack did not write stays as it was; an older setup's wrapper (its
+# TERMINAL_MARK line) is replaced.
+su_ver=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$PLUGIN/.claude-plugin/plugin.json")
+su_s() { ( cd "$SUW" && HOME="$SUW/home" SIKSTACK_LOCAL="$SUW/$1" CLAUDE_CONFIG_DIR="$SUW/cfg2" SIKSTACK_SERVER="http://127.0.0.1:$su_gp" python3 "$ENG" setup --data-dir "$SUW/data3" ) 2>&1; }
+su_s local > "$SUW/e1.txt"; su_w1=$(cat "$SUW/local/bin/sikstack" "$SUW/local/bin/sikstack-adapter" | sha_stdin)
+su_s local > "$SUW/e2.txt"; su_w2=$(cat "$SUW/local/bin/sikstack" "$SUW/local/bin/sikstack-adapter" | sha_stdin)
+su_line="terminal command: \`sikstack\` and \`sikstack-adapter\` in $SUW/local/bin run this machine's shared engine $su_ver ($SUW/local/share/sikstack/$su_ver)"
+su_run=$( cd "$SUW" && "$SUW/local/bin/sikstack" --version 2>&1; "$SUW/local/bin/sikstack" setup --help >/dev/null 2>&1; echo "rc=$?"; env -u CLAUDECODE "$SUW/local/bin/sikstack-adapter" usage --help >/dev/null 2>&1; echo "rc=$?" )
+mkdir -p "$SUW/local2/bin" && printf '#!/bin/sh\necho mine\n' > "$SUW/local2/bin/sikstack"; su_s local2 > "$SUW/e3.txt"
+mkdir -p "$SUW/local3/bin" && printf '#!/bin/sh\n# sikstack-terminal-command: written by `sikstack setup`.\nexec /old/bin/sikstack "$@"\n' > "$SUW/local3/bin/sikstack"
+su_s local3 > "$SUW/e4.txt"
+grep -qF "$su_line" "$SUW/e1.txt" && grep -qF "$su_line" "$SUW/e2.txt" && [ "$su_w1" = "$su_w2" ] \
+  && head -2 "$SUW/local/bin/sikstack" | grep -q '^# sikstack-shared-engine' && [ -x "$SUW/local/bin/sikstack-adapter" ] \
+  && [ "$su_run" = "$(printf 'sikstack %s\nrc=0\nrc=0' "$su_ver")" ] \
+  && grep -q '^terminal command: not written -- .*/local2/bin/sikstack is a file sikstack did not write (nothing was changed there)$' "$SUW/e3.txt" \
+  && [ "$(cat "$SUW/local2/bin/sikstack")" = "$(printf '#!/bin/sh\necho mine')" ] && [ ! -e "$SUW/local2/share/sikstack/$su_ver" ] \
+  && grep -q '^# sikstack-shared-engine' "$SUW/local3/bin/sikstack" && ! grep -q '/old/bin' "$SUW/local3/bin/sikstack" \
+  && ok "setup installs the shared engine's terminal commands, which run it (--version, setup, the adapter), keeps them byte for byte on a re-run, leaves a file it did not write alone and replaces an older setup's wrapper" \
+  || bad "the terminal command -- run=[$su_run] $(grep '^terminal' "$SUW/e1.txt" "$SUW/e2.txt" "$SUW/e3.txt" "$SUW/e4.txt")"
 # (d) the card: the contract plus the start line inside a .sikstack/ repo (from a subfolder too), at most 5,000 characters (the hook's soft cap); one
 # line outside any workspace and one naming migrate above an old install; the hook never fails on bad input.
 mkhost "$SUW/repo" && mkdir -p "$SUW/repo/src/deep" "$SUW/none" "$SUW/old/workflow" && printf '{"schema": 1}\n' > "$SUW/old/workflow/.agentic-nested.json"

@@ -235,7 +235,7 @@ def decide(command: str, cwd=None, env=None):
     """("deny" | "allow", reason) or None to pass through. `cwd` is the session's working folder (None: unknown, so a
     relative rm -rf path is denied); `env` gives HOME, TMPDIR and CLAUDE_CONFIG_DIR (default: this process's)."""
     source = os.environ if env is None else env
-    known = {name: source[name] for name in ("TMPDIR", "CLAUDE_CONFIG_DIR") if source.get(name)}
+    known = {name: source[name] for name in ("TMPDIR", "CLAUDE_CONFIG_DIR", "ANTIGRAVITY_ARTIFACT_DIR", "ANTIGRAVITY_GEMINI_DIR") if source.get(name)}
     known["HOME"] = source.get("HOME") or os.path.expanduser("~")
     verdict = _decide(command, cwd, known)
     if verdict:

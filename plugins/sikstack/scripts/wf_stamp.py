@@ -11,6 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import wf_shared  # stdlib only: the engine's manifest and each harness's update
 from wf_store import NESTED, NESTED_MARKER, nested_marker_problems, NESTED_PROBLEMS, PLUGIN_ROOT, ROOT, shown
 from wf_model import (
     _one_line, PROJECT_FACT_KEYS, project_facts, PROJECT_FACTS_REL, _project_facts_worth, read_json, STAMP_WORKS_FILES,
@@ -94,12 +95,8 @@ DEFAULT_REFRESH_ENV = "AGENTIC_WORKSPACE_REFRESHING_DEFAULT"
 
 
 def installed_workspace_version():
-    """The plugin's version (`.claude-plugin/plugin.json`), or None when it cannot be read."""
-    try:
-        version = read_json(PLUGIN_ROOT / ".claude-plugin" / "plugin.json").get("version")
-    except (OSError, ValueError, AttributeError):
-        return None
-    return version if isinstance(version, str) and version.strip() else None
+    """This engine's version (wf_shared.version_of: a bundle's manifest or a shared folder's engine.json), or None."""
+    return wf_shared.version_of(PLUGIN_ROOT)
 
 
 # Cloud mode's agenda inbox applier runs each web change as its agenda command in-process; while it does, every
@@ -149,86 +146,20 @@ ENGINE_STAMP_REL = "works/engine.json"
 ENGINE_LOCAL_DIRS = (".git",)
 ENGINE_BACKLOG_RE = re.compile(r"^- sikstack version: `([^`\n]*)`", re.M)
 ENGINE_CHANGELOG_RE = re.compile(r"^## (\S+) — ", re.M)
+# Where the engine runs from never counts: any engine, whichever harness or folder it came from, is judged by the stamp
+# alone. How each harness takes a newer sikstack, named by every line below and by the landing's older-engine warning.
+ENGINE_UPDATE_HOW = "; ".join(f"{name}: {wf_shared.UPDATE_HOW[h]}" for h, name in wf_shared.HARNESS_NAME.items())
+ENGINE_UPDATE = ("restart the app this sikstack runs in to load the updated plugin, after updating it there first if "
+                 f"this machine's install is older ({ENGINE_UPDATE_HOW})")
 ENGINE_REFUSAL = ("sikstack {running} is older than sikstack {stamp}, which last wrote this workspace ({where}), so it "
-                  "writes nothing: restart Claude Code to load the updated plugin, after updating it first if this machine's "
-                  "install is older (`claude plugin update sikstack@sikstack`) -- nothing was written (on a deliberate "
+                  f"writes nothing: {ENGINE_UPDATE} -- nothing was written (on a deliberate "
                   "rollback to {running}: set that file's version to \"{running}\" and commit it)")
 ENGINE_UNREADABLE = ("{where} is not {{\"version\": \"<version>\"}} ({why}), so sikstack {running} writes nothing -- "
                      "nothing was written (fix the file; to keep this engine: set its version to \"{running}\" and commit it)")
 ENGINE_WARNING = ("warning: sikstack {running} is older than sikstack {stamp}, which last wrote this workspace ({where}): "
-                  "this command ran read-only and rebuilt nothing; restart Claude Code to load the updated plugin, after "
-                  "updating it first if this machine's install is older (`claude plugin update sikstack@sikstack`)")
+                  f"this command ran read-only and rebuilt nothing; {ENGINE_UPDATE}")
 _ENGINE = None
 _CHANGELOG = []  # [versions] once read (None: unreadable); empty: not read yet
-
-
-# The engine's origin (P131): in a linked checkout (cloud_linked) the stamp is shared, so an engine Claude Code did not
-# install (a branch's, a --plugin-dir one) whose version differs from the stamp is stale too, whichever way it differs:
-# it writes nothing and sends nothing, through the same `stale` state, with its own lines (ENGINE_ORIGIN_*). The
-# installed engine keeps the rule above. "Installed": PLUGIN_ROOT is the resolved installPath of a sikstack@sikstack row
-# in Claude Code's installed_plugins.json, where wf_setup.installed_plugins_file finds it (the ~/.local/bin launcher's
-# file: $CLAUDE_CODE_PLUGIN_CACHE_DIR's, else ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins'); an absent or unreadable file
-# installs nothing. ENGINE_RAISE_ENV=1 lets any engine take the installed one's path (an
-# upgrade from source). engine_judge_held applies the rule to a stamp sikstack holds, and engine_judge_linking, at
-# link, to the disk's stamp, the one a link would send. A local (unlinked) workspace never reads the file.
-ENGINE_RAISE_ENV = "SIKSTACK_ENGINE_RAISE"
-ENGINE_ORIGIN_RELATION = {
-    "older": "is older than sikstack {stamp}, which last wrote this workspace ({where})",
-    "newer": "is a later release than sikstack {stamp}, which last wrote this workspace ({where})",
-    "none": "finds no stamp in this workspace ({where})",
-}
-ENGINE_ORIGIN_WHO = ("and is not the sikstack Claude Code installed, which a linked workspace needs (this one runs from "
-                     "{path}; installed: {installed})")
-ENGINE_ORIGIN_FIX = {
-    "older": f"run the installed `sikstack` instead ({ENGINE_RAISE_ENV}=1 lets an engine that is not installed raise "
-             "the stamp, never write under a later one)",
-    "newer": f"run the installed `sikstack` instead, or set {ENGINE_RAISE_ENV}=1 to let this engine raise the stamp to "
-             "{running}",
-}
-ENGINE_ORIGIN_REFUSAL = "sikstack {running} {relation}, {who}, so it writes nothing: {fix} -- nothing was written"
-ENGINE_ORIGIN_WARNING = ("warning: sikstack {running} {relation}, {who}: this command ran read-only and rebuilt "
-                         "nothing; {fix}")
-_INSTALLED = []  # [(installed roots, the one shown)] once read; empty: not read yet
-
-
-def installed_engine_roots() -> tuple:
-    """(the resolved installPath of every sikstack@sikstack row Claude Code lists, any scope, the one to show: the user
-    row's first, as the launcher picks it, else None), read by wf_setup.installed_plugin_rows, the one row reader. An
-    absent, unreadable or malformed file lists none, never raising."""
-    if _INSTALLED:
-        return _INSTALLED[0]
-    import wf_setup  # no workspace module: the one rule for where Claude Code keeps the file and how its rows read
-    roots = [root for _, root in wf_setup.installed_plugin_rows()]
-    _INSTALLED.append((tuple(roots), str(roots[0]) if roots else None))
-    return _INSTALLED[0]
-
-
-def engine_origin(stamp):
-    """None when this engine may write over `stamp` (a version, or None for no stamp) by the stamp's own rule: the
-    stamp is its version, it is the installed engine, or ENGINE_RAISE_ENV is 1. Else what its refusal names:
-    {"path", "installed", "kind"} (kind: older, newer or none)."""
-    running = installed_workspace_version()
-    if running is None or stamp == running or os.environ.get(ENGINE_RAISE_ENV) == "1":
-        return None
-    roots, shown_root = installed_engine_roots()
-    try:
-        here = PLUGIN_ROOT.resolve()
-    except (OSError, RuntimeError):
-        here = PLUGIN_ROOT
-    if here in roots:
-        return None
-    relation = release_cmp(stamp, running) if stamp is not None else None
-    kind = "none" if stamp is None else ("newer" if relation is not None and relation < 0 else "older")
-    return {"path": str(here), "installed": shown_root or "none", "kind": kind}
-
-
-def _engine_origin_parts(state: dict, where: str) -> dict:
-    origin = state["origin"]
-    fix = ENGINE_ORIGIN_FIX["older" if origin["kind"] == "older" else "newer"]
-    return {"running": state["running"],
-            "relation": ENGINE_ORIGIN_RELATION[origin["kind"]].format(stamp=state["stamp"], where=where),
-            "who": ENGINE_ORIGIN_WHO.format(path=origin["path"], installed=origin["installed"]),
-            "fix": fix.format(running=state["running"])}
 
 
 # The Migration notes an update owes (P85): every release after the workspace's last writer up to this engine that
@@ -247,7 +178,7 @@ ENGINE_NOTES_UNKNOWN = ("this workspace has no record of the sikstack release th
                         "Migration notes in {changelog} may need manual steps. Tell the operator, and run a step only on "
                         "their word.")
 ENGINE_NEWER_LINE = ("this workspace was last written by sikstack {stamp}, newer than this install's {running}: update the "
-                     "plugin (`claude plugin update sikstack@sikstack`), then restart Claude Code")
+                     f"plugin, then restart the app this sikstack runs in ({ENGINE_UPDATE_HOW})")
 ENGINE_NOTE_RE = re.compile(r"^(- )?\*\*Migration notes(?::\*\*|\.\*\*|\*\*[:.])\s*(.*)$")
 
 
@@ -458,16 +389,12 @@ def engine_verdict() -> dict:
     running = installed_workspace_version()
     refreshing = not engine_may_raise()
     state = {"running": running, "stamp": None, "why": None, "stale": False, "pending": False, "old": None,
-             "raised": None, "refused": False, "warned": False, "silent": refreshing, "raise_ok": not refreshing,
-             "origin": None}
+             "raised": None, "refused": False, "warned": False, "silent": refreshing, "raise_ok": not refreshing}
     if running is not None:
         stamp, why = read_engine_stamp()
         state["stamp"], state["why"] = stamp, why
-        origin = engine_origin(stamp) if why is None and stamp != running and cloud_linked() else None
         if why is not None:
             state["stale"] = True
-        elif origin is not None:  # linked, and not the installed engine: a differing stamp is never written over
-            state["stale"], state["origin"] = True, origin
         elif stamp is not None:
             relation = release_cmp(stamp, running)
             if relation is None or relation > 0:
@@ -504,39 +431,49 @@ def engine_judge_held(data, where: str) -> None:
     state = engine_verdict()
     if data is None or state["running"] is None or state["stale"]:
         return
-    try:
-        parsed = json.loads(data.decode("utf-8") if isinstance(data, bytes) else data)
-        version = parsed.get("version") if isinstance(parsed, dict) else None
-        why = None if isinstance(version, str) and version.strip() else "no version string"
-    except (UnicodeDecodeError, ValueError) as exc:
-        version, why = None, f"{exc.__class__.__name__}: {_one_line(str(exc))[:80]}"
+    version, why = _held_stamp(data)
     if why is not None:
         state.update(stale=True, why=why, pending=False, where=where)
         return
-    origin = engine_origin(version.strip())  # the held stamp is the shared one: the origin rule judges it too
-    if origin is not None:
-        state.update(stale=True, stamp=version.strip(), why=None, pending=False, where=where, origin=origin)
-        return
-    relation = release_cmp(version.strip(), state["running"])
+    relation = release_cmp(version, state["running"])
     if relation is None or relation > 0:
-        state.update(stale=True, stamp=version.strip(), why=None, pending=False, where=where)
+        state.update(stale=True, stamp=version, why=None, pending=False, where=where)
 
 
-def engine_judge_linking() -> None:
-    """link, before its first effect: the checkout is about to be linked, so the disk's stamp (the one a link uploads or
-    keeps) is judged by the origin rule now, as engine_verdict judges a linked checkout's. engine_refuse_stale follows."""
+def _held_stamp(data) -> tuple:
+    """(version, why) of a stamp's bytes held off this disk, as read_engine_stamp reads the disk's."""
+    try:
+        parsed = json.loads(data.decode("utf-8") if isinstance(data, bytes) else data)
+        version = parsed.get("version") if isinstance(parsed, dict) else None
+    except (UnicodeDecodeError, ValueError) as exc:
+        return None, f"{exc.__class__.__name__}: {_one_line(str(exc))[:80]}"
+    if not isinstance(version, str) or not version.strip():
+        return None, "no version string"
+    return version.strip(), None
+
+
+def engine_judge_join(data, where: str) -> None:
+    """link --phase-join, before its first effect: a new phase checkout's tracked files are cut from the workflow
+    repo's HEAD and never count as truth (the join clears them and takes sikstack's), so the verdict the boundary took
+    on its tracked stamp is replaced by one on the stamp sikstack holds (`data`, its bytes; None: it holds none). A
+    later release than this engine, or unreadable, makes the process stale (named by `where`), so engine_refuse_stale
+    then refuses. The join never raises the stamp: what it writes is sikstack's own truth and the generated files, which
+    never sync, so the stamp it leaves on disk is the one sikstack holds, and the first real change there raises it
+    (with the Migration notes from sikstack's release, never from the tracked one)."""
+    global _ENGINE
+    _ENGINE = None
     state = engine_verdict()
-    if state["running"] is None or state["stale"] or state["why"] is not None:
+    if state["running"] is None:
         return
-    origin = engine_origin(state["stamp"])
-    if origin is not None:
-        state.update(stale=True, pending=False, origin=origin)
+    version, why = _held_stamp(data) if data is not None else (None, None)
+    state.update(stamp=version, why=why, stale=why is not None, pending=False, old=None, raise_ok=False, where=where)
+    if version is not None:
+        relation = release_cmp(version, state["running"])
+        state["stale"] = relation is None or relation > 0
 
 
 def engine_refusal(where: str = None) -> str:
     where = where or shown(ROOT / ENGINE_STAMP_REL)
-    if _ENGINE.get("origin") is not None:
-        return ENGINE_ORIGIN_REFUSAL.format(**_engine_origin_parts(_ENGINE, where))
     if _ENGINE["why"] is not None:
         return ENGINE_UNREADABLE.format(where=where, why=_ENGINE["why"], running=_ENGINE["running"])
     return ENGINE_REFUSAL.format(running=_ENGINE["running"], stamp=_ENGINE["stamp"], where=where)
@@ -549,9 +486,7 @@ def engine_warn() -> None:
         return
     state["warned"] = True
     where = shown(ROOT / ENGINE_STAMP_REL)
-    if state.get("origin") is not None:
-        line = ENGINE_ORIGIN_WARNING.format(**_engine_origin_parts(state, where))
-    elif state["why"] is not None:
+    if state["why"] is not None:
         line = f"warning: {where} is unreadable ({state['why']}): this command ran read-only and rebuilt nothing"
     else:
         line = ENGINE_WARNING.format(running=state["running"], stamp=state["stamp"], where=where)

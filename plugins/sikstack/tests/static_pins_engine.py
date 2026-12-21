@@ -12,7 +12,7 @@
 # path's unlink, rmdir, write_text, write_bytes, touch; open/fdopen for writing. A git runner that takes its subcommand
 # from a variable is a known one (the workspace's own repo goes through wf_gitio._git, which guards its mutations), and a
 # literal git mutation outside _git is allowed only where no workspace exists yet.
-_ENGINE_GUARD_FREE_MODULES = {"wf_init.py", "wf_migrate.py", "wf_setup.py", "wf_library.py", "wf_library_core.py"}  # before a workspace exists, or none at all
+_ENGINE_GUARD_FREE_MODULES = {"wf_init.py", "wf_migrate.py", "wf_setup.py", "wf_shared.py", "wf_library.py", "wf_library_core.py"}  # before a workspace exists, or none at all (wf_shared: ~/.local only)
 _ENGINE_GUARD_ALLOW = {
     "wf_stamp.py:_write_text_raw",  # write_text's body, behind engine_write
     "wf_cloud.py:_cloud_write_bytes", "wf_cloud.py:_cloud_remove",  # sikstack's truth landing in a pull (judged after it)
@@ -111,13 +111,13 @@ _store = (root / "scripts/wf_stamp.py").read_text(encoding="utf-8")
 # table, the key file, a sign-in, the inbox's answers), so every one of its effect calls (_ENGINE_EFFECTS) must be gated
 # by a check that blocks a stale process, never by a verdict whose answer is ignored. An effect is gated when, walking
 # the function's statements in source order, a stop came since the last pull or held-stamp judgement (begin, _pull,
-# engine_judge_held, engine_judge_linking: each may make the process stale, so the verdict must be taken again after it), or when it sits in the
+# engine_judge_held, engine_judge_join: each may make the process stale, so the verdict must be taken again after it), or when it sits in the
 # branch an `if` on the verdict's `stale` takes for a process that is not stale. A stop is engine_refuse_stale() as a
 # statement, or an `if` on the verdict's `stale` (engine_verdict()["stale"], or a name assigned from it since the last
 # pull) whose stale branch ends in a return, a raise or engine_refuse_stale(). A bare engine_verdict() gates nothing.
 # CloudSession.commit is on the list, so a call to it needs no verdict of its own.
 _ENGINE_STOP = "engine_refuse_stale"
-_ENGINE_RESETS = {"begin", "_pull", "engine_judge_held", "engine_judge_linking"}
+_ENGINE_RESETS = {"begin", "_pull", "engine_judge_held", "engine_judge_join"}
 _ENGINE_EFFECTS = {"send", "_push", "evict", "settle_appends", "cloud_restore_cold", "rmtree", "cloud_drop_link",
                    "cloud_write_link", "config_write_table", "cloud_save_key", "cloud_exclude", "write_back", "keep_held",
                    "cloud_inbox_apply", "cloud_keep", "cloud_device_sign_in", "cloud_link_with", "_link_drop_design",
@@ -125,7 +125,7 @@ _ENGINE_EFFECTS = {"send", "_push", "evict", "settle_appends", "cloud_restore_co
 _ENGINE_FIRST = {  # file:function -> effect calls allowed before the verdict, each with why
     "wf_cloud_link.py:cloud_link": {}, "wf_cloud_link.py:cloud_link_with": {}, "wf_cloud_link.py:cloud_rekey_with": {},
     "wf_cloud_unlink.py:cloud_unlink": {}, "wf_cloud_unlink.py:cloud_unlink_from_disk": {}, "wf_cloud_push.py:commit": {},
-    "wf_cloud_inbox.py:cloud_inbox_step": {},
+    "wf_cloud_inbox.py:cloud_inbox_step": {}, "wf_cloud_checkout.py:cloud_phase_join": {},
     "wf_cloud_sync.py:cloud_sync_run": {"_push": "the resend of a journaled batch: an earlier command's push, as it composed it",
                                         "cloud_keep": "the paired `if keep:` blocks: the first one's stop gates the second (nothing between them changes keep)"},
 }
@@ -257,6 +257,25 @@ for _snippet, _gated in (("engine_verdict()\ns.send(x)", False), ("engine_refuse
     assert _walker.effects and (not _walker.bad) == _gated, (_snippet, _walker.bad)
 assert {"wf_cloud_link.py:cloud_link_with", "wf_cloud_unlink.py:cloud_unlink",
         "wf_cloud_unlink.py:cloud_unlink_from_disk"} <= set(_ENGINE_FIRST)
+# The stamp alone judges an engine: where it runs from (a row of Claude Code's installed_plugins.json, a branch, another
+# harness's bundle) never counts, and no variable lifts the rule. Neither the old override's name nor the origin rule's
+# names are left in the plugin or the repository's scripts/ (the Antigravity builder's input), past the changelog's
+# history. The variable's name is spelled in halves so this file never holds it.
+_raise_var = ("SIKSTACK_ENGINE_" + "RAISE").encode()
+_origin_re = re.compile(rb"\b(installed_engine_roots|engine_origin|ENGINE_ORIGIN_\w+|_engine_origin_parts|ENGINE_RAISE_ENV|"
+                        rb"engine_judge_linking)\b")
+_origin_bad = []
+for _top in (root, root.parents[1] / "scripts"):
+    for _f in sorted(_top.rglob("*")) if _top.is_dir() else ():
+        _rel = _f.relative_to(_top).parts
+        if not _f.is_file() or "__pycache__" in _rel or _rel[0] in ("changelog", ".git") or _rel == ("CHANGELOG.md",):
+            continue
+        _b = _f.read_bytes()
+        if _raise_var in _b:
+            _origin_bad.append(f"{_f}: names the retired override variable")
+        if _f.name != "static_pins_engine.py" and _origin_re.search(_b):
+            _origin_bad.append(f"{_f}: names {_origin_re.search(_b).group(1).decode()}, the retired origin rule")
+assert not _origin_bad, _origin_bad
 # The Migration notes reach the agent in every form the CHANGELOG writes them: a list item (its wrapped lines indented)
 # or a paragraph of its own (to the next blank line), as 0.11.0's is. The engine's own parser, run over the whole
 # CHANGELOG (CHANGELOG.md and its archive changelog/, read by the engine's one reader, changelog_text), reads each

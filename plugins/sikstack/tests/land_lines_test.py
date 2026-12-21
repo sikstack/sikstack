@@ -129,8 +129,9 @@ def case_engine(base):
     rc, out = named(base, "higher", higher, me)
     lines = warned(out, ENGINE)
     want = (f"{ENGINE}{version}) is older than {PLUGIN_JSON} on main ({higher}): this landing runs under {version}'s "
-            f"rules (such as its changelog roll threshold) and may miss newer landing rules on main; update it (claude "
-            f"plugin update sikstack@sikstack) and restart before the next landing")
+            f"rules (such as its changelog roll threshold) and may miss newer landing rules on main; update it (Claude "
+            f"Code: `claude plugin update sikstack@sikstack`; Antigravity: `agy plugin install` its newer sikstack "
+            f"bundle) and restart the app it runs in before the next landing")
     check(f"engine (higher): main's {PLUGIN_JSON} names the running plugin ({me}) at {higher}, above this engine's "
           f"{version}: exactly one warning line agreeing with action (never 'then land'), and it lands",
           rc == 0 and lines == [want] and "then land" not in lines[0] and "landed=host:feat/x" in out, out)

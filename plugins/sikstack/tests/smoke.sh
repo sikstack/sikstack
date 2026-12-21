@@ -45,8 +45,8 @@
 #   keeps the hold's read current, a merge that renumbers the release does not).
 #   Test 57 (find, 0.40.0: past work as ranked record cards, local and linked; tests/find_test.py).
 #   Test 62 (words or code, 0.47.0: phase scope --base/--head prints diff=words or diff=code, JS/TS and YAML comments and JS/TS test titles too; tests/diff_kind_test.py, tests/diff_kind_js_test.py).
-#   Test 63 (the engine's origin, P131: in a linked checkout an engine Claude Code did not install writes nothing over a
-#   stamp of another version; the installed one, or SIKSTACK_ENGINE_RAISE=1, raises it; local workspaces unchanged).
+#   Test 63 (the stamp alone, P172: in a linked checkout any engine, wherever it runs from, raises an older stamp and
+#   writes nothing over a later one; P131's origin rule and its override are gone).
 #   Test 69 (mirror, P131: a local, unlinked copy of every record, local and linked; tests/mirror_test.py).
 #   Tests 79-81 (the private PR preview: a pass pushes nothing, pr preview, close's reread match, the guard's hold
 #   before the word; tests/smoke/44-pr-preview.sh).

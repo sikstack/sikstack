@@ -248,6 +248,18 @@ def _deletable(target: str, cwd, env: dict) -> bool:
     if _strictly_inside(path, projects):
         first = path[len(projects) + 1:].split("/", 1)[0]
         return first.startswith(TRANSCRIPT_PREFIXES)
+    # Antigravity's session scratchpads: what is inside `<artifactDirectoryPath>/scratch/` (an absolute path the
+    # harness gives its hook) and `~/.gemini/antigravity*/brain/<conversation>/scratch/`, never those folders themselves
+    artifact_dir = env.get("ANTIGRAVITY_ARTIFACT_DIR")
+    if isinstance(artifact_dir, str) and os.path.isabs(artifact_dir):
+        scratch = os.path.realpath(os.path.join(artifact_dir, "scratch"))
+        if _strictly_inside(path, scratch):
+            return True
+    gemini_dir = os.path.realpath(env.get("ANTIGRAVITY_GEMINI_DIR") or os.path.join(env["HOME"], ".gemini"))
+    if _strictly_inside(path, gemini_dir):
+        rel_parts = path[len(gemini_dir) + 1:].split("/")
+        if len(rel_parts) >= 5 and rel_parts[0].startswith("antigravity") and rel_parts[1] == "brain" and rel_parts[3] == "scratch":
+            return True
     return False
 
 

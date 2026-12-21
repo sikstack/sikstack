@@ -54,9 +54,11 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The repo paths the suite's result depends on, from the repo's top (a missing one is skipped): the store's key hashes
 # their working tree, and CI compares them between a merge and its PR head. README.md: Test 42 greps it; .gitignore:
-# Test 0b's file list (tests/text_budget.py) is git's, which reads it.
+# Test 0b's file list (tests/text_budget.py) is git's, which reads it. scripts/build_antigravity_plugin.py: Test 110
+# builds the Antigravity bundle with it.
 KEY_PATHS = ("plugins/sikstack", ".github/workflows/sikstack-ci.yml", ".github/workflows/publish-plugin.yml",
-             "scripts/plugin_version_check.py", "scripts/ci_plan.py", "README.md", ".gitignore")
+             "scripts/plugin_version_check.py", "scripts/ci_plan.py", "scripts/build_antigravity_plugin.py", "README.md",
+             ".gitignore")
 PLUGIN_REL = "plugins/sikstack"
 # The variables the units read whose value changes what they check (SMOKE_PLUGIN_DIR aside: it must name this plugin).
 KEY_ENV = re.compile(r"(SIKSTACK_|SMOKE_|XDG_|PYTHON|GIT_(?!(EDITOR|PAGER|SEQUENCE_EDITOR|TERMINAL_PROMPT|ASKPASS)$)"
@@ -97,7 +99,7 @@ WEIGHTS = {
     "37": 4.2, "38": 11.3, "40": 16.3, "41": 4.1, "42": 14.9, "43": 21.9, "44": 8.1, "45": 32.2, "46": 9.6, "47": 33.2,
     "48": 4.7, "49": 15.1, "50": 10.6, "51": 0.8, "52": 16.7, "53": 25.5, "54": 27.1, "55": 15.4, "56": 34.5,
     "66": 16.8, "66e": 16.8, "66f": 27.6, "66b": 26.4, "66c": 4.7, "66d": 4.9, "71": 1.2, "57": 8.6, "61": 31.9,
-    "58": 9.6, "59": 11.4, "60": 8.2, "63": 9.2, "70": 2.5, "69": 14.6, "72": 3.2, "77": 8.1, "78": 14.2, "76": 11.8,
+    "58": 9.6, "59": 11.4, "60": 8.2, "63": 9.2, "69": 14.6, "72": 3.2, "77": 8.1, "78": 14.2, "76": 11.8,
     "62b": 8.7, "78b": 15.9, "79": 7.1, "80": 7.1, "81": 3.4, "82": 6.5, "83": 8.3, "84": 6.4, "85": 5.1, "86": 6.9,
     "87": 6.2, "88": 28.8, "89": 50.0, "90": 7.0, "22c": 3.3, "29c": 1.3, "93": 19.5, "94": 0.8, "91": 22.5, "95": 5.6,
     "96": 6.3, "99": 11.0, "100": 11.6, "101": 0.6,

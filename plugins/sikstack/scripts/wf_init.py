@@ -55,12 +55,9 @@ def _write_new(path: Path, text: str, made: list) -> None:
 
 
 def _plugin_version():
-    """This plugin's version (`.claude-plugin/plugin.json`), or None when it cannot be read."""
-    try:
-        version = json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")).get("version")
-    except (OSError, ValueError, AttributeError):
-        return None
-    return version.strip() if isinstance(version, str) and version.strip() else None
+    """This engine's version (wf_shared.version_of: a bundle's manifest or a shared folder's engine.json), or None."""
+    import wf_shared  # noqa: PLC0415 -- stdlib only, beside this file
+    return wf_shared.version_of(PLUGIN_ROOT)
 
 
 def exclude_spellings(line: str) -> set:

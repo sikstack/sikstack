@@ -18,7 +18,14 @@ context.
 - Last, outside a compaction, on an installed copy whose `sikstack` marketplace (`known_marketplaces.json`) is a GitHub
   repo other than sikstack/sikstack: the four steps that move the install there (0.25.0), keeping its data folder.
 - First, outside a compaction, when setup left the registration pending in `$CLAUDE_PLUGIN_DATA`, it retries it once
-  with a short timeout.
+  with a short timeout; then it installs this plugin's engine as the machine's shared one when it is later than the
+  shared one (scripts/wf_shared.py). When the shared engine is later than this plugin, or older than it needs, one
+  line after the card says how to update it.
+- On every source, it names this plugin's folder to the session's shell: two `export` lines appended to
+  `$CLAUDE_ENV_FILE`, which Claude Code runs before each Bash command, so the shared `sikstack-adapter` there prints
+  paths into the copy this session loaded (`wf_shared.name_to_session`; nothing when the variable is unset).
+- The notes and the resume card come from the shared engine when it is later than this plugin (each entry follows it),
+  so they match the engine every `sikstack` call here runs.
 
 Never blocks or fails the session: every error ends in exit 0. Nothing it runs offers `/sikstack:feedback`: it sets
 SIKSTACK_NO_OFFER for the engine code it calls."""
@@ -134,24 +141,37 @@ def card(state: Path) -> str:
 
 
 def notes(state: Path) -> str:
-    """The engine's notes block for the workspace at `state` ("" when there is none, or on any error). The engine's
-    store finds its root at import (and exits when there is none), so SIKSTACK_ROOT names `state` first and is put
-    back after."""
-    saved = os.environ.get("SIKSTACK_ROOT")
+    """The engine's notes block for the workspace at `state` ("" when there is none, or on any error): `wf_shared.py
+    session-notes`, run apart (its entry follows the shared engine when that one is later, so no two releases' modules
+    meet in this process)."""
     try:
-        os.environ["SIKSTACK_ROOT"] = str(state)
-        sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))
-        sys.dont_write_bytecode = sys.dont_write_bytecode or getattr(sys, "pycache_prefix", None) is None  # as workflow.py
-        import wf_stamp
-        block = wf_stamp.engine_session_notes(state)
-        return block if isinstance(block, str) else ""
-    except BaseException:  # noqa: BLE001 - a SystemExit from the store's import too: the card still prints
+        proc = subprocess.run([sys.executable, *subprocess._args_from_interpreter_flags(),  # -B, -I ... as this hook's
+                               str(PLUGIN_ROOT / "scripts" / "wf_shared.py"), "session-notes", str(state)],
+                              capture_output=True, text=True, cwd=str(state.parent), timeout=RESUME_TIMEOUT,
+                              env={**os.environ, "SIKSTACK_ROOT": str(state)})
+        return proc.stdout if proc.returncode == 0 else ""
+    except Exception:  # noqa: BLE001 - the card still prints
         return ""
-    finally:
-        if saved is None:
-            os.environ.pop("SIKSTACK_ROOT", None)
-        else:
-            os.environ["SIKSTACK_ROOT"] = saved
+
+
+def shared_engine() -> str:
+    """wf_shared.session_start for this plugin: the skew line, or "" (never raises)."""
+    try:
+        sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))
+        import wf_shared
+        return wf_shared.session_start(PLUGIN_ROOT, "claude_code")
+    except Exception:  # noqa: BLE001 - the card still prints
+        return ""
+
+
+def name_bundle() -> None:
+    """wf_shared.name_to_session for this plugin and this session's $CLAUDE_ENV_FILE (never raises)."""
+    try:
+        sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))
+        import wf_shared
+        wf_shared.name_to_session(os.environ.get("CLAUDE_ENV_FILE"), "claude_code", PLUGIN_ROOT)
+    except Exception:  # noqa: BLE001 - the card still prints
+        pass
 
 
 def resume_card(state: Path, raw: str) -> str:
@@ -200,9 +220,10 @@ def main() -> int:
             sys.dont_write_bytecode = sys.dont_write_bytecode or getattr(sys, "pycache_prefix", None) is None
             import wf_setup
             wf_setup.retry_pending(data_dir)
-            wf_setup.terminal_once(data_dir)
         except Exception:  # noqa: BLE001 - the card still prints
             pass
+    name_bundle()
+    skew = shared_engine() if source != "compact" else ""
     cwd = hook.get("cwd")
     found = _walk(cwd if isinstance(cwd, str) else None) or _walk(os.environ.get("CLAUDE_PROJECT_DIR"))
     try:
@@ -221,6 +242,8 @@ def main() -> int:
             sys.stdout.write(OUTSIDE_LINE.format(setup="" if set_up else "; `/sikstack:setup` registers this machine once") + "\n")
     except Exception:  # noqa: BLE001 - the hook never fails
         pass
+    if skew:
+        sys.stdout.write("\n" + skew + "\n")
     if source != "compact":  # once per session: a compaction is the same session
         notice = move_notice()
         if notice:

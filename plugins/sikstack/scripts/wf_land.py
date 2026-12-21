@@ -80,6 +80,7 @@ import wf_ci
 import wf_release
 import wf_setup
 from wf_store import WORKFLOW_CMD
+from wf_stamp import ENGINE_UPDATE_HOW
 from wf_model import _one_line, ACTIVE, read_json
 from wf_gitio import _git, _rev_parse
 from wf_repo_base import _is_ancestor
@@ -424,8 +425,8 @@ def _engine_line(checkout: Path, base: str, main_read: str) -> None:
             if isinstance(data, dict) and data.get("name") == name and v and wf_release.semver_gt(v, running):
                 print(f"land: warning: this engine (sikstack {running}) is older than {vf} on {base} ({v}): this landing "
                       f"runs under {running}'s rules (such as its changelog roll threshold) and may miss newer landing "
-                      f"rules on {base}; update it (claude plugin update sikstack@sikstack) and restart before the next "
-                      f"landing")
+                      f"rules on {base}; update it ({ENGINE_UPDATE_HOW}) and restart the app it runs in before the "
+                      f"next landing")
                 return
     except Exception:  # noqa: BLE001 - a warning only: an unreadable file never stops a landing
         return

@@ -11,7 +11,7 @@ from wf_store import ROOT
 from wf_model import ACTIVE, ARCHIVED, read_json
 from wf_phases import require_phase, require_slice
 import wf_cold
-from adapter_route_lines import branch_agent_lines, grounding_advice
+from adapter_route_lines import branch_agent_lines, grounding_advice, slice_plan_lines
 
 
 
@@ -351,40 +351,14 @@ def slice_route(kind, risk, retry: bool) -> tuple:
     return "high", f"unknown kind {kind if kind not in (None, '') else 'unset'}"
 
 
-# The executor's playbook per slice kind (0.24.0): `route <slice>` prints it as `playbook=`, the absolute path in the
-# plugin this adapter runs from (an executor's Bash has no ${CLAUDE_PLUGIN_ROOT}), and the orchestrator pins it under
-# ## Dispatch with the other lines. A co-work slice runs inline on the orchestrator (the design-cowork skill), never
-# on an executor; implementation and docs have none (an ablation found they need no playbook). A plan.md carrying
-# `## Wave` adds wave.md beside it.
-PLAYBOOK_DIR = ADAPTER.parents[2] / "skills" / "do-whole-phase" / "playbooks"
-PLAYBOOKS = {"implementation": None, "docs": None, "fix": "fix.md", "research": "investigation.md",
-             "review": "review.md", "qa": "verify.md", "decomposition": "decompose.md", "co-work": None}
-WAVE_RE = re.compile(r"^##[ \t]+Wave[ \t]*$", re.M)
-# The writer runs only on the operator's ask: a plan.md carrying `## Writer` (the texts the operator asked it for)
-# adds writer.md beside the kind's playbook.
-WRITER_RE = re.compile(r"^##[ \t]+Writer[ \t]*$", re.M)
-
-
-def slice_plan_lines(kind, sdir: Path) -> list:
-    """`route <slice>`'s playbook= line(s): the kind's playbook, wave.md when plan.md carries `## Wave`, writer.md
-    when it carries `## Writer`."""
-    try:
-        plan = (sdir / "plan.md").read_text(encoding="utf-8")
-    except OSError:
-        plan = ""
-    if kind == "co-work":
-        lines = ["playbook=none (co-work runs inline on the orchestrator: the design-cowork skill)"]
-    elif PLAYBOOKS.get(kind):
-        lines = [f"playbook={PLAYBOOK_DIR}/{PLAYBOOKS[kind]}"]
-    elif kind in PLAYBOOKS:
-        lines = [f"playbook=none ({kind}: no playbook; the plan and its phase are the brief)"]
-    else:
-        lines = [f"playbook=none (unknown kind {kind if kind not in (None, '') else 'unset'})"]
-    if WAVE_RE.search(plan):
-        lines.append(f"playbook={PLAYBOOK_DIR}/wave.md")
-    if WRITER_RE.search(plan):
-        lines.append(f"playbook={PLAYBOOK_DIR}/writer.md")
-    return lines
+# The executor's playbooks per slice kind (0.24.0): `route <slice>` prints each as `playbook=`, the absolute path in
+# this harness's own plugin, checked to exist there (adapter_route_lines.slice_plan_lines, which adds wave.md and
+# writer.md by plan.md's headings), and the orchestrator pins it under ## Dispatch with the other lines. A co-work
+# slice runs inline on the orchestrator (the design-cowork skill), never on an executor; implementation and docs have
+# none (an ablation found they need no playbook). Antigravity's KIND_PLAYBOOKS is this table, entry for entry:
+# scripts/build_antigravity_plugin.py --check fails the two apart.
+PLAYBOOKS = {"implementation": [], "docs": [], "fix": ["fix.md"], "research": ["investigation.md"],
+             "review": ["review.md"], "qa": ["verify.md"], "decomposition": ["decompose.md"], "co-work": []}
 
 
 def branch_lines(agent: str) -> list:
@@ -447,7 +421,8 @@ def cmd_executor_route(args: argparse.Namespace) -> None:
         print(f"reason={reason}")
         print(f"subagent_type={subagent_type(ROUTE_AGENT[row])}")
         print("\n".join(lines))
-        print("\n".join(slice_plan_lines(kind, sdir) + grounding_advice(kind, sdir) + branch_lines(ROUTE_AGENT[row])))
+        print("\n".join(slice_plan_lines(kind, sdir, PLAYBOOKS, "claude_code") + grounding_advice(kind, sdir, "claude_code")
+                        + branch_lines(ROUTE_AGENT[row])))
         extra = [fallback] if fallback else []
     elif args.drafter or args.critic or args.code or args.explore:
         row = ("design" if args.drafter else "critic" if args.critic else "code" if args.code else "explore")

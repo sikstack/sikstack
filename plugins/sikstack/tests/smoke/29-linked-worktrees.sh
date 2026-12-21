@@ -4,7 +4,7 @@
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
 
 # ---------------------------------------------------------------------------
-echo "== Test 43: worktree phases in a linked multi-repo checkout (0.14.0), two checkouts against one local fake sikstack -- link writes the checkout id; worktree start cuts the set with no workflow commit and leases the phase to <parent id>.<P> in sikstack, whose nested worktree joins as its own linked checkout; the default checkout lists it elsewhere and the phase checkout's next is scoped to it; design-publish goes through each checkout's own link to the same project; each checkout's slice start lands as its own batch under its own id, the phase checkout's with no works/state.json record; from the default checkout a slice start and a section write on the leased phase are refused in one line naming the holder, nothing written; a state change in the phase checkout re-renders the default checkout's backlog on its disk, with no request under its id (0.17.2); conventions confirmed after the link reach the phase checkout and a fresh second checkout through works/project.json; unlink refuses while a lease is held; teardown refuses a phase checkout holding a journal or a change sikstack lacks (naming sync), then removes the set, deletes the branch and clears the lease in one batch, and releases a stale lease whose folder is gone; gate and merge-finish answer one line; a second taker of a phase meets the 409 and cuts nothing; phase reopen cuts a leased pair; an engine meeting a newer works/engine.json writes nothing =="
+echo "== Test 43: worktree phases in a linked multi-repo checkout (0.14.0), two checkouts against one local fake sikstack -- link writes the checkout id; worktree start cuts the set with no workflow commit and leases the phase to <parent id>.<P> in sikstack, whose nested worktree joins as its own linked checkout in one step even when the workflow repo's HEAD tracks an old works/engine.json (0.14.0), its stamp after the join the one sikstack holds and no Migration notes printed; the default checkout lists it elsewhere and the phase checkout's next is scoped to it; design-publish goes through each checkout's own link to the same project; each checkout's slice start lands as its own batch under its own id, the phase checkout's with no works/state.json record; from the default checkout a slice start and a section write on the leased phase are refused in one line naming the holder, nothing written; a state change in the phase checkout re-renders the default checkout's backlog on its disk, with no request under its id (0.17.2); conventions confirmed after the link reach the phase checkout and a fresh second checkout through works/project.json; unlink refuses while a lease is held; teardown refuses a phase checkout holding a journal or a change sikstack lacks (naming sync), then removes the set, deletes the branch and clears the lease in one batch, and releases a stale lease whose folder is gone; gate and merge-finish answer one line; a second taker of a phase meets the 409 and cuts nothing; phase reopen cuts a leased pair; an engine meeting a newer works/engine.json writes nothing =="
 pw_t0=$(date +%s)
 newtmp PWW; PWW=$(cd "$PWW" && pwd -P); PWX="$PWW/xdg"; PWH="$PWW/host"; PWF="$PWW/fresh"
 # pw <host or folder> <args>: one engine command there, with the scratch XDG (the key file); stdin passes through.
@@ -62,11 +62,21 @@ pw_hex=$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realp
   || bad "link's checkout id wrong -- rc=$pw_rc id=[$pw_id] hex=$pw_hex $(tail -2 "$PWW/link.txt")"
 # The conventions are confirmed after the link, so the workflow repo's tracked marker never holds them: only sikstack does.
 pw "$PWH" repo convention --confirm --text "type(scope): summary" --trailers forbidden > "$PWW/conv.txt"
-# (C1) worktree start in the linked checkout: the set cut, no workflow commit, the lease in sikstack.
+# (C1) worktree start in the linked checkout: the set cut, no workflow commit, the lease in sikstack. The workflow
+# repo's HEAD tracks an old stamp (cloud mode never commits it, so a long-linked checkout's goes stale): the phase
+# checkout is cut from it, and its join judges and keeps the stamp sikstack holds, never that one.
+pw_old=$(printf '{\n  "version": "0.14.0"\n}\n' | git -C "$PWH/.sikstack" hash-object -w --stdin)
+git -C "$PWH/.sikstack" update-index --cacheinfo "100644,$pw_old,works/engine.json" && git -C "$PWH/.sikstack" commit -qm "stale stamp"
 pw_wh=$(git -C "$PWH/.sikstack" rev-parse HEAD); PWT="$PWH/.claude/worktrees/P1-toy"
 pw "$PWH" worktree start P1 --host-branch feat/toy --repo alpha=feat/toy --repo-base alpha=main > "$PWW/start.txt"; pw_rc=$?
 pw_cid=$(sed -n 's/^checkout = "\(.*\)"$/\1/p' "$PWT/.sikstack/config.toml" 2>/dev/null)
 pw_l1=$(pw_lease P1)
+pw_held=$(pw_get "/_fake/file?path=works/engine.json")
+[ "$(git -C "$PWT/.sikstack" show HEAD:works/engine.json 2>/dev/null | grep -c '"0.14.0"')" = 1 ] && [ "$(cat "$PWT/.sikstack/works/engine.json" 2>/dev/null)" = "$pw_held" ] \
+  && [ -n "$pw_held" ] && ! grep -q '0\.14\.0' "$PWT/.sikstack/works/engine.json" && ! grep -q 'updated from' "$PWW/start.txt" \
+  && [ "$(grep -c "^phase checkout $pw_id\.P1 joined sikstack's workspace at r" "$PWW/start.txt")" = 1 ] \
+  && ok "the phase checkout, cut from a HEAD tracking a 0.14.0 stamp, joins in one step and its stamp on disk is the one sikstack holds; the join's last line is its joined line, no Migration notes" \
+  || bad "the join took the tracked stamp -- rc=$pw_rc disk=[$(cat "$PWT/.sikstack/works/engine.json" 2>/dev/null)] held=[$pw_held] $(tail -3 "$PWW/start.txt")"
 [ "$pw_rc" = 0 ] && [ "$(git -C "$PWH/.sikstack" rev-parse HEAD)" = "$pw_wh" ] && [ -d "$PWT/alpha" ] && [ -f "$PWT/.sikstack/.hi2vi/base.json" ] \
   && [ "$(git -C "$PWT/.sikstack" rev-parse --abbrev-ref HEAD)" = phase/P1-toy ] && [ "$(git -C "$PWT/alpha" rev-parse --abbrev-ref HEAD)" = feat/toy ] \
   && [ "$pw_l1" = "$pw_id.P1" ] && [ "$pw_cid" = "$pw_id.P1" ] && [ "$pw_cid" != "$pw_id" ] && grep -q "^lease=$pw_id.P1 " "$PWW/start.txt" \

@@ -11,7 +11,7 @@ The record (each review dispatch, or an in-phase read-code, overwrites it whole)
 
     heads        {repo: sha}: the product tip the review covered (`host` for a single-repo install)
     rulings      [{file, id, ruling: upheld|rejected, why, lines: changed|pre-existing,
-                   outcome: fix|agenda|drop|decision|out-of-model, by: <fix slice id>|<P>.REVIEW, words, change, run,
+                   outcome: fix|agenda|drop|decision|out-of-model, by: <fix slice id>|<P>.REVIEW, words, run,
                    class, model}];
                  an upheld finding in lines the phase changed takes only fix (by a done fix slice, or on a review's
                  record by the phase's own REVIEW, any status, for a fix made in place: the first commit after the
@@ -40,7 +40,7 @@ The record (each review dispatch, or an in-phase read-code, overwrites it whole)
                  ("topics/code-read-<sha7>.md") or {path, repo, head, full}. With none, the findings files are every
                  `topics/code-read*.md` of the phase and each ruling's `file`.
 
-Keys of older records (`surfaces`, `unchanged`, `claims`) are tolerated and unread.
+Keys of older records (`surfaces`, `unchanged`, `claims`, a ruling's `change`) are tolerated and unread.
 
 A findings file is classified against its own repo and the head it was read at: its `repo`, else the name in
 `code-read-<repo>.md`, else the one repo the phase changed; its `head`, else the sha in its file name
@@ -55,14 +55,16 @@ The rules (each refusal is one line naming its rule and the offending item):
     R0  the record exists, is kind review (any kind for `pr record` and the guard), and in every repo the phase
         changed its head is the tip, or an ancestor of the tip where the phase's own diff is the tip's (wf_record_own: a
         clean merge of main or a base-in's renumbered release keeps it; a phase commit, a merge commit's own edit or a
-        main change inside a non-release hunk's context lines does not)
+        main change inside a non-release hunk's context lines does not); `pr record` and the guard judge a tip that
+        is an ancestor of the head (a stack's lower branch) at that head
     R1  every findings file is placed and every finding of it ruled; an upheld finding in lines the phase changed (the
         diff decides; the ruling's `lines` only when no evidence path parses or names a file a repo holds) is `fix` by a
         done fix slice of this phase or, on a review's record, by `<P>.REVIEW` (made in place: walking the first-parent
         commits from the findings file's head to the record's head, the first to change the finding's evidence lines
         is `diff=words` in that file, by `wf_diffkind`; none, or a code one, is refused), on a waived gate `agenda`
-        with the operator's `words`, or on a required gate a `decision`; never `agenda` without words (or with them on
-        a required gate), `drop` or `out-of-model`, words or not
+        with the operator's `words`, or on a required gate (for `pr record` and the guard, any gate: a draft may open
+        with a question left for the operator) a `decision`; never `agenda` without words (or with them on a required
+        gate), `drop` or `out-of-model`, words or not
 """
 from __future__ import annotations
 
@@ -82,9 +84,8 @@ KINDS = ("review", "read")
 RULINGS = ("upheld", "rejected")
 LINES = ("changed", "pre-existing")
 OUTCOMES = ("fix", "agenda", "drop", "decision", "out-of-model")
-CHANGES = ("shrink", "add")
 TOP_KEYS = ("kind", "heads", "code_reader", "rulings", "surfaces", "unchanged", "claims")  # the last three: unread
-RULING_KEYS = ("file", "id", "ruling", "why", "lines", "outcome", "by", "words", "change", "run", "class", "model")
+RULING_KEYS = ("file", "id", "ruling", "why", "lines", "outcome", "by", "words", "change", "run", "class", "model")  # change: unread
 FILE_KEYS = ("path", "repo", "head", "full")
 OPERATOR_WORDS_RE = re.compile(r'operator:\s*".*\S.*"', re.S)
 SHA_RE = re.compile(r"[0-9a-f]{7,64}")
@@ -183,7 +184,7 @@ def _ruling_problems(r: dict) -> list:
         out.append(f"ruling {r.get('ruling')!r}: expected upheld or rejected")
     if r.get("ruling") == "rejected" and not _str(r.get("why")):
         out.append("a rejected finding needs why")
-    for key, allowed in (("lines", LINES), ("outcome", OUTCOMES), ("change", CHANGES)):
+    for key, allowed in (("lines", LINES), ("outcome", OUTCOMES)):
         if key in r and r[key] not in allowed:
             out.append(f"{key} {r[key]!r}: expected one of {', '.join(allowed)}")
     for key in ("by", "run", "why", "class", "model"):
@@ -266,15 +267,28 @@ def rework_line(pdir: Path) -> str:
 def check(rec, *, phase: str, pdir: Path, ranges: list, slices: list, required_gate: bool, any_kind: bool = False) -> list:
     """R0's and R1's refusals for `rec` (None: no record) on this phase, one line each; empty: the record holds.
 
-    `ranges`: scope_ranges() of the repos the phase changed. `slices`: phase_slices(). `any_kind`: R0 takes a read's
-    record (`pr record` and the guard); the pass takes only the review's."""
+    `ranges`: scope_ranges() of the repos the phase changed. `slices`: phase_slices(). `any_kind` (`pr record` and the
+    guard: what a draft needs): R0 takes a read's record and judges a stack's lower branch at the head it was read
+    with (_read_with), and R1 takes a `decision` on a waived gate too; the pass takes only the review's record at the tip."""
     if rec is None:
         return [f"R0: no {RECORD_REL}: the review writes it (kind: review, heads at the tip, every finding ruled)"]
     problems = shape_problems(rec)
     if problems:
         return [f"R0: {RECORD_REL} is malformed: {p}" for p in problems]
+    if any_kind:
+        ranges = [_read_with(rec["heads"].get(r["name"]), r) for r in ranges]
     out, moved = _r0(rec, ranges, any_kind)
-    return out + _r1(rec, phase=phase, pdir=pdir, ranges=ranges, slices=slices, required_gate=required_gate, moved=moved)
+    return out + _r1(rec, phase=phase, pdir=pdir, ranges=ranges, slices=slices, required_gate=required_gate, moved=moved,
+                     draft=any_kind)
+
+
+def _read_with(got, r: dict) -> dict:
+    """Range `r` at the record's head `got` for its repo when `r`'s tip is an ancestor of it: a stack's lower branch was
+    read with the branch above it, so it is judged there. Else `r`, judged at its own tip."""
+    head = rev_parse(got, r["cwd"]) if got else None
+    if head is None or head == r["head"] or not is_ancestor(r["cwd"], r["head"], head):
+        return r
+    return range_at(r, head)[0] or r
 
 
 def _r0(rec, ranges, any_kind) -> tuple:
@@ -298,7 +312,7 @@ def _r0(rec, ranges, any_kind) -> tuple:
     return out, moved
 
 
-def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved) -> list:
+def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved, draft) -> list:
     out = []
     cr = rec.get("code_reader") or {}
     rulings = rec.get("rulings") or []
@@ -336,7 +350,7 @@ def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved) -> list:
             r = by_key.get((rel, f["id"]))
             if r is not None:
                 out += _r1_finding(f, r, rel, phase=phase, ranges=scope, placed=not why, slices=slices,
-                                   required_gate=required_gate, in_place=rec.get("kind", "review") == "review", tips=tips)
+                                   required_gate=required_gate, draft=draft, in_place=rec.get("kind", "review") == "review", tips=tips)
     for repo, rels in headless.items():
         if len(rels) > 1:
             out.append(f"R1: {', '.join(rels)} are findings files of {repo} that name no head: write each as "
@@ -349,11 +363,11 @@ def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved) -> list:
     return out
 
 
-def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate, in_place, tips) -> list:
+def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate, draft, in_place, tips) -> list:
     """R1 for one ruled finding. A finding of a file that is not `placed` (refused once, by _r1) gets only its outcome
     and fix-slice checks: no line rule runs on a file the diff cannot place. `in_place`: a review's record, where a fix
     made in place is ruled by the phase's REVIEW (a read's record has no review to make it); `tips`: the record's head
-    per repo, where that fix must show."""
+    per repo, where that fix must show; `draft`: an open `decision` holds on a waived gate too."""
     if r["ruling"] == "rejected":
         return []
     name = f"{f['id']} ({rel})"
@@ -364,7 +378,7 @@ def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate, in_p
     # The operator filed it (shape_problems held the words' form), on a waived gate only: a required gate keeps its one
     # store of the operator's word, the gate's acceptance.words, so a ruling's words never stand in for them there.
     filed = outcome == "agenda" and "words" in r and not required_gate
-    if not placed or outcome == "fix" or filed or (outcome == "decision" and required_gate):
+    if not placed or outcome == "fix" or filed or (outcome == "decision" and (required_gate or draft)):
         return out  # the lines decide nothing here
     lines, where = classify(f, ranges)
     said = r.get("lines")

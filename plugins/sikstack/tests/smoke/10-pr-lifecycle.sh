@@ -248,16 +248,6 @@ if [ "$q_msrc" -eq 0 ] && printf '%s\n' "$q_ms" | grep -qx 'pr_sync=api:feat/api
     && [ "$q_mrrc" -eq 0 ] && printf '%s\n' "$q_mr" | grep -qx "reopened=P1 branch=api:feat/api,web:feat/web worktree=$QM/.claude/worktrees/P1-multi"; then
   ok "multi-repo: pr sync --repo api reads only api's PR (one gh call); pr team needs --repo, reads api: and records it solo (its pr_open= hint then says the merge is due); the pr_stack= steps run in a temporary worktree of the api repo (never a switch of its checkout) and re-record with --repo api; the reopen refuses with no --host-branch, then builds the set api:feat/api,web:feat/web"
 else bad "multi-repo lifecycle wrong (rc $q_msrc/$q_mt0rc/$q_mr0rc/$q_mrrc) -- $q_ms / log: $q_mslog / $q_mt0 / $q_mt / $q_mtr / $q_mo / $q_mst / $q_mr0 / $q_mr"; fi
-# (11b) P144: a reopen whose --branch names one repo's carved branch leaves another carved repo out, listed, never its top picked
-q_cv=$( cd "$QM" && python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import wf_reopen
-Z = "0" * 40
-e = lambda r, b, base, c: {"repo": r, "branch": b, "base": base, "url": "https://github.invalid/" + b, "carved_from": {"component": c, "work": Z, "tip": Z}}
-got = wf_reopen._reopen_pick("P9", [e("api", "f-api", "main", "api"), e("api", "f-web", "f-api", "web"), e("web", "g-api", "main", "api"), e("web", "g-web", "g-api", "web")], "f-api")
-print("picked=" + " ".join(x["repo"] + ":" + x["branch"] for x in got))' "$PLUGIN/scripts" 2>&1 )
-if printf '%s\n' "$q_cv" | grep -qx 'picked=api:f-api' \
-    && printf '%s\n' "$q_cv" | grep -qx 'reopen_left=web: web:g-api, web:g-web -- carved, and --branch names none of them, so this reopen leaves web out; a fix there joins from inside the worktree set: sikstack worktree add-repo P9 --repo web=<its component.s carved branch>'; then
-  ok "a reopen naming one repo's carved branch leaves the other carved repo out and lists it (reopen_left=), never its stack top"
-else bad "the carved reopen pick wrong -- $q_cv"; fi
 # (12) zero GitHub writes: every call the stub saw is a read (pr view, the collaborators GET).
 cat "$QG/gh.log.nested" "$QG/gh.log" 2>/dev/null > "$QG/gh.all"
 q_w=$(grep -cvE '^(pr view https://github\.com/[^ ]+ --json [a-zA-Z,]+|api repos/[^ ]+/collaborators --paginate --jq \.\[\]\.login)$' "$QG/gh.all")

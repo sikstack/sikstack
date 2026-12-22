@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Close, CI pending details, land stops, post-accept order, and cleanup fast-forward edges on scratch repos and stub
+"""Close, CI pending details, land stops, the unopened branch, and cleanup fast-forward edges on scratch repos and stub
 `gh` (nothing leaves this machine):
 
 - pending-ci: `close --help` names both Ready-flip reads (`gh run list --commit <tip>` with `createdAt`,
@@ -7,9 +7,10 @@
   `gh run watch <id> --exit-status`, pending check names, `_fresh` running runs, and `no run on its tip`);
 - land-stops: every `land` stop in `close` (`hand` stops, both real and `--dry-run`, and mid-loop `LandStop`s after
   an earlier PR landed) lists the PRs landed (or that would land) in the same run;
-- post-accept: `_close_open_line` leaves the exact `MATCH` line untouched when the local base is an ancestor, and
-  appends the explicit pass-first order when the local base moved ahead; `close.md` states the pass-first order under
-  *Open on the word* and includes `result=conflicts` beside `result=aborted` under `land`;
+- unopened: `close` on a cleared gate with a branch that has no PR stops at `reread` with the draft's push, create and
+  record (the pass still due), the same line once the base moved; those commands pass the guard and the close walks on
+  to `close=done`, a phase holding an older engine's `previews` and one whose plain PR opened before the pass alike;
+  `close.md`'s `land` includes `result=conflicts` beside `result=aborted`;
 - cleanup-ff: `close.md` (*Clean up before the commit*) fast-forwards a clean default checkout before `git branch -d`;
   `close` fast-forwards a clean default checkout on `<default>` to `origin/<default>` (`--ff-only`) after solo landing /
   teardown (so `git branch -d` succeeds), leaves `--dry-run` untouched, and skips with a note when dirty or on another
@@ -31,9 +32,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from base_in_check import (  # noqa: E402
-    add_entry, CHANGELOG, check, commit, ENG, ENV, git, make, PLUGIN, PLUGIN_JSON, set_version, sik, write,
+    add_entry, CHANGELOG, check, commit, ENV, git, make, PLUGIN, PLUGIN_JSON, set_version, sik, write,
 )
-from land_test import bump, closable, land_line, run, run_cases, solo, stub, URL  # noqa: E402
+from land_test import bump, closable, land_line, main_version, run, run_cases, solo, stub, URL  # noqa: E402
 
 
 def iso(ago: float) -> str:
@@ -261,101 +262,95 @@ def case_land_stops(base: Path) -> None:
           and f"close: fast-forwarded host:main ({main2_before[:7]}..{origin2_after[:7]})" in out_mid, out_mid)
 
 
-def case_post_accept_order(base: Path) -> None:
-    close_md = (PLUGIN / "skills/pr/reference/close.md").read_text(encoding="utf-8")
-    open_sec = close_md.split("\n## Open on the word\n", 1)[1].split("\n## ", 1)[0]
-    land_ln = next((ln for ln in close_md.splitlines() if ln.startswith("- **`land`** (a solo repo):")), "")
-    check("post-accept (close.md): Open on the word states the pass-first order when base moved; land includes `result=conflicts` "
-          "while preserving `result=aborted`: merge by hand, then the same.",
-          "moved after accept" in open_sec and "Never hand-merge `<base>` before `pass`" in open_sec
-          and "`result=conflicts`" in land_ln and "`result=aborted`: merge by hand, then the same." in land_ln,
-          open_sec + "\n---\n" + land_ln)
+def _guard(cwd, command: str) -> str:
+    event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(cwd), "tool_input": {"command": command}}
+    out = subprocess.run([sys.executable, str(PLUGIN / "hooks/guard.py")], input=json.dumps(event), env=ENV,
+                         capture_output=True, text=True).stdout
+    return json.loads(out)["hookSpecificOutput"]["permissionDecision"] if out.strip() else "pass"
 
-    repo, other = make(base / "order", start="0.43.0")
-    assert sik(repo, "gate", "P1", "require")[0] == 0
-    assert sik(repo, "slice", "finish", "P1.DECOMP", "--outcome", "cut")[0] == 0
-    write(repo, "app.txt", "branch change\n")
+
+def _cleared(base: Path, name: str):
+    """P1 on feat/x with a release bump, read at its tip and never pushed, its required gate cleared; and its stub gh."""
+    repo, other = make(base / name, start="0.43.0")
+    env = stub(base / name, base / name / "origin.git", {1: ("feat/x", "feat: branch")})
+    solo(repo, env)
+    set_version(repo, PLUGIN_JSON, "0.44.0")
+    add_entry(repo, CHANGELOG, "0.44.0 — 2026-12-11", "Branch.")
     commit(repo, "feat: branch")
-    tip = git(repo, "rev-parse", "HEAD")
     pdir = repo / ".sikstack/works/phases/active/P1"
-    (pdir / "topics").mkdir(exist_ok=True)
-    (pdir / "topics/review-record.json").write_text(json.dumps({
-        "kind": "review", "heads": {"host": tip}, "code_reader": {"skipped": 'operator: "test"'},
-        "rulings": [], "surfaces": [], "unchanged": [], "claims": [],
-    }, indent=2), encoding="utf-8")
-    body = pdir / "topics/pr-body.md"
-    body.write_text("## Summary\n\nBranch change.\n\n## Review\n\nCheck.\n\n## What is changed\n\nOne.\n\n"
-                    "## Why\n\nNeed.\n\n## Related issue\n\nNone.\n", encoding="utf-8")
-    env = dict(ENV, XDG_CONFIG_HOME=str(base / "order/empty-xdg"))
-    assert run(repo, env, "pr", "preview", "P1", "--branch", "feat/x", "--title", "Branch change")[0] == 0
-    assert sik(repo, "slice", "start", "P1.REVIEW")[0] == 0
-    (pdir / "slices/P1.REVIEW/result.md").write_text("ok\n", encoding="utf-8")
-    rc_go, out_go = sik(repo, "gate", "P1", "open", "--walkthrough", "walk")
-    assert rc_go == 0, out_go
-    rc_gc, out_gc = sik(repo, "gate", "P1", "clear", "--words", "accept")
-    assert rc_gc == 0, out_gc
+    write(pdir, "topics/review-record.json", json.dumps({
+        "kind": "review", "heads": {"host": git(repo, "rev-parse", "HEAD")},
+        "code_reader": {"skipped": 'operator: "test"'}, "rulings": []}, indent=2))
+    write(pdir, "slices/P1.REVIEW/result.md", "ok\n")
+    for args in (("gate", "P1", "require"), ("slice", "finish", "P1.DECOMP", "--outcome", "cut"), ("slice", "start", "P1.REVIEW"),
+                 ("gate", "P1", "open", "--walkthrough", "walk"), ("gate", "P1", "clear", "--words", "accept")):
+        rc, out = sik(repo, *args)
+        assert rc == 0, out
+    return repo, other, env, pdir
 
-    # (a) Base has not moved: exact MATCH line untouched.
+
+def _to_done(repo, env) -> list:
+    """`close` run until it is done, each stop's step met as its line says: the Ready flip, the one workflow commit."""
+    stops = []
+    for _ in range(4):
+        rc, out = run(repo, env, "close", "P1")
+        stops.append(stop_line(out) or out.splitlines()[-1])
+        if rc or "stop=" not in stops[-1]:
+            break
+        if stops[-1].startswith("stop=ready do=gh pr ready"):
+            _set_view(env, isDraft=False)
+        git(repo / ".sikstack", "add", "-A")
+        git(repo / ".sikstack", "commit", "-q", "--allow-empty", "-m", "chore: close")
+    return stops
+
+
+def _set_view(env, **view) -> None:
+    prs = json.loads(_gh_cfg(env).read_text(encoding="utf-8"))["prs"]
+    prs[f"{URL}1"]["view"] = view
+    _set_prs(env, prs=prs)
+
+
+def case_unopened(base: Path) -> None:
+    close_md = (PLUGIN / "skills/pr/reference/close.md").read_text(encoding="utf-8")
+    land_ln = next((ln for ln in close_md.splitlines() if ln.startswith("- **`land`** (a solo repo):")), "")
+    check("unopened (close.md): land includes `result=conflicts` beside `result=aborted`: merge by hand, then the same.",
+          "`result=conflicts`" in land_ln and "`result=aborted`: merge by hand, then the same." in land_ln, land_ln)
+
+    repo, other, env, pdir = _cleared(base, "draft")
+    pj = json.loads((pdir / "phase.json").read_text(encoding="utf-8"))
+    pj["previews"] = [{"repo": None, "branch": "feat/x", "path": "topics/gone.md", "head": "0" * 40}]
+    write(pdir, "phase.json", json.dumps(pj, indent=2) + "\n")
+    exact = ("stop=reread do=host:feat/x has no PR (pr skill: Open the drafts; a phase that needs none: sikstack pr record "
+             "P1 --waive --note \"why\"): push it (git push -u origin feat/x, never --force), open it (gh pr create --draft "
+             "--base main --head feat/x --title \"<title>\" --body-file "
+             f"{(pdir / 'topics/pr-body.md').resolve()}), then sikstack pr record P1 --branch feat/x --url <url>; then sikstack close P1")
     rc0, out0 = run(repo, env, "close", "P1")
-    do0 = stop_line(out0)
-    bf = str(body.resolve())
-    exact = (f"stop=reread do=host:feat/x matches its preview: on the operator's word (pr skill: Open on the word), "
-             f"push it (git push -u origin feat/x, never --force), open it (gh pr create --base main --head feat/x "
-             f"--title 'Branch change' --body-file {bf}: a plain PR, never a draft), then sikstack pr record P1 "
-             f"--branch feat/x --url <url>; then sikstack close P1")
-    check("post-accept (base unmoved): exact MATCH line is untouched when origin/main is an ancestor of the reviewed tip",
-          rc0 == 0 and do0 == exact, out0)
-
-    # (b) Base moves ahead (with a conflicting change on main), fetched locally.
     git(other, "pull", "-q", "--ff-only", "origin", "main")
-    write(other, "app.txt", "main conflicting change\n")
+    write(other, "other.txt", "main moved\n")
     commit(other, "fix: main moved")
     git(other, "push", "-q", "origin", "main")
     git(repo, "fetch", "-q", "origin", "main")
-
     rc1, out1 = run(repo, env, "close", "P1")
-    do1 = stop_line(out1)
-    check("post-accept (base moved): close keeps reread before pass and appends pass-first order naming pr base-in after pass "
-          "and never hand-merging before pass",
-          rc1 == 0 and "step=reread state=stop" in out1.splitlines() and "step=pass state=due" in out1.splitlines()
-          and "origin/main moved ahead of this reviewed tip" in do1
-          and "open and record the PR at this reviewed tip first" in do1
-          and "records pass while R0 holds" in do1
-          and "sikstack pr base-in P1 --branch feat/x after pass lifts R0" in do1
-          and "never merge main by hand before pass" in do1, out1)
+    check("unopened: close on a cleared gate stops at reread with the draft's push, create and record, the pass still due; "
+          "the same line once the base moved", rc0 == rc1 == 0 and stop_line(out0) == stop_line(out1) == exact
+          and "step=pass state=due" in out1.splitlines(), f"{out0}\n--\n{out1}")
+    push, create = "git push -u origin feat/x", 'gh pr create --draft --base main --head feat/x --title "One" --body-file b.md'
+    held = [_guard(repo, c) for c in (push, create, create.replace("--draft ", ""), f"gh pr ready {URL}1")]
+    git(repo, *push.split()[1:])
+    _set_view(env, isDraft=True)
+    rc2, out2 = run(repo, env, "pr", "record", "P1", "--branch", "feat/x", "--url", f"{URL}1")
+    stops = _to_done(repo, env)
+    check("unopened (an older engine's previews in the phase, the base moved): the printed push and draft pass the guard, a "
+          "plain create and Ready do not; recorded, close records the pass, stops at Ready, lands and reads close=done",
+          held == ["pass", "pass", "deny", "deny"] and rc2 == 0 and stops[0].startswith(f"stop=ready do=gh pr ready {URL}1")
+          and stops[-1] == "close=done" and main_version(repo) == "0.44.0", f"{held} {out2} {stops}")
 
-    # (c) Already passed (waived gate) with base moved ahead: omits the pre-pass / R0 ordering clause.
-    repo_w, other_w = make(base / "order-passed", start="0.43.0")
-    assert sik(repo_w, "gate", "P1", "waive", "--note", "toy")[0] == 0
-    assert sik(repo_w, "slice", "finish", "P1.DECOMP", "--outcome", "cut")[0] == 0
-    write(repo_w, "app.txt", "branch change\n")
-    commit(repo_w, "feat: branch")
-    tip_w = git(repo_w, "rev-parse", "HEAD")
-    pdir_w = repo_w / ".sikstack/works/phases/active/P1"
-    (pdir_w / "topics").mkdir(exist_ok=True)
-    (pdir_w / "topics/review-record.json").write_text(json.dumps({
-        "kind": "review", "heads": {"host": tip_w}, "code_reader": {"skipped": 'operator: "test"'},
-        "rulings": [], "surfaces": [], "unchanged": [], "claims": [],
-    }, indent=2), encoding="utf-8")
-    body_w = pdir_w / "topics/pr-body.md"
-    body_w.write_text("## Summary\n\nBranch.\n\n## Review\n\nCheck.\n\n## What is changed\n\nOne.\n\n"
-                      "## Why\n\nNeed.\n\n## Related issue\n\nNone.\n", encoding="utf-8")
-    env_w = dict(ENV, XDG_CONFIG_HOME=str(base / "order-passed/empty-xdg"))
-    assert run(repo_w, env_w, "pr", "preview", "P1", "--branch", "feat/x", "--title", "Branch")[0] == 0
-    assert sik(repo_w, "slice", "start", "P1.REVIEW")[0] == 0
-    (pdir_w / "slices/P1.REVIEW/result.md").write_text("ok\n", encoding="utf-8")
-    assert sik(repo_w, "review", "P1", "--verdict", "pass")[0] == 0
-    git(other_w, "pull", "-q", "--ff-only", "origin", "main")
-    write(other_w, "other.txt", "main moved\n")
-    commit(other_w, "fix: main moved")
-    git(other_w, "push", "-q", "origin", "main")
-    git(repo_w, "fetch", "-q", "origin", "main")
-    rc_w, out_w = run(repo_w, env_w, "close", "P1")
-    do_w = stop_line(out_w)
-    check("post-accept (already passed): reread stop omits the pre-pass/R0 ordering note once pass is recorded",
-          rc_w == 0 and "step=reread state=stop" in out_w.splitlines() and "step=pass state=done" in out_w.splitlines()
-          and "matches its preview:" in do_w
-          and "records pass while R0 holds" not in do_w and "after pass lifts R0" not in do_w, out_w)
+    repo, _other, env, pdir = _cleared(base, "plain")
+    git(repo, "push", "-q", "-u", "origin", "feat/x")
+    rc3, out3 = run(repo, env, "pr", "record", "P1", "--branch", "feat/x", "--url", f"{URL}1")
+    stops = _to_done(repo, env)
+    check("a phase whose plain PR is open before the pass closes with no Ready stop", rc3 == 0 and stops[-1] == "close=done"
+          and not any("ready" in s for s in stops) and main_version(repo) == "0.44.0", f"{out3} {stops}")
 
 
 def _setup_worktree_solo(base: Path, name: str):
@@ -481,7 +476,7 @@ def case_cleanup_ff(base: Path) -> None:
 CASES = (
     ("pending-ci", case_pending_ci),
     ("land-stops", case_land_stops),
-    ("post-accept", case_post_accept_order),
+    ("unopened", case_unopened),
     ("cleanup-ff", case_cleanup_ff),
 )
 

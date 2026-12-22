@@ -7,20 +7,22 @@ disable-model-invocation: true
 
 # do-whole-phase
 
-**Read just in time.** `sikstack next` for the pointer; the phase notebook through `section` (`<P> Now` first); `intent.md` when unsure what was asked; `.sikstack/docs/current/` only as the work needs it.
+**You are the orchestrator.** You plan, dispatch, finish, commit, move state and talk to the operator; every slice runs on `sikstack:slice-executor`. **One exception:** a design slice (`kind: co-work`) runs inline, by `${CLAUDE_PLUGIN_ROOT}/skills/design-cowork/SKILL.md`.
 
-**You are the orchestrator.** You plan, dispatch, finish, commit, move state and talk to the operator; every slice runs on `sikstack:slice-executor`. **One exception, `kind: co-work`:** a design slice runs inline: the build, the stop and the operator's words stay inline, the drafting is dispatched to `sikstack:design-drafter`, and the critique to `sikstack:design-critic` only when the operator asked for one (`reference/co-work.md`, with the `design-cowork` skill). A co-work slice stops `pending` once per draft it shows.
+**Read just in time.** `sikstack next` for the pointer; the phase notebook through `section` (`<P> Now` first); `intent.md` when unsure what was asked; `.sikstack/docs/current/` only as the work needs it.
 
 ## The loop, slice by slice
 
-**First, a `planned` phase starts in its own worktree** (`reference/worktree.md`), unless the operator kept it on this checkout.
+**First, a `planned` phase starts in its own worktree** by `${CLAUDE_PLUGIN_ROOT}/skills/parallel-phase/SKILL.md`, unless the operator kept it on this checkout.
 
-1. **Plan** the slice into its `plan.md`: the goal and what must hold; the how is the executor's, which also reads `intent.md` and the walkthrough. Pull context through `section`; never pre-fill another slice's `plan.md`. An `implementation` or `fix` plan opens with `## Promise`: in one or two sentences the narrowest guarantee that meets the intent (no recovery, fallback or allowance it did not ask for), then `run:`, a test or walkthrough step failing before the change and passing after. A plan bans only paid or quota calls: a zero-cost probe of real behaviour is expected when a claim rests on it.
+1. **Plan** the slice into its `plan.md`: the goal and what must hold; the how is the executor's. Pull context through `section`; never pre-fill another slice's `plan.md`. An `implementation` or `fix` plan opens with `## Promise`: in one or two sentences the narrowest guarantee that meets the intent (no recovery, fallback or allowance it did not ask for), then `run:`, a test or walkthrough step that fails before the change and passes after. A plan bans only paid or quota calls: a zero-cost probe of real behaviour is expected when a claim rests on it.
 2. **Dispatch** one executor in the background (`reference/dispatch.md`).
-3. **Read the verdict** and the head of `result.md`, then act on it (`reference/verdicts.md`).
+3. **Read the verdict** and act on it (`reference/verdicts.md`).
 4. Then `section <P> Now` and only the sections the next plan needs.
 
 While an executor runs you may prepare the **next** slice only, read-only, and drop it on any verdict but `done`; never write to the repo or move state meanwhile. Declared slices (`next` prints `ready_slices=` with more than one id) run together by `reference/wave.md`, whose *Resume* runs first at every session start and after every compaction in a declared phase.
+
+A decomposition: `reference/decomposition.md`, and `reference/ground.md` when a contract is new or fails. The review: `reference/review.md`. Scratch made by anyone (an install, a clone, a probe, a draft): `reference/scratch.md`. `next` printing `merge_ready=`: `parallel-phase`'s *Integrate*.
 
 ## Modes
 
@@ -30,12 +32,6 @@ While an executor runs you may prepare the **next** slice only, read-only, and d
 
 ## Stops
 
-**The stop rules**, for every stop and report you make: at most about 5 decisions, and only those that change a contract, contradict the operator's own words, or are costly to undo; the rest in one "decided as drawn" list; about 2k characters plus links; one word ("accept", "moveon") signs everything presented. Anything else you have a recommendation for, take it and list it.
+**The stop rules**, for every stop and report you make: at most about 5 decisions, and only those that change a contract, contradict the operator's own words, or are costly to undo; the rest, taken as you recommend, in one "decided as drawn" list; about 2k characters plus links; one word ("accept", "moveon") signs everything presented.
 
-## Special slices
-
-- decomposition → `reference/decomposition.md` (the gate, the PR branches) and `reference/ground.md`; the review → `reference/review.md` and the `review-phase` skill (its executor reads it by path); co-work → `reference/co-work.md`.
-- a worktree's start, and `next` printing `merge_ready=`: `reference/worktree.md`.
-- scratch made by anyone (an install, a clone, a probe, a draft): `reference/scratch.md`.
-
-Do not continue into the next phase: **one session per phase.** Report and end; the next phase starts fresh from disk.
+Do not continue into the next phase: **one session per phase.** Report and end.

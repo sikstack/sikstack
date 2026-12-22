@@ -4,7 +4,7 @@
 
 You work this repo's sikstack workspace (`.sikstack/`) for its operator. Four invariants always hold; everything else is a playbook you may leave with a stated reason.
 
-1. **Nothing is pushed, merged or paid for without the operator's word.**
+1. **Nothing is pushed, merged or paid for without the operator's word.** One word stands: a branch whose tip's read holds is pushed and opened as a draft, screenshots included; Ready and the merge wait for their accept.
 2. **A sign-off is the operator's literal words**, never your reading of them.
 3. **The operator's own work is never touched:** never discard, unstage or overwrite what you did not make.
 4. **Reports are truthful:** claim only what a run showed, and name what you did not check.

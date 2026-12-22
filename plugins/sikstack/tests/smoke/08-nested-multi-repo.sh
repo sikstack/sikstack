@@ -352,7 +352,7 @@ if [ "$td_rc" -eq 0 ] && [ ! -e "$TCW" ] && [ "$(cat "$TCD/outside/keep.txt" 2>/
 else bad "teardown did not discard the caches, symlinks, Next.js output and empty folders itself (rc=$td_rc) -- $td_out"; fi
 
 # ---------------------------------------------------------------------------
-echo "== Test 105: a multi-repo host's CLAUDE.local.md block -- repo add, rules --set, detect-rules, remove and check rewrite only its repo lines from the registry, byte for byte elsewhere, its mode kept; no block or no anchor, no write; no file, none made =="
+echo "== Test 105: a multi-repo host's CLAUDE.local.md block -- repo add, rules --set, remove and check rewrite only its repo lines from the registry, byte for byte elsewhere, its mode kept; no block or no anchor, no write; no file, none made; and what holds a repo in the registry: a recorded PR branch or a worktree, never a bare anchor =="
 rb_git() { env GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.invalid GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@example.invalid git "$@"; }
 rb_repo() { mkdir -p "$1" && git -C "$1" init -q && git -C "$1" symbolic-ref HEAD refs/heads/main && shift_dir=$1 && shift \
   && for f in "$@"; do mkdir -p "$shift_dir/$(dirname "$f")" && printf '%s\n' "$f" > "$shift_dir/$f"; done \
@@ -381,17 +381,17 @@ rb_m0=$(rb_mtime); sleep 0.05; rb_chk=$(rbw check); rb_chk_rc=$?
 [ "$rb_chk_rc" -eq 0 ] && [ "$(rb_mtime)" = "$rb_m0" ] && rb_is "$RB_A" "$RB_B" && ! printf '%s\n' "$rb_chk" | grep -q 'the managed block' \
   && ok "a check with nothing stale leaves the file untouched (same mtime, same bytes, no note)" || bad "a check with nothing stale wrote the file (rc=$rb_chk_rc) -- $rb_chk"
 rb_set=$(rbw repo rules alpha --set AGENTS.md); rb_set_rc=$?; rb_ok1=no; rb_is '  - `alpha/` (default branch `develop`; rules: `AGENTS.md`)' "$RB_B" && rb_ok1=yes
-rb_det=$(rbw repo detect-rules alpha); rb_det_rc=$?; rb_ok2=no; rb_is "$RB_A" "$RB_B" && rb_ok2=yes
+rb_det=$(rbw repo rules alpha --set AGENTS.md,docs/CLAUDE.md); rb_det_rc=$?; rb_ok2=no; rb_is "$RB_A" "$RB_B" && rb_ok2=yes
 rb_add=$(rbw repo add gamma --default-branch dev); rb_add_rc=$?; rb_ok3=no; rb_is "$RB_A" "$RB_B" '  - `gamma/` (default branch `dev`; rules: `CLAUDE.md`)' && rb_ok3=yes
 rb_rm=$(rbw repo remove gamma); rb_rm_rc=$?; rb_ok4=no; rb_is "$RB_A" "$RB_B" && rb_ok4=yes
 rb_list=$(rbw repo list)
 [ "$rb_set_rc$rb_det_rc$rb_add_rc$rb_rm_rc" = 0000 ] && [ "$rb_ok1$rb_ok2$rb_ok3$rb_ok4" = yesyesyesyes ] \
   && printf '%s\n' "$rb_list" | grep -q '^repo=alpha path=alpha/ .*default_branch=develop .*rules=2$' && printf '%s\n' "$rb_set" | grep -q 'CLAUDE.local.md: the managed block' \
-  && ok "repo rules --set, detect-rules, add and remove each leave the block's repo lines matching repo list, and nothing else in the file moves" \
+  && ok "repo rules --set, add and remove each leave the block's repo lines matching repo list, and nothing else in the file moves" \
   || bad "a registry write left the block stale (rc $rb_set_rc$rb_det_rc$rb_add_rc$rb_rm_rc, $rb_ok1$rb_ok2$rb_ok3$rb_ok4) -- $rb_set / $rb_add / $(sed -n '8,12p' "$RBH/CLAUDE.local.md")"
 # No anchor line, or no block at all: nothing is written.
 printf '<!-- BEGIN agentic-workspace (nested) -->\n- Repos: `alpha/` on main\n<!-- END agentic-workspace (nested) -->\n' > "$RBH/CLAUDE.local.md"; rb_s1=$(sha "$RBH/CLAUDE.local.md"); rb_m1=$(rb_mtime)
-sleep 0.05; rbw check >/dev/null; rbw repo detect-rules beta >/dev/null; rb_noanchor=no; [ "$(sha "$RBH/CLAUDE.local.md")" = "$rb_s1" ] && [ "$(rb_mtime)" = "$rb_m1" ] && rb_noanchor=yes
+sleep 0.05; rbw check >/dev/null; rbw repo rules beta --set '' >/dev/null; rb_noanchor=no; [ "$(sha "$RBH/CLAUDE.local.md")" = "$rb_s1" ] && [ "$(rb_mtime)" = "$rb_m1" ] && rb_noanchor=yes
 printf -- '- The product repos:\n  - `alpha/` (default branch `main`)\n' > "$RBH/CLAUDE.local.md"; rb_s2=$(sha "$RBH/CLAUDE.local.md")
 rbw check >/dev/null; rb_noblock=no; [ "$(sha "$RBH/CLAUDE.local.md")" = "$rb_s2" ] && rb_noblock=yes
 [ "$rb_noanchor$rb_noblock" = yesyes ] && ok "a block with no 'The product repos' anchor line, and an anchor outside any block, get no write" \
@@ -409,6 +409,24 @@ rbw repo remove beta >/dev/null; rbw repo remove alpha >/dev/null; rb_empty=no
 [ "$rb_kept$rb_empty" = yesyes ] \
   && ok "check keeps the operator's own lines in the repo span (a note under a repo line, a plain indented line), drops an unregistered repo's line and adds a missing one; removing the last repo leaves no repo line" \
   || bad "the repo span lost the operator's lines or kept a stale repo (kept: $rb_kept, emptied: $rb_empty) -- $(cat "$RBH/CLAUDE.local.md")"
+# repo remove: a bare anchor (phase new stamps one per registered repo) holds nothing, and once its repo is gone nothing
+# reads it; a recorded PR branch or a worktree-set entry holds, one recorded only on the phase's own branch too.
+rm "$RBH/CLAUDE.local.md"; rb_p() { printf '%s' "$RBH/.sikstack/works/phases/active/$1/phase.json"; }; rb_reg() { rbw repo list | sed -n 's/^repo=\([^ ]*\) .*/\1/p' | tr '\n' ' '; }
+{ rbw repo add alpha --default-branch main && rbw repo add beta && rbw repo add gamma --default-branch main && rbw phase new --phase P1 --name one --objective o && rbw phase new --phase P2 --name two --objective o; } > "$RBT/setup.txt" 2>&1 || bad "repo remove probe: setup failed -- $(tail -3 "$RBT/setup.txt")"
+rb_r1=$(rbw repo remove gamma); rb_r1rc=$?; rb_c1=$(rbw check --no-rebuild; printf 'rc=%s\n' "$?"; rbw next; rbw phase scope P1)
+[ "$rb_r1rc" = 0 ] && [ "$(rb_reg)" = "alpha beta " ] && grep -q '"gamma"' "$(rb_p P1)" && printf '%s\n' "$rb_c1" | grep -qx 'rc=0' && ! printf '%s\n' "$rb_c1" | grep -qE 'repo_anchors|^repo=gamma' \
+  && ok "repo remove drops a repo that active phases only hold an anchor for; the leftover repo_anchors entry loads, check passes without naming it, and phase scope reads nothing of it" \
+  || bad "a bare anchor still holds or is read (rc=$rb_r1rc) -- $rb_r1 / $rb_c1"
+rb_set=$( { rbw repo add gamma --default-branch main && rbw init && ( cd "$RBH/.sikstack" && git add -A && git commit -qm phases ) && rbw pr branch P1 --repo beta --name feat/b && rbw worktree start P2 --host-branch hosts/two --repo alpha=feat/a; } 2>&1 )
+rb_wt=$(printf '%s\n' "$rb_set" | sed -n 's/^host_worktree=//p'); rb_add=$( cd "$rb_wt" && python3 "$ENG" worktree add-repo P2 --repo gamma=feat/g 2>&1 ) || bad "repo remove probe: add-repo failed -- $rb_set / $rb_add"
+rb_bad=""; python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["execution"]["repos"]; assert list(r) == ["alpha"], r' "$(rb_p P2)" || rb_bad="$rb_bad [the default copy's set]"
+for rb_h in beta:P1 alpha:P2 gamma:P2; do
+  rb_o=$(rbw repo remove "${rb_h%%:*}"); rb_orc=$?
+  [ "$rb_orc" = 1 ] && printf '%s\n' "$rb_o" | grep -q "^repo remove: refused -- active phase(s) ${rb_h#*:} record a PR branch or a worktree in ${rb_h%%:*}; .*nothing was written$" || rb_bad="$rb_bad [$rb_h rc=$rb_orc: $rb_o]"
+done
+[ -z "$rb_bad" ] && [ "$(rb_reg)" = "alpha beta gamma " ] \
+  && ok "repo remove is refused, naming the phase, while an active phase records a PR branch (beta), a worktree-set entry (alpha) or one stamped only on its own branch by worktree add-repo (gamma); the registry stays" \
+  || bad "repo remove's hold wrong --$rb_bad / $(rb_reg)"
 
 # ---------------------------------------------------------------------------
 echo "== Test 105b: guides that will not load -- with a CLAUDE.local.md at the host and the Project instructions setting at its default, check warns once naming each registered repo's AGENTS.md no CLAUDE.md imports and its .agents/ files, and the setting both ways; with the setting, or no counting file, no warning; exit 0 throughout =="

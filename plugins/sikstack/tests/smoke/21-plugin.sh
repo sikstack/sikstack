@@ -182,17 +182,18 @@ assert p.returncode == 0 and p.stdout == "", p
 old = json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": contract}}) + "\n"
 for at in (cwd, "/tmp/claude/worktreesish/x", "/r/.claude/worktree/P1-x", "/r/claude/worktrees/P1-x"):
     assert run(f'python3 "{script}"', "sikstack:slice-executor", at) == old, at
-# in a phase worktree (the host's, or a repo inside it): the contract, then the four worktree rules
-brief = ("One plain command per Bash call: no `&&`, `;`, pipes, heredocs or `cd`.", "File changes by Edit/Write.",
-         "(`playwright-cli run-code --filename <file>`), never an inline eval string.", "read by its absolute path.")
+# in a phase worktree (the host's, or a repo inside it): the contract, then the worktree brief: it forbids no command
+# form (each works there) and names the one thing Claude Code refuses
+brief = ("`cd`, `&&`, pipes and script files all work here.", "Claude Code refuses one thing: git run in the main checkout")
 for at in ("/h/.claude/worktrees/P1-toy", "/h/.claude/worktrees/P1-toy/platform"):
     for agent in ("sikstack:slice-executor", "code-reader"):
         text = json.loads(run(f'python3 "{script}"', agent, at))["hookSpecificOutput"]["additionalContext"]
         assert text.startswith(contract + "\n\n## In this phase worktree\n") and all(b in text for b in brief), (at, agent, text[len(contract):])
+        assert "no `&&`" not in text and "by Edit/Write" not in text and "inline eval" not in text, text[len(contract):]
     for agent in ("Explore", "general-purpose", None):
         assert run(f'python3 "{script}"', agent, at) == "", (at, agent)
 PY
-then ok "the SubagentStart hook gives slice-executor, code-reader, design-drafter and design-critic (sikstack: or bare) contract.md as additionalContext (0.27.0's bytes outside a worktree; under .claude/worktrees/ the four worktree rules after it), and nothing to Explore, other agents or the main session"
+then ok "the SubagentStart hook gives slice-executor, code-reader, design-drafter and design-critic (sikstack: or bare) contract.md as additionalContext (0.27.0's bytes outside a worktree; under .claude/worktrees/ the worktree brief after it), and nothing to Explore, other agents or the main session"
 else bad "the SubagentStart hook gave the wrong agents the contract, or none to the executor class (above)"; fi
 # (e) the shipped text (C3): no skill, agent, contract or template line names the engine by a workflow/scripts path or a
 # script path, a sync-agents step, a plugin agent without its sikstack: prefix, or the retired sikstack:Explore (the

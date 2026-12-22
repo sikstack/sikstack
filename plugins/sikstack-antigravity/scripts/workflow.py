@@ -160,20 +160,32 @@ def with_offer(entry, tokens: list) -> int:
     return code
 
 
-# The verbs retired with deferred jobs in 0.3.0: each refuses in one line naming the agenda's way, exit 1, in any folder
-# (before the finder) and with no friction offer (the refusal is the design, not a fault).
+# The retired commands, a verb or a verb and its sub-verb: each refuses in one line naming what to do instead, exit 1,
+# in any folder (before the finder) and with no friction offer (the refusal is the design, not a fault).
+_DEFERRED = "(deferred jobs are agenda items now, since 0.3.0): "
 RETIRED_VERBS = {
-    "defer-job": "fix it now, drop it with a reason, or (the exception) an item on its agenda that says what would make "
+    "defer-job": _DEFERRED + "fix it now, drop it with a reason, or (the exception) an item on its agenda that says what would make "
                  "it actionable: sikstack agenda-item add <agenda> --kind issue --author agent:<name> --source slice:<P.S> "
                  "--body \"...\" (a new agenda only when none is closely related: agenda-add --author agent:<name>, which "
                  "waits as Proposed)",
-    "deferred": "list the agenda: sikstack agenda (an older install's jobs arrive under Proposed after sikstack agenda-fold)",
-    "promote-deferred": "start the work from its agenda: /create-phase <agenda> (sikstack phase new --agenda <agenda>)",
-    "drop-deferred": "drop the agenda: sikstack agenda-drop <agenda> --reason \"...\"",
+    "deferred": _DEFERRED + "list the agenda: sikstack agenda (an older install's jobs arrive under Proposed after sikstack agenda-fold)",
+    "promote-deferred": _DEFERRED + "start the work from its agenda: /create-phase <agenda> (sikstack phase new --agenda <agenda>)",
+    "drop-deferred": _DEFERRED + "drop the agenda: sikstack agenda-drop <agenda> --reason \"...\"",
+    "pr carve": "(a branch per component is planned, not cut by the engine): cut each branch with git and record it: "
+                "sikstack pr branch <P> --name <branch> [--base <the branch it stacks on>]",
+    "pr components": "(nothing reads a component record): plan one branch per PR and record each: "
+                     "sikstack pr branch <P> --name <branch>",
+    "pr preview": "(a draft PR replaces the private preview): when the review would pass, push the branch, open it with "
+                  "gh pr create --draft and record it: sikstack pr record <P> --branch <b> --url <url>",
+    "pr rules": "(nothing reads a decided rule): follow the team's own PR rules, read live from its repo; whether the "
+                "PRs are a team's is sikstack pr team",
+    "repo detect-rules": "(repo add detects them once): name the files: sikstack repo rules <name> --set <file>[,<file>...]",
+    "repo map-anchors": "(the old installer's conversion step): read an old phase's range in a repo with "
+                        "sikstack phase scope <P> --repo <name> --base <sha>",
 }
-if __name__ == "__main__" and sys.argv[1:2] and sys.argv[1] in RETIRED_VERBS:
-    print(f"sikstack {sys.argv[1]} is retired (deferred jobs are agenda items now, since 0.3.0): {RETIRED_VERBS[sys.argv[1]]}",
-          file=sys.stderr)
+_retired = next((v for v in (" ".join(sys.argv[1:3]), " ".join(sys.argv[1:2])) if v in RETIRED_VERBS), None)
+if __name__ == "__main__" and _retired:
+    print(f"sikstack {_retired} is retired {RETIRED_VERBS[_retired]}", file=sys.stderr)
     raise SystemExit(1)
 # The commands agents guess: an exact argv prefix (verb, then sub-verb) that runs as the real command, or one line naming
 # it (exit 2, in place of argparse's bare `invalid choice`). Only the tokens are compared; nothing in argv is run or read.
@@ -244,7 +256,6 @@ import wf_pr_rules  # noqa: E402
 import wf_pr_sync  # noqa: E402
 import wf_pr_record  # noqa: E402
 import wf_pr_check  # noqa: E402
-import wf_pr_preview  # noqa: E402
 import wf_merge  # noqa: E402
 import wf_teardown  # noqa: E402
 import wf_worktree_nested  # noqa: E402
@@ -423,7 +434,7 @@ def run(args: argparse.Namespace, tokens: list) -> int:
 for _module in (
         wf_store, wf_model, wf_stamp, wf_ids, wf_gitio, wf_select, wf_notebook, wf_streams, wf_section, wf_validate,
         wf_phases, wf_review, wf_card, wf_next, wf_cold, wf_repo_base, wf_repos, wf_scope, wf_pr, wf_pr_rules,
-        wf_pr_sync, wf_pr_record, wf_pr_check, wf_pr_preview, wf_merge, wf_teardown, wf_worktree_nested, wf_git, wf_reopen, wf_retire, wf_restore, wf_close,
+        wf_pr_sync, wf_pr_record, wf_pr_check, wf_merge, wf_teardown, wf_worktree_nested, wf_git, wf_reopen, wf_retire, wf_restore, wf_close,
         wf_design, wf_design_feedback, wf_agenda, wf_agenda_links, wf_agenda_cmds, wf_agenda_items, wf_agenda_parsers,
         wf_feedback, wf_task, wf_find, wf_cloud, wf_cloud_lease, wf_cloud_inbox, wf_cloud_push, wf_cloud_session,
         wf_cloud_checkout, wf_cloud_boundary, wf_cloud_link, wf_cloud_unlink, wf_cloud_sync, wf_mirror, wf_cli_core, wf_cli_git,

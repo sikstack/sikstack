@@ -4,8 +4,8 @@ executor class (slice-executor, code-reader, design-drafter, design-critic; `age
 bare name too) gets the plugin's `contract.md` (the one copy of the contract) as `additionalContext`, added before its
 first prompt. Any other agent, or no `agent_type`: nothing. hooks.json matches the same four names; the check here
 holds if a matcher drifts. A dispatch in a phase worktree (the hook's `cwd` under `.claude/worktrees/`, where every
-phase worktree and Claude Code's own isolation live) gets the worktree brief after it: Claude Code refuses there a
-command it cannot prove stays inside the worktree. Anywhere else the output is the contract alone.
+phase worktree and Claude Code's own isolation live) gets the worktree brief after it: the one thing Claude Code
+refuses there is git run in the main checkout. Anywhere else the output is the contract alone.
 
 Reads the hook's JSON on stdin; prints at most one JSON object. Never fails: a bad input passes through (exit 0)."""
 from __future__ import annotations
@@ -18,10 +18,7 @@ CONTRACT = Path(__file__).resolve().parent.parent / "contract.md"
 EXECUTOR_CLASS = ("slice-executor", "code-reader", "design-drafter", "design-critic")  # as guard.py
 WORKTREE_BRIEF = """## In this phase worktree
 
-- One plain command per Bash call: no `&&`, `;`, pipes, heredocs or `cd`.
-- File changes by Edit/Write.
-- Browser code from a script file (`playwright-cli run-code --filename <file>`), never an inline eval string.
-- Data in the main checkout is read by its absolute path."""
+`cd`, `&&`, pipes and script files all work here. Claude Code refuses one thing: git run in the main checkout, by `git -C` or after a `cd`. Run git in this worktree, which shares its repo's branches and history."""
 
 
 def in_worktree(cwd: object) -> bool:

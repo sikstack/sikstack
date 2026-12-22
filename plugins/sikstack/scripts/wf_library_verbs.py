@@ -38,7 +38,7 @@ from wf_library_docs import (
 # ---------------------------------------------------------------------------
 # The verbs.
 
-def cmd_save(args, cred=None) -> int:
+def cmd_save(args) -> int:
     """Save a document to the Library.
 
 The body comes from a file (or - for stdin) and starts at its # H1: the API writes the frontmatter itself. Tags are
@@ -55,8 +55,7 @@ target path is read back and reported as it is, never as a failure to reach the 
     slug_line = slug_warning(fields)
     if slug_line:
         note(f"warning: {slug_line}")
-    if cred is None:
-        cred = require_credential(args, "save")
+    cred = require_credential(args, "save")
     drawn_layout(cred, document_body(fields), "save")  # warnings only: a save is never held back by a drawing
     lost_reply = None
     try:

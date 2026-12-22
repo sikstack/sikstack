@@ -38,8 +38,9 @@ operator's own commands): none of this applies.
 The pass-record hold (P125), for every session, the main one included: a recorded PR branch of an active phase that
 `phase new` stamped `pass_record` and whose review has not passed is not pushed (`git push` in any form
 `_git_push_args` reads, `-C`, `cd`, a bare push of the current branch, `--all`, `--mirror` and a glob refspec that
-matches it included) nor opened (`gh pr create`, by `-H`/`--head` or the current branch) until `scripts/wf_record.py`
-finds R0 (a read or a review of that tip) and R1 clean for it. While such a phase has a recorded PR branch, every `gh
+matches it included) nor opened (`gh pr create` or its alias `new`, by `-H`/`--head` or the current branch) until
+`scripts/wf_record.py` finds R0 (a read or a review of that tip) and R1 clean for it, and it opens only as a draft
+(`--draft` or `-d`, read as a flag; one behind another option with no `=` is not). While such a phase has a recorded PR branch, every `gh
 pr ready` and `gh pr merge` in its workspace is denied, whatever it selects (a smaller promise than naming the PR: no
 selector or `-R` is read); only `--undo` / `--disable-auto` given as a flag, bare or `=true`, pass, and so does a
 Bash command that is, whole, exactly a line `close` prints (_close_line: `gh pr ready <url>`, or `gh pr merge <url>`
@@ -49,9 +50,9 @@ value, a redirect, a pipe, a list, `cd`, `-R`, `--` or any other word waits). Th
 nearest `.sikstack/` above the folder the command runs in (`-C`, `cd`), else the session's
 (`works/phases/active/*/phase.json`). A `-h`/`--help` counts only where the tool reads it as one (not as the value of
 the option before it). It fails open: an unreadable workspace, a parse error, a missing module, a legacy phase (no
-stamp), a branch no phase recorded and, for a push or a create, a phase with no product file pass.
+stamp), a branch no phase recorded and, for a push or a draft, a phase with no product file pass.
 
-Out of scope, by decision (a backstop against honest mistakes, not a sandbox; the contract subagent_start.py injects covers these deliberate workarounds): `bash -c`/`sh -c` bodies, `eval`, a variable exported in one call and used in a later one, `env -u`, `python3 -I` on workflow.py; and, for the hold, `git push origin :` and `+:` (matching branches), a bare push under `push.default=matching`, and `gh pr new` (gh's alias of create).
+Out of scope, by decision (a backstop against honest mistakes, not a sandbox; the contract subagent_start.py injects covers these deliberate workarounds): `bash -c`/`sh -c` bodies, `eval`, a variable exported in one call and used in a later one, `env -u`, `python3 -I` on workflow.py; and, for the hold, `git push origin :` and `+:` (matching branches) and a bare push under `push.default=matching`.
 
 EnterWorktree with a `path` (decide_enter_worktree): denied, naming the folder to `cd` to, when the path is a worktree of
 another repository than the one the session's folder is in, and not of one nested inside it. Claude Code (2.1.347)

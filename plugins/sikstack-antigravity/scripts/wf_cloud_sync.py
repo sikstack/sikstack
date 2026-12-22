@@ -95,8 +95,6 @@ def _cloud_sync_head(session: CloudSession) -> dict:
                          "this checkout's link is broken, and nothing was changed")
     session.inbox_pending = info.get("inbox_pending")
     session.feedback_untriaged = _cloud_count(info.get("feedback_untriaged"))
-    raw_caps = info.get("capabilities")
-    session.server_capabilities = frozenset(c for c in raw_caps if isinstance(c, str)) if isinstance(raw_caps, list) else frozenset()
     return info
 
 

@@ -8,7 +8,7 @@ for every cold path sikstack holds: a cold path in the base and absent on disk i
 file goes through `.sikstack/cache/<the same path>`, a read-only copy that counts only while its sha256 equals the
 base's; otherwise it is fetched again (P3) and checked. A fetch inside a command uses that command's session, which
 holds the checkout's lock; outside one it takes the lock itself. The archived phase ids come from the base's paths,
-with no request. A write to an evicted file (agenda-delete, agenda-merge, repo map-anchors) first brings it back to
+with no request. A write to an evicted file (agenda-delete, agenda-merge) first brings it back to
 its own path (`hydrate`, sha-checked); the commit step sends it as a put on the base's rev, and the eviction takes
 it off the disk again."""
 from __future__ import annotations

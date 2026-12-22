@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 
-from wf_store import HOST_ROOT, REPO_ANCHOR_KEYS, WORKFLOW_CMD
+from wf_store import HOST_ROOT, REPO_ANCHOR_KEYS
 from wf_model import _git_work_tree_root, ACTIVE, ARCHIVED, MAIN_HOST, nested_repo_path, nested_repos, read_json
 from wf_ids import phase_execution
 from wf_gitio import _branch_exists, _git, _git_available, _phase_json_at_ref, _repo_prefix, _rev_parse
@@ -493,16 +493,18 @@ def _freeze_repo_anchors(data: dict) -> None:
         entry["review_base"] = res["base"] if res["base"] and res["base"] != EMPTY_TREE else None
 
 
-def _repo_anchor_problems(p: dict, errors: list, warnings: list) -> None:
+def _repo_anchor_problems(p: dict, errors: list) -> None:
     """validate's `repo_anchors` rows (multi-repo only): a malformed block or entry is an error,
-    mirroring `host_anchors`; an entry naming an unregistered repo is a warning (a downstream phase has no
-    `repo_anchors`, so nothing here can fail its `--update`)."""
+    mirroring `host_anchors`; an entry naming an unregistered repo (one `repo remove` dropped) is read by
+    nothing, so it is not checked."""
     anchors = p.get("repo_anchors")
     if not isinstance(anchors, dict):
         errors.append(f"phase {p['id']} has a non-object repo_anchors block: {anchors!r}")
         return
     registered = {r["name"] for r in nested_repos()}
     for name, entry in anchors.items():
+        if name not in registered:
+            continue
         if not isinstance(entry, dict) or set(entry) != set(REPO_ANCHOR_KEYS):
             got = ", ".join(sorted(entry)) if isinstance(entry, dict) else repr(entry)
             errors.append(f"phase {p['id']} has a malformed repo_anchors.{name} ({got}); expected exactly the keys {', '.join(REPO_ANCHOR_KEYS)}")
@@ -513,8 +515,6 @@ def _repo_anchor_problems(p: dict, errors: list, warnings: list) -> None:
                     errors.append(f"phase {p['id']} has invalid repo_anchors.{name}.{key} {value!r}; expected a commit sha of {name} or null")
             if entry["branch"] is not None and not isinstance(entry["branch"], str):
                 errors.append(f"phase {p['id']} has invalid repo_anchors.{name}.branch {entry['branch']!r}; expected a branch name or null")
-        if name not in registered:
-            warnings.append(f"phase {p['id']} holds repo_anchors.{name}, but no registered repo is named {name} -- phase scope skips it (re-register it with: {WORKFLOW_CMD} repo add <path> --name {name})")
 
 
 def _phase_review_commit(phase_id: str, base: str, tip: str):

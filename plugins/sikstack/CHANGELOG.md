@@ -12,6 +12,41 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.80.0 — 2026-12-22
+
+What nothing uses is gone: PR components and `pr carve`, recorded team PR rules, private PR previews, and the commands
+and flags no transcript shows anyone calling. A passing review opens a draft pull request instead of a preview.
+
+- **Retired commands.** `pr carve`, `pr components`, `pr rules`, `repo detect-rules` and `repo map-anchors` each refuse
+  in one line naming what to do instead, exit 1, in any folder. Gone with them: `phase new --on-main`, `worktree gate
+  --main-ref` and `--branch-ref`, `repo convention --inherit`.
+- **`pr check` measures the branch and its body, nothing else.** Its `components=`, `component_warn=`,
+  `component_fail=`, `component_record=`, `scope=`, `scope_warn=`, `pr_rules=` and `review_heading=omitted` lines are
+  gone, and `## Review` is always asked for. `--title` is accepted and ignored.
+- **`pr base-in`, `phase reopen` and the guard read a carved branch as an ordinary PR branch**, named with
+  `--branch <b>`. Stacked PRs, `pr sync` and `pr team` are unchanged; a team's own PR rules are still read live from its repo.
+- **`repo remove` refuses only while an active phase records a PR branch or a worktree in the repo.** The anchor
+  `phase new` stamps for every registered repo no longer holds it, and one left behind is read by nothing.
+- **A draft pull request replaces the private preview.** `pr preview` refuses in one line. When the review would pass,
+  each recorded branch is pushed and opened with `gh pr create --draft`; `next` and the pass print `pr_draft=due` for a
+  branch with no PR, and `close` prints its push, create and record commands. The contract's first invariant names this
+  as the one standing word: a branch whose tip's read holds is pushed and opened as a draft, screenshots included.
+  Ready and the merge still wait for the operator's accept, and a repo recorded `team` opens nothing before their word.
+  On a waived gate the pass is recorded after the word.
+- **The guard, before the pass.** A held branch's push and its draft pass once a read of its tip holds, a question left
+  open for the operator (`decision`) included; a `gh pr create` or `gh pr new` that is no draft, `gh pr ready` and
+  `gh pr merge` wait for the pass. A stack's lower branch goes with the head it was read with. An executor is denied
+  `gh pr new` as it is `gh pr create`.
+- **Old records still load.** A phase's `previews`, a marker's `components` and `pr_rules.decided`, a branch's
+  `carved_from` and a ruling's `change` pass `check` whatever they hold, and nothing reads them. New `phase.json` and
+  `slice.json` files no longer carry the `paths` and `validation` blocks nothing read.
+- **The skills and agents say each rule once.** Second copies, steps the engine prints or refuses by itself, and four
+  reference files are gone: a phase's worktree is `parallel-phase`'s alone, a publish is `design-cowork`'s *Show* step,
+  a translation and the Library's rules are in `explain` itself. The `executor-route` skill is gone too:
+  `sikstack-adapter route` and `meter` print what it relayed, and their `--help` says the rest.
+- **A dispatch in a phase worktree is told what is true there.** Its brief forbade `cd`, `&&` and inline browser code,
+  which all work; it now names the one thing Claude Code refuses, git run in the main checkout.
+
 ## 0.79.0 — 2026-12-22
 
 A design's next version can be reviewed by what changed alone, and keeps its round without naming it again.

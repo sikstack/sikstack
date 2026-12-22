@@ -15,6 +15,8 @@ Before you return, find what runs through what you changed: its callers, the oth
 
 Make scratch (a throwaway install, a plugin copy, a clone, a probe) only in the form `${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/scratch.md` gives, and remove it before you return.
 
+Write what later slices need into the phase notebook through `sikstack section <P>` (a playbook that says otherwise wins): Decisions, Notes for later slices and Operator Questions entry by entry, `Now` rewritten at your end.
+
 ## Verdict
 
 `result.md` opens with this block, then the detail; your reply ends with it.

@@ -39,6 +39,28 @@ done
 [ -z "$rv_bad" ] && [ "$rv_t0" = "$(rv_tree)" ] && [ ! -d "$F/works/phases/active/P8" ] \
   && ok "defer-job, deferred, promote-deferred and drop-deferred each refuse in one line, exit 1, pointing at the agenda; nothing written" \
   || bad "a retired deferred verb is not a one-line refusal --$rv_bad"
+# The two-word ones, as an older plugin's skills call them on the shared engine: the same line in a folder with no
+# workspace, naming what to do instead, with no traceback and no friction offer.
+newtmp RVN; rv_bad=""
+while IFS='|' read -r rv_cmd rv_way; do
+  for rv_at in "$RVN" "$F"; do
+    rv=$( cd "$rv_at" && python3 "$ENG" $rv_cmd 2>&1 ); rv_rc=$?; rv_v=$(printf '%s' "$rv_cmd" | cut -d' ' -f1,2)  # shellcheck disable=SC2086
+    { [ "$rv_rc" -eq 1 ] && [ "$(printf '%s\n' "$rv" | wc -l | tr -d ' ')" = 1 ] && printf '%s\n' "$rv" | grep -q "^sikstack $rv_v is retired (.*): .*$rv_way"; } || rv_bad="$rv_bad [$rv_cmd rc=$rv_rc: $rv]"
+  done
+done <<'RVEOF'
+pr carve P1 --stack web=api|sikstack pr branch <P> --name
+pr components|sikstack pr branch <P> --name
+pr components --record --strict|sikstack pr branch <P> --name
+pr preview P1|gh pr create --draft
+pr preview|sikstack pr record <P>
+pr rules|sikstack pr team
+pr rules --rule x --choice team|sikstack pr team
+repo detect-rules api|sikstack repo rules <name> --set
+repo map-anchors api|sikstack phase scope <P> --repo <name> --base
+RVEOF
+[ -z "$rv_bad" ] && [ "$rv_t0" = "$(rv_tree)" ] \
+  && ok "pr carve, pr components, pr preview, pr rules (bare and with flags), repo detect-rules and repo map-anchors each refuse in one line naming what to do instead, exit 1, in a workspace and in a folder with none; nothing written" \
+  || bad "a retired pr or repo command is not a one-line refusal --$rv_bad"
 ( cd "$F" && python3 "$ENG" slice new --phase P1 --slice P1.S1 --name "design round" --kind co-work >/dev/null 2>&1 ) \
   && ok "slice new accepts --kind co-work (absent from history, present in the set)" || bad "slice new rejected --kind co-work"
 # v36 research kind: in the set (the advice above names it) and creatable.

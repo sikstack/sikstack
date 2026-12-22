@@ -1,21 +1,9 @@
 """The fake sikstack server's own routes beside the workspace API (tests/fake_sikstack.py's request handler, part two).
 
-The install routes (sign-in, its poll, feedback), the design API, the triage API and the Library routes `pr preview`
-uses, each answering (status, payload) under the store's lock; fake_routes.py's dispatch calls them. The methods
-close over the store, the key and the clock.
-
-The Library routes (a Library key, never the workspace key): `GET /api/usage` -> {totals, daily_counts, projects} and
-`POST /api/documents` -> 201 {id, rel_path, title, version, share, format, url}, a `new_version` publish landing as the
-next version at the target's rel_path (its `rel_path`, else the newest (project, slug) of the key's org; none: a v1
-create), a plain create over a taken path a 409, a body holding a `library_refuse` text the native grammar's 422 (a list
-of {line, col, code, message}, as the server answers it); `POST /api/documents/layout` is a 404. The control names the
-keys, each org's projects and the refused texts: POST /_fake/control {"library_keys": {<key>: <org id>},
-"library_projects": {<org id>: [{"id", "name"}]}, "library_refuse": [[<text>, <code>], ...]}; an unknown key is a 401. GET /_fake/documents lists what was saved (each version's request body, its asset
-data dropped, each one's sha256 kept by name in asset_sha256). Each call is logged with route "library", the org its key named and the save's fields."""
+The install routes (sign-in, its poll, feedback), the design API and the triage API, each answering (status, payload)
+under the store's lock; fake_routes.py's dispatch calls them. The methods close over the store, the key and the clock."""
 from __future__ import annotations
 
-import base64
-import hashlib
 import hmac
 import json
 import re
@@ -57,74 +45,8 @@ def _chain_version(builds: list, bid: str) -> dict:
 
 
 def routes(store, key: str, log_path: str, TIME_SCALE: float):
-    """The install, design, triage and Library routes, as a mixin class over this store."""
-    library_docs = []  # the Library routes' documents: {id, rel_path, org, project, slug, versions: [request bodies]}
-
+    """The install, design and triage routes, as a mixin class over this store."""
     class Routes:
-        def _library(self, method: str, url) -> tuple:
-            """The Library routes pr preview uses (module docstring), under the store's lock: (status, payload)."""
-            import datetime
-            import re
-            auth = self.headers.get("Authorization") or ""
-            bearer = auth[7:] if auth.startswith("Bearer ") else ""
-            org = (store.control.get("library_keys") or {}).get(bearer)
-            entry = {"method": method, "path": url.path, "route": "library", "org": org}
-            if url.path == "/api/documents/layout":
-                status, payload = 404, {"detail": "Not Found"}
-            elif org is None:
-                status, payload = 401, {"detail": "invalid or revoked key"}
-            elif url.path == "/api/usage" and method == "GET":
-                status, payload = 200, {"totals": {"documents_created": 0, "documents_deleted": 0, "searches": 0, "total": 0},
-                                        "daily_counts": [],
-                                        "projects": list((store.control.get("library_projects") or {}).get(org) or [])}
-            elif url.path == "/api/documents" and method == "POST":
-                try:
-                    body = self._body()
-                except ValueError:
-                    body = None
-                refused = [{"line": 1, "col": 1, "code": code, "message": f"the native grammar does not take {text!r}"}
-                           for text, code in store.control.get("library_refuse") or []
-                           if isinstance(body, dict) and text in str(body.get("markdown") or "")]
-                if not isinstance(body, dict) or not body.get("title") or not body.get("project"):
-                    status, payload = 422, {"detail": "title and project are required"}
-                elif refused:
-                    status, payload = 422, {"detail": refused}
-                else:
-                    slug = body.get("slug") or re.sub(r"[^a-z0-9]+", "-", body["title"].lower()).strip("-")
-                    date = body.get("date") or datetime.date.today().isoformat()
-                    mine = [d for d in library_docs if d["org"] == org]
-                    target = None
-                    if body.get("new_version"):
-                        target = next((d for d in mine if d["rel_path"] == body.get("rel_path")), None) if body.get("rel_path") \
-                            else next((d for d in reversed(mine) if (d["project"], d["slug"]) == (body["project"], slug)), None)
-                    kept = {k: v for k, v in body.items() if k != "assets"}
-                    kept["assets"] = [a.get("name") for a in body.get("assets") or [] if isinstance(a, dict)]
-                    kept["asset_sha256"] = {a.get("name"): hashlib.sha256(base64.b64decode(a.get("content_base64") or "")).hexdigest()
-                                            for a in body.get("assets") or [] if isinstance(a, dict)}
-                    rel = target["rel_path"] if target else f"{body['project']}/{date}-{slug}.md"
-                    if target is None and any(d["rel_path"] == rel for d in mine) and not body.get("overwrite"):
-                        status, payload = 409, {"detail": {"message": f"document already exists at {rel}", "rel_path": rel}}
-                    else:
-                        if target is None:
-                            target = {"id": len(library_docs) + 41, "rel_path": rel, "org": org, "project": body["project"],
-                                      "slug": slug, "versions": []}
-                            library_docs.append(target)
-                        target["versions"].append(kept)
-                        host = self.headers.get("Host") or "127.0.0.1"
-                        status, payload = 201, {"id": target["id"], "rel_path": rel, "title": body["title"],
-                                                "version": len(target["versions"]), "share": body.get("share") or "members",
-                                                "format": body.get("format") or "md", "url": f"http://{host}/documents/{target['id']}"}
-                        entry["doc"] = {k: kept.get(k) for k in ("project", "slug", "share", "format", "new_version", "rel_path",
-                                                                 "assets", "source_repo", "tags")}
-            else:
-                status, payload = 404, {"detail": "Not Found"}
-            entry["status"] = status
-            self._log(entry)
-            return status, payload
-
-        def _library_saved(self) -> dict:
-            return {"documents": library_docs}
-
         def _install_route(self, path: str, body: dict) -> tuple:
             """The sign-in and feedback routes (under the store's lock): (status, payload)."""
             import secrets

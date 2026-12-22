@@ -29,7 +29,7 @@ from land_test import run, run_cases  # noqa: E402
 
 def case_removed_wt_r0(base: Path) -> None:
     """C01 + C06 + 8c4f911/C01,C02 + 6f88eb2/C02: removing an in-set repo worktree keeps `repo_anchors.<repo>`,
-    enforces R0/R1 and `pr_preview=due`, uses resolvable `tip_ref` (`origin/<branch>` / none), refuses store
+    enforces R0/R1 and `pr_draft=due`, uses resolvable `tip_ref` (`origin/<branch>` / none), refuses store
     pseudo-refs, and rejects chained tracking expressions like `trk@{u}@{u}`."""
     host, app, _ = _make_multi(base / "rmwt-r0", with_origin=True)
     wt = _start_wt(host, "RmWT R0", "--repo", "app=feat/app")
@@ -50,16 +50,16 @@ def case_removed_wt_r0(base: Path) -> None:
           f"wt({rc_wt_rev}):\n{out_wt_rev}\n--\nhost({rc_host_rev}):\n{out_host_rev}")
 
     # Once review-record.json covers the branch tip: in-worktree pass freezes repo_anchors.app via shared store,
-    # prints pr_preview=due, and close stops on unrecorded PR; store_only never hints or resolves HEAD.
+    # prints pr_draft=due, and close stops on unrecorded PR; store_only never hints or resolves HEAD.
     _write_pass_record(wt_pdir, feat_sha, repo="app")
     rc_pass, out_pass = sik(wt, "review", "P1", "--verdict", "pass")
     pj_after = _rjson(wt_pdir / "phase.json")
     anchor_after = (pj_after.get("repo_anchors") or {}).get("app") or {}
     rc_wt_close, out_wt_close = run(wt, ENV, "close", "P1")
     check("removed-wt-r0 (valid pass record): in-worktree pass freezes repo_anchors.app (review_pass/review_base), "
-          "prints pr_preview=due, and close stops on unrecorded PR",
+          "prints pr_draft=due, and close stops on unrecorded PR",
           rc_pass == 0 and anchor_after.get("review_pass") == feat_sha and bool(anchor_after.get("review_base"))
-          and "advice: pr_preview=due" in out_pass
+          and "advice: pr_draft=due" in out_pass
           and rc_wt_close == 0 and "step=reread state=stop" in out_wt_close.splitlines(),
           f"pass({rc_pass}):\n{out_pass}\nanchors={pj_after.get('repo_anchors')}\nclose:\n{out_wt_close}")
 

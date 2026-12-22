@@ -21,8 +21,7 @@ from wf_scope import product_pathspec, REPO_PATHSPEC
 # P51 (PR rule v1): one PR per repo branch per phase.
 #
 # phase.json's `pr` block records each repo branch the phase's product commits ride on, its base
-# and, once it opened on the operator's word after its preview (the `pr` skill's *Open on the word*; a
-# phase recorded before previews opened a draft at its pass), its URL:
+# and, once its draft opened (the `pr` skill's *Open the drafts*: when the review would pass), its URL:
 #
 #     "pr": {"branches": [{"repo": null | "<repos-key name>", "branch": "<name>", "base": "<ref>",
 #                          "url": null | "<url>", "recorded_at": "<iso>", "opened_at": null | "<iso>",
@@ -36,16 +35,8 @@ from wf_scope import product_pathspec, REPO_PATHSPEC
 #
 # `repo` is null on a single-repo host and at root; on a multi-repo host it names a `repos` entry. A phase created
 # before P51 carries no block until `pr branch` records a branch. `pr check` measures a branch (size, body budgets,
-# leaks, heading order); a pass with a recorded branch neither opened nor previewed, or an empty block on a phase that
-# changed product files, prints `advice: pr_preview=due` (`_pr_preview_advice`). The operator's decided team-rule
-# conflicts live in the nested marker's optional `pr_rules` key; the team's rules are read live.
-#
-# The previews: phase.json's top-level `previews` list, kept outside `pr` (whose keys are strict, so an older
-# engine's check would refuse a new one there), holds one entry per recorded branch `pr preview` previewed, replaced
-# in place: {"repo": <the branch entry's repo, verbatim>, "branch", "rel_path": null | "<project>/<file>.md" (the
-# Library document), "path": null | "topics/pr-preview….md" (the local file), "title" (the PR title it showed),
-# "body_sha256", "head", "at"}. close's reread opens a branch only while its body file and tip still match its entry
-# (`preview_match`), with that title.
+# leaks, heading order); a pass with a recorded branch not opened, or an empty block on a phase that changed product
+# files, prints `advice: pr_draft=due` (`_pr_draft_advice`). A team's PR rules are read live, never recorded.
 # ---------------------------------------------------------------------------
 
 PR_BLOCK_KEYS = ("branches", "waived")
@@ -54,12 +45,9 @@ PR_BRANCH_KEYS = ("repo", "branch", "base", "url", "recorded_at", "opened_at")
 # read) and by nothing else: an entry without them (P51-era, or never synced) reads `unsynced`. `state=merged`
 # alone releases the archive hold (`_phase_blocker_kinds`' kind "pr"); `ready_at` is stamped by the first read
 # seeing it Ready (or merged), cleared by one seeing it a draft again.
-# P144: `pr carve` writes `carved_from` on each branch it cut from the repo's one working branch: `{"component": <name>,
-# "work": <the working head it carved>, "tip": <the branch tip it wrote>}` (a re-carve rebuilds every carved branch from
-# scratch, and refuses only a commit on one that the working branch does not hold).
+# `carved_from` is an older engine's (the retired pr carve): it stays allowed so its record loads, and nothing reads it.
 PR_BRANCH_OPTIONAL_KEYS = ("state", "synced_at", "ready_at", "merged_at", "head", "updated_at", "comments", "ci", "merge_sha",
                            "carved_from")
-PR_CARVED_KEYS = ("component", "work", "tip")
 PR_STATES = ("draft", "ready", "merged", "closed")
 PR_CI_STATES = ("green", "red", "pending", "none", "unknown")
 PR_WAIVED_KEYS = ("note", "at")
@@ -74,121 +62,13 @@ PR_TEMPLATE_DIRS = (".github", "docs", ".")
 PR_TEMPLATE_NAME = "pull_request_template.md"
 PR_TEMPLATE_MULTI_DIR = ".github/PULL_REQUEST_TEMPLATE"
 PR_DEFAULT_HEADINGS = ("Summary", "Review", "What is changed", "Why", "Related issue")  # D3 as amended
-PR_RULE_KEYS = ("rule", "choice", "note", "at")
-PR_RULE_OPTIONAL_KEYS = ("repo",)  # a multi-repo host's decision about one repo's rule; absent or null = every repo
-PR_RULE_CHOICES = ("team", "ours")
 # P52: the record's optional `ownership` list -- one entry per repo, whether its PRs are a solo owner's (the
 # close merges) or a team's (the close waits on their merge); written by `pr team --record`, read by pr_team_mode.
 PR_OWNERSHIP_KEYS = ("repo", "mode", "evidence", "at")
 PR_OWNERSHIP_MODES = ("solo", "team")
-PR_PREVIEW_DUE = ("pr_preview=due -- when the review would pass: preview each branch (pr skill: Preview the branches: "
-                  "pr preview <P>), then the gate or the pass; nothing is pushed or opened before the operator's word "
-                  "(close's reread: Open on the word); whether it will reach the Library, read-only: pr preview <P> --check")
-PREVIEW_KEYS = ("repo", "branch", "rel_path", "version", "path", "title", "shots", "body_sha256", "head", "at")
-# The Library path form a preview's document has (`<project>/<date>-<slug>.md`): server/workspace_read.py's _REL_PATH,
-# with no `.` or `..` segment. The local file is a phase-folder path, topics/pr-preview….md.
-PREVIEW_REL_PATH_RE = re.compile(r"[^\s|`/]+(?:/[^\s|`/]+)+\.(?:md|html)")
-PREVIEW_LOCAL_RE = re.compile(r"topics/pr-preview[A-Za-z0-9._-]*\.md")
-# A screenshot the preview showed: its asset name (server/native/refs.py's ASSET_NAME_RE) and the engine's own copy,
-# topics/pr-preview.<branch tag>.<hash of its bytes>.<ext> (wf_pr_preview.preview_copy: never changed once written),
-# kept through a Library save so a re-preview shows it again.
-ASSET_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-PREVIEW_SHOT_RE = re.compile(r"topics/pr-preview[A-Za-z0-9._-]*\.(?:png|jpg|gif|webp)")
-
-
-def preview_rel_path_ok(rel) -> bool:
-    """A Library document's path in the form a preview records (PREVIEW_REL_PATH_RE, no `.` or `..` segment)."""
-    return isinstance(rel, str) and bool(PREVIEW_REL_PATH_RE.fullmatch(rel)) and not any(p in (".", "..") for p in rel.split("/"))
-
-
-def preview_version_ok(version) -> bool:
-    """The Library version a preview's save made: a whole number from 1 (never a bool)."""
-    return type(version) is int and version >= 1
-
-
-def preview_title_ok(title) -> bool:
-    """A PR title as gh pr create --title posts it: non-empty text on one line, no control character."""
-    return isinstance(title, str) and bool(title.strip()) and not any(ord(ch) < 32 or ord(ch) == 127 for ch in title)
-
-
-def phase_previews(data) -> list:
-    """The readable entries (objects) of phase.json's top-level `previews` list; [] when absent or malformed."""
-    found = data.get("previews") if isinstance(data, dict) else None
-    return [x for x in found if isinstance(x, dict)] if isinstance(found, list) else []
-
-
-def latest_preview(data, entry: dict):
-    """The last `previews` entry for this branch entry's (repo, branch), compared as stored; None when none."""
-    found = [x for x in phase_previews(data) if x.get("repo") == entry.get("repo") and x.get("branch") == entry.get("branch")]
-    return found[-1] if found else None
-
-
-def preview_shots(entry):
-    """[(name, path)] of a previews entry's `shots`, in order; None when the field is not that shape."""
-    shots = entry.get("shots") if isinstance(entry, dict) else None
-    if not isinstance(shots, list):
-        return None
-    out = []
-    for s in shots:
-        if not (isinstance(s, dict) and set(s) == {"name", "path"} and isinstance(s["name"], str) and isinstance(s["path"], str)
-                and ASSET_NAME_RE.fullmatch(s["name"]) and PREVIEW_SHOT_RE.fullmatch(s["path"])) or s["name"] in dict(out):
-            return None
-        out.append((s["name"], s["path"]))
-    return out
-
-
-def previews_problems(previews, block) -> list:
-    """Every way phase.json's top-level `previews` breaks its shape (empty when well-formed): a list of objects with
-    exactly PREVIEW_KEYS, each naming a branch the `pr` block records (repo and branch, as stored), at most one per
-    branch, `rel_path` null or in the Library path form with `version` the Library version its save made (null
-    without a rel_path: every link opens that version), `path` null or topics/pr-preview….md, one of the two set,
-    `title` one line of text, `shots` the screenshots it showed ([{name, path}], each name once, path a topics copy),
-    `body_sha256` 64 and `head` 40 to 64 lowercase hex digits, `at` a timestamp string."""
-    if not isinstance(previews, list):
-        return [f"previews must be a list of preview entries (pr preview writes it), not {type(previews).__name__}"]
-    recorded = {(e.get("repo"), e.get("branch")) for e in (block.get("branches") or [])
-                if isinstance(e, dict)} if isinstance(block, dict) and isinstance(block.get("branches"), list) else set()
-    problems, seen = [], set()
-    for i, x in enumerate(previews):
-        label = f"previews[{i}]"
-        if not isinstance(x, dict):
-            problems.append(f"{label} is not an object")
-            continue
-        gone = [k for k in PREVIEW_KEYS if k not in x]
-        extra = sorted(str(k) for k in x if k not in PREVIEW_KEYS)
-        if gone:
-            problems.append(f"{label}: missing field(s) {', '.join(gone)}")
-        if extra:
-            problems.append(f"{label}: unknown field(s) {', '.join(extra)} (an entry has exactly {', '.join(PREVIEW_KEYS)})")
-        key = (x.get("repo"), x.get("branch"))
-        if key not in recorded:
-            problems.append(f"{label}: {x.get('repo') or _pr_one_repo()}:{x.get('branch')} names no recorded PR branch "
-                            f"(repo and branch as the pr block stores them)")
-        elif key in seen:
-            problems.append(f"{label}: {x.get('repo') or _pr_one_repo()}:{x.get('branch')} has more than one preview entry")
-        seen.add(key)
-        rel, path = x.get("rel_path"), x.get("path")
-        if rel is not None and not preview_rel_path_ok(rel):
-            problems.append(f"{label}.rel_path {rel!r} must be null or a Library path (<project>/<file>.md)")
-        if "version" in x and not (preview_version_ok(x["version"]) if rel is not None else x["version"] is None):
-            problems.append(f"{label}.version must be the Library version its save made (a whole number from 1) with a "
-                            f"rel_path, else null")
-        if path is not None and not (isinstance(path, str) and PREVIEW_LOCAL_RE.fullmatch(path)):
-            problems.append(f"{label}.path {path!r} must be null or the local file topics/pr-preview….md")
-        if rel is None and path is None and "rel_path" in x and "path" in x:
-            problems.append(f"{label}: rel_path and path are both null (a preview is saved to the Library or written locally)")
-        if not preview_title_ok(x.get("title")):
-            problems.append(f"{label}.title must be the PR title it showed: one line of text")
-        if "shots" in x and preview_shots(x) is None:
-            problems.append(f"{label}.shots must be the screenshots it showed: a list of {{name, path}}, each name once, "
-                            f"each path its copy topics/pr-preview….png (or .jpg, .gif, .webp)")
-        if not (isinstance(x.get("body_sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", x["body_sha256"])):
-            problems.append(f"{label}.body_sha256 must be the body file's sha256 (64 lowercase hex digits)")
-        if not (isinstance(x.get("head"), str) and re.fullmatch(r"[0-9a-f]{40,64}", x["head"])):
-            problems.append(f"{label}.head must be the previewed tip's full sha")
-        if not (isinstance(x.get("at"), str) and x["at"].strip()):
-            problems.append(f"{label}.at must be a timestamp string")
-    return problems
+PR_DRAFT_DUE = ("pr_draft=due -- when the review would pass: push each branch and open it as a draft (pr skill: Open the drafts), "
+                "then the gate or the operator's word; Ready and the merge wait for their accept; "
+                "a repo recorded team (pr team) pushes and opens nothing before that accept")
 
 
 def new_pr_block() -> dict:
@@ -264,12 +144,6 @@ def pr_block_problems(block, repo_names=None) -> list:
             problems.append(f"{label}.ci {entry['ci']!r} must be null or one of {', '.join(PR_CI_STATES)}")
         if state is not None and not entry.get("url"):
             problems.append(f"{label}: state is set but url is not (only pr sync writes state, and it reads the recorded url)")
-        carved = entry.get("carved_from", {"component": "c", "work": "0" * 40, "tip": "0" * 40})
-        if not (isinstance(carved, dict) and sorted(carved) == sorted(PR_CARVED_KEYS)
-                and isinstance(carved["component"], str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", carved["component"])
-                and all(isinstance(carved[k], str) and re.fullmatch(r"[0-9a-f]{40}", carved[k]) for k in ("work", "tip"))):
-            problems.append(f"{label}.carved_from must be an object with exactly {', '.join(PR_CARVED_KEYS)}: a component's "
-                            f"name and two full commit shas (only pr carve writes it)")
         repo = entry.get("repo")
         if repo is not None and not (isinstance(repo, str) and NESTED_REPO_NAME.fullmatch(repo)):
             problems.append(f"{label}.repo {repo!r} must be null or a registered repo's name")
@@ -374,8 +248,8 @@ def branch_slug_clash(branch: str, others):
 
 
 def topic_file(pdir: Path, kind: str, repo, branch=None) -> Path:
-    """`topics/<kind>[-<repo>][--<branch slug>].md`: kind pr-body, pr-details or pr-preview (every topic file a branch
-    keys, so pr check, pr preview and close read one name); `branch` from branch_key (`branch_slug`)."""
+    """`topics/<kind>[-<repo>][--<branch slug>].md`: kind pr-body or pr-details (every topic file a branch
+    keys, so pr check and close read one name); `branch` from branch_key (`branch_slug`)."""
     slug = branch_slug(branch) if branch else ""
     return pdir / "topics" / f"{kind}{'-' + repo if repo else ''}{'--' + slug if slug else ''}.md"
 

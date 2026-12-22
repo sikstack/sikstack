@@ -1,5 +1,4 @@
-"""`pr check`: size, components, body budgets, leaks, heading order and commit lines; `components_of`;
-`nested_next_lines`."""
+"""`pr check`: size, body budgets, leaks, heading order and commit lines; `nested_next_lines`."""
 from __future__ import annotations
 
 import json
@@ -16,7 +15,6 @@ from wf_store import HOST_ROOT, NESTED, PLUGIN_ROOT, ROOT, WORKFLOW_CMD
 from wf_model import _one_line, nested_repos, read_json
 from wf_gitio import _git, _rev_parse
 from wf_phases import require_phase
-import wf_components
 
 from wf_repo_base import _phase_repo_store, _repo_current_branch, _repo_default_branch
 from wf_repos import effective_repo_convention, _repo_conventions_line, single_repo_commit_style_line
@@ -25,7 +23,6 @@ from wf_pr import (
     _pr_label, PR_LOCKFILES, _pr_read_base, _pr_shown_base, _pr_target, PR_TEMPLATE_DIRS, PR_TEMPLATE_MULTI_DIR,
     PR_TEMPLATE_NAME, branch_key, topic_file,
 )
-from wf_pr_rules import load_pr_rules, pr_rule_omits_review
 
 
 # --- pr check: size, body budgets, leaks and heading order --------------------------------------
@@ -195,7 +192,7 @@ def pr_commit_lines(path: Path, base: str, tip: str, branch: str, trailers) -> t
 # A branch changing this engine's own pr check rules (P148) is judged here by the installed, older rules: these files,
 # under a plugin folder whose .claude-plugin/plugin.json names the running plugin, make pr check print pr_check_self=
 # (information: the verdict and exit stay the installed run's) with the branch's own engine and the same arguments.
-PR_CHECK_RULE_FILES = ("scripts/wf_pr_check.py", "scripts/wf_components.py")
+PR_CHECK_RULE_FILES = ("scripts/wf_pr_check.py",)
 
 
 def pr_check_self(path: Path, base: str, tip: str):
@@ -228,11 +225,11 @@ def pr_check_self_cmd(where: Path, folder: str, argv: list) -> str:
     return shlex.join(["python3", str(engine), *argv])
 
 
-def _pr_check_argv(entry: dict, data: dict, body_arg, limit, title, by_hand) -> list:
+def _pr_check_argv(entry: dict, data: dict, body_arg, limit, by_hand) -> list:
     """This run's `pr check` arguments, for one entry, as the branch's engine takes them."""
     argv = ["pr", "check"] + ([] if by_hand else [data.get("id") or ""])
     for flag, value in (("--repo", entry.get("repo")), ("--branch", entry.get("branch")), ("--body", body_arg),
-                        ("--base", entry.get("base") if by_hand else None), ("--limit", limit), ("--title", title)):
+                        ("--base", entry.get("base") if by_hand else None), ("--limit", limit)):
         if value is not None:
             argv += [flag, str(value)]
     return argv
@@ -357,43 +354,6 @@ def pr_size(path: Path, base: str, branch: str):
     return size, None
 
 
-# Components with no record: a changed file's component is its top-level folder when that folder holds a build file at
-# the branch tip (wf_components.component_folders, the proposal's own rule; the root is never one here); a branch
-# touching COMPONENT_WARN_AT or more of them warns (one branch per component).
-COMPONENT_WARN_AT = 2
-
-
-def _components_at(path: Path, base: str, tip: str) -> list:
-    """The sorted components the changes `<base>...<tip>` touch (see wf_components.component_folders). Read-only;
-    paths are read NUL-separated and never executed."""
-    names = _git(["diff", "--name-only", "-z", "-M", f"{base}...{tip}"], cwd=path, check=False)
-    tree = _git(["ls-tree", "-r", "-z", "--name-only", tip], cwd=path, check=False)
-    if names.returncode != 0 or tree.returncode != 0:
-        return []
-    homes = set(wf_components.component_folders([t for t in tree.stdout.split("\0") if t]))
-    return sorted({n.split("/", 1)[0] for n in names.stdout.split("\0") if "/" in n} & homes)
-
-
-def components_of(path, base: str, branch: str) -> list:
-    """The components (folder paths, sorted) branch `branch` touches against `base` (a commit-ish, e.g. `origin/main`)
-    in the repo at `path`; [] when the branch or the base does not resolve."""
-    path = Path(path)
-    tip = _pr_branch_tip(path, branch)
-    if tip is None or not _rev_parse(base, cwd=path):
-        return []
-    return _components_at(path, base, tip)
-
-
-def pr_component_lines(path: Path, base: str, tip: str) -> tuple:
-    """`(lines, warn)`: `components=<n> <dirs>`, and `component_warn=` at COMPONENT_WARN_AT or more."""
-    comps = _components_at(path, base, tip)
-    lines = [f"components={len(comps)}" + (f" {', '.join(comps)}" if comps else "")]
-    if len(comps) >= COMPONENT_WARN_AT:
-        lines.append(f"component_warn={len(comps)} components in one branch: consider one branch per component "
-                     "(DECOMP can plan them)")
-    return lines, len(comps) >= COMPONENT_WARN_AT
-
-
 def _pr_where(path: Path, pdir) -> str:
     if pdir is None:
         return str(path)
@@ -403,7 +363,7 @@ def _pr_where(path: Path, pdir) -> str:
         return str(path)
 
 
-def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None, title=None) -> tuple:
+def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None) -> tuple:
     """`(lines, status)` for one recorded branch: size, body budgets, leaks, headings. status is
     pass, warn or fail. A missing body is never a pass: a missing `--body` file fails, a missing default
     body warns (the size read still runs). `pdir` is None on the by-hand route (no phase, `--body`).
@@ -454,18 +414,6 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None, title=Non
             lines.append(f"size_over={n - limit} changed lines over the team's limit of {limit} -- split it into a stack "
                          "(pr branch --base) or a series, or name the exception in ## Review")
             mark("warn")
-        record = wf_components.component_record(repo)  # P144: the confirmed record, else the top-level rule
-        strict_fail = False
-        if record is not None:
-            got, wide, strict_fail = wf_components.record_check_lines(record, path, diff_full, size["tip"], title, "--title" if title else None,
-                                                                      data.get("id"))
-        else:
-            got, wide = pr_component_lines(path, diff_full, size["tip"])
-        lines += got
-        if wide:
-            mark("warn")
-        if strict_fail:
-            mark("fail")
     # A release-version clash with the base (0.33.0) is information: `pr base-in` settles it, so it never warns.
     if size is not None and diff_full is not None:
         for pair in wf_release.detect(path, size["tip"]):
@@ -487,7 +435,7 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None, title=Non
         where = _live_worktree(_pr_checkout_of(path, entry.get("branch"))) if own is not None else None
         if own is not None and (where is None or (where / own[0]).resolve() != PLUGIN_ROOT.resolve()):  # not the branch's own run
             name, version = wf_setup.plugin_meta().get("name"), wf_setup.plugin_version()
-            cmd = pr_check_self_cmd(where or path, own[0], _pr_check_argv(entry, data, body_arg, limit, title, pdir is None))
+            cmd = pr_check_self_cmd(where or path, own[0], _pr_check_argv(entry, data, body_arg, limit, pdir is None))
             lines.append(f"pr_check_self={entry.get('branch')} changes this engine's own pr check rules ({', '.join(own[1])}), "
                          f"which this engine ({name} {version}) judges by its older ones: keep a case the fix accepts "
                          f"out of commit messages and the body, or judge it by the branch's own rule"
@@ -536,21 +484,14 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None, title=Non
         body_heads = _pr_h2(text)
         body_norm = [_pr_norm(h) for h in body_heads]
         rel, team = pr_team_template(path) if path is not None else (None, None)
-        no_review = pr_rule_omits_review(repo)
-        expected = team if team is not None else (
-            tuple(h for h in PR_DEFAULT_HEADINGS if _pr_norm(h) != "review") if no_review else PR_DEFAULT_HEADINGS
-        )
-        problems = pr_heading_problems(body_heads, expected)
+        problems = pr_heading_problems(body_heads, team if team is not None else PR_DEFAULT_HEADINGS)
         lines.append(f"headings={'ok' if not problems else ','.join(problems)}")
         lines.append(f"template={rel if team is not None else 'default'}" + (f" (ambiguous: {rel} holds several templates)" if rel and team is None else ""))
         if problems:
             mark("fail")
-        if "review" not in body_norm:
-            if no_review and (team is None or "review" not in [_pr_norm(h) for h in team]):
-                lines.append(f"review_heading=omitted (pr rule: {_one_line(no_review)})")
-            elif team is not None:
-                lines.append("review_heading=missing -- ours fills the team template's gap: add ## Review after its first heading")
-                mark("warn")
+        if "review" not in body_norm and team is not None:
+            lines.append("review_heading=missing -- ours fills the team template's gap: add ## Review after its first heading")
+            mark("warn")
     return lines, status["v"]
 
 
@@ -582,7 +523,6 @@ def cmd_pr_check(args: argparse.Namespace) -> int:
     if not entries:
         if repos and not args.repo:
             print(f"pr_branches=none recorded for phase {args.phase} -- record them (pr branch {args.phase} --repo <name> --name <branch>) or pass --repo")
-            print(f"pr_rules={len(load_pr_rules())} decided")
             print("pr_check=warn")  # nothing measured and no body checked: never a pass
             return 0
         target = _pr_target(data, args.repo, "pr check")
@@ -592,7 +532,7 @@ def cmd_pr_check(args: argparse.Namespace) -> int:
         base = _pr_default_base(target["path"], target["default"]) or "main"
         entries = [{"repo": target["repo"], "branch": branch, "base": base,
                     "note": f"no recorded PR branch -- measured {branch} against the default base {base}"}]
-    return _pr_check_print(pdir, data, entries, args.body, bool(repos), args.limit, args.title)
+    return _pr_check_print(pdir, data, entries, args.body, bool(repos), args.limit)
 
 
 def _pr_size_limit(raw):
@@ -607,20 +547,17 @@ def _pr_size_limit(raw):
     return int(text)
 
 
-def _pr_check_print(pdir, data: dict, entries: list, body_arg, multi: bool, limit=None, title=None) -> int:
-    """Print each entry's pr check lines, then `pr_rules=` and the worst `pr_check=`; the exit code."""
+def _pr_check_print(pdir, data: dict, entries: list, body_arg, multi: bool, limit=None) -> int:
+    """Print each entry's pr check lines, then the worst `pr_check=`; the exit code."""
     worst = "pass"
     order = ("pass", "warn", "fail")
-    if title and len(entries) > 1:
-        raise SystemExit("pr check --title names one PR's title, but several branches match: add --branch <b> (and --repo)")
     for entry in entries:
-        lines, status = _pr_check_one(pdir, data, entry, body_arg, limit, title)
+        lines, status = _pr_check_one(pdir, data, entry, body_arg, limit)
         prefix = f"repo={entry['repo']} " if multi else ""
         for ln in lines:
             print(prefix + ln)
         if order.index(status) > order.index(worst):
             worst = status
-    print(f"pr_rules={len(load_pr_rules())} decided")
     print(f"pr_check={worst}")
     return 1 if worst == "fail" else 0
 
@@ -646,7 +583,7 @@ def _pr_check_by_hand(args: argparse.Namespace) -> int:
         base = _pr_default_base(path, target["default"]) or _repo_default_branch(path, target["default"]) or "main"
     entry = {"repo": target["repo"], "branch": branch, "base": base,
              "note": f"by hand (no phase) -- measured {branch} against {'--base' if args.base else 'the default branch'} {base}"}
-    return _pr_check_print(None, {}, [entry], args.body, bool(nested_repos()), args.limit, args.title)
+    return _pr_check_print(None, {}, [entry], args.body, bool(nested_repos()), args.limit)
 
 
 def nested_next_lines() -> list:

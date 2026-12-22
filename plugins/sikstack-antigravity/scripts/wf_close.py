@@ -24,13 +24,12 @@ from wf_cold import archived_phase_files as cold_archived_phase_files, linked as
 from wf_repo_base import _default_branch, _is_ancestor, _repo_current_branch, _repo_default_branch
 from wf_scope import _phase_scope_nested
 from wf_pr import (
-    latest_preview, phase_pr, _pr_branch_tip, _pr_diff_ref, _pr_entry_path, _pr_label, _pr_one_repo, _pr_read_base,
-    _pr_remotes, _pr_shown_base,
+    branch_key, phase_pr, _pr_branch_tip, _pr_entry_path, _pr_label, _pr_one_repo, _pr_read_base, _pr_remotes,
+    _pr_shown_base, topic_file,
 )
 from wf_pr_rules import pr_team_mode, pr_team_mode_for_branch
 from wf_pr_sync import _pr_apply_view, _pr_since_draft, _pr_view
 from wf_pr_record import _phase_scope_product_files
-from wf_pr_preview import phase_previews_note, pr_body_file, preview_line, preview_match
 from wf_merge import (
     _close_merge_blockers, _close_merge_branch, _close_merge_precheck, _close_mid_merge, _close_new_commits,
     _live_worktree, parallel_gate, parallel_merge_finish, _pr_checkout_of, _stale_worktree_prune,
@@ -51,9 +50,6 @@ SEAMS = {
     "wf_cloud": (
         'cloud_linked',
         'config_read_table',
-    ),
-    "wf_cloud_boundary": (
-        'cloud_has_capability',
     ),
 }
 
@@ -78,38 +74,16 @@ def close_feedback_line() -> str:
     return on
 
 
-def _close_open_line(P: str, pdir: Path, data: dict, e: dict, passed: bool = False) -> str:
-    """What the reread stop says for one unopened branch (one stop, three texts): no preview yet; a match (its
-    body file's sha256 and its tip are the ones its latest `previews` entry recorded: open it, on the operator's word,
-    with the title the preview showed, shell-quoted); or a body or tip changed since the preview (preview it again:
-    the word was on the old one). A printed preview line names its one branch: running it re-saves no other."""
-    label, branch = _pr_label(e), e.get("branch")
-    state, changed, latest = preview_match(pdir, data, e)
-    if state == "none":
-        return (f"{label} has no preview: preview it (pr skill: Preview the branches: {preview_line(P, e)}) and show the "
-                f"operator before anything is pushed (a phase that needs no PR: {WORKFLOW_CMD} pr record {P} --waive --note \"why\")")
-    if state == "changed":
-        return (f"{label}: {' and '.join(changed)} changed since its preview: preview it again ({preview_line(P, e)}) "
-                f"and show the operator; their word on the new preview opens it")
-    at = _pr_entry_path(e, data)
+def _close_open_line(P: str, pdir: Path, data: dict, e: dict) -> str:
+    """What the reread stop says for one unopened branch: push it, open its draft, record it. The ready step flips it."""
+    branch, at = e.get("branch"), _pr_entry_path(e, data)
     where = f"in {shown(at)}: " if e.get("repo") and at is not None else ""
-    body = shlex.quote(str(pr_body_file(pdir, data, e).resolve()))
-    base = _pr_shown_base(e, data)
+    body = shlex.quote(str(topic_file(pdir, "pr-body", e.get("repo"), branch_key(data, e)).resolve()))
     repo_flag = f" --repo {e['repo']}" if e.get("repo") else ""
-    line = (f"{label} matches its preview: on the operator's word (pr skill: Open on the word), {where}push it "
-            f"(git push -u origin {branch}, never --force), open it (gh pr create --base {base} "
-            f"--head {branch} --title {shlex.quote(latest['title'])} --body-file {body}: a plain PR, "
-            f"never a draft), then {WORKFLOW_CMD} pr record {P}"
-            f"{repo_flag} --branch {branch} --url <url>")
-    if not passed:
-        full, base_shown = _pr_diff_ref(at, e.get("base")) if at is not None else (None, None)
-        tip = _pr_branch_tip(at, branch) if at is not None and branch else None
-        if full and tip and not _is_ancestor(at, full, tip):
-            line += (f" ({base_shown} moved ahead of this reviewed tip: open and record the PR at this reviewed tip first "
-                     f"so {WORKFLOW_CMD} close {P} records pass while R0 holds, then take {base} in with "
-                     f"{WORKFLOW_CMD} pr base-in {P}{repo_flag} --branch {branch} after pass lifts R0; never merge {base} "
-                     f"by hand before pass)")
-    return line
+    return (f"{_pr_label(e)} has no PR (pr skill: Open the drafts; a phase that needs none: {WORKFLOW_CMD} pr record {P} --waive "
+            f"--note \"why\"): {where}push it (git push -u origin {branch}, never --force), open it (gh pr create --draft "
+            f"--base {_pr_shown_base(e, data)} --head {branch} --title \"<title>\" --body-file {body}), then {WORKFLOW_CMD} "
+            f"pr record {P}{repo_flag} --branch {branch} --url <url>")
 
 
 def _unrecorded_pr_stop(P: str, rerun: str) -> str:
@@ -287,7 +261,7 @@ def _close_merge_first(P: str, execution: dict, dry: bool, rerun: str) -> tuple:
     if not default or current != default:
         return "merge", "stop", (f"this checkout is on {current or 'a detached HEAD'}, not the default branch {default or '(none resolves)'}, "
                                  f"and close merges {branch} only into that: ask the operator before switching; {rerun}. Nothing was touched"), passed, verified
-    code, out = _captured(parallel_gate, argparse.Namespace(phase=P, branch_ref=None, main_ref=None))
+    code, out = _captured(parallel_gate, argparse.Namespace(phase=P))
     gate = next((x for x in out if x.startswith("GATE ")), f"no GATE line (exit {code}): {' '.join(out)[:300]}")
     if gate != "GATE OPEN":
         return "merge", "stop", f"worktree gate {P} reads {gate}: never merge past it; {rerun} once it reads GATE OPEN. Nothing was touched", passed, verified
@@ -358,7 +332,6 @@ def cmd_close(args: argparse.Namespace) -> int:
         raise SystemExit(f"close {P}: refused -- with the gate {'waived' if acceptance else 'absent (a legacy phase)'} the close needs the "
                          f"review's pass first: {WORKFLOW_CMD} review {P} --verdict pass -- nothing was written")
     states = []
-    preview_note = None
 
     def done(name, state="done", note=""):
         states.append((name, state, note))
@@ -388,12 +361,8 @@ def cmd_close(args: argparse.Namespace) -> int:
         if not entries and passed and any(k == "pr" for k, _ in _left_to_close_holds(P, data)):
             stop("reread", _unrecorded_pr_stop(P, rerun))
         unopened = [e for e in entries if not e.get("url")]
-        if unopened:  # nothing opens before the word; a branch opens only while it matches its preview
-            if cloud_has_capability("phase_previews") is False and any(
-                (latest_preview(data, e) or {}).get("rel_path") for e in unopened
-            ):
-                preview_note = phase_previews_note()
-            stop("reread", "; ".join(_close_open_line(P, pdir, data, e, passed=passed) for e in unopened) + f"; {rerun}")
+        if unopened:
+            stop("reread", "; ".join(_close_open_line(P, pdir, data, e) for e in unopened) + f"; {rerun}")
         views, now, before = {}, now_iso(), mark(data)
         for e in entries:
             view, why = _pr_view(e, data)
@@ -633,8 +602,6 @@ def cmd_close(args: argparse.Namespace) -> int:
         states.append((name, "done", made) if name == "merge" and made else (name, "done" if name == "pass" and passed else "due", ""))
     for name, state, note in states:
         print(f"step={name} state={state}" + (f" -- {note}" if note else ""))
-    if preview_note:
-        print(preview_note)
     if last == "close=done" and not dry:
         print(rework_line(pdir))
         print(close_feedback_line())

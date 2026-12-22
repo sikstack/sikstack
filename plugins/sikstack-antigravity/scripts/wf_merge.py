@@ -83,11 +83,9 @@ def parallel_gate(args: argparse.Namespace) -> None:
     pdir = require_phase(args.phase)
     data = read_json(pdir / "phase.json")
     execution = phase_execution(data)
-    branch_ref = args.branch_ref or (execution or {}).get("branch")
+    branch_ref = (execution or {}).get("branch")
     if not branch_ref:
-        raise SystemExit(
-            f"phase {args.phase} carries no parallel execution block in this checkout; "
-            f"pass --branch-ref <ref> to name the phase branch explicitly")
+        raise SystemExit(f"phase {args.phase} carries no parallel execution block in this checkout")
     _require_git_repo()
     reasons: list = []
     notes: list = []
@@ -109,38 +107,29 @@ def parallel_gate(args: argparse.Namespace) -> None:
         if branch_review != "pass":
             reasons.append(f"phase {args.phase} review is {branch_review!r} on {branch_ref}, not 'pass'; record a passing review with review on the branch")
 
-    if args.main_ref:
-        main_phases = _phases_at_ref(args.main_ref)
+    # The working tree stands in for main -- unless it IS the phase branch: checked out by name (its worktree) or
+    # detached at its tip (how CI checks out a PR). Then (v42) the local default branch stands in instead, so the
+    # gate can run from the worktree before the session exits it. Sharing a tip with main is normal right after the
+    # stamp and does NOT count.
+    current = git_current_branch()
+    on_phase_branch = current == branch_ref
+    detached_at_tip = current is None and _git(["rev-parse", "HEAD"], check=False).stdout.strip() == _git(["rev-parse", branch_ref], check=False).stdout.strip() != ""
+    if on_phase_branch or detached_at_tip:
+        default = _default_branch()
+        if not default:
+            raise SystemExit(
+                f"this checkout is the phase branch {branch_ref} itself and no default branch (origin/HEAD, main, master) resolves, "
+                f"so nothing can stand in for the default stream")
+        main_phases = _phases_at_ref(default)
         if main_phases is None:
-            reasons.append(f"cannot read the default stream's phase state at {args.main_ref} (unknown ref?)")
+            reasons.append(f"cannot read the default stream's phase state at {default} (unknown ref?)")
             main_phases = []
-        source = main_side = args.main_ref
+        source = f"{default} (local default branch; this checkout is the phase branch)"
+        main_side = default
     else:
-        # Without --main-ref the working tree stands in for main -- unless it IS the phase
-        # branch: checked out by name (its worktree) or detached at its tip (how CI checks out a
-        # PR). Then (v42) the local default branch stands in instead, so the gate can run from
-        # the worktree before the session exits it; only when no default branch resolves is the
-        # operator asked for --main-ref. Sharing a tip with main is normal right after the stamp
-        # and does NOT count.
-        current = git_current_branch()
-        on_phase_branch = current is not None and current in {(execution or {}).get("branch"), branch_ref}
-        detached_at_tip = current is None and _git(["rev-parse", "HEAD"], check=False).stdout.strip() == _git(["rev-parse", branch_ref], check=False).stdout.strip() != ""
-        if on_phase_branch or detached_at_tip:
-            default = _default_branch()
-            if not default:
-                raise SystemExit(
-                    f"this checkout is the phase branch {branch_ref} itself and no default branch (origin/HEAD, main, master) resolves, "
-                    f"so nothing can stand in for the default stream; pass --main-ref <ref> (e.g. --main-ref origin/main)")
-            main_phases = _phases_at_ref(default)
-            if main_phases is None:
-                reasons.append(f"cannot read the default stream's phase state at {default} (unknown ref?)")
-                main_phases = []
-            source = f"{default} (local default branch; this checkout is the phase branch)"
-            main_side = default
-        else:
-            main_phases = all_active_phases()
-            source = "working tree"
-            main_side = "HEAD"  # the working tree's own history: what a merge here would merge into
+        main_phases = all_active_phases()
+        source = "working tree"
+        main_side = "HEAD"  # the working tree's own history: what a merge here would merge into
     print(f"main_state_source={source}")
     busy = []
     for p in main_phases:

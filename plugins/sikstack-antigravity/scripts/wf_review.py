@@ -19,7 +19,7 @@ SEAMS = {
         '_freeze_host_review_base', '_freeze_repo_anchors',
     ),
     "wf_pr_record": (
-        '_pr_preview_advice', 'require_pass_record', '_phase_scope_product_files',
+        '_pr_draft_advice', 'require_pass_record', '_phase_scope_product_files',
     ),
     "wf_pr": (
         '_pr_label', 'phase_pr',
@@ -111,7 +111,7 @@ def review_phase(args: argparse.Namespace) -> None:
     if args.verdict == "pass":
         _require_acceptance_cleared(args.phase, data)
         require_pass_record(args.phase, data, f"review {args.phase} --verdict pass", legacy_line=True)  # P125: R0, R1
-        _pr_preview_advice(args.phase, data)  # advice only (v102): a branch with no preview prints advice: pr_preview=due
+        _pr_draft_advice(args.phase, data)  # advice only (v102): a branch with no PR prints advice: pr_draft=due
         to_close = _left_to_close(args.phase, data)
     if args.verdict == "changes_requested" and data.get("status") == "done":
         unmerged = _pr_open_entries(data)

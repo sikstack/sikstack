@@ -6,7 +6,7 @@ One body per branch. Reviewers read the first screen (safety, their asks), then 
 
 A team template keeps its headings and order: map this content onto them, adding only `## Review`, after the summary. With no template:
 
-1. **Series line**, only in a series (an upper carved branch: its `series=` line): `> Part k/n of <feature> · merges after <repo>#<n> · index: <link>`.
+1. **Series line**, only in a series: `> Part k/n of <feature> · merges after <repo>#<n> · index: <link>`.
 2. **`## Summary`:** what changes and why, one paragraph, at most 60 words.
 3. **`## Review`**, on the first screen, parts kept apart: **Please decide** (numbered, each to a named reviewer, plain name, never `@`), **Please check** (a file or area) and **Risks** (each contained), at most 3 each; **Before merging** only for a deploy, migration, secret, env or timing step.
 4. **`## What is changed`:** grouped by idea, never file by file; a visual by the rule below; **Tested:** 2–3 lines: what ran, its result, what did not.
@@ -16,7 +16,7 @@ A team template keeps its headings and order: map this content onto them, adding
 ## The visual rule
 
 - **Required** for a changed flow, a change across components, or over 400 changed lines: one Mermaid diagram or a before/after table, with a one-sentence caption that stands without it (email and `gh pr view` show no Mermaid).
-- **A changed user surface** gets screenshots (a before where it helps) in the preview and the first comment, never the body.
+- **A changed user surface** gets screenshots (a before where it helps) in the first comment, never the body.
 - Small fixes: plain text.
 
 ## Prose rules

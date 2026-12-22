@@ -1,6 +1,6 @@
 # The writer
 
-The operator asked for the writer (`[writer]` in `.sikstack/config.toml`) on the texts your plan's `## Writer` names; it writes those and nothing else. Code, comments, commit messages, your verdict and every other text stay yours.
+The operator asked for the writer (`[writer]` in `.sikstack/config.toml`) on the texts your plan's `## Writer` names (outside a phase, the ones they named, with your notes on them as the context file); it writes those and nothing else. Code, comments, commit messages, your verdict and every other text stay yours.
 
 1. Gather the facts and draft the text in a file yourself.
 2. Run, with `timeout: 600000`:

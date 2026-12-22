@@ -28,7 +28,7 @@ def _pay(rel):  # an old payload/ path, mapped into the plugin
     return root / rel
 root = Path(sys.argv[1])
 skills = {p.parent.name for p in (root / "skills").glob("*/SKILL.md")}
-assert len(skills) == 16, len(skills)  # 0.24.0: the one-slice skill retired (never run); 0.10.0: explain added; 0.5.0: archive-phase retired (rotate-backlog and `phase archive <P>` archive); 1.0.0: update-workspace and retrofit retired with the installer; sik-mode, setup, sign-in and feedback added; 0.13.0: sign-in became link; 0.3.0: defer-job, deferred and promote-deferred retired with deferred jobs
+assert len(skills) == 15, len(skills)  # 0.80.0: executor-route retired (`sikstack-adapter route` and its --help say it); 0.24.0: the one-slice skill retired (never run); 0.10.0: explain added; 0.5.0: archive-phase retired (rotate-backlog and `phase archive <P>` archive); 1.0.0: update-workspace and retrofit retired with the installer; sik-mode, setup, sign-in and feedback added; 0.13.0: sign-in became link; 0.3.0: defer-job, deferred and promote-deferred retired with deferred jobs
 assert not skills & {"defer-job", "deferred", "promote-deferred"}, skills
 def engine_src():  # the engine's source: every module, payload/scripts/*.py (the shell's engine_src)
     return "".join(f.read_text(encoding="utf-8") for f in sorted((root / "scripts").glob("*.py")))

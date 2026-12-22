@@ -1,5 +1,5 @@
 """Commit conventions (`repo convention`), the multi-repo registry and its `repo` verbs (`cmd_nested_repos`: list, add,
-remove, rules, detect-rules, map-anchors)."""
+remove, rules)."""
 from __future__ import annotations
 
 import json
@@ -10,18 +10,15 @@ import subprocess
 from pathlib import Path
 
 from wf_store import (
-    _repo_path_problem, HOST_ANCHOR_KEYS, HOST_ROOT, NESTED, NESTED_MARKER, nested_marker_problems, NESTED_REPO_NAME,
+    _repo_path_problem, HOST_ROOT, NESTED, NESTED_MARKER, nested_marker_problems, NESTED_REPO_NAME,
     ROOT, shown, WORKFLOW_CMD,
 )
-from wf_model import _git_work_tree_root, _one_line, ARCHIVED, MAIN_HOST, nested_repo_path, nested_repos, read_json
+from wf_model import _git_work_tree_root, _one_line, MAIN_HOST, nested_repo_path, nested_repos, read_json
 from wf_stamp import project_facts_mirror, write_json
 from wf_host_block import PROBLEMS as host_block_problems, refresh_host_block
-from wf_ids import append_event, phase_dirs
-from wf_gitio import _rev_parse
-from wf_phases import _with_repo_anchors
-from wf_cold import archived_phase_files as cold_archived_phase_files, hydrate as cold_hydrate
-
-from wf_repo_base import _phase_repo_path
+from wf_ids import append_event, phase_dirs, phase_execution
+from wf_gitio import _phase_json_at_ref
+from wf_streams import _phase_at_worktree
 
 
 # The single-repo `next` line's two openings (0.20.0). The skills that hold the first product commit (commit,
@@ -113,13 +110,13 @@ def _repo_conventions_line(repos: list) -> str:
 
 def _nested_convention_repo(args: argparse.Namespace, path: Path) -> None:
     """`repo convention --repo <name>` on a multi-repo host (P40): show that repo's effective block,
-    `--confirm` its own convention, or `--inherit` (set it back to null). Validate-then-write, one event."""
+    or `--confirm` its own convention. Validate-then-write, one event."""
     repos = nested_repos()
     names = [repo["name"] for repo in repos]
     if args.repo not in names:
         raise SystemExit(f"repo convention: refused -- no registered repo named {args.repo!r} (registered: {', '.join(names)}; "
                          f"list them with: {WORKFLOW_CMD} repo list)")
-    if not (args.confirm or args.inherit):
+    if not args.confirm:
         print("\n".join(_repo_convention_lines(repos[names.index(args.repo)])))
         return
     data = read_json(path)
@@ -128,27 +125,16 @@ def _nested_convention_repo(args: argparse.Namespace, path: Path) -> None:
     if entry is None:  # the marker changed under us; never write a guess
         raise SystemExit(f"repo convention: refused -- {shown(path)} no longer registers {args.repo!r}")
     previous = entry.get("commit_convention")
-    if args.inherit:
-        if previous is None:
-            print(f"repo convention: {args.repo} already inherits the host-level convention -- nothing written")
-            print("\n".join(_repo_convention_lines(entry, data.get("commit_convention"))))
-            return
-        entry["commit_convention"] = None
-    else:
-        base = dict(previous) if isinstance(previous, dict) else {"inferred": None, "confirmed": False, "text": None, "coauthor_trailers": "unknown"}
-        entry["commit_convention"] = dict(base, text=args.text, confirmed=True, coauthor_trailers=args.trailers)
+    base = dict(previous) if isinstance(previous, dict) else {"inferred": None, "confirmed": False, "text": None, "coauthor_trailers": "unknown"}
+    entry["commit_convention"] = dict(base, text=args.text, confirmed=True, coauthor_trailers=args.trailers)
     problems = nested_marker_problems(data)
     if problems:  # never write a marker validate would reject
         raise SystemExit(f"repo convention: refused -- the result would be malformed: {'; '.join(problems)}")
     write_json(path, data)
     project_facts_mirror(data)
     was_confirmed = isinstance(previous, dict) and previous.get("confirmed") is True
-    if args.inherit:
-        append_event("nested_convention_inherited", repo=args.repo, previously_confirmed=was_confirmed)
-        print(f"repo convention: {args.repo} now inherits the host-level convention (its own was {'confirmed' if was_confirmed else 'UNCONFIRMED'}) -- written to {shown(path)}")
-    else:
-        append_event("nested_convention_confirmed", repo=args.repo, coauthor_trailers=args.trailers, previously_confirmed=was_confirmed)
-        print(f"repo convention: {args.repo} confirmed{' (replacing the earlier confirmation)' if was_confirmed else ''} -- written to {shown(path)}")
+    append_event("nested_convention_confirmed", repo=args.repo, coauthor_trailers=args.trailers, previously_confirmed=was_confirmed)
+    print(f"repo convention: {args.repo} confirmed{' (replacing the earlier confirmation)' if was_confirmed else ''} -- written to {shown(path)}")
     print("\n".join(_repo_convention_lines(entry, data.get("commit_convention"))))
 
 
@@ -161,17 +147,11 @@ def cmd_nested_convention(args: argparse.Namespace) -> None:
     Claude `Co-Authored-By` trailers are allowed in the host repo. Writes only `.agentic-nested.json`.
 
     On a multi-repo host (P40) the host-level convention is the rules for every repo, and each
-    registered repo may carry its own (`--repo <name>`; `--inherit` sets it back to null); a repo's
+    registered repo may carry its own (`--repo <name>`; null: the host-level one alone); a repo's
     effective convention composes the two (`effective_repo_convention`)."""
     if NESTED is None:
         raise SystemExit(f"repo convention: refused -- this is not a nested personal install (no {NESTED_MARKER} beside scripts/); "
                          "commits here follow the workspace's own Commit Convention")
-    if args.inherit and args.confirm:
-        raise SystemExit(f"repo convention: --inherit and --confirm exclude each other: --inherit sets a repo's own convention back to null "
-                         f"({WORKFLOW_CMD} repo convention --repo <name> --inherit)")
-    if args.inherit and args.repo is None:
-        raise SystemExit(f"repo convention: --inherit needs --repo <name> (the host-level convention has nothing to inherit from): "
-                         f"{WORKFLOW_CMD} repo convention --repo <name> --inherit")
     if (args.text is not None or args.trailers is not None) and not args.confirm:
         raise SystemExit(f"--text and --trailers belong to --confirm: {WORKFLOW_CMD} repo convention --confirm --text \"...\" --trailers allowed|forbidden")
     if args.repo is not None and not nested_repos():
@@ -449,28 +429,39 @@ def _print_nested_repos(repos: list) -> None:
               f"default_branch={repo.get('default_branch') or 'none'} convention={effective_repo_convention(repo)['state']} rules={len(repo.get('rules') or [])}")
 
 
-def _repo_anchor_holders(name: str) -> list:
-    """Active phases whose phase.json holds `repo_anchors.<name>` (their phase scope reads that repo).
-    Read defensively: the key is written from P40.S5 on, and absent means no hold."""
+def _repo_holders(name: str) -> list:
+    """Active phases whose record names repo `name` by a PR branch or a worktree-set entry: with no registry entry that
+    record is invalid. A phase on its own branch is read there too (its worktree, else the branch's tip): the default
+    stream's copy lacks what it recorded since. A bare `repo_anchors` entry is no hold: phase new stamps every repo."""
+    from wf_pr import phase_pr  # read here: wf_pr sits above this module (wf_git's order)
     holders = []
     for d in phase_dirs():
         try:
-            anchors = read_json(d / "phase.json").get("repo_anchors")
+            copies = [read_json(d / "phase.json")]
         except (OSError, ValueError):
             continue
-        if isinstance(anchors, dict) and name in anchors:
-            holders.append(d.name)
+        execution = phase_execution(copies[0]) or {}
+        if isinstance(execution.get("worktree"), str):
+            copies += (_phase_at_worktree(execution["worktree"], d.name) or ())[:1]
+        if isinstance(execution.get("branch"), str):
+            copies.append(_phase_json_at_ref(execution["branch"], d.name) or {})
+        for data in copies:
+            branches = (phase_pr(data) or {}).get("branches", [])
+            repos = (phase_execution(data) or {}).get("repos")
+            if any(e.get("repo") == name for e in branches) or (isinstance(repos, dict) and name in repos):
+                holders.append(d.name)
+                break
     return holders
 
 
 def cmd_nested_repos(args: argparse.Namespace) -> None:
     """Show (bare) or edit a multi-repo host's registry of product repos: `--add`, `--remove`,
-    `--rules --set`, `--detect-rules` (P40).
+    `--rules --set` (P40).
 
     The registry is the marker's optional `repos` list; a non-empty one makes the install multi-repo.
     `--add` on a single-repo install is allowed only when the host tracks no files: a host that is
-    itself a product repo is not a multi-repo host. `--remove` is refused while an active phase holds
-    the repo's anchors. Writes `.agentic-nested.json` (validated first, as `repo convention`
+    itself a product repo is not a multi-repo host. `--remove` is refused while an active phase records
+    a PR branch or a worktree in the repo. Writes `.agentic-nested.json` (validated first, as `repo convention`
     does) plus one event per change, then the repo lines of the host's CLAUDE.local.md block follow the
     registry (`wf_host_block`: only those lines, only on a difference); the exclude line is `sikstack init`'s."""
     if NESTED is None:
@@ -479,10 +470,7 @@ def cmd_nested_repos(args: argparse.Namespace) -> None:
     path = ROOT / NESTED_MARKER
     host = MAIN_HOST or HOST_ROOT
     current = nested_repos()
-    if args.map_anchors is not None:
-        _map_repo_anchors(args.map_anchors, current)
-        return
-    if args.add is None and args.remove is None and args.rules is None and args.detect_rules is None:
+    if args.add is None and args.remove is None and args.rules is None:
         _print_nested_repos(current)
         return
     data = read_json(path)
@@ -535,9 +523,9 @@ def cmd_nested_repos(args: argparse.Namespace) -> None:
         if entry is None:
             raise SystemExit(f"repo remove: refused -- no registered repo is named {name} "
                              f"(registered: {', '.join(r.get('name', '?') for r in repos) or 'none'}) -- nothing was written")
-        holders = _repo_anchor_holders(name)
+        holders = _repo_holders(name)
         if holders:
-            raise SystemExit(f"repo remove: refused -- active phase(s) {', '.join(holders)} hold repo_anchors.{name} (their phase scope reads {entry['path']}/); "
+            raise SystemExit(f"repo remove: refused -- active phase(s) {', '.join(holders)} record a PR branch or a worktree in {name}; "
                              "finish and archive them first, then re-run -- nothing was written")
         repos = [r for r in repos if r.get("name") != name]
         _write_nested_repos(path, data, repos)
@@ -545,128 +533,23 @@ def cmd_nested_repos(args: argparse.Namespace) -> None:
         print(f"repo: removed {name} ({entry['path']}/) from the registry -- written to {shown(path)}; the repo and its files are untouched"
               + ("; the registry is empty, so this is a single-repo nested install again" if not repos else ""))
     else:
-        name = args.rules if args.rules is not None else args.detect_rules
+        name = args.rules
         entry = next((r for r in repos if r.get("name") == name), None)
-        verb = "rules" if args.rules is not None else "detect-rules"
         if entry is None:
-            raise SystemExit(f"repo {verb}: refused -- no registered repo is named {name} "
+            raise SystemExit(f"repo rules: refused -- no registered repo is named {name} "
                              f"(registered: {', '.join(r.get('name', '?') for r in repos) or 'none'}) -- nothing was written")
-        if args.rules is not None:
-            rules = []
-            for item in args.set.split(","):
-                item = item.strip()
-                if item and item not in rules:
-                    rules.append(item)
-        else:
-            target = host / entry["path"]
-            if not _git_work_tree_root(target):
-                raise SystemExit(f"repo detect-rules: refused -- {target} is not the root of a git work tree -- nothing was written")
-            rules = _detect_repo_rules(target)
+        rules = []
+        for item in args.set.split(","):
+            item = item.strip()
+            if item and item not in rules:
+                rules.append(item)
         entry["rules"] = rules
         _write_nested_repos(path, data, repos)
-        append_event("nested_repo_rules_set", name=name, rules=rules, detected=args.detect_rules is not None)
-        print(f"repo: {name} rules {'re-detected' if args.detect_rules is not None else 'set'} ({len(rules)}) -- written to {shown(path)}")
+        append_event("nested_repo_rules_set", name=name, rules=rules)
+        print(f"repo: {name} rules set ({len(rules)}) -- written to {shown(path)}")
         for rule in rules:
             print(f"  {rule}")
     _print_nested_repos(repos)
-
-
-def _map_repo_anchors(name: str, repos: list) -> None:
-    """`repo map-anchors <repo>` (P40 S2 §22 step 7, §25): a converted install's phases
-    carry `host_anchors` that are really commits of the old single repo, now registered as `<repo>`.
-    Per phase, active and archived: `repo_anchors.<repo>` = {created, branch: null, review_pass,
-    review_base} (review_base = the frozen `host_anchors.review_base` if any, else `created` once the
-    review passed, which reproduces the old `created..review_pass` exactly), and `host_anchors`
-    becomes {}. Skipped, untouched and said why: already mapped; in flight on its own branch (its
-    truth lives there); no host_anchors shas; shas that are not commits in `<repo>` (a downstream
-    phase's case: the host's empty commit). Writes phase.json files only and never commits; a re-run maps nothing.
-
-    P55 (v97): the same pass maps the PR records. A per-repo install records `pr.branches[].repo: null`
-    (its one repo); a multi-repo host's validate wants a name. So, when the marker's `converted_from`
-    names `<repo>` (the conversion's own repo, never a guess on any other host), every null `repo` in
-    every phase becomes `<repo>`, nothing else in the record changes, and a phase in flight on its own
-    branch is skipped the same way. The installer's --to-multi-repo runs this before its --update's
-    closing validate."""
-    refused = "repo map-anchors: refused -- nothing was written"
-    repo = next((r for r in repos if r.get("name") == name), None)
-    if repo is None:
-        raise SystemExit(f"{refused}: no registered repo is named {name} (registered: {', '.join(r.get('name', '?') for r in repos) or 'none'})")
-    rpath, why = _phase_repo_path(repo, {})
-    if rpath is None:
-        raise SystemExit(f"{refused}: {why}")
-    converted = NESTED.get("converted_from") if NESTED is not None and isinstance(NESTED.get("converted_from"), list) else []
-    pr_owner = any(isinstance(c, dict) and c.get("repo") == name for c in converted)
-    pdirs = [(d, False, d / "phase.json") for d in phase_dirs()]
-    # Archived: on disk, or a linked checkout's evicted ones read through the cache (hydrated before a write).
-    pdirs += [(ARCHIVED / name, True, readable) for name, readable in cold_archived_phase_files() if readable is not None]
-    mapped, skipped, pr_mapped, pr_skipped = [], 0, [], 0
-    for pdir, archived, readable in pdirs:
-        try:
-            data = read_json(readable)
-        except (OSError, ValueError) as exc:
-            print(f"{pdir.name}: skipped: phase.json cannot be read ({exc})")
-            skipped += 1
-            continue
-        pid = f"{data.get('id', pdir.name)}{' (archived)' if archived else ''}"
-        host = data.get("host_anchors") if isinstance(data.get("host_anchors"), dict) else {}
-        shas = {k: v for k, v in host.items() if k in HOST_ANCHOR_KEYS and isinstance(v, str) and v}
-        held = data.get("repo_anchors") if isinstance(data.get("repo_anchors"), dict) else {}
-        execution = data.get("execution") if isinstance(data.get("execution"), dict) else {}
-        in_flight = None
-        if execution.get("worktree") or execution.get("host_worktree"):
-            in_flight = (f"in flight on its own branch ({execution.get('branch') or execution.get('worktree')}): "
-                         "its phase.json's truth lives there -- map it after it merges")
-        reason = None
-        if name in held:
-            reason = f"already holds repo_anchors.{name}"
-        elif in_flight:
-            reason = in_flight
-        elif not shas:
-            reason = "holds no host_anchors shas"
-        else:
-            bad = [f"{k}={v[:7]}" for k, v in shas.items() if not _rev_parse(v, cwd=rpath)]
-            if bad:
-                reason = f"host_anchors {', '.join(bad)} not a commit in {name} (a host commit, or another repo's) -- left untouched"
-        changed = False
-        if reason:
-            print(f"{pid}: skipped: {reason}")
-            skipped += 1
-        else:
-            created, passed = shas.get("created"), shas.get("review_pass")
-            entry = {"created": created, "branch": None, "review_pass": passed,
-                     "review_base": shas.get("review_base") or (created if passed else None)}
-            data["host_anchors"] = {}
-            _with_repo_anchors(data, {name: entry})
-            changed = True
-            mapped.append(data.get("id", pdir.name))
-            print(f"{pid}: mapped: repo_anchors.{name} = created {(created or 'null')[:7]}, review_pass {(passed or 'null')[:7]}, "
-                  f"review_base {(entry['review_base'] or 'null')[:7]}; host_anchors = {{}}")
-        pr = data.get("pr") if isinstance(data.get("pr"), dict) else {}
-        branches = pr.get("branches") if isinstance(pr.get("branches"), list) else []
-        nulls = [i for i, b in enumerate(branches) if isinstance(b, dict) and "repo" in b and b["repo"] is None]
-        if nulls and (in_flight or not pr_owner):
-            why = in_flight or (f"this host was not converted from {name} (converted_from names "
-                                f"{', '.join(str(c.get('repo')) for c in converted if isinstance(c, dict)) or 'no repo'}), "
-                                "so a null repo is not its to claim -- left untouched")
-            print(f"{pid}: pr: skipped {len(nulls)} record(s) with repo null: {why}")
-            pr_skipped += len(nulls)
-        elif nulls:
-            for i in nulls:
-                branches[i]["repo"] = name
-                print(f"{pid}: pr: mapped pr.branches[{i}].repo null -> {name} (branch {branches[i].get('branch')})")
-            pr_mapped.append(data.get("id", pdir.name))
-            changed = True
-        if changed:
-            if archived:
-                cold_hydrate(pdir / "phase.json")  # an evicted one back in place: the commit puts it on its rev
-            write_json(pdir / "phase.json", data)
-    if mapped:
-        append_event("nested_repo_anchors_mapped", repo=name, phases=mapped)
-    if pr_mapped:
-        append_event("nested_repo_pr_mapped", repo=name, phases=pr_mapped)
-    print(f"repo map-anchors {name}: mapped {len(mapped)}, skipped {skipped} of {len(pdirs)} phase(s); "
-          f"pr records: mapped in {len(pr_mapped)} phase(s), skipped {pr_skipped}"
-          + (" -- phase.json files written; commit them in the nested repo" if mapped or pr_mapped else " -- nothing written"))
 
 
 def _write_nested_repos(path: Path, data: dict, repos: list) -> None:

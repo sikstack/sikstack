@@ -4,10 +4,10 @@
 # at a time, in their namespace (root, LIVE, P, skills, _re, engine_src and skill_dir_text are static_pins.py's names).
 # No pin here reads a sentence: each was cut only after naming what it was the only check of.
 # 0.5.0: review-phase alone carries both markers (path-only: its executor reads it by path); commit and pr stay model-invocable for the spoken ask.
-model_invocable = {"explain", "create-phase", "design-cowork", "sik-mode", "parallel-phase", "read-code", "executor-route", "commit", "pr"}
-# 0.5.0: the `/` menu holds the skills a person types (10 since 0.10.0's explain); these 7 are the agents' and carry `user-invocable: false`.
-agent_only = {"commit", "pr", "review-phase", "parallel-phase", "read-code", "executor-route", "design-cowork"}
-assert len(skills) == 16 and len(agent_only) == 7 and agent_only <= set(skills), sorted(skills)
+model_invocable = {"explain", "create-phase", "design-cowork", "sik-mode", "parallel-phase", "read-code", "commit", "pr"}
+# 0.5.0: the `/` menu holds the skills a person types (10 since 0.10.0's explain); these 6 are the agents' and carry `user-invocable: false`.
+agent_only = {"commit", "pr", "review-phase", "parallel-phase", "read-code", "design-cowork"}
+assert len(skills) == 15 and len(agent_only) == 6 and agent_only <= set(skills), sorted(skills)
 for name in sorted(skills):
     body = (root / "skills" / name / "SKILL.md").read_text()
     front = body.split("\n---\n", 1)[0]
@@ -45,7 +45,7 @@ assert _ex.startswith("---\nname: explain\n") and '\ndescription: "' in _ex_fron
 assert "disable-model-invocation" not in _ex_front and "user-invocable" not in _ex_front
 _ex_named = set(_re.findall(r"`reference/([\w.-]+\.md)`", _ex))
 _ex_shipped = {k.rsplit("/", 1)[1] for k in LIVE if k.startswith("${CLAUDE_PLUGIN_ROOT}/skills/explain/reference/")}
-assert _ex_named == _ex_shipped == {"book.md", "blocks.md", "publish.md", "fresh-eyes.md", "writer.md"}, sorted(_ex_named ^ _ex_shipped)
+assert _ex_named == _ex_shipped == {"book.md", "blocks.md", "fresh-eyes.md"}, sorted(_ex_named ^ _ex_shipped)
 assert "explain" in skills, skills  # 0.10.0: /sikstack:explain
 assert "do-whole-phases" not in skills, sorted(skills)
 assert not any(k.startswith("${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phases/") for k in LIVE), "do-whole-phases still ships"

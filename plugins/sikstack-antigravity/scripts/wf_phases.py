@@ -91,9 +91,7 @@ def create_slice(phase_id: str, slice_id: str, name: str, kind: str, order, risk
     data = {
         "id": slice_id, "phase_id": phase_id, "name": name, "kind": kind, "status": "todo", "order": order,
         "depends_on": depends_on or [], **({DEPENDS_DECLARED: True} if declared else {}), "created_at": created, "started_at": None, "completed_at": None, "risk": risk, "source": source,
-        "paths": {"plan": "plan.md", "result": "result.md"},
         "outcome": None,  # one line, set by `slice finish --outcome`; rendered in the phase's ## Slices table
-        "validation": {"required": [], "last_run": None, "last_status": "pending"},
         "archive": {"archived": False, "archived_at": None, "archive_path": None},
     }
     write_json(sdir / "slice.json", data)
@@ -179,7 +177,6 @@ def new_phase(args: argparse.Namespace) -> None:
         "acceptance": new_acceptance(),
         "pr": new_pr_block(),  # P51: the phase's PR branches (pr branch / pr record); the pass guard reads it
         "pass_record": 2,  # P125: its pass, gate open and pre-pass pr record need topics/review-record.json (wf_record: R0, R1)
-        "paths": {"phase_md": "phase.md", "intent_md": "intent.md", "slices_dir": "slices"},
         "archive": {"archived": False, "archived_at": None, "archive_path": None},
     }
     if NESTED is not None:
@@ -221,8 +218,6 @@ def new_phase(args: argparse.Namespace) -> None:
         print(line)
     # Creation stamps nothing: a phase starts its worktree at its first run (the default since
     # 0.36.0), and `next` names that `worktree start` while the phase is planned.
-    if getattr(args, "on_main", False):
-        print(f"note: --on-main is a no-op since v43 -- the default stream IS the default, so {phase_id} already runs here; nothing was stamped")
     # A phase created while another one is mid-flight can start beside it at once.
     # In a nested install (P35) the command also names the phase's host branch.
     busy = next((p for p in all_active_phases() if p["id"] != phase_id and p.get("status") == "in_progress" and phase_execution(p) is None), None)

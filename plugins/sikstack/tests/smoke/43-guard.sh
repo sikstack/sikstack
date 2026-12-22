@@ -60,15 +60,15 @@ ga_bad=""
 for who in sikstack:slice-executor slice-executor sikstack:code-reader design-drafter sikstack:design-critic; do
   for c in 'sikstack review P1 --verdict pass' 'git commit -m x' 'git -C . push origin feat/x' 'git stash push -u -m t' 'sikstack gate P1 require' \
       'sikstack slice finish P1.S1 --outcome x' 'sikstack phase status P1 done' 'sikstack pr branch P1 --name feat/x' 'sikstack pr team --record solo --evidence x' \
-      'sikstack pr rules --rule r --choice ours' 'sikstack worktree start P1' 'sikstack repo convention --confirm --text t --trailers allowed' \
+      'sikstack worktree start P1' 'sikstack repo convention --confirm --text t --trailers allowed' \
       'sikstack agenda-item add A1 --text t' 'sikstack mark-committed P1.S1' 'sikstack design-publish' 'sikstack link' 'sikstack task new --title t' \
-      'echo ok && sikstack close P1' "python3 $PLUGIN/scripts/workflow.py slice start P1.S2" 'sikstack pr components --record --repo a' \
-      'X=1 sikstack pr  carve P1 --stack w=a' "echo && python3 $PLUGIN/scripts/workflow.py pr components --record=x"; do
+      'echo ok && sikstack close P1' "python3 $PLUGIN/scripts/workflow.py slice start P1.S2" \
+      'X=1 sikstack pr  sync P1' "echo && python3 $PLUGIN/scripts/workflow.py pr team --record=solo"; do
     [ "$(ga Bash "$who" "$c")" = deny ] || ga_bad="$ga_bad [deny? $who: $c]"
   done
   for c in 'sikstack check' 'sikstack next' 'sikstack section P1 Now --append' 'sikstack section P1 Decisions' 'sikstack phase scope P1' \
       'sikstack phase rounds P1' 'sikstack slice new --phase P1 --slice S2 --name x' 'sikstack slice deps P1.S2 --depends-on none' 'sikstack pr check P1' \
-      'sikstack pr team' 'sikstack pr components' 'sikstack pr rules' 'sikstack cold status' 'sikstack agenda' 'sikstack agenda-show A1' 'sikstack agenda-feedback list' \
+      'sikstack pr team' 'sikstack cold status' 'sikstack agenda' 'sikstack agenda-show A1' 'sikstack agenda-feedback list' \
       'sikstack library search x' 'sikstack review --help' 'git status' 'git log --oneline' 'git diff HEAD' \
       "cd $GAX/ws && sikstack review P1 --verdict pass" "git -C $GAX/ws commit -m fixture" "SIKSTACK_ROOT=$GAX/ws sikstack slice finish P1.S1"; do
     [ "$(ga Bash "$who" "$c")" = pass ] || ga_bad="$ga_bad [pass? $who: $c]"
@@ -76,7 +76,7 @@ for who in sikstack:slice-executor slice-executor sikstack:code-reader design-dr
   # 0.24.0 (P115 review 2a): pull-request writes, history, worktrees and whole-tree discards in the session's repos,
   # a repository named by --git-dir / --work-tree / GIT_DIR (inline or exported in the same call) from a temp folder,
   # and a push from fixture work to a remote that is not a temp path
-  for c in 'gh pr create --draft' 'gh pr merge 1 --merge' 'gh pr ready 1' 'gh pr edit 1 --body x' 'gh pr comment 1 --body x' \
+  for c in 'gh pr create --draft' 'gh pr new --draft' 'gh pr merge 1 --merge' 'gh pr ready 1' 'gh pr edit 1 --body x' 'gh pr comment 1 --body x' \
       'git merge x' 'git rebase main' 'git branch -D x' 'git branch --delete --force x' 'git cherry-pick abc' 'git pull' \
       'git reset --hard' 'git checkout -- .' 'git checkout .' 'git clean -fdx' 'git clean -f' 'git restore --staged .' 'git restore .' 'git restore' \
       "git -C $FDW/outer worktree add $GAX/wt HEAD" "git worktree add $GAX/wt2 -b x" \

@@ -24,10 +24,9 @@ import wf_tmp_checkout
 from wf_repo_base import _is_ancestor, _phase_repo_store, _repo_current_branch
 from wf_scope import phase_scope
 from wf_pr import (
-    _ensure_pr, latest_preview, phase_pr, PR_BRANCH_OPTIONAL_KEYS, _pr_diff_ref, PR_PREVIEW_DUE, _pr_entry_path, _pr_label,
+    _ensure_pr, phase_pr, PR_BRANCH_OPTIONAL_KEYS, _pr_diff_ref, PR_DRAFT_DUE, _pr_entry_path, _pr_label,
     _pr_one_repo, _pr_read_base, _pr_remotes, _pr_shown_base, _pr_target, _pr_tracked_changes, _pr_url_ok,
 )
-from wf_pr_preview import preview_line
 from wf_pr_sync import _gh, _json_or_none, PR_DRAFT_FIELDS, PR_DRAFT_KEYS, _pr_apply_view, _pr_draft_state, _pr_gh_state
 
 
@@ -53,8 +52,7 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     the merge started abort the merge and list why (exit 1); uncommitted tracked changes
     are refused before anything. Runs where the branch is checked out, else in a temporary worktree removed after (P144,
     wf_tmp_checkout): never a switch. The orchestrator runs it before each review dispatch (do-whole-phase
-    reference/review.md). A carved repo whose carved branches have no PR yet takes it on the working branch only
-    (`_pre_pr_working`; the next `pr carve` rebuilds them on it). It never moves releases into `changelog/` (the landing does,
+    reference/review.md). It never moves releases into `changelog/` (the landing does,
     wf_release's module text): a changelog it leaves above wf_release.WARN_LINE (the read kind's near line, wf_caps) beside an archive gets one
     warning line. After a real merge it runs the repo's fast check there (`_base_in_checks`)."""
     pdir = require_phase(args.phase)
@@ -62,18 +60,12 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     target = _pr_target(data, args.repo, "pr base-in")
     path = target["path"]
     block = phase_pr(data)
-    mine = [e for e in (block["branches"] if block else []) if e.get("repo") == target["repo"]]
-    entries = [e for e in mine if args.branch is None or e.get("branch") == args.branch]
+    entries = [e for e in (block["branches"] if block else [])
+               if e.get("repo") == target["repo"] and (args.branch is None or e.get("branch") == args.branch)]
     current = _repo_current_branch(path)
-    working = _pre_pr_working(args, target, path, mine, current)
-    if working is not None:
-        entries = [working]
     if not entries:
-        carved = [e["branch"] for e in mine if isinstance(e.get("carved_from"), dict)]
-        hint = (f"its carved branches are its PR branches now: --branch {' | '.join(carved)}" if carved
-                else f"{WORKFLOW_CMD} pr branch {args.phase} records one")
         raise SystemExit(f"pr base-in {args.phase}: no recorded PR branch{' ' + args.branch if args.branch else ''} in {target['label']} "
-                         f"({hint}) -- nothing was changed")
+                         f"({WORKFLOW_CMD} pr branch {args.phase} records one) -- nothing was changed")
     entry = next((e for e in entries if e.get("branch") == current), entries[0] if len(entries) == 1 else None)
     if entry is None:
         raise SystemExit(f"pr base-in {args.phase}: several recorded branches ({', '.join(e['branch'] for e in entries)}); "
@@ -100,13 +92,6 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
         if size > wf_release.WARN_LINE and wf_release.archive_top(path, branch, pair):
             print(f"warning: {pair['changelog']} is {size} B, above the {wf_release.WARN_LINE} B near line: the "
                   f"landing moves its oldest releases to the next changelog/NN.md beside it; a branch never does")
-    if working is not None and code == 0:
-        flag = f" --repo {target['repo']}" if target["repo"] else ""
-        if branch == current:
-            print(f"next: {WORKFLOW_CMD} pr carve {args.phase}{flag} rebuilds the carved branches on it (the carve runs before the branches open)")
-        else:
-            print(f"next: pr carve reads the branch checked out in {path} ({current or 'a detached HEAD'}): check out {branch} "
-                  f"there, then {WORKFLOW_CMD} pr carve {args.phase}{flag} rebuilds the carved branches on it")
     return code or checks
 
 
@@ -145,38 +130,6 @@ def _base_in_checks(where, target: dict, branch: str, temporary: bool) -> int:
     for line in lines[-TAIL_LINES:]:
         print(f"  {line}")
     return 1
-
-
-def _pre_pr_working(args: argparse.Namespace, target: dict, path, mine: list, current):
-    """The carve runs before the branches open. While the repo has carved branches and none has a PR (`url`; no
-    remote state is read), the base goes to the branch the carve reads -- `--branch` when it is the one checked out
-    there or holds the head last carved, else the one checked out when it holds that head -- and the next `pr carve`
-    rebuilds the carved branches on it: returns that branch as an entry `{branch, base}` (the base its bottom carved
-    branches record). Any other branch is refused, nothing merged. None otherwise: no carved branch, one has a PR (they
-    are ordinary PR branches then), or `--branch` names another recorded branch."""
-    carved = [e for e in mine if isinstance(e.get("carved_from"), dict)]
-    if not carved or any(e.get("url") for e in carved):
-        return None
-    names = {e["branch"] for e in carved}
-    if args.branch and args.branch not in names and any(e.get("branch") == args.branch for e in mine):
-        return None
-    head = carved[0]["carved_from"]["work"]
-    base = next((e["base"] for e in carved if e.get("base") not in names), carved[0]["base"])
-    flag = f" --repo {target['repo']}" if target["repo"] else ""
-    local = lambda b: bool(b) and b not in names and b != base and bool(_rev_parse(f"refs/heads/{b}", cwd=path))  # noqa: E731
-    holds = lambda b: local(b) and _is_ancestor(path, head, f"refs/heads/{b}")  # noqa: E731
-    wanted = args.branch or current
-    # the branch the carve reads: the one checked out here (a rewritten working branch too), or one holding the head last carved
-    if not (holds(wanted) or (args.branch and wanted == current and local(wanted))):
-        work = current if local(current) and holds(current) else "<the working branch>"
-        why = (f"{wanted} is a branch pr carve wrote" if wanted in names else f"{wanted} is the base" if wanted == base
-               else f"{wanted} is not a local branch" if args.branch and not local(wanted)
-               else f"{wanted} is neither checked out in {path} (where pr carve reads) nor holds {head[:7]}, the head last carved"
-               if args.branch else f"{wanted or 'the detached HEAD'} does not hold {head[:7]}, the head last carved")
-        raise SystemExit(f"pr base-in {args.phase}: {why}, and no carved branch of {target['label']} has a PR yet: the carve runs "
-                         f"before the branches open, so the base goes to the working branch -- {WORKFLOW_CMD} pr base-in {args.phase}{flag} "
-                         f"--branch {work}, then {WORKFLOW_CMD} pr carve {args.phase}{flag} rebuilds them on it -- nothing was changed")
-    return {"branch": wanted, "base": base}
 
 
 def _plans(path, pairs: list, mb: str, head: str, theirs: str):
@@ -356,9 +309,8 @@ def _base_in_merge(path: Path, repo, branch: str, ref: str, mb: str, head: str, 
 
 
 def cmd_pr_record(args: argparse.Namespace) -> None:
-    """Record the PR opened on the operator's word (`--url`, on the matching branch entry; a phase from before previews
-    recorded the draft its pass opened), or waive the phase's PR (`--waive --note`): a phase with no product change
-    worth a PR."""
+    """Record the PR opened for a branch (`--url`, on the matching branch entry), or waive the phase's PR (`--waive
+    --note`): a phase with no product change worth a PR."""
     pdir = require_phase(args.phase)
     data = read_json(pdir / "phase.json")
     if args.waive:
@@ -372,7 +324,7 @@ def cmd_pr_record(args: argparse.Namespace) -> None:
         append_event("pr_waived", phase=args.phase)
         rebuild_index_and_state()
         print(f"pr_waived={_one_line(args.note)}")
-        print(f"pr record: phase {args.phase}'s PR waived -- review --verdict pass no longer waits on a preview or a PR")
+        print(f"pr record: phase {args.phase}'s PR waived -- nothing waits on a PR now")
         return
     if args.note:
         raise SystemExit("pr record --note belongs to --waive -- nothing was written")
@@ -398,17 +350,16 @@ def cmd_pr_record(args: argparse.Namespace) -> None:
     url = args.url.strip()
     unpassed = (data.get("review") or {}).get("status") != "pass"
     if unpassed:
-        # A PR recorded before the pass (mid-phase, or one opened on a required gate's cleared word) needs a
-        # fresh-eyes read of the tip with every finding ruled: R0's head check (a read or a review record) and R1.
+        # A PR recorded before the pass (the review's draft, or a mid-phase one) needs a fresh-eyes read of the tip
+        # with every finding ruled: R0's head check (a read or a review record) and R1.
         refusals = pass_record_refusals(args.phase, data, "pr")
         if refusals:
             raise SystemExit(f"pr record {args.phase} --url: refused -- {_pr_label(entry)} is recorded before {args.phase}'s review "
                              f"passed, and no read of its tip holds ({wf_record.RECORD_REL}): run read-code on the branch, fix "
                              f"what it upholds, then record it:\n" + "\n".join(f"  {r}" for r in refusals) + "\nnothing was written")
     # The PR's state (v102), the one read close compares the PR against; re-run on the same URL after a fix round's
-    # push re-records it. gh missing or failing records the URL alone, with advice. A plain PR is open before a
-    # gated phase's pass (it opens on the cleared word), so no warning; the state gh read is recorded too, so the
-    # phase page reads a plain PR as open (ready) and a draft as a draft.
+    # push re-records it. gh missing or failing records the URL alone, with advice. The state gh read is recorded too,
+    # so the phase page reads a plain PR as open (ready) and a draft as a draft.
     out, why = _gh(["pr", "view", url, "--json", PR_DRAFT_FIELDS + ",isDraft,state"], cwd=_pr_entry_path(entry, data))
     view = _json_or_none(out) if why is None else None
     if entry.get("url") != url or not entry.get("opened_at"):
@@ -510,7 +461,7 @@ def _pass_record_ranges(phase_id: str, data: dict):
 def pass_record_refusals(phase_id: str, data: dict, mode: str = "pass"):
     """None when the record does not apply (a legacy phase, or no product file in phase scope); else R0's and R1's
     refusal lines (empty: it holds). `mode` pass: a kind-review record (review --verdict pass, gate open, the close's
-    pass step); `pr`: any kind (pr record before the pass)."""
+    pass step); `pr`: what a draft needs (pr record before the pass; wf_record.check's any_kind)."""
     if not data.get("pass_record"):
         return None
     pdir = require_phase(phase_id)
@@ -546,10 +497,9 @@ def require_pass_record(phase_id: str, data: dict, what: str, legacy_line: bool 
                          + "\n".join(f"  {r}" for r in refusals) + "\nnothing was written")
 
 
-def _pr_preview_advice(phase_id: str, data: dict) -> None:
-    """At a pass, advice (v102: never a refusal) when a branch is not previewed: a recorded branch has no URL
-    and no preview, or the block records no branch while `phase scope` lists product files; silent when waived or with
-    no block. Nothing is pushed or opened at a pass: each branch opens on the operator's word, at close's reread."""
+def _pr_draft_advice(phase_id: str, data: dict) -> None:
+    """At a pass, advice (v102: never a refusal) when a recorded branch has no URL, or the block records no branch while
+    `phase scope` lists product files; silent when waived or with no block."""
     block = phase_pr(data) if "pr" in data else None
     if block is None:
         if "pr" in data:
@@ -558,28 +508,23 @@ def _pr_preview_advice(phase_id: str, data: dict) -> None:
     if isinstance(block.get("waived"), dict):
         print(f"pr: waived ({_one_line(block['waived'].get('note') or '')}) -- pass recorded without a PR")
         return
-    repo_flag = " --repo <name>" if nested_repos() else ""
-
-    def how(line: str) -> str:
-        return (f"preview it (pr skill: Preview the branches: {line}) and show the operator; nothing is pushed or opened "
-                f"before their word (close {phase_id}: Open on the word); whether it will reach the Library, read-only: "
-                f"{WORKFLOW_CMD} pr preview {phase_id} --check; or {WORKFLOW_CMD} pr record {phase_id} --waive --note \"why\"")
-    for e in block["branches"]:  # each branch's own line: running it re-saves no other branch's preview
-        if not e.get("url") and latest_preview(data, e) is None:
-            print(f"advice: pr_preview=due -- {_pr_label(e)} (base {_pr_shown_base(e, data)}) has no preview: {how(preview_line(phase_id, e))}")
+    how = (f"push it and open it as a draft (pr skill: Open the drafts; close {phase_id} prints the commands), or "
+           f"{WORKFLOW_CMD} pr record {phase_id} --waive --note \"why\"")
+    for e in block["branches"]:
+        if not e.get("url"):
+            print(f"advice: pr_draft=due -- {_pr_label(e)} (base {_pr_shown_base(e, data)}) has no PR: {how}")
     if not block["branches"]:
         files = _phase_scope_product_files(phase_id)
         if files:
-            print(f"advice: pr_preview=due -- phase {phase_id} changed {len(files)} product file(s) (phase scope {phase_id}) but records "
-                  f"no PR branch: {WORKFLOW_CMD} pr branch {phase_id}{repo_flag} --name <branch>, then {how(f'{WORKFLOW_CMD} pr preview {phase_id}')}")
+            print(f"advice: pr_draft=due -- phase {phase_id} changed {len(files)} product file(s) (phase scope {phase_id}) but records "
+                  f"no PR branch: {WORKFLOW_CMD} pr branch {phase_id}{' --repo <name>' if nested_repos() else ''} --name <branch>, then {how}")
 
 
-def _pr_preview_due(phase: dict) -> bool:
+def _pr_draft_due(phase: dict) -> bool:
     """True while the phase is at its review: its REVIEW slice is in_progress or in_review, the phase is
     in_review, or its acceptance gate is open (`phase` may carry `slices`, as all_active_phases builds it). The
-    branches are previewed when the review would pass, before the gate opens or the pass is recorded (the drafts
-    opened there before previews). A REVIEW slice that is `pending` (a typed stop) is not due: its stop governs, and no
-    replacement line prints (D120)."""
+    drafts open when the review would pass, before the gate opens. A REVIEW slice that is `pending` (a typed stop) is
+    not due: its stop governs, and no replacement line prints (D120)."""
     if phase.get("status") == "in_review" or (phase.get("status") == "pending" and acceptance_gate_is_open(phase)):
         return True
     rid = f"{phase.get('id')}.REVIEW"
@@ -597,8 +542,7 @@ def _pr_preview_due(phase: dict) -> bool:
 
 def pr_lines(phase: dict) -> list:
     """`next`'s PR lines for a phase with a `pr` block (silent without one): one `pr_branch=` per entry,
-    `pr_waived=` when waived, and `pr_preview=due` while the phase is at its review with a branch neither opened nor
-    previewed."""
+    `pr_waived=` when waived, and `pr_draft=due` while the phase is at its review with a branch not opened."""
     block = phase_pr(phase)
     if block is None:
         return []
@@ -606,8 +550,8 @@ def pr_lines(phase: dict) -> list:
     waived = block.get("waived")
     if isinstance(waived, dict):
         lines.append(f"pr_waived={_one_line(waived.get('note') or '')}")
-    elif any(not e.get("url") and latest_preview(phase, e) is None for e in block["branches"]) and _pr_preview_due(phase):
-        lines.append(PR_PREVIEW_DUE)
+    elif any(not e.get("url") for e in block["branches"]) and _pr_draft_due(phase):
+        lines.append(PR_DRAFT_DUE)
     return lines
 
 

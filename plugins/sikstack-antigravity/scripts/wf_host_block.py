@@ -8,7 +8,7 @@ one for a repo no longer registered goes (all of them when the registry is empty
 at the span's end. Any other line there (a note the operator indented under a repo), text outside the markers, every
 other line of the block (the "Records from before" lines are top-level bullets and end the span) and the file's mode
 stay byte for byte. No file, no block or no anchor line: nothing is written. It writes the file of the host this engine runs in (a worktree host's
-own copy there). Called after each registry write (`repo add`, `remove`, `rules --set`, `detect-rules`), after the
+own copy there). Called after each registry write (`repo add`, `remove`, `rules --set`), after the
 project facts fold writes the marker, and at every rebuild (`check`). A failed write never fails a command: it is
 kept in PROBLEMS, which `check` prints as a warning. Imports wf_store and wf_stamp (wf_stamp's fold reaches it through
 its SEAMS)."""

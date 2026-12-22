@@ -32,7 +32,7 @@ print(f"statements={total} failed={fails}")
 sys.exit(1 if fails else 0)
 PY
 ); t0_rc=$?
-if [ "$t0_rc" = 0 ]; then ok "the plugin's structural pins hold ($(printf '%s\n' "$t0_out" | tail -1)): 16 skills and their frontmatter, the skill cores of 8,192 B or less, every reference resolving, the contract's 60 lines (its size cap is Test 0b's), the engine's stamp guard and stale-order lints"
+if [ "$t0_rc" = 0 ]; then ok "the plugin's structural pins hold ($(printf '%s\n' "$t0_out" | tail -1)): 15 skills and their frontmatter, the skill cores of 8,192 B or less, every reference resolving, the contract's 60 lines (its size cap is Test 0b's), the engine's stamp guard and stale-order lints"
 else printf '%s\n' "$t0_out"; bad "a structural pin failed (lines above)"; fi
 
 # ---------------------------------------------------------------------------

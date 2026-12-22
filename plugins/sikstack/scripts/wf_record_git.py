@@ -51,24 +51,6 @@ def git_added_spans(cwd, base: str, head: str, paths=None) -> dict:
     return added_spans(proc.stdout) if proc.returncode == 0 else None
 
 
-def diff_patch_id(cwd, base: str, head: str):
-    """`git diff --binary <base> <head> | git patch-id --verbatim` in `cwd` (default context; --verbatim is --stable
-    that keeps whitespace, so an indentation change is a change), or None: a rev that is not a hex sha (never passed
-    on, so a record cannot inject an option), an empty diff or any git error."""
-    if not all(isinstance(x, str) and SHA_HEX_RE.fullmatch(x) for x in (base, head)):
-        return None
-    try:
-        diff = subprocess.run(["git", "diff", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", base, head, "--"],
-                              cwd=str(cwd), capture_output=True, timeout=120)
-        if diff.returncode != 0 or not diff.stdout:
-            return None
-        pid = subprocess.run(["git", "patch-id", "--verbatim"], cwd=str(cwd), input=diff.stdout, capture_output=True, timeout=120)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    parts = pid.stdout.split()
-    return parts[0].decode("ascii", "replace") if pid.returncode == 0 and parts else None
-
-
 def own_diff_at(r: dict, head: str):
     """R0 across a merge: the full sha of `head` when it is a strict ancestor of range `r`'s tip and the phase's own
     diff there (from merge-base(the tip's base, head), as `range_at` reads it) is the tip's own diff

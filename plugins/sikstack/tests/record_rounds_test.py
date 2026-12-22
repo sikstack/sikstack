@@ -418,9 +418,8 @@ def case_hex_only(base):
     tip = git(p.repo, "rev-parse", "HEAD")
     rng = {"name": "host", "cwd": str(p.repo), "base": git(p.repo, "rev-parse", "main"), "head": tip}
     out_file = base / "injected"
-    check("own_diff_at and diff_patch_id refuse a head that is no hex sha, writing nothing",
-          wg.own_diff_at(rng, f"--output={out_file}") is None and wg.diff_patch_id(p.repo, f"--output={out_file}", tip) is None
-          and not out_file.exists())
+    check("own_diff_at refuses a head that is no hex sha, writing nothing",
+          wg.own_diff_at(rng, f"--output={out_file}") is None and not out_file.exists())
     rec = {"heads": {"host": "--output=x"}, "rulings": []}
     (p.pdir / "topics" / "review-record.json").write_text(json.dumps(rec), encoding="utf-8")
     rc, out = sik(p.repo, "check", "--no-rebuild")

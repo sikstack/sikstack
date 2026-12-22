@@ -1,13 +1,13 @@
 # The fresh-eyes read
 
-The reader is fresh eyes, not a second model: what it lacks is your context. Dispatch it as a `slice-executor` subagent (any model) and give it only:
+The reader is fresh eyes, not a second model: what it lacks is your context. Dispatch it as a `slice-executor` subagent (any model), in the foreground, and give it only:
 
 - the draft's path (or, for a book, every chapter's path in order, and the plan's path);
-- the repo root (or the host's repos) and the commit the draft was written at;
+- who the draft is written for, the repo root (or the host's repos) and the commit it was written at;
 - where to write its findings (a file beside the draft, `read-notes.md`); a findings text it returns instead counts the same;
 - this brief, by path: `fresh-eyes.md`.
 
-Never paste your notes or reasoning into it. It runs once, in the foreground; then you (the editor, for a book) fix once.
+Never paste your notes or reasoning into it. A translation and a chat answer skip this read.
 
 ## The brief (for the reader)
 
@@ -19,9 +19,7 @@ You read one draft as its stated reader would, in one pass, and write one findin
 
 **The reader can act.** Follow each "how to use or change it" step as the reader: does the command exist, does the file say what the draft says it does, is a step missing?
 
-**The learning rules.** Each is a finding: the reader ends unable to do or explain anything new; the draft drifts from the reader its opening names, or names the operator in the third person; a rule before its example; a step without its why; release status, a change log, incident history or provenance in the body, not under Sources; a passage said twice; a section leaning on another ("as above", a pronoun from elsewhere); Korean that reads as English word for word; a paragraph read twice; a term used before it is explained or only in another section; a flow wanting a picture, or one repeating the text.
-
-**No workspace ids.** Any phase or slice id (`P12`, `P12.S3`), agenda id or `.sikstack/` path in the body.
+**The writing rules.** Read *Writing* in `../SKILL.md`, beside this file's folder: each rule the draft breaks is a finding. So is a reader who ends unable to do or explain anything new, a paragraph you had to read twice, a flow wanting a picture, or a picture repeating the text.
 
 **For a book, in order:** the flow from chapter to chapter, contradictions between chapters, repeats, a term used before the chapter that teaches it (by the plan's term list), and each chapter against its plan line (goal, owns, assumes, leaves).
 

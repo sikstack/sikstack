@@ -210,18 +210,6 @@ def cloud_feedback_line():
     return f"feedback_untriaged={count} (sikstack agenda-feedback list, or /agenda feedback, triages them)"
 
 
-def cloud_has_capability(name: str):
-    """Whether the linked server's /head response advertised `name`: True when present, False when linked and /head
-    omitted it (an older server), None when not linked or no active session read /head."""
-    if not cloud_linked():
-        return None
-    session = CloudSession.active
-    caps = getattr(session, "server_capabilities", None) if session is not None else None
-    if caps is None:
-        return None
-    return name in caps
-
-
 def cloud_store_line() -> str:
     """`next`'s line in a linked checkout: the skills skip the workflow repo's commit when they see it."""
     try:

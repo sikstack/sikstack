@@ -40,7 +40,6 @@ _ENGINE_GIT_RUNNERS = {  # subprocess git with a variable subcommand
     "wf_repos.py:_repo_git", "wf_design.py:_design_git",  # a product repo's reads (registry checks, design-sign)
     "wf_release.py:_release_git",  # a product repo's release reads (show, ls-tree, merge-base, diff), and the landing's roll objects
     "wf_diffkind.py:_git_read",  # phase scope's words-or-code reads (rev-list, diff --raw, cat-file; ls-tree, grep, rev-parse for test titles)
-    "wf_pr_carve.py:_plumb",  # the carve's objects: read-tree, update-index, write-tree on a temporary index, commit-tree
     "adapter_recipes.py:_git",  # contract-patch's product repo: the slice's own paths (status, ls-files, ls-tree, diff-index, a scratch index's add, read-tree and apply; reset and checkout-index to restore)
 }
 _ENGINE_GIT_MUTATING = {"add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "gc", "init", "merge", "mv", "notes",

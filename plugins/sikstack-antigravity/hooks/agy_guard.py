@@ -3,7 +3,7 @@
 
 Enforces the same invariants as Claude Code's guard:
 - Global: no `git push --force`, no `rm -rf` outside temp folders / Antigravity session scratchpad,
-  and pass-record / acceptance-gate holds (`guard_hold.decide_hold`).
+  and the pass-record hold (`guard_hold.decide_hold`).
 - Subagent executor-class (`slice-executor`, `code-reader`, `design-drafter`, `design-critic`):
   no commits, pushes, merges, worktree mutations, `gh pr` writes, or state-mutating `sikstack` commands.
 - Blind reader (`code-reader`): no reads into `.sikstack/` via file tools or shell commands.

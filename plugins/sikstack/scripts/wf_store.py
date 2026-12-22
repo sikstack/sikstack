@@ -78,11 +78,10 @@ NESTED_TRAILERS = ("allowed", "forbidden", "unknown")
 NESTED_RENAME_KINDS = ("skills", "agents")
 # Optional, but strict when present: the installer's record of which host-side skill directories
 # and agent files are the workspace's own (so `--update --nested` never mistakes them for a clash),
-# (P40) `repos`, the multi-repo host's registry of its product repos, and (P51) `pr_rules`, the operator's
-# decided team-rule conflicts for PRs (`load_pr_rules`; validate checks it as an error, never a marker problem,
-# so a malformed record never stops the other commands), and (P144) `components`, each repo's confirmed components
-# (wf_components; checked the same way: an error, never a marker problem), and (P155) `fast_checks`, each repo's fast
-# check (wf_repos.fast_checks_problems; the same way).
+# (P40) `repos`, the multi-repo host's registry of its product repos, and (P51) `pr_rules`, each repo's PR ownership
+# (`load_pr_ownership`; validate checks it as an error, never a marker problem, so a malformed record never stops the
+# other commands), and (P155) `fast_checks`, each repo's fast check (wf_repos.fast_checks_problems; the same way).
+# `components` is an older engine's (the retired pr components): allowed so its marker loads, and nothing reads it.
 NESTED_OPTIONAL_KEYS = ("installed", "repos", "pr_rules", "components", "fast_checks")
 # P40: one registry entry per product repo of a multi-repo host (a host that tracks nothing and
 # holds its repos at depth 1). The install is multi-repo iff `repos` is a non-empty list
@@ -91,13 +90,8 @@ NESTED_OPTIONAL_KEYS = ("installed", "repos", "pr_rules", "components", "fast_ch
 # `rules` lists the repo's own rules files (AGENTS.md, CLAUDE.md, .agents/skills/*/SKILL.md), repo-relative.
 NESTED_REPO_KEYS = ("name", "path", "default_branch", "commit_convention", "rules")
 NESTED_REPO_NAME = re.compile(r"[A-Za-z0-9._-]+")
-# P40.S10: `converted_from`, which the installer's `--to-multi-repo <repo>` appends to: one entry per
-# per-repo nested install converted into this multi-repo host, `{"repo", "old_nested", "at"}` (strings:
-# the repo's name, its old `<repo>/workflow`, the date). A known field, but lenient: nothing in the
-# engine reads it (the installer renders its CLAUDE.local.md line), so a malformed value is a validate
-# WARNING, never an error that would stop every command.
+# `converted_from`: the old installer's record of a per-repo install converted into this host. Allowed; nothing reads it.
 NESTED_NOTE_KEYS = ("converted_from",)
-NESTED_CONVERTED_KEYS = ("repo", "old_nested", "at")
 # P35: a nested phase worktree is a pair, and its host half needs a branch the operator names.
 NESTED_HOST_BRANCH_REQUIRED = (
     "worktree start in a nested install needs --host-branch <name>: the host repo's branch for this phase's product commits, "
@@ -191,29 +185,6 @@ def nested_marker_problems(data) -> list:
                         problems.append(f"installed.{kind} does not list the renamed {', '.join(missing)}")
     if "repos" in data:
         problems.extend(_repos_problems(data["repos"], data.get("host_root")))
-    return problems
-
-
-def _converted_from_problems(raw) -> list:
-    """Every way the marker's `converted_from` (P40.S10) breaks its shape: a list of objects with exactly
-    the three string keys of NESTED_CONVERTED_KEYS. `validate` prints each one as a warning."""
-    if not isinstance(raw, list):
-        return [f"converted_from must be a list of objects with {', '.join(NESTED_CONVERTED_KEYS)} (strings)"]
-    problems = []
-    for i, entry in enumerate(raw):
-        label = f"converted_from[{i}]"
-        if not isinstance(entry, dict):
-            problems.append(f"{label} is not an object")
-            continue
-        missing = [k for k in NESTED_CONVERTED_KEYS if k not in entry]
-        unknown = sorted(str(k) for k in entry if k not in NESTED_CONVERTED_KEYS)
-        if missing:
-            problems.append(f"{label}: missing field(s) {', '.join(missing)}")
-        if unknown:
-            problems.append(f"{label}: unknown field(s) {', '.join(unknown)} (an entry has exactly {', '.join(NESTED_CONVERTED_KEYS)})")
-        for key in NESTED_CONVERTED_KEYS:
-            if key in entry and not (isinstance(entry[key], str) and entry[key].strip()):
-                problems.append(f"{label}.{key} must be a non-empty string")
     return problems
 
 

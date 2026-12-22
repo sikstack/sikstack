@@ -16,7 +16,6 @@ wg() { ( cd "$1" && shift && python3 "$ENG" "$@" 2>&1 ); }
 { wg "$WGS" phase new --phase P1 --name Side --objective o && wg "$WGS" phase new --phase P2 --name Busy --objective o \
   && wg "$WGS" gate P1 waive --note "no gate" && git -C "$WGS" add -A && git -C "$WGS" commit -qm phases; } >/dev/null || bad "Test 112: the phases failed"
 wg_ws=$(wg "$WG" worktree start P1 --host-branch feat/side); WGT=$(printf '%s\n' "$wg_ws" | sed -n 's/^host_worktree=//p')/.sikstack
-WG_BR=$(printf '%s\n' "$wg_ws" | sed -n 's/^branch=//p')
 # P1 done with a pass on its branch, touching only its phase folder and the generated works files; P2 busy on the default side.
 { wg "$WGT" slice finish P1.DECOMP --outcome cut && wg "$WGT" slice start P1.REVIEW && : > "$WGT/works/phases/active/P1/slices/P1.REVIEW/result.md" \
   && wg "$WGT" pr record P1 --waive --note "no product" && wg "$WGT" slice finish P1.REVIEW --outcome done \
@@ -27,18 +26,18 @@ wg_g=$(wg "$WGS" worktree gate P1); wg_rc=$?
 [ "$wg_rc" = 0 ] && printf '%s\n' "$wg_g" | grep -q "^exemption=phase-folder-only (" && printf '%s\n' "$wg_g" | grep -qx "GATE OPEN" \
   && ok "worktree gate opens on a busy default stream for a branch touching only its phase folder and the generated works files (exemption=phase-folder-only)" \
   || bad "the checked exemption did not open the gate (rc=$wg_rc) -- $wg_g"
-# (ii) a branch adding another file
-git -C "$WGT" checkout -q -b probe/extra && mkdir -p "$WGT/src" && printf 'x\n' > "$WGT/src/probe.py" && git -C "$WGT" add src/probe.py \
-  && git -C "$WGT" commit -qm "probe: another file" && git -C "$WGT" checkout -q "$WG_BR" || bad "Test 112: could not cut probe/extra"
-wg_g=$(wg "$WGS" worktree gate P1 --branch-ref probe/extra); wg_rc=$?
+# (ii) the phase branch adding another file (its commit dropped after)
+mkdir -p "$WGT/src" && printf 'x\n' > "$WGT/src/probe.py" && git -C "$WGT" add src/probe.py \
+  && git -C "$WGT" commit -qm "probe: another file" || bad "Test 112: could not commit another file"
+wg_g=$(wg "$WGS" worktree gate P1); wg_rc=$?; git -C "$WGT" reset -q --hard HEAD~1
 [ "$wg_rc" = 0 ] && printf '%s\n' "$wg_g" | grep -q "^exemption=none: src/probe.py" \
   && printf '%s\n' "$wg_g" | grep -q "^GATE CLOSED reason=.*default stream is not quiet: phase P2" \
   && ok "a branch adding any other path gets exemption=none: <path>, and the busy default stream closes the gate (advice, exit 0)" \
   || bad "the exemption let a branch with another file past a busy default stream (rc=$wg_rc) -- $wg_g"
-# (iii) a branch that only adds an agenda item
-{ git -C "$WGT" checkout -q -b probe/agenda && wg "$WGT" agenda-add --title "gate probe" --author person:smoke && git -C "$WGT" add -A works \
-  && git -C "$WGT" commit -qm "probe: an agenda item" && git -C "$WGT" checkout -q "$WG_BR"; } >/dev/null || bad "Test 112: could not cut probe/agenda"
-wg_g=$(wg "$WGS" worktree gate P1 --branch-ref probe/agenda); wg_rc=$?
+# (iii) the phase branch only adding an agenda item (its commit dropped after)
+{ wg "$WGT" agenda-add --title "gate probe" --author person:smoke && git -C "$WGT" add -A works \
+  && git -C "$WGT" commit -qm "probe: an agenda item"; } >/dev/null || bad "Test 112: could not commit an agenda item"
+wg_g=$(wg "$WGS" worktree gate P1); wg_rc=$?; git -C "$WGT" reset -q --hard HEAD~1
 [ "$wg_rc" = 0 ] && printf '%s\n' "$wg_g" | grep -q "^exemption=phase-folder-only (" && printf '%s\n' "$wg_g" | grep -qx "GATE OPEN" \
   && ok "a branch that only adds an agenda item keeps the exemption: the gate opens on a busy default stream" \
   || bad "an added agenda item lost the exemption (rc=$wg_rc) -- $wg_g"

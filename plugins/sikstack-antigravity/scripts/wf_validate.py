@@ -5,7 +5,7 @@ import re
 import subprocess
 
 from wf_store import (
-    _converted_from_problems, HOST_ANCHOR_KEYS, HOST_ROOT, NESTED, NESTED_KEYS, NESTED_MARKER, NESTED_NOTE_KEYS,
+    HOST_ANCHOR_KEYS, HOST_ROOT, NESTED, NESTED_KEYS, NESTED_MARKER, NESTED_NOTE_KEYS,
     NESTED_OPTIONAL_KEYS, NESTED_PROBLEMS, NESTED_SCHEMA, ROOT, shown,
 )
 from wf_model import (
@@ -33,13 +33,10 @@ SEAMS = {
         'pass_record_shape_problems',
     ),
     "wf_pr": (
-        'pr_block_problems', '_pr_registry_names', 'previews_problems',
+        'pr_block_problems', '_pr_registry_names',
     ),
     "wf_pr_rules": (
         'pr_rules_validate',
-    ),
-    "wf_components": (
-        'components_validate',
     ),
     "wf_repo_base": (
         '_repo_anchor_problems',
@@ -167,13 +164,10 @@ def validate() -> int:
                     elif value is not None and not (isinstance(value, str) and re.fullmatch(r"[0-9a-f]{7,64}", value)):
                         errors.append(f"phase {p['id']} has invalid host_anchors.{key} {value!r}; expected a host commit sha or null")
         if "repo_anchors" in p and nested_repos():
-            _repo_anchor_problems(p, errors, warnings)
+            _repo_anchor_problems(p, errors)
         # P51: the PR block. Absent = a phase from before P51 = nothing to check, and no warning.
         if "pr" in p:
             errors.extend(f"phase {p['id']} {problem}" for problem in pr_block_problems(p["pr"], _pr_registry_names()))
-        # The previews `pr preview` writes (a top-level key: the strict pr block takes no new one). Absent = nothing.
-        if "previews" in p:
-            errors.extend(f"phase {p['id']} {problem}" for problem in previews_problems(p["previews"], p.get("pr")))
         # P125: the pass record. `pass_record` is phase new's stamp (1; 2 from 0.38.0, both read the same); the
         # record, when one exists, must hold its shape.
         if "pass_record" in p and p.get("pass_record") not in (1, 2):
@@ -248,9 +242,6 @@ def validate() -> int:
         unknown = sorted(set(NESTED) - set(NESTED_KEYS) - set(NESTED_OPTIONAL_KEYS) - set(NESTED_NOTE_KEYS))
         if unknown:
             warnings.append(f"{marker}: unknown field(s) {', '.join(unknown)} (schema {NESTED_SCHEMA} reads only {', '.join(NESTED_KEYS + NESTED_OPTIONAL_KEYS)})")
-        if "converted_from" in NESTED:
-            warnings.extend(f"{marker}: {problem} (the --to-multi-repo record; only the CLAUDE.local.md line reads it)"
-                            for problem in _converted_from_problems(NESTED["converted_from"]))
         if HOST_ROOT is not None and HOST_ROOT.is_dir():
             try:
                 proc = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=str(HOST_ROOT), capture_output=True, text=True, timeout=10)
@@ -263,7 +254,6 @@ def validate() -> int:
             nested_repo_checks(errors, warnings)
         warnings.extend(host_block_problems)  # a CLAUDE.local.md repo-lines rewrite that failed (wf_host_block)
     pr_rules_validate(errors)  # P51: the marker's pr_rules key, where present
-    components_validate(errors)  # P144: the marker's components key, where present
     fast_checks_validate(errors)  # P155: the marker's fast_checks key, where present
     warnings.extend(docs_size_warnings())
     for w in warnings:

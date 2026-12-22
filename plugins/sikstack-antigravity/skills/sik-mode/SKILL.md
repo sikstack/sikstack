@@ -13,8 +13,14 @@ Run `sikstack next` and route on what it prints. The operator's ask, if any: (wh
 - **`open_task=<T>`** → that task is in flight: finish it (below) before new work, unless the operator says otherwise.
 - **`commit_style=not agreed yet`** → never the session's first question: it rides on a phase's branch proposal (`create-phase`).
 
-**A task, not a phase.** An ask that is one commit of understood work, or work that changes no code (a deploy, an install), with no decomposition and no review, is a task: write the ask, verbatim, to a file outside every repo with your file tool (never through a shell, which rewrites `$` and runs backticks), run `sikstack task new '<title>' --words-file <path>`, do the work on a branch by the repo's custom, then `sikstack task done <T> --pr <repo>#<n> --note '<what was checked; deployed or not>'` (no `--pr` when no code changed: the note says what was done). A title or note goes in single quotes, an apostrophe written `'\''`. Anything that needs decomposition or a review is a phase (`create-phase`). The operator's word wins over the size: "standalone" or "no phase" in the ask means a task; "phase" (or `create-phase` skill) means a phase. A task that grows becomes a phase whose `intent.md` carries the task's words as its Original Input, then `sikstack task drop <T> --phase <P> --note '<why>'`. In local mode commit the record with the work's state commit (`git -C .sikstack`). Merges, pushes of main and deploys still wait for the operator's word.
-
 Read a skill named here as a file and follow it; the Skill tool may refuse it (those skills are operator-invoked). The mode word stays the operator's: `auto` (the default) takes your own recommendations and lists them; `gate` stops for each plan.
 
-To see this repo's work on the web, `link` skill links the repo (with a project's address, that project; with none, the connect page's pick).
+## A task, not a phase
+
+An ask that is one commit of understood work, or work that changes no code (a deploy, an install), is a task. Anything that needs decomposition or a review is a phase (`create-phase`). The operator's word wins over the size: "standalone" or "no phase" means a task; "phase" (or `create-phase` skill) means a phase.
+
+1. Write the ask, verbatim, to a file outside every repo with your file tool (never through a shell, which rewrites `$` and runs backticks), and run `sikstack task new '<title>' --words-file <path>`.
+2. Do the work on a branch by the repo's custom. Merges, pushes of main and deploys still wait for the operator's word.
+3. `sikstack task done <T> --pr <repo>#<n> --note '<what was checked; deployed or not>'` (no `--pr` when no code changed: the note says what was done). A title or note goes in single quotes, an apostrophe written `'\''`. In local mode commit the record with the work's state commit (`git -C .sikstack`).
+
+A task that grows becomes a phase by `create-phase`.

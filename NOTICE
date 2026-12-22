@@ -28,3 +28,11 @@ The public repository
 https://github.com/sikstack/sikstack is generated from sikstack's source at each
 release of the plugin: it holds the marketplace, the plugin, this NOTICE, the LICENSE
 and a README, and is never edited by hand.
+
+The design drafter's craft lines
+--------------------------------
+plugins/sikstack/agents/design-drafter.md carries ideas, in our own words, from
+Anthropic's frontend-design skill (claude-plugins-official, Apache License 2.0): the
+plan-then-review step with its wireframe, "spend boldness in one place", "visual
+structure is information" and the generated looks to avoid. Aligning every element on
+purpose is carried from Vercel's web interface guidelines (MIT License).

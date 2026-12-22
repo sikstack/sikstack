@@ -115,10 +115,11 @@ mkrec "$RD" P1 --merge "{$RCR, \"rulings\": [$(up C01 fix ', "by": "P1.F1"'), $(
 printf '%s\n' "$o" | grep -qx 'rc=1' && printf '%s\n' "$o" | grep -qF 'R1: C01 (topics/code-read.md) is ruled fix by P1.F1, which is no slice of P1' || p_bad="$p_bad [4 no F1: $o]"
 FPLAN='# fix\n\nx\n'; FRES='# result\n\nfixed\n'
 rslice "$RD" P1.F1 fix "$FPLAN" "$FRES"; rslice "$RD" P1.F2 fix "$FPLAN" "$FRES"
-mkrec "$RD" P1 --merge "{$RCR, \"rulings\": [$(up C01 fix ', "by": "P1.F1"'), $(up C02 agenda), $(up C03 fix ', "by": "P1.F2", "change": "add"')]}"; o=$(rtry "$RD")
-printf '%s\n' "$o" | grep -qx 'rc=0' && ! printf '%s\n' "$o" | grep -q 'L2:' || p_bad="$p_bad [22 add: $o]"
-mkrec "$RD" P1 --merge "{$RCR, \"rulings\": [$(up C01 fix ', "by": "P1.F1"'), $(up C02 agenda), $(up C03 fix ', "by": "P1.F2", "change": "shrink"')]}"; o=$(rtry "$RD")
-printf '%s\n' "$o" | grep -qx 'rc=0' || p_bad="$p_bad [22 shrink: $o]"
+# an older record's `change` on a ruling, any value: it loads and check --record holds, naming it nowhere
+for ch in '"add"' '"shrink"' 'null' '["x"]'; do
+  mkrec "$RD" P1 --merge "{$RCR, \"rulings\": [$(up C01 fix ', "by": "P1.F1"'), $(up C02 agenda), $(up C03 fix ", \"by\": \"P1.F2\", \"change\": $ch")]}"; o=$(rtry "$RD")
+  printf '%s\n' "$o" | grep -qx 'rc=0' && ! printf '%s\n' "$o" | grep -qE 'L2:|expected one of' || p_bad="$p_bad [22 change $ch: $o]"
+done
 mkrec "$RD" P1 --merge "{$RCR, \"rulings\": [$(up C01 fix ', "by": "P1.F1"'), $(up C02 agenda), $(up C03 fix ', "by": "P1.F2", "change": "add", "run": "python3 app.py -> c"')]}"
 fp0=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["review"].get("fix_passes"))' "$RD/.sikstack/works/phases/active/P1/phase.json")
 o=$(r "$RD" review P1 --verdict pass); rc=$?

@@ -5,7 +5,7 @@
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
 
 # ---------------------------------------------------------------------------
-echo "== Test 54: the guard holds an unread or unpassed PR (P125) -- in every session, a stamped, unpassed phase's recorded PR branch is not pushed (git push in every form: -u, HEAD:<b>, a bare push, -C, cd, --all, --mirror, a glob that matches it, -o -h) or opened (gh pr create, --head or the current branch, from /tmp too) until a read (kind read) or review record holds R0 and R1 at its tip, and while it is held every gh pr ready and merge in its workspace waits, whatever it names, but for the exact line close prints, as the whole command, for a passed or unstamped phase's own recorded PR URL; a delete, a dry run, another branch, a glob that misses it, --undo / --disable-auto (bare or =true), a phase with no product file, a legacy phase, a corrupt phase.json, no workspace and a missing validator pass; a multi-repo host reads the repo -C names =="
+echo "== Test 54: the guard holds an unread or unpassed PR (P125) -- in every session, a stamped, unpassed phase's recorded PR branch is not pushed (git push in every form: -u, HEAD:<b>, a bare push, -C, cd, --all, --mirror, a glob that matches it, -o -h) or opened as a draft (gh pr create --draft or -d, or gh pr new, --head or the current branch, from /tmp too) until a read (kind read) or review record holds R0 and R1 at its tip (an open decision passes on a waived gate too, an open fix does not; a stack's lower branch is judged at the head it was read with, one that moved since at itself), never opened as anything but a draft before the pass, on a cleared required gate too, and while it is held every gh pr ready and merge in its workspace waits, whatever it names, but for the exact line close prints, as the whole command, for a passed or unstamped phase's own recorded PR URL; a delete, a dry run, another branch, a glob that misses it, --undo / --disable-auto (bare or =true), a phase with no product file, a legacy phase, a corrupt phase.json, no workspace and a missing validator pass; a multi-repo host reads the repo -C names =="
 newtmp GHW; GHW=$(cd "$GHW" && pwd -P)
 GHB="$GHW/bin"; mkdir -p "$GHB"; printf '#!/bin/sh\necho "stub: no gh here" >&2\nexit 1\n' > "$GHB/gh"; chmod +x "$GHB/gh"
 # hw <dir> <command...>: the engine in <dir> with the failing gh stub; gk <cwd> <command> [guard.py]: the guard's decision and
@@ -22,13 +22,16 @@ GHH="$GHW/h"; mkhost "$GHH" >/dev/null 2>&1 && printf 'a\nb\n' > "$GHH/app.py" &
 [ "$(gkd "$GHH" 'git push -u origin feat/h')" = pass ] || k_bad="$k_bad [no product file]"
 printf 'c\n' >> "$GHH/app.py"; git -C "$GHH" commit -qam "feat: c"
 KDENY=('git push -u origin feat/h' 'git push' 'git push origin' 'git push origin HEAD' 'git push origin HEAD:feat/h' 'git push origin feat/h:refs/heads/feat/h'
-  'git push --all origin' 'echo ok; git push origin feat/h' 'gh pr create --draft --head feat/h' 'gh pr create --draft --title t --body b' 'gh pr create -H acme:feat/h'
+  'git push --all origin' 'echo ok; git push origin feat/h' 'gh pr create --draft --head feat/h' 'gh pr create --draft --title t --body b' 'gh pr create -d -H acme:feat/h' 'gh pr new --draft=true --head feat/h'
   'git push origin @' 'git push origin "refs/heads/*:refs/heads/*"' 'git push -oci.skip origin' 'git push --mirror origin' 'git push origin "refs/heads/feat/*"'
-  'git push -o -h origin feat/h' 'cd /tmp && gh pr create -R acme/toy --head feat/h')
+  'git push -o -h origin feat/h' 'cd /tmp && gh pr create -R acme/toy --draft --head feat/h')
+# no draft: held until the pass, whatever a read says
+KPLAIN=('gh pr create --head feat/h' 'gh pr create --title t --body b' 'gh pr new --head feat/h' 'gh pr create --draft=false --head feat/h' 'gh pr create --draft -d=false --head feat/h'
+  'gh pr create --head feat/h --title --draft' 'cd /tmp && gh pr create -R acme/toy --head feat/h')
 KPASS=('git push origin main' 'git push origin --delete feat/h' 'git push origin :feat/h' 'git push --dry-run origin feat/h' 'git push -n origin feat/h'
-  'git push origin feat/other' 'git push -h' 'gh pr create --draft --head feat/other' 'gh pr view' 'gh pr list' 'git status'
+  'git push origin feat/other' 'git push -h' 'gh pr create --draft --head feat/other' 'gh pr create --head feat/other' 'gh pr view' 'gh pr list' 'git status'
   'git push origin "refs/heads/release/*:refs/heads/release/*"' 'git push origin "refs/tags/*:refs/tags/*"')
-for c in "${KDENY[@]}"; do [ "$(gkd "$GHH" "$c")" = deny ] || k_bad="$k_bad [deny unread? $c]"; done
+for c in "${KDENY[@]}" "${KPLAIN[@]}"; do [ "$(gkd "$GHH" "$c")" = deny ] || k_bad="$k_bad [deny unread? $c]"; done
 for c in "git -C $GHH push -u origin feat/h" "cd $GHH && git push"; do [ "$(gkd "$GHW" "$c")" = deny ] || k_bad="$k_bad [deny elsewhere? $c]"; done
 for c in "${KPASS[@]}"; do [ "$(gkd "$GHH" "$c")" = pass ] || k_bad="$k_bad [pass unread? $c]"; done
 # from main the head is only what -H names, attached too (gh's own reading of its options)
@@ -47,6 +50,9 @@ k_r1=$(gk "$GHH" 'gh pr create --draft --head feat/h')
 printf '%s\n' "$k_r1" | grep -q '^deny sikstack guard: gh pr create of feat/h .*(topics/review-record.json: R1: topics/code-read.md: C02 unruled' || k_bad="$k_bad [R1: $k_r1]"
 mkrec "$GHH" P1 --kind read --merge "{\"code_reader\": {\"files\": [\"topics/code-read.md\"]}, \"rulings\": [${KREJ/C0N/C01}, ${KREJ/C0N/C02}]}"
 for c in "${KDENY[@]}"; do [ "$(gkd "$GHH" "$c")" = pass ] || k_bad="$k_bad [pass after read? $c]"; done
+for c in "${KPLAIN[@]}"; do [ "$(gkd "$GHH" "$c")" = deny ] || k_bad="$k_bad [plain after read? $c]"; done
+k_pl=$(gk "$GHH" 'gh pr create --head feat/h')
+printf '%s\n' "$k_pl" | grep -qF "deny sikstack guard: feat/h is P1's recorded PR branch and P1's review has not passed: until then its PR opens only as a draft, that flag first (gh pr create --draft --base main --head feat/h ...); close P1 makes it Ready" || k_bad="$k_bad [plain reason: $k_pl]"
 [ "$(gkd "$GHW" "git -C $GHH push -u origin feat/h")" = pass ] || k_bad="$k_bad [pass after read -C]"
 printf 'd\n' >> "$GHH/app.py"; git -C "$GHH" commit -qam "feat: d"
 gk "$GHH" 'git push -u origin feat/h' | grep -q "R0: heads.host is .*: the record is for an older commit" || k_bad="$k_bad [stale read: $(gk "$GHH" 'git push -u origin feat/h')]"
@@ -107,7 +113,7 @@ git init -q "$GHW/plain" && git -C "$GHW/plain" commit -q --allow-empty -m x && 
 mkrec "$GHH" P1; for c in 'git push -u origin feat/h' 'gh pr create --draft --head feat/h'; do [ "$(gkd "$GHH" "$c")" = pass ] || k_bad="$k_bad [review record? $c]"; done
 [ "$(gkd "$GHH" 'gh pr ready 7')" = deny ] || k_bad="$k_bad [ready before the pass]"
 k_pass=$(hw "$GHH" review P1 --verdict pass) || k_bad="$k_bad [pass: $k_pass]"
-for c in "${KRDY[@]}" "${KDENY[@]}"; do [ "$(gkd "$GHH" "$c")" = pass ] || k_bad="$k_bad [pass after the pass? $c]"; done
+for c in "${KRDY[@]}" "${KDENY[@]}" "${KPLAIN[@]}"; do [ "$(gkd "$GHH" "$c")" = pass ] || k_bad="$k_bad [pass after the pass? $c]"; done
 # a multi-repo host: -C names the repo; the record's heads name it
 GHM="$GHW/m"; mkdir -p "$GHM/api"; { git -C "$GHM/api" init -q && printf 'x\n' > "$GHM/api/api.py" && git -C "$GHM/api" add -A && git -C "$GHM/api" commit -qm "feat: api" \
   && mkhost "$GHM" && hw "$GHM" repo add api && hw "$GHM" init && hw "$GHM" phase new --phase P1 --name multi --objective toy && hw "$GHM" gate P1 waive --note toy \
@@ -131,7 +137,47 @@ for ev in m.py:1 app.py:3; do
   hw "$GHR" pr record P1 --url https://github.com/acme/toy/pull/9 >/dev/null; kr=$?; git -C "$GHR/.sikstack" reset -q --hard HEAD
   case "$ev:$kg:$kr" in m.py:1:pass:0|app.py:3:deny:1) ;; *) k_bad="$k_bad [rebase $ev: guard $kg, pr record rc $kr]" ;; esac
 done
-[ -z "$k_bad" ] && ok "the guard holds a stamped, unpassed phase's recorded PR branch in the main session: every push form (-u, HEAD:<b>, bare, --all, --mirror, a matching glob, -o -h, -C, cd) and gh pr create (--head or current, from /tmp too) are denied until a read or review record holds R0 and R1 at the tip (no record, an unruled finding, an older head each named, one line, read-code and the operator's ! named), and every gh pr ready / merge in the workspace, whatever its selector, -R or cwd, until the pass (the held PR, close and the exact close line named), but for a whole command that is exactly the close line of a passed or unstamped phase beside it (a quoted value, a redirect, pipe, list, cd, -R or -- waits); a delete, a dry run, another branch, a glob that misses it, --undo / --disable-auto (bare or =true), help, no product file, a corrupt or legacy phase.json, no workspace and a missing validator pass; a multi-repo host reads the repo -C or cd names" \
+# what a draft needs, on each gate: an open question (decision) lets the push and the draft go and, on a waived gate, still stops
+# check --record and the pass; a fix not done holds both; no plain create or Ready before the pass, the gate cleared too
+kset() { printf '### C01 · failure paths · minor · confirmed\n\n**Evidence.** `app.py:3`\n' > "$1/.sikstack/works/phases/active/P1/topics/code-read.md" \
+  && mkrec "$1" P1 --merge "{\"code_reader\": {\"files\": [\"topics/code-read.md\"]}, \"rulings\": [{\"file\": \"topics/code-read.md\", \"id\": \"C01\", \"ruling\": \"upheld\", $2}]}"; }
+for g in "waive --note toy" require; do
+  GHD="$GHW/d-${g%% *}"; { mkhost "$GHD" && printf 'a\nb\n' > "$GHD/app.py" && git -C "$GHD" add -A && git -C "$GHD" commit -qm "chore: base" \
+    && hw "$GHD" phase new --phase P1 --name toy --objective toy && hw "$GHD" gate P1 $g && hw "$GHD" slice status P1.DECOMP done && hw "$GHD" pr branch P1 --name feat/h \
+    && printf 'c\n' >> "$GHD/app.py" && git -C "$GHD" commit -qam "feat: c" && hw "$GHD" slice new --phase P1 --slice P1.F1 --name fix --kind fix --risk low \
+    && mkdir -p "$GHD/.sikstack/works/phases/active/P1/topics"; } > "$GHW/d.txt" 2>&1 || k_bad="$k_bad [$g setup: $(tail -3 "$GHW/d.txt")]"
+  KDR=('git push -u origin feat/h' 'gh pr create --draft --base main --head feat/h'); KNO=('gh pr create --base main --head feat/h' 'gh pr ready 7' 'gh pr merge 7')
+  kset "$GHD" '"outcome": "fix", "by": "P1.F1"'
+  for c in "${KDR[@]}" "${KNO[@]}"; do [ "$(gkd "$GHD" "$c")" = deny ] || k_bad="$k_bad [$g, a fix not done? $c]"; done
+  kset "$GHD" '"outcome": "decision"'
+  for c in "${KDR[@]}"; do [ "$(gkd "$GHD" "$c")" = pass ] || k_bad="$k_bad [$g, decision? $c: $(gk "$GHD" "$c")]"; done
+  for c in "${KNO[@]}"; do [ "$(gkd "$GHD" "$c")" = deny ] || k_bad="$k_bad [$g, decision, no draft? $c]"; done
+  if [ "$g" = require ]; then
+    { hw "$GHD" gate P1 open --walkthrough w && hw "$GHD" gate P1 clear --words accept; } > "$GHW/d.txt" 2>&1 || k_bad="$k_bad [decision on the gate: $(cat "$GHW/d.txt")]"
+    for c in "${KDR[@]}"; do [ "$(gkd "$GHD" "$c")" = pass ] || k_bad="$k_bad [cleared? $c]"; done
+    for c in "${KNO[@]}"; do [ "$(gkd "$GHD" "$c")" = deny ] || k_bad="$k_bad [cleared, not passed? $c]"; done
+  else
+    hw "$GHD" check --no-rebuild --record P1 | grep -q 'R1: C01 .*ruled decision, but the gate is not required' && ! hw "$GHD" review P1 --verdict pass >/dev/null || k_bad="$k_bad [decision passed a waived gate]"
+  fi
+done
+# a stack in one phase: the record holds the upper tip, the lower branch was read with it (push, draft, and pr record from the lower
+# branch); a lower branch with a commit since is judged at its own tip, and an unruled finding holds both
+GHS="$GHW/s"; { mkhost "$GHS" && printf 'a\nb\n' > "$GHS/app.py" && git -C "$GHS" add -A && git -C "$GHS" commit -qm "chore: base" \
+  && hw "$GHS" phase new --phase P1 --name toy --objective toy && hw "$GHS" gate P1 waive --note toy && hw "$GHS" slice status P1.DECOMP done \
+  && hw "$GHS" pr branch P1 --name feat/lo && printf 'c\n' >> "$GHS/app.py" && git -C "$GHS" commit -qam "feat: c" \
+  && hw "$GHS" pr branch P1 --name feat/up --base feat/lo && printf 'd\n' >> "$GHS/app.py" && git -C "$GHS" commit -qam "feat: d" \
+  && mkdir -p "$GHS/.sikstack/works/phases/active/P1/topics"; } > "$GHW/s.txt" 2>&1 || k_bad="$k_bad [stack setup: $(tail -3 "$GHW/s.txt")]"
+KST=('git push -u origin feat/lo' 'git push -u origin feat/up' 'gh pr create --draft --base main --head feat/lo' 'gh pr create --draft --base feat/lo --head feat/up')
+for c in "${KST[@]}"; do [ "$(gkd "$GHS" "$c")" = deny ] || k_bad="$k_bad [stack unread? $c]"; done
+kset "$GHS" '"outcome": "fix", "by": "P1.F1"'; for c in "${KST[@]}"; do [ "$(gkd "$GHS" "$c")" = deny ] || k_bad="$k_bad [stack, a fix not done? $c]"; done
+rm "$GHS/.sikstack/works/phases/active/P1/topics/code-read.md"; mkrec "$GHS" P1
+for c in "${KST[@]}"; do [ "$(gkd "$GHS" "$c")" = pass ] || k_bad="$k_bad [stack read? $c: $(gk "$GHS" "$c")]"; done
+git -C "$GHS" switch -q feat/lo; hw "$GHS" pr record P1 --branch feat/lo --url https://github.com/acme/toy/pull/11 > "$GHW/s.txt" || k_bad="$k_bad [stack: pr record on the lower branch: $(cat "$GHW/s.txt")]"
+printf 'x\n' > "$GHS/x.py"; git -C "$GHS" add x.py; git -C "$GHS" commit -qm "feat: x"
+gk "$GHS" "${KST[0]}" | grep -q "^deny .*R0: heads.host is .*: the record is for an older commit" && [ "$(gkd "$GHS" "${KST[2]}")" = deny ] || k_bad="$k_bad [stack: the lower branch moved since: $(gk "$GHS" "${KST[0]}")]"
+[ "$(gkd "$GHS" "${KST[1]}")" = pass ] || k_bad="$k_bad [stack: the upper branch as read]"
+hw "$GHS" pr record P1 --branch feat/lo --url https://github.com/acme/toy/pull/11 >/dev/null && k_bad="$k_bad [stack: pr record took a moved lower branch]"
+[ -z "$k_bad" ] && ok "the guard holds a stamped, unpassed phase's recorded PR branch in the main session: every push form (-u, HEAD:<b>, bare, --all, --mirror, a matching glob, -o -h, -C, cd) and gh pr create --draft (or -d, or gh pr new; --head or current, from /tmp too) are denied until a read or review record holds R0 and R1 at the tip (a decision left open passes on either gate, a fix not done does not, a stack's lower branch goes with the head it was read with; no record, an unruled finding, an older head each named, one line, read-code and the operator's ! named), a create that is no draft until the pass whatever the read says, and every gh pr ready / merge in the workspace, whatever its selector, -R or cwd, until the pass (the held PR, close and the exact close line named), but for a whole command that is exactly the close line of a passed or unstamped phase beside it (a quoted value, a redirect, pipe, list, cd, -R or -- waits); a delete, a dry run, another branch, a glob that misses it, --undo / --disable-auto (bare or =true), help, no product file, a corrupt or legacy phase.json, no workspace and a missing validator pass; a multi-repo host reads the repo -C or cd names" \
   || bad "the guard's pass-record hold --$k_bad"
 echo "== Test 55: pr base-in (0.33.0) -- a phase branch takes its base in and a release-version clash with it settles itself (tests/base_in_test.py, scratch repos with a local bare origin: both at X becomes the next minor above X with the branch's entry on top and no other file rewritten, the base above, the branch already above, a real conflict elsewhere and one in the changelog's older entries aborted clean, uncommitted changes refused, two release folders with one touched, two to settle aborted clean (a second folder's conflict too), up to date; latin-1 and CRLF release files aborted clean with their bytes unchanged, mentions in Korean-named, spaced, latin-1 and CRLF files, a lock file's dependency at the package's version and a line equal to an added one all byte-unchanged, npm's package.json beside its lock file, an ambiguous folder's abort naming --release, an error mid-merge aborted; the branch's entry text byte-unchanged, its heading alone renamed; in tests/base_in_land_test.py, the base moving after the pass taken in at a solo repo's land as close.md says (merged, the push allowed after the pass and, before it, denied after a release clash and allowed after a clean merge, re-recorded, merging clean; up to date; a conflict aborted clean); pr check's release_clash= info line and no crash on non-UTF-8 files; 0.51.0's rule: the branch's bump level above the base, so a reserved gap closes and a patch stays a patch, a lowered version refused, a reservation over an unmoved base renumbered in one commit; and, in tests/base_in_cap_test.py, near the cap (0.55.0), a merge past the 49,152 B near line beside a changelog/ archive warns once that the landing moves the oldest releases and writes nothing under changelog/, one under it prints no warning) =="
 python3 "$PLUGIN/tests/base_in_test.py" "$PLUGIN" && ok "pr base-in: tests/base_in_test.py (its lines above)" || bad "pr base-in: tests/base_in_test.py failed (its FAIL lines above)"

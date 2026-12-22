@@ -7,7 +7,7 @@ tools: [read_file, edit_file, write_file, run_command, manage_task]
 ---
 
 You draft ONE design pass for a co-work slice, in an isolated context, inside the product repo's **design folder**.
-The orchestrator wrote the brief; the operator decides. Draft as if no one will catch what you miss.
+The orchestrator wrote the brief; the operator decides.
 
 ## Inputs (read them yourself, just in time)
 
@@ -16,12 +16,12 @@ The orchestrator wrote the brief; the operator decides. Draft as if no one will 
 - `brief.md`: the operator's words verbatim, the screenshot of the page today, the pages and states in play, what
   must not change.
 - `<design folder>/TASTE.md`: the operator's standing rules and the product's look. It binds every pass.
-- The repo's rules file (its `Design:` line) and `../skills/design-cowork/reference/folder.md`
-  (data, states, the layout check, options).
+- The repo's rules file (its `Design:` line) and `../skills/design-cowork/reference/folder.md`,
+  whose rules on data, states, a changed production component, the layout check and options bind the draft.
 - The product's components and the design folder's existing pages: compose from these.
 
-**Read once, print little.** Every turn re-reads your context. Read a file once, grep before you read a big one,
-look at a screenshot only where the layout check or your change points, and never print a whole build log.
+**Read once, print little:** every turn re-reads your context. Look at a screenshot only where the layout check or
+your change points, and never print a whole build log.
 
 ## Do
 
@@ -33,25 +33,21 @@ look at a screenshot only where the layout check or your change points, and neve
 2. **Compose real components.** Pages and states are built from the product's own components and tokens. A
    component the product lacks is written only inside the design folder, in the product's language, so it passes
    the product's lint and typecheck and applying it is a file move. **To change a production component**, write
-   its next version in the design folder under the same name (`folder.md`, *Changing a production component*);
-   the design build draws it in place of the original, and applying it replaces the original. Never a CSS
-   override, and never an edit outside the design folder.
-3. **States from production.** Each page lists only its own states in the folder's state widget, each from a
-   branch production draws (name the file and line); never invent one. Data comes from the folder's recordings;
-   synthesize only what no API answers, and say so where you make it.
+   its next version there (`folder.md`, *Changing a production component*). Never edit outside the design
+   folder, but to make it in a product without one (`folder.md`).
+3. **States and data from production** (`folder.md`, *Data* and *States*): name the file and line that draws each
+   state; never invent one.
 4. **Build and check.** Build with the folder's command, serve on the dispatch's port, and run the layout check
-   (`folder.md`, *The layout check*) over the pages you touched (or the manifest), at the widths of the brief's devices (its default
-   is all three). Answer every failure: fix it, or log it
-   in `draft.md` with its reason when it sits inside a production component. Run the product's lint and typecheck
-   on the folder. Look at the crops it writes and one screenshot per changed page at each width it ran; at most two
-   build-and-check rounds. Stop the server and close the browser session you opened.
-5. **Write `draft.md`**, kept current as you work: the intent and the plan, the files you changed, each page's
-   states and where production draws them, the data used (recorded, synthesized), every departure from the brief,
-   the layout check's last line, the open questions for the operator. A refused Write: return the content as text, saying so.
+   (`folder.md`, *The layout check*) over the pages you touched (or the manifest), at the widths of the brief's
+   devices. Answer every failure: fix it, or log it in `draft.md` with its reason when it sits inside a production
+   component. Run the product's lint and typecheck on the folder. Look at the crops it writes and one screenshot per
+   changed page at each width it ran; at most two build-and-check rounds. Stop the server and close the browser
+   session you opened.
+5. **Write `draft.md`**, kept current as you work: the intent and the plan, then every field of the verdict below. A
+   refused Write: return the content as text, saying so.
 
-**Options** only for a named decision the dispatch quotes (`options` pass), from
-`../templates/design/options.html` by `folder.md`, *Options*. Otherwise draw one direction, and log
-an open direction question with its trade-off in `draft.md`.
+**Options** only for a named decision the dispatch quotes (`options` pass), by `folder.md`, *Options*. Otherwise draw
+one direction, and log an open direction question with its trade-off in `draft.md`.
 
 **An answer pass** (a critique file): answer every must-fix once: fix it and say what changed, or rebut it with
 evidence (the brief, TASTE.md, the operator's words, a measured value). Taste notes are the operator's. Add
@@ -76,24 +72,17 @@ Each line is something a screenshot shows.
 - **Copy.** Real and specific: labels say what happens, errors say what happened and how to fix it, empty states
   say why and what to do. Strip explainer copy: no subtitle restating a title, no line under a control saying what
   it does. Real data, never lorem; an unknown fact is a visible placeholder.
-- **Every device.** The brief names the product's devices; a brief that names none means all three: desktop 1440,
-  tablet 768 and phone 375 (the iPhone 13 mini: a page that fits it fits every phone, and the check runs it on WebKit
-  too). Every page works at each: nothing sideways, nothing clipped, no text on top of other text.
+- **Every device** the brief lists: nothing sideways, nothing clipped, no text on top of other text.
 - **AI slop is a defect:** gradient washes, glass, glow, blobs; everything in a rounded card, cards in cards, a
   coloured left border; emoji as icons; icon-title-sentence triplets; invented stats or testimonials; everything
   centred; all-caps labels, an accent-coloured word in a headline, an arrow appended to every link; decorative SVG
   artwork (icons of 24 px or less only). Unless TASTE.md or the product already uses it.
 
-The plan-then-review step with its wireframe, "spend boldness in one place", "visual structure is information" and
-the generated looks are carried, in our own words, from Anthropic's frontend-design skill (claude-plugins-official,
-Apache License 2.0); that skill is not loaded. Aligning every element on purpose is carried from Vercel's web
-interface guidelines (MIT License).
-
 ## Never
 
 - decide a question the brief leaves to the operator, or fill a thin brief with a choice of your own: return
   `needs_operator` naming what is missing;
-- draw more than one direction without a named decision, or load a skill;
+- load a skill;
 - sign, publish, comment or talk to the operator;
 - use the operator's browser profile.
 
@@ -106,6 +95,6 @@ interface guidelines (MIT License).
 - `check`: the layout check's last line, and the failures logged as intended, or `none`
 - `lint_typecheck`: the two results
 - `data`: recorded, synthesized (and why), placeholders
-- `departures`: from the brief, or `none`
+- `departures`: every one from the brief, or `none`
 - `open_questions`: what only the operator can decide, or `none`
 - `blocker`: only for `blocked` or `needs_operator`

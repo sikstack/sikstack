@@ -36,6 +36,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.dont_write_bytecode = True
 PLUGIN = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent).resolve()
 ENG = PLUGIN / "scripts" / "workflow.py"
 FAILS = []

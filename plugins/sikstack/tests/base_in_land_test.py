@@ -2,7 +2,7 @@
 """`sikstack pr base-in` when the base moves after the pass (finding 19 case 3), split from tests/base_in_test.py (its
 `run_cases` and tests/base_in_check.py's helpers; nothing leaves this machine):
 
-- land: at a solo repo's `land`, as close.md says, base-in first; a release clash and a plain move merged, pushed with
+- land: at a solo repo's hand landing, base-in first; a release clash and a plain move merged, pushed with
   the guard's allow (the same push allowed before the pass too: the read still holds) and re-recorded, the branch then merging
   clean into the base; no move up to date; a non-release-only conflict aborted clean; a release clash beside a real
   conflict settled in place (`result=conflicts`), resolved, committed and pushed cleanly.
@@ -20,29 +20,19 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # base_in_check leaves no tests/__pycache__ behind
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from base_in_check import (  # noqa: E402
-    add_entry, CHANGELOG, check, clean, commit, git, guard, make, merged_from_base, merges_clean, PLUGIN, PLUGIN_JSON,
+    add_entry, CHANGELOG, check, clean, commit, git, guard, make, merged_from_base, merges_clean, PLUGIN_JSON,
     push_base, set_version, sik, version, write,
 )
 from base_in_test import run_cases  # noqa: E402
 
 
 def case_land(base):
-    """Finding 19 case 3: the base moves after the pass, while the gate waits; at `land`, as close.md says, `pr base-in`
+    """Finding 19 case 3: the base moves after the pass, while the gate waits; at a hand landing `pr base-in`
     runs first where the branch is checked out, a merged result is pushed (the guard holds nothing after the pass) and
     re-recorded, and the branch then merges clean into the base. The base moved with a release clash, moved plainly,
     did not move, and moved with a real conflict (aborted clean: merged by hand). The guard's allow is checked against
     the same push with the pass not yet recorded: allowed after the clash and after the plain merge (a renumbered
     release keeps the phase's own diff, so the read still holds R0; tests/record_own_diff_test.py holds a real change)."""
-    close = (PLUGIN / "skills/pr/reference/close.md").read_text(encoding="utf-8")
-    land = next((ln for ln in close.splitlines() if ln.startswith("- **`land`** (a solo repo):")), "")
-    check("close.md's land step (a solo repo's; a team repo's reads skipped): the engine's landing checked by the last "
-          "queued PR's run before main moves (P155); a hand landing takes the base in first: base-in where checked out, a merged result pushed, re-recorded, "
-          "its CI read; a hand merge then the same",
-          "`close` lands a branch whose release the engine numbers" in land and "the last PR's run checks the combined tip before main moves to it" in land
-          and "Any other PR lands by hand: `pr base-in` first, where checked out" in land and "`result=merged` is pushed" in land
-          and "`pr record --url`" in land and "its CI read" in land
-          and "`result=aborted`: merge by hand, then the same." in land
-          and "A team repo's `land` reads `skipped` (the team merges)" in land, land)
     for name in ("clash", "plain", "unmoved", "aborted", "conflicts"):
         repo, other = make(base / name)
         pdir = next((repo / ".sikstack/works/phases/active").glob("P1*"))

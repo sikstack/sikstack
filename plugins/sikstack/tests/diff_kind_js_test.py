@@ -156,7 +156,7 @@ DOT_CODE.update({f"web/dot/lt.{x}": ("1. <b>", 'const b = 0;\nconst n = 1. <b> 2
 DOT_WORDS = {f"web/dot/{k}-w.{x}": (label, "// a note\n" + line) for k, (label, line) in enumerate(
     {"1.5 / 2": "const h = 1.5 / 2;\n", "1..toString() / 2": "const s = 1..toString() / 2;\n",
      "0x1.toString()": "const x = 0x1.toString() / 2, y = 0x1.toString(16);\n"}.items()) for x in ("ts", "tsx", "js", "mjs")}
-FILES.update({rel: cell[1] for rel, cell in (DOT_CODE | DOT_WORDS).items()})
+FILES.update({rel: cell[1] for rel, cell in {**DOT_CODE, **DOT_WORDS}.items()})
 FREE_TITLES = {  # test titles in a repo where no JS/TS file calls a runner key
     "src/sum.js": "export const sum = (a, b) => a + b;\n",
     "src/__tests__/sum.js": 'import { sum } from "../sum";\nit("adds two numbers", () => {\n  expect(sum(1, 2)).toBe(3);\n});\n',

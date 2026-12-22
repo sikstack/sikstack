@@ -136,8 +136,10 @@ def _engine_stale_test(_test, _names):  # True: stale when the test holds; False
     if isinstance(_test, _ast.UnaryOp) and isinstance(_test.op, _ast.Not):
         _inner = _engine_stale_test(_test.operand, _names)
         return None if _inner is None else not _inner
+    _sub = getattr(_test, "slice", None)
+    _sub = _sub.value if type(_sub).__name__ == "Index" else _sub  # Python 3.8 wraps a subscript's key in Index
     if isinstance(_test, _ast.Subscript) and isinstance(_test.value, _ast.Call) and _engine_name(_test.value) == "engine_verdict" \
-            and isinstance(_test.slice, _ast.Constant) and _test.slice.value == "stale":
+            and isinstance(_sub, _ast.Constant) and _sub.value == "stale":
         return True
     if isinstance(_test, _ast.Name) and _test.id in _names:
         return True

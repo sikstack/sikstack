@@ -12,6 +12,23 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.78.1 — 2026-12-22
+
+The smoke suite's own edges; no engine, hook or skill change.
+
+- **The smoke suite runs as CI runs it.** Every test starts in a scratch folder with no workspace above it and
+  `SIKSTACK_ROOT` unset, a run that writes bytecode inside the plugin folder fails naming the path, one with tests to
+  run does not start while some is there (it prints the command that removes it), and the suite runs on Python 3.8, the
+  oldest supported, which CI now runs each shard on too.
+- **Test 112: a worktree phase's gate exemption and agenda-link ownership, in a nested workspace.** `worktree gate`'s
+  `exemption=phase-folder-only` and `exemption=none: <path>` on a busy default stream, an agenda-only branch keeping
+  the exemption, `agenda-unlink` on a phase born in the worktree, and `agenda-link` refused into a phase the default
+  side removed after the cut: the old workspace suite's checks, run again.
+- **Tighter and steadier tests.** Test 22b holds a stalled or dripping server's wait to 17 s, between one floor window
+  and two; Test 55 no longer reads `close.md`'s land sentences (the landing tests cover the land step); the Ready-flip
+  CI test reads the clock once, so a minute boundary mid-run no longer fails it; Test 32 waits for `link`'s code before
+  declining or expiring it.
+
 ## 0.78.0 — 2026-12-22
 
 The layout check measures only what a reader can reach, and a killed check or canvas shoot leaves no browser behind.

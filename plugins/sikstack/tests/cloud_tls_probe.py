@@ -4,6 +4,7 @@ record crossing a 4,000 B/s link counted byte by byte.
     python3 tests/cloud_tls_probe.py <cert> <key>   (ENG: the engine entry; SF_IP: the in-process rows' clock)
 Prints one "untrusted:", "quick:" and "record:" line."""
 import importlib.util, json, os, socket, ssl, sys, threading, time
+sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("workflow_engine", __import__("os").environ["ENG"])
 mod = importlib.util.module_from_spec(spec)
 sys.modules["workflow_engine"] = mod

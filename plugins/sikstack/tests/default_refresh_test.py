@@ -44,6 +44,7 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.dont_write_bytecode = True
 PLUGIN = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent).resolve()
 ENG = PLUGIN / "scripts" / "workflow.py"
 sys.path.insert(0, str(PLUGIN / "scripts"))

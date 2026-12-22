@@ -69,8 +69,13 @@ def check(name: str, ok: bool, detail="") -> None:
         FAILED.append(name)
 
 
+# One clock read for the whole run: the stub's answers, the entry, the view and the minute clears() expects all count
+# back from it, so a minute boundary between two reads cannot put the flip and its expected clear time a minute apart.
+NOW = time.time()
+
+
 def iso(ago: float) -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago))
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - ago))
 
 
 def clears(ago: float) -> str:

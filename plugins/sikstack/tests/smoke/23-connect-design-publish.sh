@@ -50,7 +50,8 @@ grep -q '^rc=0' "$SIW/d.txt" && [ "$si_key" = signin-smoke-key ] && [ "$si_mode"
 mkhost "$SIW/repo2" && git -C "$SIW/repo2/.sikstack" add -A && git -C "$SIW/repo2/.sikstack" commit -qm seed >/dev/null 2>&1
 for si_end in denied expired; do
   ( si_eng repo2 link --data-dir "$SIW/data" --no-browser --wait 30 > "$SIW/e-$si_end.txt"; echo "rc=$?" >> "$SIW/e-$si_end.txt" ) &
-  si_bg=$!; sleep 1; si_decide "$(code_of "$SIW/e-$si_end.txt")" "$si_end"; wait "$si_bg"
+  si_bg=$!; for _ in $(seq 1 150); do grep -q '^code: \|^rc=' "$SIW/e-$si_end.txt" 2>/dev/null && break; sleep 0.1; done
+  si_decide "$(code_of "$SIW/e-$si_end.txt")" "$si_end"; wait "$si_bg"
 done
 grep -q '^rc=1' "$SIW/e-denied.txt" && grep -q 'declined on the connect page: nothing was written' "$SIW/e-denied.txt" \
   && grep -q '^rc=1' "$SIW/e-expired.txt" && grep -q 'no longer works: run /sikstack:link again' "$SIW/e-expired.txt" \

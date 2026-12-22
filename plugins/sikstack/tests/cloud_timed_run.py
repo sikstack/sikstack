@@ -6,6 +6,7 @@ with its cloud time timed in-process.
 from its entry to its return: the lock wait, every request, the command's own run and every wait or write around them);
 "none" when the boundary was never crossed."""
 import importlib.util, os, sys, time
+sys.dont_write_bytecode = True
 out, args = sys.argv[1], sys.argv[2:]
 entry = os.environ["ADP"] if args[:1] == ["compact-resume"] else os.environ["ENG"]
 spec = importlib.util.spec_from_file_location("workflow_entry", entry)

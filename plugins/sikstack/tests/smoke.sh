@@ -97,6 +97,12 @@ if ids == ["--list"]:
 unknown = [t for t in ids if t not in needs]
 if unknown:
     print(f"smoke.sh: no test {' '.join(unknown)} (smoke.sh --list names them)"); sys.exit(2)
+ws = os.path.realpath(os.path.dirname(out))
+while not os.path.isdir(os.path.join(ws, ".sikstack")) and os.path.dirname(ws) != ws:
+    ws = os.path.dirname(ws)
+if os.path.isdir(os.path.join(ws, ".sikstack")):
+    print(f"smoke.sh: the scratch folder {os.path.dirname(out)} is inside the workspace {ws}/.sikstack: "
+          "set TMPDIR to a folder outside every workspace"); sys.exit(2)
 chosen = set(ids or order)
 for t in ids: closure(t, chosen)
 head = ["#!/usr/bin/env bash", f"SMOKE_DIR={shlex.quote(area)}", '. "$SMOKE_DIR/lib.sh"']
@@ -105,6 +111,9 @@ open(out, "w", encoding="utf-8").write("\n".join(body) + "\n")
 PY
 _smk_rc=$?
 if [ "$_smk_rc" = 0 ]; then
-  SMOKE_PLUGIN_DIR="${SMOKE_PLUGIN_DIR:-$(cd "$(dirname "$0")/.." && pwd)}" bash "$_smk_dir/smoke.sh"; _smk_rc=$?
+  # The tests start in that scratch folder, with no workspace above it (checked above) and no SIKSTACK_ROOT, as in CI:
+  # an engine a test imports in-process never finds the caller's workspace by chance.
+  _smk_plugin=$(cd "${SMOKE_PLUGIN_DIR:-$(dirname "$0")/..}" && pwd) \
+    && ( cd "$_smk_dir" && unset SIKSTACK_ROOT && SMOKE_PLUGIN_DIR="$_smk_plugin" bash smoke.sh ); _smk_rc=$?
 elif [ "$_smk_rc" = 3 ]; then _smk_rc=0; fi
 rm -rf "$_smk_dir"; exit "$_smk_rc"

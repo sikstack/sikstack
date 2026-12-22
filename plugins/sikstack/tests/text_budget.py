@@ -27,6 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True
 WALK_SKIP_NAMES = {".git", ".DS_Store", ".cache", ".assets", ".venv", ".env", "__pycache__", "site"}
 WALK_SKIP_SUFFIXES = (".pyc", ".pyo", ".pem", ".key")
 # The changelog's roll rule (its preamble), added to CHANGELOG.md's lines.

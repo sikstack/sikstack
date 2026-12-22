@@ -40,6 +40,7 @@ from pathlib import Path
 # the engine's bytecode: cached under the suite's PYTHONPYCACHEPREFIX (about a third of a start), none written without one
 NOBC = {} if os.environ.get("PYTHONPYCACHEPREFIX") else {"PYTHONDONTWRITEBYTECODE": "1"}
 
+sys.dont_write_bytecode = True
 PLUGIN = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent).resolve()
 ENG = PLUGIN / "scripts" / "workflow.py"
 FAILS = []

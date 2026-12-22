@@ -167,11 +167,11 @@ for sf_sw in "slow:12:no byte moved for $(sc 10) s" "drip:1:fewer than 1024 byte
   fake_post "$SFS" /_fake/control "{\"$sf_k\": $sf_n}"
   sf_t1=$(sf_tree); read -r sf_rc sf_s sf_w sf_wn < <(sf_timed "$SFW/s6.txt" next); sf_t2=$(sf_tree)
   fake_post "$SFS" /_fake/control "{\"$sf_k\": 0}"; sf_ws="$sf_ws $sf_k $(ms_s "$sf_w")s;"
-  { [ "$sf_rc" = 1 ] && [ "$sf_wn" -ge 1 ] && sf_within "$sf_s" "$sf_w" 22 && [ "$sf_t1" = "$sf_t2" ] && [ "$(grep -c '' "$SFW/s6.txt")" = 1 ] \
+  { [ "$sf_rc" = 1 ] && [ "$sf_wn" -ge 1 ] && sf_within "$sf_s" "$sf_w" 17 && [ "$sf_t1" = "$sf_t2" ] && [ "$(grep -c '' "$SFW/s6.txt")" = 1 ] \
     && grep -qF "sikstack is not reachable at $SFS ($sf_why): in cloud mode nothing runs offline, and nothing was changed." "$SFW/s6.txt"; } \
     || sf_bad="$sf_bad [$sf_k: rc=$sf_rc cloud ${sf_w}ms over $sf_wn request(s), ${sf_s}ms in all $(head -1 "$SFW/s6.txt")]"
 done
-[ -z "$sf_bad" ] && ok "a server that stalls (no byte for 10 s) or drips (a byte a second) ends an ordinary command in one line, its wait on it within 22 s (waits:${sf_ws%;}), the tree unchanged" \
+[ -z "$sf_bad" ] && ok "a server that stalls (no byte for 10 s) or drips (a byte a second) ends an ordinary command in one line, its wait on it within 17 s, between one 10 s floor window and two (waits:${sf_ws%;}), the tree unchanged" \
   || bad "a stalled or dripping server --$sf_bad"
 sleep "$(sc 2)"
 # A 409 whose body stalls is no answer: it never reads as a batch with no conflicts. The journal keeps the batch; the

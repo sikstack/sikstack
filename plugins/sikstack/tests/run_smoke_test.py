@@ -2,7 +2,6 @@
 """The smoke runner's own test: tests/run_smoke.py's store, key and selection, in a scratch repo, no network.
 
     python3 plugins/sikstack/tests/run_smoke_test.py [<plugin folder>]
-    RUNNER=<run_smoke.py> python3 ...   (test another runner, a mutant, against the same cases)
 
 The scratch repo is platform's shape in miniature: plugins/sikstack/ with the runner under test, the real smoke.sh
 (its SMOKE_NEEDS set to this suite's one need), a toy lib.sh and four area files of eight units, prose, an engine stub,
@@ -23,6 +22,12 @@ FAIL; exit 1 on any FAIL.
              --no-cache runs everything
   selection: --since, one case per class; the new area file is listed, scheduled, run and selected with no other
              edit; --shard deals a selection
+  isolation: with the checkout under a workspace and SIKSTACK_ROOT naming it, a unit that imports the real engine
+             in-process finds no workspace, through the runner and through smoke.sh alone, as in CI; a unit whose
+             `python3 -I` child writes bytecode inside the plugin fails the run naming it (removed, written again on
+             the rerun); bytecode there before a run with units to run (smoke.sh alone left it, or a developer)
+             makes it refuse before any unit, naming it, deleting and storing nothing, and the command it prints
+             removes that and nothing else; a run with nothing to run does not check
 """
 import importlib.util
 import json
@@ -38,7 +43,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 PLUGIN = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent).resolve()
-RUNNER = Path(os.environ.get("RUNNER") or PLUGIN / "tests" / "run_smoke.py").resolve()
+RUNNER = PLUGIN / "tests" / "run_smoke.py"
 FAILS = []
 ALL = ["0", "0b", "0u", "5-9", "20", "30", "31", "40"]
 TEXT = {"0", "0b", "0u"}
@@ -408,6 +413,76 @@ def selection(t):
           f"listed={shown} alone={alone} ran={ran} {out2[-300:]}")
 
 
+def isolation(t):
+    """Each unit starts in a folder of its own with no workspace above it and no SIKSTACK_ROOT; bytecode a run writes
+    inside the plugin fails it."""
+    P = "plugins/sikstack/"
+    t.reset()
+    ws = t.root.parent / ".sikstack"  # the toy checkout now sits under a workspace, as a phase worktree does
+    ws.mkdir()
+    (t.root / P / "tests/smoke/06-engine.sh").write_text(block(
+        "98z", '_o=$(python3 -B -c "import sys; sys.path.insert(0, sys.argv[1]); import wf_store" "$RS_ENGINE" 2>&1) '
+               '|| bad "the engine in-process: $_o"\n'))
+    seen = dict(RS_ENGINE=str(PLUGIN / "scripts"), SIKSTACK_ROOT=str(t.root.parent))
+    rc, out, _, _ = t.run(**seen)
+    ran = "98z" in t.log.read_text().split()
+    check(rc == 1 and ran and "FAIL: the engine in-process: no sikstack workspace found from" in out,
+          "a unit importing the engine in-process finds no workspace from a checkout under one, SIKSTACK_ROOT set",
+          f"rc={rc} ran={ran} {out[-600:]}")
+    p = subprocess.run(["bash", str(t.root / P / "tests/smoke.sh"), "98z"], cwd=t.root, capture_output=True, text=True,
+                       env=env_for(t.log, **seen), timeout=120)
+    check(p.returncode == 1 and "FAIL: the engine in-process: no sikstack workspace found from" in p.stdout,
+          "smoke.sh alone agrees: the same unit finds no workspace", f"rc={p.returncode} {(p.stdout + p.stderr)[-600:]}")
+    ws.rmdir()
+    t.reset()
+    # -I drops PYTHONPYCACHEPREFIX; the flag is set too because macOS's own python3 writes no bytecode by default
+    (t.root / P / "tests/smoke/06-pyc.sh").write_text(block("97z", (
+        'python3 -I -c "import sys; sys.dont_write_bytecode = False; sys.path.insert(0, sys.argv[1]); import guard" '
+        '"$PLUGIN/hooks"\n')))
+    store = t.root / g(t.root, "rev-parse", "--git-common-dir").strip() / "sikstack-smoke" / "results.json"
+    leaked = t.root / P / "hooks/__pycache__"
+    old = t.root / P / "scripts/__pycache__/workflow.cpython-00.pyc"  # a developer's own leftover, there before the run
+    # smoke.sh alone (or an interrupted run) leaves the unit's own bytecode there first; CI's checkout never has it
+    subprocess.run(["bash", str(t.root / P / "tests/smoke.sh"), "97z"], cwd=t.root, capture_output=True, text=True,
+                   env=env_for(t.log), timeout=120)
+    first = leaked.is_dir()
+    stray = t.root / P / "hooks/old guard.pyc"
+    inside = lambda: {str(p) for p in (t.root / P).rglob("*")}
+    for what, paths in (("the leaking unit's own bytecode, left by smoke.sh alone", [leaked]),
+                        ("a developer's own bytecode", [stray, old.parent])):
+        if old.parent in paths:
+            old.parent.mkdir(exist_ok=True)
+            old.write_text("")
+            stray.write_text("")
+        held, there = store.read_bytes(), inside()
+        rc, out, ran, _ = t.run()
+        named = "".join(f"\n  {p}" for p in paths) + "\n"
+        check(first and rc == 2 and ran == [] and "logs in" not in out and named in out and "run directly" in out
+              and inside() == there and store.read_bytes() == held,
+              f"with {what} inside the plugin before the run, the run refuses before any unit, names it and deletes "
+              "nothing", f"left_by_smoke_sh={first} rc={rc} ran={ran} {out[-500:]}")
+        command = out.rstrip("\n").split("\n")[-1]
+        subprocess.run(["bash", "-c", command], cwd=t.root, capture_output=True, text=True, timeout=60)
+        kept = {x for x in there if not any(f"{x}/".startswith(f"{p}/") for p in paths)}
+        check("rm " not in command and inside() == kept,
+              f"the refusal's last line, run as printed, removes {what} and nothing else",
+              f"command={command} differs={sorted(inside() ^ kept)}")
+    runs = [t.run() + ("97z" in t.log.read_text().split(), leaked.exists()) for _ in range(2)]
+    fail = f"FAIL: bytecode inside the plugin: {leaked}\n"
+    check(all(rc == 1 and ran and fail in out and not left for rc, out, _, _, ran, left in runs),
+          "once the leftovers are removed, a unit whose `python3 -I` child writes bytecode inside the plugin fails the "
+          "run naming it, removed and written again on the rerun",
+          f"{[(rc, ran, left, out[-500:]) for rc, out, _, _, ran, left in runs]}")
+    t.reset()
+    old.parent.mkdir(exist_ok=True)
+    old.write_text("")
+    rc, out, ran, _ = t.run()
+    check(rc == 0 and ran == [] and "nothing to run" in out and "run_smoke:" not in out and old.is_file(),
+          "a run with nothing to run (all passed under its key) neither refuses nor touches bytecode there",
+          f"rc={rc} ran={ran} old={old.is_file()} {out[-400:]}")
+    shutil.rmtree(old.parent, ignore_errors=True)
+
+
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="rst-"))
     try:
@@ -418,6 +493,7 @@ def main():
         matrix(t)
         store_cases(t, store)
         selection(t)
+        isolation(t)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"run_smoke_test: {len(FAILS)} failed" if FAILS else "run_smoke_test: all passed")

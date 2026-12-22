@@ -316,7 +316,7 @@ def test_builder(tmp: Path) -> None:
         if line_key == "advice":
             lines = [m for ln in lines for m in re.findall(r"\(([^()]*ground\.md)\)", ln)]
         return len(lines) == 1 and lines[0].endswith(tail) and Path(lines[0]).is_file() \
-            and Path(lines[0]).resolve().is_relative_to(root)
+            and root in Path(lines[0]).resolve().parents
 
     routes = {sid: _run([sys.executable, str(agy_adapter), "route", f"P1.{sid}"], repo, env=forwarded)
               for sid in ("S1", "S2", "DECOMP")}

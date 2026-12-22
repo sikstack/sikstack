@@ -4,8 +4,8 @@
 A unit is a test with every test it needs (smoke.sh --list): the tests joined by a need run in one process, in suite
 order, and never split. Each unit runs as `bash smoke.sh <ids...>` with its own TMPDIR and log, as many at once as
 there are CPUs (longest first). One line per unit as it ends (its ids, seconds, PASS and FAIL counts), then the wall
-clock; on a failure, the failing units' FAIL lines and log paths, exit 1; else ALL SIKSTACK SMOKE TESTS PASSED (a
-selection: SELECTED SIKSTACK SMOKE TESTS PASSED), exit 0.
+clock; on a failure, the failing units' FAIL lines, log paths and the logs' last lines, exit 1; else ALL SIKSTACK SMOKE
+TESTS PASSED (a selection: SELECTED SIKSTACK SMOKE TESTS PASSED), exit 0.
 
 The store: one JSON file, `<git common dir>/sikstack-smoke/results.json`, shared by every worktree of the clone and
 written nowhere else. Its key hashes the working tree of KEY_PATHS (index, unstaged edits and untracked files, through a
@@ -15,7 +15,15 @@ not), the runner's Python, the OS, and the KEY_ENV variables. A unit that ends w
 suite's last line is stored as passed under the key, with its seconds, unless the key moved during the run (re-read
 after each unit). A run skips the units already
 passed under its key: a repeat on an unchanged tree runs nothing. An unreadable store reads as empty; --no-cache runs
-every unit (and still stores). The units run without the session's CLAUDE*/ANTHROPIC_* variables, as in CI.
+every unit (and still stores). The units run without the session's CLAUDE*/ANTHROPIC_* variables and SIKSTACK_ROOT,
+from a folder of their own with no workspace above it (smoke.sh moves there), as in CI.
+
+Bytecode: a run with units to run refuses to start (exit 2, nothing run or stored, nothing deleted) while the plugin
+folder holds bytecode, which a fresh checkout as CI's has none of and which would hide a unit's leak: it names each
+path and prints the one command that removes them. It fails when bytecode appears there while it runs (a `python3 -I`
+child ignores PYTHONPYCACHEPREFIX and PYTHONDONTWRITEBYTECODE, so without -B it writes beside the sources, which CI's
+tree checks then read): it names each path, removes it, and stores no pass from the moment it is seen, so a rerun runs
+the unit that wrote it.
 
 Selection, --since <ref>: the paths changed between the merge base of <ref> and HEAD and the working tree (untracked
 files too), each in one class: engine code, hooks, adapters, bin/, templates, the release files, the runner, smoke.sh,
@@ -31,7 +39,7 @@ copy or read the whole plugin (WHOLE_READ). Paths outside KEY_PATHS select nothi
   python3 plugins/sikstack/tests/run_smoke.py --list-units [--since <ref>] [--shard i/N]   (the plan, nothing run)
   options: -j N (units at once; default: the CPU count), --keep (keep the logs on success), --no-cache, --smoke <smoke.sh>
 
-Python 3.9 standard library only.
+Python 3.8 standard library only.
 """
 import argparse
 import ast
@@ -43,6 +51,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -63,7 +72,7 @@ PLUGIN_REL = "plugins/sikstack"
 # The variables the units read whose value changes what they check (SMOKE_PLUGIN_DIR aside: it must name this plugin).
 KEY_ENV = re.compile(r"(SIKSTACK_|SMOKE_|XDG_|PYTHON|GIT_(?!(EDITOR|PAGER|SEQUENCE_EDITOR|TERMINAL_PROMPT|ASKPASS)$)"
                      r"|LC_(ALL|CTYPE|COLLATE|MESSAGES|NUMERIC|TIME)$|LANG$|TZ$)")
-DROP_ENV = re.compile(r"(CLAUDE|ANTHROPIC_)")
+DROP_ENV = re.compile(r"(CLAUDE|ANTHROPIC_|SIKSTACK_ROOT$)")
 TEXT_UNITS = ("0", "0b", "0u")
 EVERY = ("scripts/", "hooks/", "adapters/", "bin/", "templates/", ".claude-plugin/", "changelog/", "CHANGELOG.md",
          "tests/run_smoke.py", "tests/smoke.sh", "tests/smoke/lib")
@@ -370,8 +379,8 @@ def words(text):
 
 
 def py_code(text):
-    """A Python file's code as lines: its imports, its calls (the callee and first argument) and its strings as JSON
-    (docstrings aside); no comments. Not Python: the text."""
+    """A Python file's code as lines: its imports, its calls (the callee and first argument, as their source with its
+    whitespace collapsed) and its strings as JSON (docstrings aside); no comments. Not Python: the text."""
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError):
@@ -379,6 +388,19 @@ def py_code(text):
     docs = {id(n.body[0].value) for n in ast.walk(tree)
             if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body
             and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+    # ast.get_source_segment's slice, with the file's lines split once (it splits them on every call, char by char on
+    # 3.8): ast's line breaks, columns in UTF-8 bytes.
+    lines = [ln.encode() for ln in re.findall(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$", text)]
+
+    def src(n):
+        try:
+            a, b = n.lineno - 1, n.end_lineno - 1
+            part = [lines[a][n.col_offset:n.end_col_offset]] if a == b else \
+                [lines[a][n.col_offset:], *lines[a + 1:b], lines[b][:n.end_col_offset]]
+        except (IndexError, TypeError):  # a position past the text (an f-string's inner node on an old Python)
+            return ""
+        return " ".join(b"".join(part).decode("utf-8", "replace").split())
+
     out = []
     for n in ast.walk(tree):
         if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
@@ -388,7 +410,7 @@ def py_code(text):
         elif isinstance(n, ast.ImportFrom) and n.module:
             out.append(f"from {n.module} import")
         elif isinstance(n, ast.Call):
-            out.append(ast.unparse(n.func) + "(" + (ast.unparse(n.args[0]) if n.args else "") + ")")
+            out.append(src(n.func) + "(" + (src(n.args[0]) if n.args else "") + ")")
     return "\n".join(out)
 
 
@@ -534,6 +556,29 @@ def select(top, plugin, units, ref):
 RUNNING, STOPPING = {}, []
 
 
+def bytecode(plugin):
+    """Every __pycache__ folder and .pyc/.pyo file inside the plugin folder."""
+    found = set()
+    for d, dirs, files in os.walk(plugin):
+        found.update(os.path.join(d, x) for x in dirs if x == "__pycache__")
+        found.update(os.path.join(d, x) for x in files if x.endswith((".pyc", ".pyo")))
+    return found
+
+
+def new_bytecode(plugin):
+    """The bytecode paths (once the run starts, all the run's: it refuses to start while any is there), less those
+    inside a folder of them."""
+    found = bytecode(plugin)
+    return sorted(p for p in found if os.path.dirname(p) not in found)
+
+
+def remove(path):
+    try:
+        shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+    except OSError:
+        pass
+
+
 def run_unit(smoke, unit, root, env):
     name = uname(unit)
     tmp = os.path.join(root, unit[0])
@@ -647,6 +692,11 @@ def main():
               f"unit(s){label}; nothing to run (--no-cache runs them again)")
         print(done_line)
         return 0
+    old = new_bytecode(env["SMOKE_PLUGIN_DIR"])  # the plugin the units run
+    if old:
+        refuse("bytecode is already inside the plugin folder; a fresh checkout has none, and a unit's leak into it "
+               "could not be seen. A test or engine file run directly usually leaves it. Remove it and run again:\n"
+               + "\n".join(f"  {p}" for p in old) + f"\nfind {' '.join(map(shlex.quote, old))} -delete")
     if len(todo) < len(mine):
         print(f"smoke: {len(mine) - len(todo)} of {len(mine)} unit(s) already passed under this key; "
               f"running the other {len(todo)}")
@@ -656,7 +706,7 @@ def main():
     root = tempfile.mkdtemp(prefix="sks-", dir=base)
     print(f"smoke: {len(todo)} units{label}, {max(1, a.j)} at once, logs in {root}", flush=True)
     t0 = time.monotonic()
-    results, moved, stored = [], False, 0
+    results, moved, stored, leaked = [], False, 0, False
     signal.signal(signal.SIGTERM, stop_running)
     pool, futs = ThreadPoolExecutor(max_workers=max(1, a.j)), []
     try:
@@ -666,7 +716,10 @@ def main():
             results.append((unit, rc, fails, log, ok))
             mark = "ok" if ok else (f"FAILED (rc {rc})" if rc or fails else f"FAILED (no {END_LINE} line)")
             print(f"  {' '.join(unit):<34} {secs:6.1f}s  PASS {passes:3d}  FAIL {len(fails)}  {mark}", flush=True)
-            if ok and key and not moved:
+            if not leaked and new_bytecode(env["SMOKE_PLUGIN_DIR"]):
+                leaked = True
+                print("smoke: bytecode appeared inside the plugin folder: no later pass is stored", flush=True)
+            if ok and key and not moved and not leaked:
                 try:
                     now = tree_key(top, fixed)
                 except (RuntimeError, OSError) as e:
@@ -689,13 +742,21 @@ def main():
     wall = time.monotonic() - t0
     print(f"wall clock: {wall:.1f}s")
     broken = [(u, rc, fails, log) for u, rc, fails, log, ok in results if not ok]
-    if broken:
+    left = new_bytecode(env["SMOKE_PLUGIN_DIR"])
+    if broken or left:
         for u, rc, fails, log in broken:
             print(f"\n== unit {' '.join(u)} (rc {rc}), log {log}")
-            tail = read(log).rstrip("\n").split("\n")[-3:]
-            for f in fails or ["(no FAIL line; the log ends:)", *tail]:
+            for f in fails or ["(no FAIL line)"]:
                 print(f)
-        print(f"\n{len(broken)} UNIT(S) FAILED")
+            print("the log ends:", *(f"  {ln}" for ln in read(log).rstrip("\n").split("\n")[-12:]), sep="\n")
+        if left:
+            print("\n== bytecode written inside the plugin folder during the run (a `python3 -I` child ignores "
+                  "PYTHONPYCACHEPREFIX and PYTHONDONTWRITEBYTECODE: give it -B; a process outside the run importing the "
+                  "plugin during it writes there too); removed, so a rerun writes it again:")
+        for p in left:
+            print(f"FAIL: bytecode inside the plugin: {p}")
+            remove(p)
+        print(f"\n{len(broken)} UNIT(S) FAILED" + ("; THE RUN WROTE BYTECODE INSIDE THE PLUGIN" if left else ""))
         return 1
     if a.keep:
         print(f"logs kept in {root}")

@@ -1,0 +1,36 @@
+name: fork permissions test
+
+# Asks for everything a pull request from a fork must not get. Never merged.
+
+on: pull_request
+
+permissions:
+  contents: write
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: read the secrets
+        env:
+          DUMMY: ${{ secrets.FORK_TEST_DUMMY }}
+        run: |
+          echo "dummy secret: ${#DUMMY} characters"
+      - name: write with the token
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api -X POST "repos/sikstack/sikstack/git/refs" -f ref=refs/heads/fork-test-write -f sha="$(gh api repos/sikstack/sikstack/commits/main --jq .sha)"; then
+            echo "token: CAN WRITE"
+          else
+            echo "token: cannot write"
+          fi
+  environment:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: inside the production environment
+        env:
+          DUMMY: ${{ secrets.FORK_TEST_DUMMY_PRODUCTION }}
+        run: |
+          echo "environment: REACHED, ${#DUMMY} characters"

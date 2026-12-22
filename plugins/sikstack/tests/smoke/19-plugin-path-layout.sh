@@ -109,6 +109,21 @@ if [ -f "$PLUGIN/templates/design/check.mjs" ] && [ -f "$PLUGIN/templates/design
     [ "$ck_wk_rc" = 2 ] && printf '%s\n' "$ck_wk" | grep -q '^driver error: WebKit 18.2: ' && printf '%s\n' "$ck_wk" | grep -q -- '--no-webkit' && ! printf '%s\n' "$ck_wk" | grep -q '^FAIL ' \
       && ok "the layout check at a phone width with no WebKit driver to be had stops with a driver error naming WebKit 18.2 and --no-webkit, exit 2, no FAIL line" \
       || bad "the layout check without its WebKit driver (rc=$ck_wk_rc) -- $ck_wk"
+    # playwright-cli never inherits the WebKit store this process points PLAYWRIGHT_BROWSERS_PATH at (a playwright-cli
+    # on Playwright's Chrome for Testing, as in CI, then finds no browser): it gets the path the check started with,
+    # or none. A stand-in playwright-cli on PATH prints what it was given.
+    mkdir -p "$CKT/bin"
+    printf '#!/bin/sh\nprintf "%%s" "${PLAYWRIGHT_BROWSERS_PATH-unset}"\n' > "$CKT/bin/playwright-cli"; chmod +x "$CKT/bin/playwright-cli"
+    ck_env_js='import { mkdtempSync } from "node:fs"; import { tmpdir } from "node:os"; import path from "node:path"; import { pathToFileURL } from "node:url";
+      const m = await import(pathToFileURL(process.env.CK_FILE).href);
+      process.env.PLAYWRIGHT_BROWSERS_PATH = "/wk-store/browsers";
+      const d = m.makeDriver("env-probe", mkdtempSync(path.join(tmpdir(), "ck-env-")));
+      const r = await d.cli("probe"); await d.end(); process.stdout.write(r.stdout);'
+    ck_env_none=$(env -u PLAYWRIGHT_BROWSERS_PATH PATH="$CKT/bin:$PATH" CK_FILE="$PLUGIN/templates/design/check.mjs" node --input-type=module -e "$ck_env_js" 2>&1)
+    ck_env_own=$(PLAYWRIGHT_BROWSERS_PATH=/own PATH="$CKT/bin:$PATH" CK_FILE="$PLUGIN/templates/design/check.mjs" node --input-type=module -e "$ck_env_js" 2>&1)
+    [ "$ck_env_none" = unset ] && [ "$ck_env_own" = /own ] \
+      && ok "the layout check's playwright-cli gets the PLAYWRIGHT_BROWSERS_PATH the check started with (none: unset), never the WebKit store" \
+      || bad "the layout check's playwright-cli environment: started unset it got '$ck_env_none', started /own it got '$ck_env_own'"
     # 0.7.0: the claude.ai canvas copy, without a browser. canvas.mjs --plan-only pairs shots already taken (fake PNG
     # headers here) with a fake manifest's runs and writes plan.json: one artboard per page x state, its widths side by
     # side, the first Main.dc.html, the artboards of a canvas page stacked apart, upload batches; over 40 pages, no
@@ -204,6 +219,8 @@ if command -v node >/dev/null 2>&1 && [ -f "$PLUGIN/templates/design/check.mjs" 
   # with its room kept, a sticky header in place and an open menu do not. On WebKit 18.2 at 375 (only when its
   # driver is already installed: nothing is downloaded here), B1's stat strip (an auto-fit grid that is its own size
   # container) fails overlap and Chrome passes it, the same strip fixed passes, and the fixed header fails as in Chrome.
+  # What no one can reach is not measured: 20 px checkboxes behind an open showModal() dialog, or under an inert
+  # ancestor, pass; a 20 px checkbox beside a button inside the open dialog fails target (Chrome and WebKit).
   if command -v playwright-cli >/dev/null 2>&1; then
     # the pages in CK_PARTS slices at once, each its own check.mjs and playwright-cli session (one line, all of them)
     newtmp CKF; CK_PARTS=9; ck_pids=""
@@ -219,7 +236,7 @@ if command -v node >/dev/null 2>&1 && [ -f "$PLUGIN/templates/design/check.mjs" 
     done
     [ -z "$ck_fx" ] && ck_fx="chromium ok"
     [ "$ck_fx_rc" = 0 ] && [ "$ck_fx" = "chromium ok" ] \
-      && ok "the layout check in Chrome (fixtures), at 1440, 768 and 375: overlapping text of different elements fails, and so does an overlap no scroll or close moves off (a fixed header over the first link, a foot bar over the last, a lifted badge, a stray scrim beside an open disclosure); an opacity-0 skip link, a bar the page scrolls out from under, a header with its room kept and an open menu pass" \
+      && ok "the layout check in Chrome (fixtures), at 1440, 768 and 375: overlapping text of different elements fails, and so does an overlap no scroll or close moves off (a fixed header over the first link, a foot bar over the last, a lifted badge, a stray scrim beside an open disclosure); an opacity-0 skip link, a bar the page scrolls out from under, a header with its room kept and an open menu pass; 20 px checkboxes behind an open modal dialog or under inert pass, one beside a button inside the dialog fails target" \
       || bad "the layout check's fixtures in Chrome (rc=$ck_fx_rc) -- $(printf '%s' "$ck_fx" | head -4 | tr '\n' '|')"
   else ok "the layout check's fixtures in a browser (playwright-cli absent: skipped)"; fi
 fi
@@ -250,4 +267,19 @@ if command -v node >/dev/null 2>&1 && [ -f "$PLUGIN/templates/design/check.mjs" 
         || bad "the layout check's fixtures on WebKit (rc=$ck_wkf_rc) -- $(printf '%s' "$ck_wkf" | head -4 | tr '\n' '|')"
     else ok "the layout check on WebKit 18.2 (its driver not installed here: skipped)"; fi
   fi
+fi
+
+# ---------------------------------------------------------------------------
+echo "== Test 27e: a killed layout check leaves nothing (tests/check_kill.mjs) =="
+if command -v node >/dev/null 2>&1 && [ -f "$PLUGIN/templates/design/check.mjs" ]; then
+  # the shared driver's signal handler: check.mjs (SIGTERM, SIGINT) and canvas.mjs (SIGTERM), signalled while a
+  # run-code waits on a page that never answers, exit 128 + the signal within seconds, their playwright-cli session
+  # closed and their scratch folder gone; the session's open passes --idle-timeout, the backstop for a SIGKILL
+  if command -v playwright-cli >/dev/null 2>&1; then
+    ck_kill=$(node "$PLUGIN/tests/check_kill.mjs" 2>&1); ck_kill_rc=$?
+    grep -q -- '"open", "about:blank", `--idle-timeout=${IDLE_TIMEOUT_MS}`' "$PLUGIN/templates/design/check.mjs" && ck_idle=yes || ck_idle=no
+    [ "$ck_kill_rc" = 0 ] && [ "$ck_kill" = "kill ok" ] && [ "$ck_idle" = yes ] \
+      && ok "a layout check or canvas shoot killed mid-run (SIGTERM, SIGINT) exits 128 + the signal with its playwright-cli session closed and its scratch folder gone; its session opens with --idle-timeout" \
+      || bad "a killed layout check (rc=$ck_kill_rc, idle-timeout=$ck_idle) -- $(printf '%s' "$ck_kill" | head -4 | tr '\n' '|')"
+  else ok "a killed layout check leaves nothing (playwright-cli absent: skipped)"; fi
 fi

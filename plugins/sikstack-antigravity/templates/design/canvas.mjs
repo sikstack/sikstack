@@ -41,7 +41,8 @@ export const USAGE = `usage: node canvas.mjs --base <url> --manifest <out/manife
 Each run opens in a fresh browser context; a page with a state widget must show the state its run names.
 exit 0: plan.json is written, one summary line
 exit 1: a run's page did not show its state, one FAIL line each; no plan is written
-exit 2: a usage error, a shot missing for --plan-only, or a driver error ("driver error: ...")`;
+exit 2: a usage error, a shot missing for --plan-only, or a driver error ("driver error: ...")
+SIGTERM, SIGINT or SIGHUP: its browser session and scratch folder are closed, then exit 128 + the signal's number`;
 
 export const MAX_H = 8000; // the canvas's frame limit
 export const ENTRY = "Main.dc.html"; // the canvas's entry: its first artboard
@@ -214,7 +215,7 @@ const RUN = String.raw`async sessionPage => {
 
 const mb = (b) => (b / (1 << 20)).toFixed(1) + " MB";
 
-function main(argv) {
+async function main(argv) {
   const args = argv.slice(0);
   if (args.includes("--help") || args.includes("-h")) { console.log(USAGE); return 0; }
   const opt = (name, fallback = null) => {
@@ -262,7 +263,8 @@ function main(argv) {
   } else {
     const session = `design-canvas-${process.pid}`;
     const scratch = mkdtempSync(path.join(tmpdir(), "design-canvas-"));
-    const { cli, firstLines, runCode } = makeDriver(session, scratch);
+    const driver = makeDriver(session, scratch);
+    const { firstLines, runCode } = driver;
     rmSync(path.join(out, "shots"), { recursive: true, force: true });
     mkdirSync(path.join(out, "shots"), { recursive: true });
     rmSync(path.join(out, "plan.json"), { force: true });
@@ -271,11 +273,11 @@ function main(argv) {
     let driverErr = null;
     const fails = [];
     try {
-      const opened = cli("open", "about:blank");
+      const opened = await driver.open();
       if (opened.status !== 0) throw new DriverError(`playwright-cli open failed: ${firstLines(opened)}`);
-      for (const p of pages) if (p.states === null) { const f = run(discoverStep(p, widths[0], base), null); p.states = f.widget ? f.states : []; }
+      for (const p of pages) if (p.states === null) { const f = await run(discoverStep(p, widths[0], base), null); p.states = f.widget ? f.states : []; }
       for (const s of shotList(plan(pages, widths, base), format === "jpeg" ? "jpg" : "png")) {
-        const r = run(s.step, path.join(out, s.file));
+        const r = await run(s.step, path.join(out, s.file));
         if (r.mismatch) { fails.push(`FAIL state ${s.step.page} w=${s.width}${s.step.state === null ? "" : ` state=${s.step.state}`} :: ${r.widget ? "shows " + (r.shows ?? "no marked state") : "has no state widget"}, not ${s.step.expect}`); continue; }
         delete s.step;
         shots.push({ ...s, w: r.w, h: r.h, cut: r.cut, bytes: statSync(path.join(out, s.file)).size });
@@ -284,8 +286,8 @@ function main(argv) {
       if (!(e instanceof DriverError)) throw e;
       driverErr = e;
     } finally {
-      cli("close");
-      rmSync(scratch, { recursive: true, force: true });
+      // the session and the scratch folder (a signal mid-shoot does the same, then exits 128 + its number)
+      await driver.end();
     }
     if (driverErr) { console.error(`driver error: ${driverErr.message}`); console.error("canvas: stopped at the driver error; no plan was written (exit 2)"); return 2; }
     if (fails.length) { for (const f of fails) console.log(f); console.error(`canvas: ${fails.length} run(s) did not show their state; no plan was written (exit 1)`); return 1; }
@@ -318,4 +320,4 @@ const entry = () => {
     return false;
   }
 };
-if (entry()) process.exitCode = main(process.argv.slice(2));
+if (entry()) process.exitCode = await main(process.argv.slice(2));

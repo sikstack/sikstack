@@ -28,6 +28,11 @@
 //     sheet-scrolled ok: the same sheet as a modal dialog (showModal) over the bar: its stuck sticky head is the
 //                   dialog's, so it is never compared with the bar (the review frame's pages sheet on a long list)
 //     tiles-*       ok: both stat strips fit in Chrome
+//     modal-behind  ok: two 20 px checkboxes side by side behind an open showModal() dialog (inert: not measured)
+//     modal-inside  FAIL target: a 20 px checkbox beside a button inside the open dialog (measured in full)
+//     modal-front   FAIL target: two modal dialogs open, the front one (opened last) first in the document, two 20 px
+//                   checkboxes side by side in it: the front one is measured, not the last in document order
+//     inert-region  ok: the same two checkboxes under an inert ancestor, no dialog
 //     notfound      FAIL page, not measured: the page answers 404 with a not-found page that keeps fetching, so the
 //                   network never settles (as a Next export's 404.html does under a path whose folder exists); the
 //                   check reads the document's status first, never a driver-error timeout. Requested as /notfound/,
@@ -40,6 +45,7 @@
 //                   lays out 0 px columns, so its three tiles' labels and figures sit on one spot
 //     tiles-fixed   ok: the same strip with the size container moved to a wrapper
 //     headtop-link  FAIL overlap at w=375 webkit (as in Chrome)
+//     modal-behind, inert-region ok; modal-inside, modal-front FAIL target at w=375 webkit (as in Chrome)
 // Needs node and playwright-cli; webkit also needs the check's WebKit driver (the smoke runs it only when the driver
 // is already installed: check.mjs's webkitReady()).
 //   node tests/check_fixtures.mjs chromium|webkit [--part i/N] [<check.mjs>]   (default: the plugin's templates/design/check.mjs)
@@ -89,6 +95,10 @@ const SHEET = `body{padding:0;height:100vh;overflow:hidden} .bar{display:flex;al
   .sheet ol{margin:0;padding:8px 4px} .sheet a{display:block;height:44px;line-height:44px;padding:0 12px}`;
 const SHEET_BODY = `<div class="bar"><button aria-haspopup="dialog" aria-expanded="true">Pages: System, 30 of 30</button></div><main>${lines(4)}</main>`;
 const SHEET_LIST = `<div class="sheet-head"><h2>Pages <span>30 pages</span></h2><button>Close</button></div><ol>${Array.from({ length: 30 }, (_, i) => `<li><a href="/p${i + 1}/">${i + 1} Page ${i + 1}</a></li>`).join("")}</ol>`;
+// a confirm over a list of 20 px checkboxes, as the Feedback confirm is drawn (the frame's Dialog, showModal())
+const BOXES = `input[type=checkbox]{width:20px;height:20px;margin:0 1px 0 0} dialog button{height:44px;min-width:88px;font:inherit}`;
+const TWO_BOXES = `<p><input type="checkbox" aria-label="Pick 1"><input type="checkbox" aria-label="Pick 2"></p>`;
+const MODAL = (inside) => `<dialog>${inside}</dialog><script>document.querySelector("dialog").showModal()</script>`;
 const PAGES = {
   labels: page(`dl{margin:0} .cell{display:grid} .cell>*{grid-area:1/1;margin:0}`, `<dl class="cell"><dt>Documents created</dt><dd>Searches</dd></dl>`),
   link: page(``, `<p><a href="/link/">P1-d4 <span style="margin-left:-3em">Retry uploads</span></a></p>`),
@@ -122,6 +132,10 @@ const PAGES = {
   "sheet-scrolled": page(SHEET, `${SHEET_BODY}<dialog class="sheet">${SHEET_LIST}</dialog><script>const d = document.querySelector("dialog"); d.showModal(); d.scrollTop = d.scrollHeight;</script>`),
   // the same sheet drawn as a plain fixed box, opened by nothing: its stuck head covers the bar for good
   "sheet-unopened": page(SHEET, `${SHEET_BODY}<div class="sheet">${SHEET_LIST}</div><script>const d = document.querySelector(".sheet"); d.scrollTop = d.scrollHeight;</script>`),
+  "modal-behind": page(BOXES, `${TWO_BOXES}${lines(4)}${MODAL(`<p>Drop these two?</p><button>Cancel</button> <button>Yes, drop</button>`)}`),
+  "modal-inside": page(BOXES, `${lines(4)}${MODAL(`<p>Delete this item?</p><p><input type="checkbox" aria-label="Also delete its replies"><button>Delete</button></p>`)}`),
+  "modal-front": page(BOXES, `${lines(4)}<dialog id="front">${TWO_BOXES}</dialog><dialog id="under"><p>Pick some</p><button>Close</button></dialog><script>document.querySelector("#under").showModal(); document.querySelector("#front").showModal()</script>`),
+  "inert-region": page(BOXES, `<div inert>${TWO_BOXES}</div>${lines(4)}`),
   "tiles-broken": page(`.stats{container-type:inline-size} ${TILE}`, STRIP),
   "tiles-fixed": page(`.usage{container-type:inline-size} ${TILE}`, STRIP),
 };
@@ -141,9 +155,10 @@ const ALL = {
   chromium: {
     labels: "fail", link: "fail", barstuck: "fail", stray: "fail", ...Object.fromEntries(CASES.map((c) => [c, "fail"])),
     skip: "ok", bar: "ok", "head-kept": "ok", "sticky-head": "ok", menu: "ok", "menu-controls": "ok", "sheet-scrolled": "ok", "tiles-broken": "ok", "tiles-fixed": "ok",
+    "modal-behind": "ok", "modal-inside": "target", "modal-front": "target", "inert-region": "ok",
     notfound: "page", "notfound-bare": "page", "nf%24slug": "page",
   },
-  webkit: { "tiles-broken": "webkit-only", "tiles-fixed": "ok", "headtop-link": "webkit-too" },
+  webkit: { "tiles-broken": "webkit-only", "tiles-fixed": "ok", "headtop-link": "webkit-too", "modal-behind": "ok", "modal-inside": "target", "modal-front": "target", "inert-region": "ok" },
 }[mode];
 const EXPECT = Object.fromEntries(Object.entries(ALL).filter((_, k) => k % partN === partI - 1));
 
@@ -187,6 +202,9 @@ try {
       const overlap = mine.filter((f) => f.kind === "overlap");
       if (want === "ok" && mine.length) problems.push(`${name}: wanted no failure, got ${show(mine)}`);
       if (want === "fail" && !overlap.length) problems.push(`${name}: wanted FAIL overlap, got ${show(mine)}`);
+      // a target failure only (on WebKit, at w=375 webkit among its runs)
+      if (want === "target" && !(mine.length && mine.every((f) => f.kind === "target") && (mode !== "webkit" || mine.some((f) => f.where.some((w) => w.startsWith("w=375 webkit"))))))
+        problems.push(`${name}: wanted FAIL target${mode === "webkit" ? " at w=375 webkit" : ""} only, got ${show(mine)}`);
       // a page served as a 404: one FAIL page line naming the status and where the file should sit, nothing measured
       if (want === "page" && !(mine.length === 1 && mine[0].kind === "page" && mine[0].line.includes(` :: the server answered 404 for this page; not measured; is the page's file at ${HINT[name]} in the build?`)))
         problems.push(`${name}: wanted one FAIL page line (404, not measured, at ${HINT[name]}), got ${show(mine)}`);

@@ -51,6 +51,12 @@ export const RUN_PAGE = String.raw`async sessionPage => {
     const found = await page.evaluate((C) => {
       const W = innerWidth, out = [];
       const skip = (el) => !!el.closest("[data-design-states]");
+      // out of reach: under an [inert] ancestor (or inert itself), or, while a modal dialog is open (showModal), outside
+      // it: the browser makes all of that inert, so no one can tap it. With several open, the front one (opened last,
+      // wherever it sits in the document): all outside it is inert, so the window's middle hits it or its backdrop,
+      // which answers as the dialog. When that hits no modal dialog, the last in document order.
+      const modal = (() => { try { const m = [...document.querySelectorAll("dialog:modal")].filter((d) => !skip(d)), hit = document.elementFromPoint(W / 2, innerHeight / 2)?.closest("dialog:modal"); return m.includes(hit) ? hit : m[m.length - 1] || null; } catch { return null; } })();
+      const unreachable = (el) => !!el.closest("[inert]") || (modal !== null && !modal.contains(el));
       // faded: under an opacity: 0 ancestor (or itself at 0), so nothing of it is painted (a skip link hidden until focused)
       const fadedMemo = new Map();
       const faded = (el) => {
@@ -210,7 +216,7 @@ export const RUN_PAGE = String.raw`async sessionPage => {
       const push = (f) => { if (said.has(f.detail)) return; said.add(f.detail); if (pass === "end") f.end = true; out.push(f); };
       // the controls on screen now: a control scrolled out of its box (or under 2 px of it showing) is skipped
       const controls = () => {
-        const cands = [...document.body.querySelectorAll(CTRL)].filter((el) => !skip(el) && visible(el) && !el.disabled);
+        const cands = [...document.body.querySelectorAll(CTRL)].filter((el) => !skip(el) && !unreachable(el) && visible(el) && !el.disabled);
         const cut = cands.map(shown);
         const keep = cut.map((r) => r.width > 2 && r.height > 2);
         return { ctrls: cands.filter((_, i) => keep[i]), rects: cut.filter((_, i) => keep[i]) };
@@ -269,7 +275,7 @@ export const RUN_PAGE = String.raw`async sessionPage => {
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
           if (!n.nodeValue.trim()) continue;
           const el = n.parentElement;
-          if (!el || el.closest("script,style,noscript,template,textarea,select,svg") || skip(el)) continue;
+          if (!el || el.closest("script,style,noscript,template,textarea,select,svg") || skip(el) || unreachable(el)) continue;
           const s = getComputedStyle(el);
           if (s.visibility === "hidden" || s.display === "none" || faded(el) || hidden(el)) continue;
           const range = document.createRange();

@@ -12,7 +12,11 @@ production-exclusion check that holds the design out of production) and its tast
 
 **A product without one** gets it in its first design slice, modelled on platform's: the same shape (a second build
 config beside production's, its pages importing production's components, a recording, a manifest, a
-production-exclusion check), in the product's own toolchain, and a `Design:` line in its rules file. A product
+production-exclusion check), in the product's own toolchain, and a `Design:` line in its rules file. The design build
+imports the product's own CSS pipeline config (PostCSS, Tailwind: platform's `web/design/postcss.config.mjs`
+re-exports `web/postcss.config.mjs`), never a copy, so a plugin production runs (one that enlarges text) runs in the
+design too. Only where the toolchain cannot import it, the folder's build script compares the two configs and warns
+on a plugin production runs that the design build skips. A product
 starting from zero, with no components yet, starts from an options page (below).
 
 **Page files.** Each page's file sits in the build at `<route>.html` or `<route>/index.html` (the manifest's `entry`

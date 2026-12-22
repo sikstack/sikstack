@@ -32,7 +32,10 @@
 // A control or a run of text is measured where it shows: cut by every scroll or clip box around it, so a row
 // scrolled out of a capped table is neither overlapping nor a target. A run of text is its own line boxes, so text in
 // a 0 x 0 wrapper counts, and a disabled control's label is text. What is not painted is not measured: under an
-// opacity: 0 ancestor (a skip link hidden until focused), visibility: hidden, display: none, or clipped away.
+// opacity: 0 ancestor (a skip link hidden until focused), visibility: hidden, display: none, or clipped away. What
+// no one can reach is not measured either (its controls, its text, and as a target's neighbour): under an [inert]
+// ancestor, and, while a showModal() dialog is open, everything outside it (the browser makes that inert); the
+// controls inside the open dialog are measured in full. An aria-modal box that is not a modal dialog skips nothing.
 // The page is measured at rest. An overlap is let pass only when the layer on top is laid over the page on purpose
 // and what it covers can be moved off it, for text and controls alike:
 //   - an opened layer (a dialog or popover open, an aria-modal box, or the out-of-flow popup of an
@@ -62,10 +65,10 @@
 //
 // Needs playwright-cli (npm install -g @playwright/cli@0.1.25), npm for the WebKit driver's first install, and a
 // server already serving the build.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { homedir, tmpdir } from "node:os";
+import { constants, homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RUN_PAGE } from "./check-run.mjs";
@@ -78,6 +81,13 @@ export const PHONE_MAX = 600;
 export const viewportHeight = (w) => (w < PHONE_MAX ? 812 : w <= 1024 ? 1024 : 900);
 /** The phone engine: WebKit 18.2 (build 2104) from playwright-core 1.49.1, with its iPhone 13 Mini profile. */
 export const WEBKIT = { core: "1.49.1", name: "WebKit 18.2", device: "iPhone 13 Mini" };
+
+/** How long the session lives with no command: a check killed by SIGKILL (no handler runs) leaves a browser that
+ * ends itself after this, well above the longest step (a run's loads time out at 30 s each). */
+export const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+/** The signals the driver ends cleanly on: the scratch folder removed, the session closed, the `also` steps run,
+ * then exit 128 + the signal's number. */
+export const END_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"];
 
 export const USAGE = `usage: node check.mjs --base <url> [--manifest <out/manifest.json>] [--all-entries] [--widths <w,w,w>] [--no-webkit] [--out <dir>] [--shots <dir>] [<url-or-path> ...]
   --base         the server the build is served on, e.g. http://127.0.0.1:3042 (paths are joined to it)
@@ -93,7 +103,10 @@ Each run opens in a fresh browser context (empty storage); a page with a state w
 exit 0: nothing failed, one ok line
 exit 1: layout failures, one FAIL line each (page, console, request, overflow, clipped, overlap, target, state)
 exit 2: a usage error, or a driver error (no server, a playwright-cli failure, WebKit not installed or not
-        launching, the check's page script failing), printed as "driver error: ..."; nothing after it is checked`;
+        launching, the check's page script failing), printed as "driver error: ..."; nothing after it is checked
+SIGTERM, SIGINT or SIGHUP: its browser session, WebKit and scratch folder are closed, then exit 128 + the signal's
+        number (143, 130, 129); during the first run's WebKit install, only when that install ends (exit 2 if it
+        failed); after a SIGKILL the session ends itself when idle for ${IDLE_TIMEOUT_MS / 60000} minutes`;
 
 /** The pages to check, from a build manifest: each page's entry (and, with allEntries, its other entries),
  * with its listed state keys, or null when the manifest lists none (the state widget is read instead). */
@@ -173,14 +186,30 @@ export const READ_STATE = String.raw`const readState = async (page, C) => {
   };`;
 
 /** The playwright-cli driver, shared with canvas.mjs: one named session, run-code from a file in `scratch`.
- * runCode(source, at) runs one page-side script and returns its parsed JSON answer; a failure is a DriverError. */
+ * Every call is async (a child process, never spawnSync), so a signal is handled at once, mid-run.
+ *   open()           opens the session on about:blank with --idle-timeout (IDLE_TIMEOUT_MS); returns cli's answer
+ *   runCode(src, at) runs one page-side script and returns its parsed JSON answer; a failure is a DriverError
+ *   also(fn)         one more step for the end (the WebKit browser's close)
+ *   end()            the normal end: the scratch folder removed, the session closed, the `also` steps, the signal
+ *                    handlers taken off. On SIGTERM, SIGINT or SIGHUP the same runs, then the process exits. */
 export function makeDriver(session, scratch) {
-  const cli = (...a) => spawnSync("playwright-cli", [`-s=${session}`, ...a], { encoding: "utf8", cwd: scratch, maxBuffer: 64 << 20 });
+  let child = null, ending = false;
+  const extras = [];
+  const cli = (...a) => new Promise((resolve) => {
+    let stdout = "", stderr = "";
+    const p = spawn("playwright-cli", [`-s=${session}`, ...a], { cwd: scratch, stdio: ["ignore", "pipe", "pipe"], env: cliEnv() });
+    child = p;
+    p.stdout.setEncoding("utf8").on("data", (d) => (stdout += d));
+    p.stderr.setEncoding("utf8").on("data", (d) => (stderr += d));
+    p.on("error", (error) => { if (child === p) child = null; resolve({ status: null, stdout, stderr, error }); });
+    p.on("close", (status) => { if (child === p) child = null; resolve({ status, stdout, stderr }); });
+  });
   const firstLines = (r) => `${r.error ? r.error.message : ""} ${r.stdout ?? ""} ${r.stderr ?? ""}`.trim().split("\n").slice(0, 3).join(" ");
-  const runCode = (source, at) => {
+  const open = () => cli("open", "about:blank", `--idle-timeout=${IDLE_TIMEOUT_MS}`);
+  const runCode = async (source, at) => {
     const file = path.join(scratch, "run.js");
     writeFileSync(file, source);
-    const r = cli("--raw", "run-code", `--filename=${file}`);
+    const r = await cli("--raw", "run-code", `--filename=${file}`);
     if (r.status !== 0) throw new DriverError(`${at} :: ${firstLines(r)}`);
     try {
       let v = JSON.parse(r.stdout.trim());
@@ -190,7 +219,30 @@ export function makeDriver(session, scratch) {
       throw new DriverError(`${at} :: the page script answered no result: ${firstLines(r)}`);
     }
   };
-  return { cli, firstLines, runCode };
+  const handlers = END_SIGNALS.map((sig) => [sig, () => onSignal(sig)]);
+  const cleanup = async () => {
+    // the scratch folder first (nothing waits on it); then the session: closing one never opened (or already gone)
+    // only answers an error, harmless, so it always runs
+    rmSync(scratch, { recursive: true, force: true });
+    spawnSync("playwright-cli", [`-s=${session}`, "close"], { cwd: tmpdir(), stdio: "ignore", timeout: 20000, env: cliEnv() });
+    for (const fn of extras) await Promise.race([Promise.resolve().then(fn).catch(() => {}), new Promise((r) => setTimeout(r, 5000).unref())]);
+  };
+  const end = async () => {
+    if (ending) return;
+    ending = true;
+    await cleanup();
+    for (const [sig, h] of handlers) process.off(sig, h);
+  };
+  async function onSignal(sig) {
+    if (ending) return;
+    ending = true;
+    // the call in flight (a run-code) stops first, so the close is not queued behind it
+    if (child) child.kill("SIGTERM");
+    await cleanup();
+    process.exit(128 + (constants.signals[sig] ?? 15));
+  }
+  for (const [sig, h] of handlers) process.on(sig, h);
+  return { cli, open, firstLines, runCode, also: (fn) => extras.push(fn), end };
 }
 
 /** Where the WebKit driver lives: SIKSTACK_WEBKIT_HOME, else a folder in the user's cache (never in a repo). */
@@ -206,6 +258,16 @@ const coreAt = (home) => path.join(home, "node_modules", "playwright-core");
 export const browsersAt = (home) => path.join(home, "browsers");
 // playwright-core reads PLAYWRIGHT_BROWSERS_PATH once, when it loads, for both its install and its launch: set it first
 const useStore = (home) => (process.env.PLAYWRIGHT_BROWSERS_PATH = browsersAt(home));
+const STARTED_BROWSERS_PATH = process.env.PLAYWRIGHT_BROWSERS_PATH;
+/** playwright-cli's environment: this process's, with the PLAYWRIGHT_BROWSERS_PATH it started with (none: unset),
+ * never the WebKit store useStore points this process at. A playwright-cli that drives a browser Playwright installs
+ * (PLAYWRIGHT_MCP_BROWSER=chromium: Chrome for Testing, as on a Linux CI) looks for it there, not in the store. */
+export function cliEnv(env = process.env) {
+  const out = { ...env };
+  if (STARTED_BROWSERS_PATH === undefined) delete out.PLAYWRIGHT_BROWSERS_PATH;
+  else out.PLAYWRIGHT_BROWSERS_PATH = STARTED_BROWSERS_PATH;
+  return out;
+}
 const coreVersion = (home) => {
   try {
     return JSON.parse(readFileSync(path.join(coreAt(home), "package.json"), "utf8")).version;
@@ -349,7 +411,8 @@ async function main(argv) {
   const scratch = mkdtempSync(path.join(tmpdir(), "design-check-"));
   mkdirSync(out, { recursive: true });
   if (shots) mkdirSync(shots, { recursive: true });
-  const { cli, firstLines, runCode } = makeDriver(session, scratch);
+  const driverCli = makeDriver(session, scratch);
+  const { firstLines, runCode } = driverCli;
   let wk = null;
   const exec = async (step, shot, tiles = null) => {
     const ctx = contextOptions(step.width, step.engine, step.engine === "webkit" ? wk.devices : null);
@@ -358,7 +421,7 @@ async function main(argv) {
     return (step.engine === "webkit" ? wk.runCode : runCode)(RUN.replace("__CFG__", () => JSON.stringify(cfg)), at);
   };
 
-  let failures = 0, stateCount = 0, driver = null, tileCount = 0, opened = null;
+  let failures = 0, stateCount = 0, driver = null, tileCount = 0;
   // The same failure on the same page in several states, widths or engines is one line: the first crop, then where else.
   const seen = new Map();
   const report = (page, where, f) => {
@@ -369,8 +432,11 @@ async function main(argv) {
   };
   try {
     // WebKit first: a driver that cannot be installed or launched stops the check before anything is measured
-    if (webkit) wk = await makeWebkitDriver();
-    opened = cli("open", "about:blank");
+    if (webkit) {
+      wk = await makeWebkitDriver();
+      driverCli.also(wk.close);
+    }
+    const opened = await driverCli.open();
     if (opened.status !== 0) throw new DriverError(`playwright-cli open failed: ${firstLines(opened)}`);
     for (const p of pages) {
       if (p.states !== null) continue;
@@ -390,9 +456,8 @@ async function main(argv) {
     if (!(e instanceof DriverError)) throw e;
     driver = e;
   } finally {
-    if (opened) cli("close");
-    if (wk) await wk.close();
-    rmSync(scratch, { recursive: true, force: true });
+    // the session, WebKit and the scratch folder (a signal mid-run does the same, then exits 128 + its number)
+    await driverCli.end();
   }
   for (const { line, where } of seen.values()) {
     console.log(line);

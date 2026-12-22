@@ -12,6 +12,33 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.78.0 — 2026-12-22
+
+The layout check measures only what a reader can reach, and a killed check or canvas shoot leaves no browser behind.
+design-cowork publishes to sikstack web unless the operator asks for a canvas.
+
+- **The layout check skips what no one can reach.** Controls and text under an `[inert]` ancestor, and, while a
+  `showModal()` dialog is open, everything outside it, are no longer measured (overlap, cover, target size, or as a
+  small control's neighbour); the controls inside the open dialog are measured in full. A 20 px checkbox behind an
+  open confirm no longer fails `target`; one beside a button inside the dialog still does. An `aria-modal` box that is
+  not a modal dialog skips nothing. With several modal dialogs open, the front one is measured.
+- **A killed check or canvas shoot cleans up.** On SIGTERM, SIGINT or SIGHUP, `check.mjs` and `canvas.mjs` stop the
+  playwright-cli call in flight, close their session (`design-check-<pid>`, `design-canvas-<pid>`) and WebKit, remove
+  their scratch folder and exit 128 + the signal's number (143, 130, 129), within seconds. The driver's calls are
+  async now, so a signal is handled mid-run; one that comes during the first run's WebKit install is acted on only
+  when that install ends (exit 2 if it failed). The session opens with `--idle-timeout` of ten minutes, so after a
+  SIGKILL it ends itself instead of after playwright-cli's hour.
+- **The layout check runs where playwright-cli drives Playwright's own Chromium.** Its playwright-cli no longer
+  inherits the WebKit driver's browser folder (`PLAYWRIGHT_BROWSERS_PATH`), so with `PLAYWRIGHT_MCP_BROWSER=chromium`
+  (Chrome for Testing, as on a Linux CI without Chrome) it finds its browser instead of stopping with a driver error
+  at any phone width.
+- **design-cowork publishes to sikstack web by default.** A claude.ai canvas copy is made only when the operator asks
+  for one in the session; a repo file's line naming a publish target (`publish: claude.ai` in a `Design:` line or a
+  design doc) is ignored.
+- **A design build imports the product's CSS pipeline.** `reference/folder.md`: a product's design folder imports the
+  product's own PostCSS/Tailwind config, never a copy; where the toolchain cannot, its build script warns on a plugin
+  production runs that the design build skips.
+
 ## 0.77.0 — 2026-12-22
 
 Plans that converge: each implementation or fix plan opens with its smallest promise, a review hands its fixes back

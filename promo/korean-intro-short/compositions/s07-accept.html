@@ -1,0 +1,37 @@
+<template>
+  <!-- Step 6: the operator types "accept" (a beep lands on Enter in the final cut). -->
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s07-typed { display: inline-block; }
+    #s07-big {
+      position: absolute; left: 300px; width: 480px; top: 728px; text-align: center;
+      font-family: var(--mono); font-weight: 800; font-size: 100px; color: var(--accent);
+    }
+    #s07-beep {
+      position: absolute; left: 730px; top: 706px; font-family: var(--ko); font-weight: 800;
+      font-size: 56px; color: var(--ok);
+    }
+  </style>
+  <div id="root" data-composition-id="s07" data-width="1080" data-height="1920">
+    <div class="kicker" id="s07-kicker"><span class="step">STEP 6</span>내가 보고 한 마디</div>
+    <div class="term" id="s07-term" style="height: 220px">
+      <div class="term-bar"><i></i><i></i><i></i><span>claude</span></div>
+      <div class="term-body">
+        <div class="ln me"><span id="s07-typed">&gt; accept</span></div>
+        <div class="ln" id="s07-l2"><span class="dot">⏺</span> acceptance gate <span class="ok">CLEARED</span></div>
+      </div>
+    </div>
+    <div id="s07-big">accept⏎</div>
+    <div id="s07-beep">삑!</div>
+  </div>
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo("#s07-typed", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: 0.5, ease: "steps(8)" }, 0.15);
+      tl.fromTo("#s07-big", { scale: 0.6, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.25, ease: "back.out(3)" }, 0.8);
+      tl.fromTo("#s07-beep", { opacity: 0, rotation: -15, scale: 0.5 }, { opacity: 1, rotation: 8, scale: 1, duration: 0.15 }, 0.85);
+      tl.fromTo("#s07-l2", { opacity: 0 }, { opacity: 1, duration: 0.1 }, 0.95);
+      window.__timelines["s07"] = tl;
+    })();
+  </script>
+</template>

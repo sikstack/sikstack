@@ -1,0 +1,8 @@
+=== axes
+A date axis, a time-of-day axis, a lane of marks only, and labelled ticks.
+=== by-date
+
+=== by-time
+
+=== by-number
+

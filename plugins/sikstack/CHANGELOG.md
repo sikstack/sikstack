@@ -12,6 +12,16 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.81.0 — 2026-12-22
+
+sikstack's whole source is developed in the open again, at `sikstack/sikstack`, where installs already read the plugin.
+
+- **A merge to `main` is the release.** The plugin is no longer copied from a private repository. The install line, the
+  marketplace and an update stay the same.
+- **The Antigravity bundle follows by a few minutes.** A workflow writes `plugins/sikstack-antigravity/` once `main`'s
+  checks pass; until then `agy plugin install` gets the previous release.
+- **A marketplace update downloads more,** about 18 MB in place of 2, because the repository holds everything.
+
 ## 0.80.1 — 2026-12-22
 
 A phase's worktree starts without downloading the workspace again.

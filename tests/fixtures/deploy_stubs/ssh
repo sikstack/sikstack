@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# A stand-in ssh: runs the command here, and names the server and the login in its errors as ssh does.
+command="${*: -1}"
+before=$(( $# - 1 ))
+target="${!before}"
+case "${STUB_SSH:-}" in
+  refused) echo "ssh: connect to host ${target#*@} port 22: Connection refused" >&2; exit 255 ;;
+  denied) echo "${target}: Permission denied (publickey)." >&2; exit 255 ;;
+  hostkey) printf 'No ED25519 host key is known for %s and you have requested strict checking.\nHost key verification failed.\n' "${target#*@}" >&2; exit 255 ;;
+  cut) [[ "$command" != *DEPLOY_SCRIPT=* ]] || { echo "[deploy] a step"; echo "Connection to ${target#*@} closed by remote host." >&2; exit 255; } ;;
+esac
+echo "Warning: the banner of ${target}" >&2
+exec bash -c "${command//\/tmp\/knowledge-gha/$STUB_BOX_TMP/knowledge-gha}"

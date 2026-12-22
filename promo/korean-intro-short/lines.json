@@ -1,0 +1,154 @@
+{
+ "_about": "One entry per spoken line. `spoken` is what the voice reads (Ming-3.0; English names written in Hangul so it pronounces them); `subtitles` is what the screen shows, one phrase at a time, split over [start, end] by character count. *word* is an emphasized word (colored). `voice_at`, `start`, `end` and `still_at` are seconds on the root timeline, set by tools/retime.py from the clip lengths in voice.json; `total` is the film's length. tools/build_captions.py writes compositions/captions.html from this file (render.sh runs both).",
+ "lines": [
+  {
+   "id": "l01",
+   "scene": "s01",
+   "start": 0.0,
+   "end": 4.05,
+   "spoken": "클로드 코드한테 큰 일 맡겼더니, 혼자 폭주함.",
+   "subtitles": [
+    "Claude Code한테",
+    "큰 일 맡겼더니",
+    "혼자 *폭주함* 🫠"
+   ],
+   "voice_at": 0.2,
+   "still_at": 2.8
+  },
+  {
+   "id": "l02",
+   "scene": "s02",
+   "start": 4.45,
+   "end": 8.0,
+   "spoken": "그래서 요즘은 이렇게 시킴. 크리에이트 페이즈.",
+   "subtitles": [
+    "그래서 요즘은",
+    "이렇게 시킴",
+    "create-phase"
+   ],
+   "voice_at": 4.45,
+   "still_at": 6.8
+  },
+  {
+   "id": "l03",
+   "scene": "s03",
+   "start": 8.4,
+   "end": 11.25,
+   "spoken": "그럼 일을 슬라이스로 잘게 썰어줌.",
+   "subtitles": [
+    "그럼 일을",
+    "슬라이스로",
+    "잘게 썰어줌 🔪"
+   ],
+   "voice_at": 8.4,
+   "still_at": 10.3
+  },
+  {
+   "id": "l04",
+   "scene": "s04",
+   "start": 11.65,
+   "end": 14.9,
+   "spoken": "슬라이스마다 서브에이전트가 붙어서 돌림.",
+   "subtitles": [
+    "슬라이스마다",
+    "서브에이전트가",
+    "붙어서 돌림"
+   ],
+   "voice_at": 11.65,
+   "still_at": 13.8
+  },
+  {
+   "id": "l05",
+   "scene": "s05",
+   "start": 15.3,
+   "end": 18.75,
+   "spoken": "다 하면 리뷰어가 처음 보는 눈으로 코드를 읽음.",
+   "subtitles": [
+    "다 하면 리뷰어가",
+    "처음 보는 눈으로",
+    "코드를 읽음"
+   ],
+   "voice_at": 15.3,
+   "still_at": 17.6
+  },
+  {
+   "id": "l06",
+   "scene": "s06",
+   "start": 19.15,
+   "end": 22.8,
+   "spoken": "그리고 멈춤. 내가 보기 전엔 아무것도 안 함.",
+   "subtitles": [
+    "그리고 *멈춤* ✋",
+    "내가 보기 전엔",
+    "*아무것도* 안 함"
+   ],
+   "voice_at": 19.15,
+   "still_at": 21.6
+  },
+  {
+   "id": "l07",
+   "scene": "s07",
+   "start": 23.2,
+   "end": 24.75,
+   "spoken": "억셉트 치면,",
+   "subtitles": [
+    "*accept* 치면,"
+   ],
+   "voice_at": 23.2,
+   "still_at": 24.0
+  },
+  {
+   "id": "l08",
+   "scene": "s08",
+   "start": 25.65,
+   "end": 27.1,
+   "spoken": "그제야 머지.",
+   "subtitles": [
+    "그제야 머지 ✅"
+   ],
+   "voice_at": 25.65,
+   "still_at": 27.4
+  },
+  {
+   "id": "l09",
+   "scene": "s09",
+   "start": 28.6,
+   "end": 31.55,
+   "spoken": "진행 상황은 식스택 닷컴에서 다 보임.",
+   "subtitles": [
+    "진행 상황은",
+    "sikstack.com에서",
+    "다 보임"
+   ],
+   "voice_at": 28.6,
+   "still_at": 30.7
+  },
+  {
+   "id": "l10",
+   "scene": "s10",
+   "start": 32.2,
+   "end": 34.95,
+   "spoken": "참고로 이 영상도 식스택이 만듦.",
+   "subtitles": [
+    "참고로 이 영상도",
+    "sikstack이 만듦"
+   ],
+   "voice_at": 32.2,
+   "still_at": 34.0
+  },
+  {
+   "id": "l11",
+   "scene": "s11",
+   "start": 35.35,
+   "end": 39.55,
+   "spoken": "무료 플러그인. 식스택 닷컴.",
+   "subtitles": [
+    "*무료* 플러그인",
+    "sikstack.com"
+   ],
+   "voice_at": 35.35,
+   "still_at": 38.0
+  }
+ ],
+ "total": 39.55
+}

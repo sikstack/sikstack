@@ -1,0 +1,35 @@
+<template>
+  <!-- Step 2: the phase is cut into slices. Rows are this video's own slices (names, never ids). -->
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s03-knife {
+      position: absolute; left: 192px; top: 640px; font-size: 110px; line-height: 1;
+    }
+  </style>
+  <div id="root" data-composition-id="s03" data-width="1080" data-height="1920">
+    <div class="kicker" id="s03-kicker"><span class="step">STEP 2</span>슬라이스로 쪼개기</div>
+    <div class="term" id="s03-term">
+      <div class="term-bar"><i></i><i></i><i></i><span>claude</span></div>
+      <div class="term-body">
+        <div class="ln"><span class="dot">⏺</span> 슬라이스 4개로 썰었음</div>
+        <div class="ln dim"> slice                  risk  status</div>
+        <div class="ln" id="s03-r1"> decompose phase        high  <span class="ok">done</span></div>
+        <div class="ln" id="s03-r2"> Script and storyboard  high  todo</div>
+        <div class="ln" id="s03-r3"> Voice + final render   low   todo</div>
+        <div class="ln" id="s03-r4"> phase review           high  todo</div>
+      </div>
+    </div>
+    <div id="s03-knife" data-layout-ignore>🔪</div>
+  </div>
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo("#s03-knife", { x: -40, opacity: 0 }, { x: 560, opacity: 1, duration: 0.9, ease: "power2.inOut" }, 0.2);
+      tl.to("#s03-knife", { opacity: 0, duration: 0.1 }, 1.1);
+      ["#s03-r1", "#s03-r2", "#s03-r3", "#s03-r4"].forEach(function (id, i) {
+        tl.fromTo(id, { opacity: 0, x: 40 }, { opacity: 1, x: 0, duration: 0.15, ease: "back.out(2)" }, 0.4 + i * 0.25);
+      });
+      window.__timelines["s03"] = tl;
+    })();
+  </script>
+</template>

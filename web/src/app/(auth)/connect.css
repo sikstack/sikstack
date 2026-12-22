@@ -1,0 +1,129 @@
+/*
+ * The connect page's classes (job 09 *Install and connect*, round 01, `frame.css` 9b–9e and
+ * `ConnectColumn.dc.html`), copied value for value, beside `signin.css`. Scoped like the
+ * system's sheets (src/sikstack/styles/README.md): one `@scope (.ui) to ([data-ui-legacy])`
+ * block, imported by the connect page, never through `globals.css`.
+ */
+@scope (.ui) to ([data-ui-legacy]) {
+  /* 9b: the code (SignInCode, F502): a label line, then the code at the figure step in the
+     mono face. It breaks only after its hyphen (a <wbr> there), never inside a group. */
+  .sk-code {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .sk-code-label {
+    color: var(--ink-2);
+  }
+  .sk-code-value {
+    font: 500 var(--fs-figure) / var(--lh-figure) var(--font-mono);
+    color: var(--ink);
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .sk-code-group {
+    white-space: nowrap;
+  }
+
+  /* 9c: the install (InstallFacts, F503): label/value rows in a panel. The labels take one
+     8em column; a row's label and value share their first baseline. Under 20em of the list
+     the value goes under its label. */
+  .sk-facts {
+    container: skfacts / inline-size;
+  }
+  .sk-facts > .row {
+    grid-template-columns: 8em minmax(0, 1fr);
+    row-gap: var(--space-1);
+    align-items: first baseline;
+  }
+  .sk-facts > .row:first-child {
+    border-top: 0;
+  }
+  .sk-facts dt {
+    color: var(--ink-2);
+  }
+  .sk-facts dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  @container skfacts (max-width: 20em) {
+    .sk-facts > .row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* 9d: a command named in a sentence (F501): the mono face, breaking anywhere rather than
+     leaving its line. */
+  .cmd-inline {
+    font-family: var(--font-mono);
+    overflow-wrap: anywhere;
+  }
+
+  /* 9e: the action pair (F504): two equal cells spanning the column; under 20em of column
+     (320 px at 200% text) each takes the whole width, the primary last. */
+  .sk-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(10em, 100%), 1fr));
+    gap: var(--space-2);
+  }
+  .sk-actions > .btn {
+    width: 100%;
+  }
+
+  /* an address inside a sentence moves to the next line whole; only when it is longer than
+     a line does it break, before its @ (F534) */
+  .connect-addr {
+    display: inline-block;
+    max-width: 100%;
+  }
+
+  /* 9f: the project pick (no address): the org's radios as production's, then one bordered list, New project first,
+     each option one 44 px row; a project's name on the text's edge, whether a workspace is synced on the list's
+     right edge, on the name's baseline; the new project's field under its label, on the text's edge. A long list
+     scrolls inside its border. */
+  .sk-pick {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .sk-pick-list {
+    display: flex;
+    flex-direction: column;
+    max-height: min(22em, 50vh);
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-m);
+    background: var(--surface);
+  }
+  .sk-pick-option {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: 0 var(--space-3);
+  }
+  .sk-pick-option:has(> .sk-pick-field) {
+    padding-bottom: var(--space-3);
+  }
+  .sk-pick-option + .sk-pick-option {
+    border-top: 1px solid var(--line);
+  }
+  .sk-pick-option > .check {
+    flex-wrap: wrap;
+    column-gap: var(--space-2);
+  }
+  .sk-pick-name {
+    flex: 1 1 8em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .sk-pick-meta {
+    flex: none;
+  }
+  .sk-pick-field {
+    width: auto;
+    margin-left: calc(var(--mark-h) + var(--space-2));
+  }
+}

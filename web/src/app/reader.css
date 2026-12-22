@@ -1,0 +1,1865 @@
+/*
+ * The reader shell (P30.S13) — transcribed from the signed `01-reader` rounds:
+ * `02-revise/build-prompt.md` (the base) and `03-chapter-bar-and-border` (the delta:
+ * the control edge, compact chrome C07, the two-slot language switch). The canvas's
+ * `reader.css` is the value source; class names stay as drawn (`rd-*`).
+ *
+ * What lives here: the reader-scoped tokens (sepia, the five text sizes, frame and
+ * motion, the syntax roles' colours for `kb-tok-*`), the frame, the progress line, the
+ * top bar, the chapter bar, the sheets (Contents and Display), the Display panel, the
+ * chapter list, Sign in to save and the loading / not found / failed states.
+ *
+ * What does NOT: (the resume pill, chapter end and version history are the P30.S15 block; figures, svg, the
+ * sources list and the tone palette are the P30.S16 block, both at the end of this file), diagrams (S17/S18), the
+ * quiz (S19). The prose
+ * kit (§6-§6a), callouts (§7), code (§8), the diagram slot (§8a), tables (§9) and the
+ * scroll fades (§9a) are the last block of this file (P30.S14); S12's `kb-ch-*` hooks
+ * carry the prose kit's names (the canvas's `rd-p`, `rd-callout`, `rd-code`, `rd-table`
+ * become `.kb-ch p`, `.kb-ch-callout`, `.kb-ch-code`, `.kb-ch-table`).
+ *
+ * PRODUCT vs CANVAS. The canvas draws the reader inside a scrolling frame; the product
+ * scrolls the WINDOW. So the line, the bars, the scrim and the sheets are
+ * `position: fixed` here, and (because `container-type` makes its box the containing
+ * block of fixed descendants — see PublicShell's note) the chrome is NOT inside a
+ * container: its breakpoints are viewport media queries on the same rem values (the
+ * reader fills the window, so the viewport is the reader's width). `.rd-page`, which
+ * holds only the article, is the `rd` size container S14's queries measure.
+ *
+ * Themes. The reader root carries `data-md-color-scheme` = `default` (light), `slate`
+ * (dark) or `sepia`, and `data-theme-choice`. For the choice `system` the server cannot
+ * know the device, so the scheme is `default` and the dark values come from
+ * `prefers-color-scheme` below — no flash, no script.
+ */
+
+/* ---------- Sepia: the third reading theme (reader-scoped) ---------- */
+[data-md-color-scheme="sepia"] {
+  --kb-paper: #efe2c5;
+  --kb-surface: #f6ecd6;
+  --kb-surface-sunken: #ecdcba;
+  --kb-border: #e0cda6;
+  --kb-border-strong: #cfb88c;
+  --kb-accent: #0c6159;
+  --kb-accent-strong: #08483f;
+  --kb-accent-soft: rgba(12, 97, 89, 0.15);
+  --kb-tag-bg: #e6dcbf;
+  --kb-tag-fg: #284d45;
+  --kb-ink: #382a1b;
+  --kb-secondary: #5f4d37;
+  --kb-hint: #8b785b;
+  --kb-status-active: #0c6159;
+  --kb-status-active-soft: rgba(12, 97, 89, 0.12);
+  --kb-status-active-ink: #08483f;
+  --kb-status-idle: #7d5c1d;
+  --kb-status-idle-soft: #eedcb4;
+  --kb-status-idle-ink: #614716;
+  --kb-status-revoked: #9a4535;
+  --kb-status-revoked-soft: #efd7c6;
+  --kb-status-revoked-ink: #833526;
+  --kb-scrim: rgba(56, 42, 27, 0.42);
+  --kb-shadow-raise: 0 0.6rem 1.4rem rgba(56, 42, 27, 0.14);
+  --kb-shadow-overlay: 0 1.4rem 3rem rgba(56, 42, 27, 0.24);
+}
+
+/* ---------- Syntax roles and the label on a primary button, per theme ---------- */
+.rd-root[data-md-color-scheme="default"], .rd-swatch__half[data-md-color-scheme="default"] {
+  --rd-syn-kw: #7a3d6e; --rd-syn-fn: #0a5a52; --rd-syn-st: #6e4f12; --rd-syn-nu: #9a3b2a; --rd-syn-cm: #5c5347;
+  --rd-on-accent: #fbfaf5;
+}
+.rd-root[data-md-color-scheme="slate"], .rd-swatch__half[data-md-color-scheme="slate"] {
+  --rd-syn-kw: #d9a7cf; --rd-syn-fn: #7fcfc4; --rd-syn-st: #dcb877; --rd-syn-nu: #eba893; --rd-syn-cm: #b6ad9d;
+  --rd-on-accent: #16130f;
+}
+.rd-root[data-md-color-scheme="sepia"], .rd-swatch__half[data-md-color-scheme="sepia"] {
+  --rd-syn-kw: #6c335f; --rd-syn-fn: #0a5149; --rd-syn-st: #5f430d; --rd-syn-nu: #8a3323; --rd-syn-cm: #5f4d37;
+  --rd-on-accent: #fbfaf5;
+}
+/* The code token classes (S12's `kb-tok-*`, Shiki's CSS-variable roles) read the five roles; the rest stay in ink. */
+.kb-tok-keyword { color: var(--rd-syn-kw); }
+.kb-tok-function { color: var(--rd-syn-fn); }
+.kb-tok-string, .kb-tok-string-expression { color: var(--rd-syn-st); }
+.kb-tok-constant { color: var(--rd-syn-nu); }
+.kb-tok-comment { color: var(--rd-syn-cm); font-style: italic; }
+
+/* System on a dark device: the device's own scheme, from the first paint. These are the `slate` values, unchanged. */
+@media (prefers-color-scheme: dark) {
+  .rd-root[data-theme-choice="system"] {
+    --kb-paper: #1a1815;
+    --kb-surface: #232019;
+    --kb-surface-sunken: #2a261e;
+    --kb-border: #38332a;
+    --kb-border-strong: #453f34;
+    --kb-accent: #62bdb2;
+    --kb-accent-strong: #86d4ca;
+    --kb-accent-soft: rgba(98, 189, 178, 0.2);
+    --kb-tag-bg: #24302b;
+    --kb-tag-fg: #97d2c7;
+    --kb-ink: #ece4d7;
+    --kb-secondary: #b6ad9d;
+    --kb-hint: #7e7566;
+    --kb-status-active: #62bdb2;
+    --kb-status-active-soft: rgba(98, 189, 178, 0.18);
+    --kb-status-active-ink: #86d4ca;
+    --kb-status-idle: #c8a15e;
+    --kb-status-idle-soft: rgba(200, 161, 94, 0.16);
+    --kb-status-idle-ink: #d8b673;
+    --kb-status-revoked: #d68a76;
+    --kb-status-revoked-soft: rgba(214, 138, 118, 0.16);
+    --kb-status-revoked-ink: #e0a08e;
+    --kb-delta-down: #d68a76;
+    --kb-shadow-raise: 0 0.6rem 1.4rem rgba(0, 0, 0, 0.45);
+    --kb-shadow-overlay: 0 1.4rem 3rem rgba(0, 0, 0, 0.6);
+    --kb-scrim: rgba(0, 0, 0, 0.58);
+    --rd-syn-kw: #d9a7cf; --rd-syn-fn: #7fcfc4; --rd-syn-st: #dcb877; --rd-syn-nu: #eba893; --rd-syn-cm: #b6ad9d;
+    --rd-on-accent: #16130f;
+  }
+}
+
+/* The ground behind the page (overscroll, a short chapter) is the theme's surface, not the app's paper. */
+html:has(.rd-root[data-md-color-scheme="slate"]) { background: #232019; }
+html:has(.rd-root[data-md-color-scheme="sepia"]) { background: #f6ecd6; }
+html:has(.rd-root[data-md-color-scheme="default"]) { background: #fffefa; }
+@media (prefers-color-scheme: dark) {
+  html:has(.rd-root[data-theme-choice="system"]) { background: #232019; }
+}
+
+/* The reader jumps (a contents entry, an `#id` link) land at once, as the canvas's do: the app's smooth scrolling would
+   make the chrome rules read the jump as the reader's own gesture. */
+html:has(.rd-root) { scroll-behavior: auto; }
+
+/* ---------- The reader root ---------- */
+.rd-root {
+  /* Hangul in the reading face and the display face is set in one Korean serif, Noto Serif KR (OFL); Latin stays in
+     Literata and Fraunces. The interface (--font-body) keeps Pretendard for Hangul. */
+  --font-reading: "Literata", "Noto Serif KR", "Nanum Myeongjo", "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", Georgia, serif;
+  --font-display: var(--font-fraunces), "Fraunces", "Noto Serif KR", "Nanum Myeongjo", var(--font-pretendard), "Pretendard", Georgia, serif;
+  --font-body: var(--kb-font-body);
+  --font-mono: var(--kb-font-mono);
+  --rd-fs: 1.125rem;
+  --rd-k: 1.125;
+  --rd-lead: 1.65;
+  /* The column's small step (code, tables, inline code): 5/6 of the text size, 15 px at the default size. */
+  --rd-fs-s: calc(var(--rd-fs) * 0.8333);
+  --rd-measure: 36rem;
+  --rd-top-h: 3.5rem;
+  --rd-bot-h: 3.75rem;
+  --rd-line: 3px;
+  --rd-gut: var(--kb-app-gutter-phone);
+  --rd-ease: 0.15s ease;
+  /* Round 03: the boundary of a bordered control (secondary button, language switch, display option): kb-hint's value
+     in each theme, at least 3:1 on kb-surface (WCAG 1.4.11). Structural hairlines keep kb-border-strong. */
+  --rd-control-edge: var(--kb-hint);
+  --rd-safe-top: env(safe-area-inset-top, 0px);
+  --rd-safe-bottom: env(safe-area-inset-bottom, 0px);
+  position: relative;
+  flex: 1 0 auto;
+  box-sizing: border-box;
+  min-height: 100dvh;
+  background: var(--kb-surface);
+  color: var(--kb-ink);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+.rd-root *, .rd-root *::before, .rd-root *::after { box-sizing: border-box; }
+.rd-size-1 { --rd-fs: 0.9375rem; --rd-k: 0.9375; }
+.rd-size-2 { --rd-fs: 1.03125rem; --rd-k: 1.03125; }
+.rd-size-3 { --rd-fs: 1.125rem; --rd-k: 1.125; }
+.rd-size-4 { --rd-fs: 1.25rem; --rd-k: 1.25; }
+.rd-size-5 { --rd-fs: 1.375rem; --rd-k: 1.375; }
+.rd-in { display: contents; }
+/* Breakpoints 40rem, 64rem and 90rem, on the reader's width (the window's). Below 40rem the phone gutter applies. */
+@media (min-width: 40rem) { .rd-root { --rd-gut: var(--kb-app-gutter); } }
+@media (min-width: 90rem) { .rd-root { --rd-gut: var(--kb-app-gutter-wide); } }
+
+/* Focus: the system ring on everything focusable */
+.rd-root :is(a, button, summary, [tabindex]):focus-visible {
+  outline: var(--kb-focus-w) solid var(--kb-accent);
+  outline-offset: var(--kb-focus-offset);
+}
+
+/* ---------- Buttons (kb-appbtn values) ---------- */
+.rd-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--kb-space-xs);
+  min-height: var(--kb-tap); padding: 0.55rem 1rem;
+  border: 1px solid transparent; border-radius: var(--kb-radius-sm);
+  font-family: var(--font-body); font-size: 0.9375rem; font-weight: var(--kb-weight-semibold); line-height: 1.2;
+  white-space: nowrap; cursor: pointer; text-decoration: none; background: transparent; color: var(--kb-ink);
+  transition: color var(--rd-ease), background var(--rd-ease), border-color var(--rd-ease);
+}
+.rd-btn--primary { background: var(--kb-accent); color: var(--rd-on-accent); }
+.rd-btn--primary:hover { background: var(--kb-accent-strong); }
+.rd-btn--secondary { background: var(--kb-surface); border-color: var(--rd-control-edge); color: var(--kb-ink); }
+.rd-btn--secondary:hover { border-color: var(--kb-accent); color: var(--kb-accent-strong); }
+.rd-btn--quiet { color: var(--kb-secondary); padding-inline: 0.75rem; }
+.rd-btn--quiet:hover { color: var(--kb-ink); background: var(--kb-surface-sunken); }
+.rd-btn:active { transform: translateY(1px); }
+.rd-btn[aria-busy="true"] { cursor: progress; }
+.rd-btn:disabled { cursor: not-allowed; opacity: 0.6; }
+
+/* ---------- The progress line (always shown) ---------- */
+.rd-line { position: fixed; top: var(--rd-safe-top); left: 0; right: 0; height: var(--rd-line); background: var(--kb-border); z-index: 30; }
+.rd-line__fill { display: block; height: 100%; background: var(--kb-accent); transition: width 0.2s linear; }
+
+/* ---------- Top bar ---------- */
+.rd-top {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+  /* the safe area and the line sit above the bar's own height */
+  height: calc(var(--rd-safe-top) + var(--rd-line) + var(--rd-top-h));
+  padding-top: calc(var(--rd-safe-top) + var(--rd-line));
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--kb-space-xs);
+  padding-inline: calc(var(--rd-gut) - 0.6rem);
+  background: var(--kb-surface); border-bottom: 1px solid var(--kb-border);
+  font-size: 0.9375rem;
+  transition: opacity var(--rd-ease), visibility 0s linear 0s;
+}
+.rd-top__start { display: flex; align-items: center; gap: var(--kb-space-xs); min-width: 0; }
+.rd-top__end { display: flex; align-items: center; gap: var(--kb-space-xs); }
+.rd-logo { display: inline-flex; align-items: center; justify-content: center; width: var(--kb-tap); height: var(--kb-tap); border-radius: var(--kb-radius-sm); flex: none; }
+.rd-logo img { width: 22px; height: 22px; display: block; }
+.rd-logo:hover { background: var(--kb-surface-sunken); }
+.rd-back {
+  display: inline-flex; align-items: center; gap: 0.3rem; min-height: var(--kb-tap); min-width: 0; max-width: 100%;
+  padding-inline: 0.4rem; border-radius: var(--kb-radius-sm);
+  color: var(--kb-ink); text-decoration: none; font-weight: var(--kb-weight-medium);
+}
+.rd-back__chev { color: var(--kb-secondary); flex: none; }
+.rd-back__long, .rd-back__short { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-back__long { display: none; }
+.rd-back:hover .rd-back__long, .rd-back:hover .rd-back__short { text-decoration: underline; text-underline-offset: 0.2em; }
+.rd-tag {
+  display: inline-flex; align-items: center; flex: none; white-space: nowrap;
+  font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--kb-status-idle-ink); background: var(--kb-status-idle-soft); border-radius: var(--kb-radius-sm); padding: 0.2em 0.5em;
+}
+.rd-tag--accent { color: var(--kb-accent-strong); background: var(--kb-accent-soft); }
+.rd-tag--plain { color: var(--kb-secondary); background: var(--kb-surface-sunken); }
+.rd-top__ver { display: none; }
+.rd-tbtn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--kb-tap); padding-inline: 0.7rem;
+  border: 0; border-radius: var(--kb-radius-sm); background: transparent; cursor: pointer; white-space: nowrap;
+  font-family: var(--font-body); font-size: 0.9375rem; font-weight: var(--kb-weight-semibold); color: var(--kb-ink); text-decoration: none;
+}
+.rd-tbtn:hover { background: var(--kb-surface-sunken); }
+.rd-tbtn[aria-expanded="true"] { background: var(--kb-accent-soft); color: var(--kb-accent-strong); }
+.rd-tbtn--signin { display: none; color: var(--kb-accent); }
+.rd-lang { display: inline-flex; align-items: stretch; border: 1px solid var(--rd-control-edge); border-radius: var(--kb-radius-sm); padding: 1px; gap: 1px; }
+.rd-lang__opt {
+  min-height: var(--kb-tap); padding-inline: calc(0.6rem - 1px); border: 1px solid transparent; border-radius: calc(var(--kb-radius-sm) - 1px);
+  background: transparent; color: var(--kb-secondary); font-family: var(--font-body); font-size: 0.9375rem; font-weight: var(--kb-weight-semibold); cursor: pointer;
+}
+.rd-lang__opt:hover { color: var(--kb-ink); background: var(--kb-surface-sunken); }
+/* Round 03: the chosen language also takes a 1px accent edge (at least 3:1), drawn in a border the option always
+   carries, so its size never changes */
+.rd-lang__opt[aria-pressed="true"] { background: var(--kb-accent-soft); color: var(--kb-accent-strong); border-color: var(--kb-accent); }
+@media (min-width: 40rem) {
+  .rd-back__long { display: inline; }
+  .rd-back__short { display: none; }
+  .rd-top__ver { display: inline-flex; }
+  .rd-tbtn--signin { display: inline-flex; }
+  .rd-top { column-gap: var(--kb-space-sm); }
+}
+
+/* Chrome hidden: out of the way, never moved (visibility, so nothing reflows). P30.F5: the top bar (with the resume
+   pill) and the chapter bar (with the place bar) hide on their own rules (`lib/reader/chrome.ts`), each by its own class. */
+.rd-top-hidden .rd-top, .rd-bot-hidden .rd-bottom, .rd-top-hidden .rd-resume {
+  visibility: hidden; opacity: 0;
+  transition: opacity var(--rd-ease), visibility 0s linear 0.15s;
+}
+.rd-top-hidden .rd-top:has(:focus-visible), .rd-bot-hidden .rd-bottom:has(:focus-visible) { visibility: visible; opacity: 1; }
+.rd-skip {
+  position: fixed; top: calc(var(--rd-safe-top) + var(--rd-line) + 0.4rem); left: 50%; transform: translateX(-50%); z-index: 25;
+  opacity: 0; pointer-events: none;
+}
+.rd-skip:focus-visible { opacity: 1; pointer-events: auto; }
+
+/* ---------- Bottom bar: chapters ---------- */
+.rd-bottom {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  height: calc(var(--rd-bot-h) + var(--rd-safe-bottom));
+  padding-bottom: var(--rd-safe-bottom);
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 9.5rem) minmax(0, 1fr); align-items: center; column-gap: var(--kb-space-xs);
+  padding-inline: calc(var(--rd-gut) - 0.6rem);
+  background: var(--kb-surface); border-top: 1px solid var(--kb-border);
+  transition: opacity var(--rd-ease), visibility 0s linear 0s;
+}
+.rd-bnav {
+  display: flex; flex-direction: column; justify-content: center; gap: 1px; min-height: var(--kb-tap); width: 100%; max-width: 22rem; min-width: 0;
+  padding: 0.25rem 0.6rem; border: 0; border-radius: var(--kb-radius-sm); background: transparent; cursor: pointer;
+  font-family: var(--font-body); color: var(--kb-ink); text-decoration: none; text-align: left;
+}
+.rd-bnav:hover { background: var(--kb-surface-sunken); }
+.rd-bnav--next { justify-self: end; text-align: right; align-items: flex-end; }
+.rd-bnav--mid { justify-self: center; align-items: center; text-align: center; max-width: 13rem; }
+.rd-bottom__cell { display: flex; min-width: 0; }
+.rd-bottom__cell--end { justify-content: flex-end; }
+.rd-bnav__long { display: none; }
+.rd-bnav__short { display: inline; }
+.rd-bnav[aria-expanded="true"] { background: var(--kb-accent-soft); }
+.rd-bnav__dir { font-size: 0.9375rem; font-weight: var(--kb-weight-semibold); white-space: nowrap; }
+.rd-bnav__sub { display: none; font-size: 0.8125rem; color: var(--kb-secondary); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rd-bnav--mid .rd-bnav__sub { display: block; }
+.rd-bnav__chev { color: var(--kb-secondary); }
+@media (min-width: 40rem) {
+  .rd-bnav__sub { display: block; }
+  .rd-bnav__long { display: inline; }
+  .rd-bnav__short { display: none; }
+  .rd-bottom { grid-template-columns: minmax(0, 1fr) minmax(0, 13rem) minmax(0, 1fr); }
+}
+
+/* ---------- Compact chrome (round 03): the bars under large text and on a narrow phone ----------
+   Measured in rem, so a phone at large text (390 px is 16.25rem at 150% and 12.2rem at 200%) and a narrow phone (320 px at
+   100% is 20rem) get one answer. At 390 px and 100% (24.4rem) none of this applies. */
+/* The language switch has two slots in the bar: before Display (the signed place) and after it (critique C02). Only one
+   shows: the second only when the switch takes the bar's second row, so Tab and reading order follow the rows. */
+.rd-lang--row { display: none; }
+@media (max-width: 20.99rem) {
+  /* The top bar. Display's sides tighten. */
+  .rd-tbtn { padding-inline: 0.5rem; }
+  /* A chapter in two languages: the language switch takes a second row of the bar, at its end edge. */
+  .rd-root.rd-langs { --rd-top-h: 6.5rem; }
+  .rd-langs .rd-top { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+  .rd-langs .rd-top__end { display: contents; }
+  .rd-langs .rd-lang--bar { display: none; }
+  .rd-langs .rd-lang--row { display: inline-flex; grid-row: 2; grid-column: 1 / -1; justify-self: end; }
+  .rd-langs .rd-top__end > .rd-tbtn { grid-row: 1; grid-column: 2; }
+}
+@media (max-width: 13.99rem) {
+  /* A loose document's back link is "‹ Library", the logo's own destination: the logo steps aside so the label stays whole. */
+  .rd-loose .rd-logo { display: none; }
+}
+/* The chapter bar's compact marks: never drawn above 20rem, so the signed bar is untouched there */
+.rd-bnav__mark, .rd-bnav__count { display: none; }
+@media (max-width: 19.99rem) {
+  /* Previous and Next show only their marks, in square targets; Contents fills the middle, over "2 of 5" (the progress
+     line carries the percentage). One row, the same height. The signed labels stay in place, visually hidden, so every
+     accessible name is the signed one; the marks and the short count are aria-hidden. */
+  .rd-bottom { grid-template-columns: var(--kb-tap) minmax(0, 1fr) var(--kb-tap); }
+  .rd-bnav--prev, .rd-bnav--next { padding-inline: 0; align-items: center; }
+  .rd-bnav--mid { max-width: none; padding-inline: var(--kb-space-xs); }
+  .rd-bnav--prev .rd-bnav__dir, .rd-bnav--next .rd-bnav__dir, .rd-bnav--mid .rd-bnav__sub {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; clip-path: inset(50%);
+  }
+  .rd-bnav__mark { display: block; font-size: 0.9375rem; font-weight: var(--kb-weight-semibold); line-height: 1; color: var(--kb-ink); }
+  /* Alone, the chevron carries the control: ink, and large enough to weigh what the arrow weighs */
+  .rd-bnav--prev .rd-bnav__mark { font-size: calc(0.9375rem * 1.35); }
+  .rd-bnav__count { display: block; font-size: 0.8125rem; color: var(--kb-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+}
+
+/* ---------- The page and the article's track ---------- */
+/* The window scrolls. The content clears the progress line and the top bar above it and, on a chapter, the chapter bar
+   below it. A loose document has no chapter bar and no bottom padding for it. */
+.rd-page {
+  container: rd / inline-size;
+  padding-top: calc(var(--rd-safe-top) + var(--rd-line) + var(--rd-top-h));
+  padding-bottom: calc(var(--rd-bot-h) + var(--rd-safe-bottom));
+}
+.rd-loose .rd-page { padding-bottom: 0; }
+/* One track: text, tables, code, callouts and figures all share the text column's two edges, at every width. */
+.rd-flow {
+  display: grid;
+  grid-template-columns:
+    [full-start] minmax(var(--rd-gut), 1fr)
+    [text-start] min(100% - 2 * var(--rd-gut), var(--rd-measure))
+    [text-end] minmax(var(--rd-gut), 1fr) [full-end];
+}
+.rd-flow > * { grid-column: text; min-width: 0; }
+.rd-article { min-height: 60vh; }
+/* The wide screen (P-8jbf): from a 100rem (1600 px) window, a document's or chapter's column grows from 36rem to 44rem
+   and each of the five text sizes is 10/9 of its signed value (the default reads at 20 px). `--rd-k` follows, so the
+   column's spacing scales with the text; headings, the title, code and tables follow through the calc chain. Scoped to
+   `.rd-article`, which only the reader renders: the review, book, book-notes and legacy pages, the bars, the sheets and
+   print are untouched, and nothing below the step changes. */
+@media screen and (min-width: 100rem) {
+  .rd-article {
+    --rd-measure: 44rem;
+    --rd-fs: 1.25rem; --rd-k: 1.25;
+    /* Declared on `.rd-root`, it would arrive here already computed at the narrower size. */
+    --rd-fs-s: calc(var(--rd-fs) * 0.8333);
+  }
+  .rd-size-1 .rd-article { --rd-fs: 1.0416667rem; --rd-k: 1.0416667; }
+  .rd-size-2 .rd-article { --rd-fs: 1.1458333rem; --rd-k: 1.1458333; }
+  .rd-size-3 .rd-article { --rd-fs: 1.25rem; --rd-k: 1.25; }
+  .rd-size-4 .rd-article { --rd-fs: 1.3888889rem; --rd-k: 1.3888889; }
+  .rd-size-5 .rd-article { --rd-fs: 1.5277778rem; --rd-k: 1.5277778; }
+  /* The column is now as wide as a wide table's 44rem minimum, which its box's two borders would leave 2px short of: a
+     wide table only has to fill its box here, so one that fits shows whole and wider content still scrolls. */
+  .rd-article .kb-ch-table--wide table { min-width: 100%; }
+}
+
+/* Headings carry the offset that clears the bars when a link or the contents jumps to them; so does any other id'd block
+   (a quiz, a figure, a code block), which an `#id` link can also name. */
+.rd-root :is(h2, h3, h4)[id], .rd-article [id] { scroll-margin-top: calc(var(--rd-top-h) + var(--kb-space-md)); }
+
+/* ---------- Chapter list (the Contents sheet; the chapter end reuses it in S15) ---------- */
+.rd-chs { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--kb-border); }
+.rd-chs__item { border-bottom: 1px solid var(--kb-border); }
+.rd-ch {
+  display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); column-gap: var(--kb-space-sm); align-items: baseline;
+  min-height: var(--kb-tap); padding: 0.7rem 0.5rem; width: 100%;
+  color: var(--kb-ink); text-decoration: none; border-radius: var(--kb-radius-sm);
+}
+a.rd-ch:hover { background: var(--kb-surface-sunken); }
+a.rd-ch:hover .rd-ch__title { text-decoration: underline; text-underline-offset: 0.2em; }
+.rd-ch[aria-current] { background: var(--kb-accent-soft); }
+.rd-ch__n { font-family: var(--font-mono); font-size: 0.8125rem; font-weight: 600; color: var(--kb-secondary); font-variant-numeric: tabular-nums; }
+.rd-ch__body { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.rd-ch__title { font-size: 0.9375rem; font-weight: var(--kb-weight-semibold); line-height: 1.35; overflow-wrap: break-word; text-wrap: pretty; }
+/* A Korean title or section wraps only at the spaces between its words. */
+.rd-ch__title:lang(ko), .rd-ch__sec:lang(ko) { word-break: keep-all; }
+.rd-ch__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem var(--kb-space-sm); font-size: 0.8125rem; color: var(--kb-secondary); font-variant-numeric: tabular-nums; }
+.rd-ch__now { font-weight: var(--kb-weight-semibold); color: var(--kb-accent-strong); }
+.rd-ch__tag { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: normal; } /* a large root font: the tag wraps inside the column instead of widening the page */
+.rd-ch__secs { list-style: none; margin: 0; padding: 0 0 var(--kb-space-xs) calc(2.4rem + var(--kb-space-sm) + 0.5rem); }
+.rd-ch__sec { display: flex; align-items: center; min-height: var(--kb-tap); font-size: 0.9375rem; color: var(--kb-secondary); text-decoration: none; }
+.rd-ch__sec:hover { color: var(--kb-accent-strong); text-decoration: underline; text-underline-offset: 0.2em; }
+.rd-ch__sec[aria-current] { color: var(--kb-ink); font-weight: var(--kb-weight-semibold); }
+
+/* ---------- Sheets (Contents, Display; Version history's content is S15's) ---------- */
+.rd-scrim { position: fixed; inset: 0; z-index: 35; border: 0; padding: 0; margin: 0; background: var(--kb-scrim); cursor: pointer; }
+.rd-sheet {
+  position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; max-height: min(88%, calc(100% - var(--rd-safe-top) - var(--rd-line)));
+  display: flex; flex-direction: column;
+  background: var(--kb-surface); color: var(--kb-ink); box-shadow: var(--kb-shadow-overlay);
+  border-radius: var(--kb-radius) var(--kb-radius) 0 0; border-top: 1px solid var(--kb-border);
+  font-family: var(--font-body);
+}
+.rd-sheet__head { display: flex; align-items: center; justify-content: space-between; gap: var(--kb-space-md); padding: var(--kb-space-xs) calc(var(--rd-gut) - 0.4rem) var(--kb-space-xs) var(--rd-gut); border-bottom: 1px solid var(--kb-border); flex: none; }
+.rd-sheet__title { margin: 0; font-family: var(--font-display); font-weight: var(--kb-weight-semibold); font-size: 1.125rem; color: var(--kb-ink); }
+.rd-sheet__body { overflow-y: auto; overscroll-behavior: contain; padding: var(--kb-space-md) var(--rd-gut) calc(var(--kb-space-xl) + var(--rd-safe-bottom)); }
+@media (min-width: 40rem) {
+  .rd-sheet { top: calc(var(--rd-safe-top) + var(--rd-line)); bottom: 0; max-height: none; width: min(26rem, 88%); border-radius: 0; border-top: 0; }
+  .rd-sheet--left { left: 0; right: auto; border-right: 1px solid var(--kb-border); }
+  .rd-sheet--right { right: 0; left: auto; border-left: 1px solid var(--kb-border); }
+  .rd-sheet__body { padding-inline: var(--kb-space-lg); }
+  .rd-sheet__head { padding-left: var(--kb-space-lg); padding-right: var(--kb-space-sm); }
+}
+.rd-sheet__close { flex: none; }
+.rd-sheet__lead { margin: 0 0 var(--kb-space-md); font-size: 0.9375rem; color: var(--kb-secondary); line-height: 1.45; }
+.rd-sheet__booktitle { margin: 0; font-family: var(--font-display); font-weight: var(--kb-weight-semibold); font-size: 1.125rem; line-height: 1.25; color: var(--kb-ink); }
+.rd-sheet__bookmeta { margin: var(--kb-space-xs) 0 var(--kb-space-md); font-size: 0.8125rem; color: var(--kb-secondary); font-variant-numeric: tabular-nums; }
+
+/* Display panel */
+.rd-disp { display: flex; flex-direction: column; gap: var(--kb-space-xl); }
+.rd-disp__group { display: flex; flex-direction: column; gap: var(--kb-space-sm); margin: 0; padding: 0; border: 0; min-width: 0; }
+.rd-disp__label { margin: 0; padding: 0; font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); }
+.rd-disp__readout { margin: 0; font-size: 0.8125rem; color: var(--kb-secondary); }
+.rd-disp__readout b { color: var(--kb-ink); font-weight: var(--kb-weight-semibold); }
+.rd-sizes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--kb-space-xs); }
+.rd-themes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--kb-space-xs); }
+.rd-opt {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--kb-space-xs);
+  min-height: 3.25rem; padding: var(--kb-space-xs); border: 1px solid var(--rd-control-edge); border-radius: var(--kb-radius-sm);
+  background: var(--kb-surface); color: var(--kb-ink); cursor: pointer; font-family: var(--font-body); font-size: 0.9375rem; font-weight: var(--kb-weight-semibold);
+  box-shadow: inset 0 0 0 1px transparent; transition: border-color var(--rd-ease), box-shadow var(--rd-ease), background var(--rd-ease);
+}
+.rd-opt:hover { border-color: var(--kb-accent); }
+.rd-opt[aria-pressed="true"] { border-color: var(--kb-accent); box-shadow: inset 0 0 0 1px var(--kb-accent); background: var(--kb-accent-soft); }
+.rd-opt__a { font-family: var(--font-reading); font-weight: 500; line-height: 1; color: var(--kb-ink); }
+/* The five sizes' "A": 15, 16.5, 18, 20 and 22 px, fixed */
+.rd-opt__a--1 { font-size: 15px; } .rd-opt__a--2 { font-size: 16.5px; } .rd-opt__a--3 { font-size: 18px; }
+.rd-opt__a--4 { font-size: 20px; } .rd-opt__a--5 { font-size: 22px; }
+.rd-swatch { display: flex; width: 100%; height: 2rem; border-radius: calc(var(--kb-radius-sm) - 1px); border: 1px solid var(--kb-border); overflow: hidden; }
+.rd-swatch__half { flex: 1 1 0; display: flex; align-items: center; justify-content: center; background: var(--kb-surface); color: var(--kb-ink); font-family: var(--font-reading); font-size: 0.9375rem; }
+.rd-disp__note { margin: 0; padding-top: var(--kb-space-md); border-top: 1px solid var(--kb-border); font-size: 0.8125rem; line-height: 1.45; color: var(--kb-secondary); }
+
+/* ---------- Sign in to save (the reusable prompt) ---------- */
+.rd-save {
+  display: flex; flex-direction: column; gap: var(--kb-space-sm); max-width: 30rem;
+  padding: var(--kb-space-md) var(--kb-space-lg) var(--kb-space-lg); border: 1px solid var(--kb-border-strong); border-radius: var(--kb-radius);
+  background: var(--kb-surface); color: var(--kb-ink); font-family: var(--font-body);
+}
+.rd-save__title { margin: 0; font-family: var(--font-display); font-weight: var(--kb-weight-semibold); font-size: 1.125rem; line-height: 1.25; }
+.rd-save__body { margin: 0; font-size: 0.9375rem; line-height: 1.5; color: var(--kb-secondary); }
+.rd-save__actions { display: flex; flex-wrap: wrap; gap: var(--kb-space-sm); margin-top: var(--kb-space-xs); }
+.rd-save--raised { box-shadow: var(--kb-shadow-raise); }
+
+/* ---------- Loading, not found, failed ---------- */
+.rd-skel { background: linear-gradient(90deg, var(--kb-surface-sunken) 25%, var(--kb-border) 50%, var(--kb-surface-sunken) 75%); background-size: 200% 100%; border-radius: var(--kb-radius-sm); animation: rd-skel-pulse 1.4s ease-in-out infinite; }
+@keyframes rd-skel-pulse { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+.rd-sk { display: flex; flex-direction: column; padding-top: calc(var(--kb-space-2xl) * var(--rd-k)); padding-bottom: calc(var(--kb-space-xl) * var(--rd-k)); }
+.rd-sk__book { height: 0.9rem; width: 16rem; max-width: 70%; }
+.rd-sk__title { height: calc(var(--rd-fs) * 1.75); width: 92%; margin-top: var(--kb-space-md); }
+.rd-sk__title2 { height: calc(var(--rd-fs) * 1.75); width: 60%; margin-top: var(--kb-space-sm); }
+.rd-sk__lede { height: calc(var(--rd-fs) * 0.9); width: 85%; margin-top: var(--kb-space-lg); }
+.rd-sk__lede2 { width: 60%; margin-top: var(--kb-space-xs); }
+.rd-sk__meta { height: 0.8rem; width: 12rem; margin-top: var(--kb-space-lg); }
+.rd-sk__toc { margin-top: var(--kb-space-xl); padding-block: var(--kb-space-md); border-top: 1px solid var(--kb-border); border-bottom: 1px solid var(--kb-border); display: flex; flex-direction: column; gap: var(--kb-space-md); }
+.rd-sk__tocline { height: 0.85rem; }
+.rd-sk__h2 { height: calc(var(--rd-fs) * 1.2); width: 50%; margin-top: var(--kb-space-2xl); }
+.rd-sk__line { height: calc(var(--rd-fs) * 0.75); margin-top: calc(var(--rd-fs) * 0.9); }
+.rd-sk__code { height: 7rem; margin-top: var(--kb-space-lg); border-radius: var(--kb-radius); }
+.rd-sk__w100 { width: 100%; } .rd-sk__w95 { width: 95%; } .rd-sk__w70 { width: 70%; } .rd-sk__w60 { width: 60%; } .rd-sk__w55 { width: 55%; } .rd-sk__w45 { width: 45%; } .rd-sk__w40 { width: 40%; }
+.rd-sk .rd-skel { display: block; }
+@container rd (min-width: 40rem) { .rd-sk__title { height: calc(var(--rd-fs) * 2.1); } .rd-sk__title2 { height: calc(var(--rd-fs) * 2.1); } }
+@container rd (min-width: 64rem) {
+  .rd-sk { padding-top: calc(var(--kb-space-2xl) * 1.5 * var(--rd-k)); }
+  .rd-sk__title { height: calc(var(--rd-fs) * 2.4); } .rd-sk__title2 { height: calc(var(--rd-fs) * 2.4); }
+}
+.rd-ed { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--kb-space-sm); padding: clamp(2.5rem, 1rem + 8cqi, 5.5rem) 1.2rem; }
+.rd-ed__code { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--kb-secondary); }
+.rd-ed__title { margin: 0; font-family: var(--font-display); font-weight: var(--kb-weight-semibold); font-size: clamp(1.5rem, 1.1rem + 2cqi, 2.2rem); line-height: var(--kb-leading-display); letter-spacing: var(--kb-tracking-display); color: var(--kb-ink); text-wrap: balance; }
+.rd-ed__sub { margin: 0; font-size: 0.9375rem; line-height: var(--kb-leading-snug); color: var(--kb-secondary); max-width: 30rem; text-wrap: pretty; }
+.rd-ed__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--kb-space-sm); margin-top: var(--kb-space-sm); }
+.rd-ed__ref { margin: var(--kb-space-md) 0 0; font-family: var(--font-mono); font-size: 0.8125rem; color: var(--kb-secondary); }
+@container rd (max-width: 39.99rem) { .rd-ed__actions { flex-direction: column; align-self: stretch; } .rd-ed__actions > .rd-btn { width: 100%; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .rd-skel { animation: none; }
+  .rd-root *, .rd-root *::before, .rd-root *::after { transition-duration: 0s !important; transition-delay: 0s !important; }
+}
+
+/* ======================================================================================
+   P30.S14 — the prose kit, transcribed from the signed canvas
+   (`01-reader` round 03's reader.css, which carries round 02's; §5-§9a of the prompt).
+   It keeps the canvas's `rd-toc*` and `rd-notice*` names; the body
+   styles S12's `kb-ch-*` hooks. The window scrolls, so the canvas's inner-scroller
+   offsets are the product's values: the line and the top bar sit on the safe area.
+   ====================================================================================== */
+
+.rd-linkbtn {
+  display: inline-flex; align-items: center; min-height: var(--kb-tap); padding: 0; border: 0; background: none; cursor: pointer;
+  font-family: var(--font-body); font-size: inherit; font-weight: var(--kb-weight-semibold); color: var(--kb-accent); text-decoration: none;
+}
+.rd-linkbtn:hover { color: var(--kb-accent-strong); text-decoration: underline; text-underline-offset: 0.2em; }
+
+/* Version and translation notices: a hairline, a tint and a word, never a coloured rule */
+.rd-notice {
+  margin-top: calc(var(--kb-space-lg) * var(--rd-k));
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--kb-space-xs) var(--kb-space-md);
+  padding: var(--kb-space-sm) var(--kb-space-md); border: 1px solid var(--kb-border-strong); border-radius: var(--kb-radius);
+  background: var(--kb-status-idle-soft); color: var(--kb-ink); font-size: 0.9375rem; line-height: 1.45;
+}
+.rd-notice__text { flex: 1 1 18rem; margin: 0; display: flex; flex-direction: column; gap: 0.15rem; text-wrap: balance; }
+.rd-notice__label { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-status-idle-ink); }
+.rd-notice .rd-linkbtn { color: var(--kb-accent-strong); }
+
+/* The generated table of contents */
+.rd-toc { margin-top: calc(var(--kb-space-xl) * var(--rd-k)); padding-block: var(--kb-space-md); border-top: 1px solid var(--kb-border); border-bottom: 1px solid var(--kb-border); }
+.rd-toc__label { margin: 0 0 var(--kb-space-xs); font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); }
+.rd-toc__list, .rd-toc__sub { list-style: none; margin: 0; padding: 0; }
+.rd-toc__group { break-inside: avoid; }
+.rd-toc__sub { padding-left: var(--kb-space-md); }
+.rd-toc__a {
+  /* first lines line up across the two columns: text starts at the top, padded to a 44px row */
+  display: flex; align-items: flex-start; min-height: var(--kb-tap); padding-block: calc((var(--kb-tap) - 1.3em) / 2);
+  font-size: 0.9375rem; line-height: 1.3; font-weight: var(--kb-weight-semibold); color: var(--kb-ink); text-decoration: none; text-wrap: pretty;
+}
+.rd-toc__sub .rd-toc__a { font-weight: var(--kb-weight-regular); color: var(--kb-secondary); font-size: 0.9375rem; }
+.rd-toc__a:hover { color: var(--kb-accent-strong); text-decoration: underline; text-underline-offset: 0.2em; }
+.rd-toc__a:lang(ko) { word-break: keep-all; }
+@container rd (min-width: 40rem) { .rd-toc__list { columns: 2; column-gap: var(--kb-space-xl); } }
+
+/* ---------- The prose kit (§6): Literata at --rd-fs / 1.65, in ink ---------- */
+.rd-prose { font-family: var(--font-reading); font-size: var(--rd-fs); line-height: var(--rd-lead); color: var(--kb-ink); padding-bottom: calc(var(--kb-space-xl) * var(--rd-k)); }
+/* §6 Korean, and §6a each Hangul run inside other-language text (`<span lang="ko">`): kept whole, breaking at spaces */
+.rd-prose:lang(ko), .rd-prose :lang(ko) { word-break: keep-all; overflow-wrap: anywhere; line-break: strict; }
+.rd-prose .kb-ch > :first-child { margin-top: calc(var(--kb-space-xl) * var(--rd-k)); }
+
+/* Headings. An `md` body's own h1s (past the one the opening shows) set like an h2. */
+.kb-ch-h { margin: 0; font-family: var(--font-display); font-weight: var(--kb-weight-semibold); color: var(--kb-ink); text-wrap: pretty; overflow-wrap: break-word; }
+.kb-ch h1.kb-ch-h, .kb-ch h2.kb-ch-h { margin: calc(var(--kb-space-2xl) * var(--rd-k)) 0 calc(var(--kb-space-md) * var(--rd-k)); padding-bottom: calc(var(--kb-space-sm) * var(--rd-k)); border-bottom: 1px solid var(--kb-border); font-size: 1.45em; line-height: 1.2; letter-spacing: var(--kb-tracking-display); }
+.kb-ch h3.kb-ch-h { margin: calc(var(--kb-space-xl) * var(--rd-k)) 0 calc(var(--kb-space-sm) * var(--rd-k)); font-size: 1.18em; line-height: 1.25; }
+.kb-ch h4.kb-ch-h, .kb-ch h5.kb-ch-h, .kb-ch h6.kb-ch-h { margin: calc(var(--kb-space-lg) * var(--rd-k)) 0 calc(var(--kb-space-xs) * var(--rd-k)); font-size: 1em; line-height: 1.35; }
+.kb-ch h2.kb-ch-h + h3.kb-ch-h { margin-top: calc(var(--kb-space-md) * var(--rd-k)); }
+.kb-ch-h:lang(ko) { word-break: keep-all; }
+
+/* Paragraphs. A list item's paragraphs sit tight; a loose item's sit a small step apart (undrawn: the nearest drawn rhythm). */
+.kb-ch > p, .kb-ch li > p, .kb-ch blockquote > p, .kb-ch .kb-ch-callout__body > p { margin: calc(var(--kb-space-md) * var(--rd-k)) 0 0; text-wrap: pretty; hanging-punctuation: first; }
+.kb-ch li > p { margin-top: 0; }
+.kb-ch li > * + * { margin-top: calc(var(--kb-space-sm) * var(--rd-k)); }
+.kb-ch strong { font-weight: 650; }
+.kb-ch em { font-style: italic; }
+/* Hangul has no italic: a Korean quote stays upright, Korean emphasis is set semibold */
+.kb-ch blockquote:lang(ko), .kb-ch blockquote :lang(ko) { font-style: normal; }
+.kb-ch em:lang(ko), .kb-ch em :lang(ko) { font-style: normal; font-weight: var(--kb-weight-semibold); }
+.kb-ch-callout :lang(ko) { word-break: keep-all; }
+/* Korean in a table cell keeps its words whole: no emergency break either, so a narrow column grows to its longest
+   word and the table scrolls in its box instead (the prose rule above would let a cell break mid-word). */
+.kb-ch-table :lang(ko) { word-break: keep-all; overflow-wrap: normal; }
+.kb-ch del { text-decoration-thickness: 1px; color: var(--kb-secondary); }
+.kb-ch :not(pre) > code {
+  font-family: var(--font-mono); font-size: 0.8333em; line-height: 1; padding: 0.12em 0.32em;
+  background: var(--kb-surface-sunken); border: 1px solid var(--kb-border); border-radius: var(--kb-radius-sm);
+  overflow-wrap: anywhere;
+  /* A chip that wraps is cut open at the line break (slice). With clone, each piece gets its end padding and border,
+     which the browser does not count when it breaks the line, so a piece ending at the column's edge overhung it. */
+  -webkit-box-decoration-break: slice; box-decoration-break: slice;
+}
+/* Lists: `md` above, 1.4em in, items `xs` apart; a nested list `xs` above; markers in secondary, tabular. */
+.kb-ch > :is(ul, ol), .kb-ch blockquote > :is(ul, ol), .kb-ch .kb-ch-callout__body > :is(ul, ol) { margin: calc(var(--kb-space-md) * var(--rd-k)) 0 0; }
+.kb-ch :is(ul, ol) { padding-left: 1.4em; }
+.kb-ch li > :is(ul, ol) { margin: calc(var(--kb-space-xs) * var(--rd-k)) 0 0; }
+.kb-ch ul { list-style: disc; }
+.kb-ch ol { list-style: decimal; }
+.kb-ch ol ol { list-style-type: lower-alpha; }
+.kb-ch ul ul { list-style-type: circle; }
+.kb-ch li { margin-top: calc(var(--kb-space-xs) * var(--rd-k)); padding-left: 0.2em; }
+.kb-ch li::marker { color: var(--kb-secondary); font-variant-numeric: tabular-nums; }
+.kb-ch blockquote { margin: calc(var(--kb-space-lg) * var(--rd-k)) 0 0; padding: 0 0 0 1em; border-left: 2px solid var(--kb-border-strong); color: var(--kb-secondary); font-style: italic; }
+.kb-ch blockquote > p:first-child { margin-top: 0; }
+.kb-ch > hr { margin: calc(var(--kb-space-xl) * var(--rd-k)) 0 0; border: 0; height: 1px; background: var(--kb-border); }
+
+/* Links: accent, always underlined; external says so in words; a missing one is plain text */
+.kb-ch a { color: var(--kb-accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.18em; text-decoration-color: color-mix(in srgb, var(--kb-accent) 55%, transparent); }
+.kb-ch a:hover { color: var(--kb-accent-strong); text-decoration-color: var(--kb-accent-strong); text-decoration-thickness: 2px; }
+.kb-ch-link__ext { font-family: var(--font-body); font-size: 0.8333em; font-weight: var(--kb-weight-semibold); white-space: nowrap; }
+.kb-link-missing { color: inherit; text-decoration: none; }
+
+/* ---------- Callouts (§7) ---------- */
+.kb-ch-callout {
+  margin: calc(var(--kb-space-lg) * var(--rd-k)) 0 0;
+  padding: calc(var(--kb-space-md) * var(--rd-k)) calc(var(--kb-space-md) * var(--rd-k) + 0.25rem);
+  border-radius: var(--kb-radius); background: var(--kb-surface-sunken);
+  font-family: var(--font-reading); font-size: var(--rd-fs); line-height: var(--rd-lead); color: var(--kb-ink);
+}
+.kb-ch-callout[data-kind="important"] { background: var(--kb-accent-soft); }
+.kb-ch-callout[data-kind="warning"] { background: var(--kb-status-idle-soft); }
+.kb-ch-callout[data-kind="caution"] { background: var(--kb-status-revoked-soft); }
+.kb-ch-callout__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem var(--kb-space-sm); }
+.kb-ch-callout__type { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); line-height: 1.6; }
+.kb-ch-callout[data-kind="important"] .kb-ch-callout__type { color: var(--kb-accent-strong); }
+.kb-ch-callout[data-kind="warning"] .kb-ch-callout__type { color: var(--kb-status-idle-ink); }
+.kb-ch-callout[data-kind="caution"] .kb-ch-callout__type { color: var(--kb-status-revoked-ink); }
+.kb-ch-callout__title { font-family: var(--font-display); font-weight: var(--kb-weight-semibold); font-size: 1em; line-height: 1.3; color: var(--kb-ink); }
+/* The canvas cascade: the body's first block sits `xs` below the head, but its paragraphs, lists and code take the `sm` step
+   (the later, equally specific rules win on the canvas, so a first paragraph measures `sm`). */
+.kb-ch-callout__body > :first-child { margin-top: calc(var(--kb-space-xs) * var(--rd-k)); }
+.kb-ch-callout .kb-ch-callout__body > :is(p, ul, ol, .kb-ch-code) { margin-top: calc(var(--kb-space-sm) * var(--rd-k)); }
+.kb-ch-callout .kb-ch-code { --rd-code-bg: var(--kb-surface); }
+.kb-ch-callout[data-collapsed] { padding-block: 0; }
+.kb-ch-callout__sum {
+  display: flex; align-items: center; gap: var(--kb-space-sm); min-height: var(--kb-tap); padding-block: 0.35rem;
+  cursor: pointer; list-style: none;
+}
+.kb-ch-callout__sum::-webkit-details-marker { display: none; }
+.kb-ch-callout__sum .kb-ch-callout__head { flex: 1 1 auto; }
+.kb-ch-callout__toggle { flex: none; font-family: var(--font-body); font-size: 0.9375rem; font-weight: var(--kb-weight-semibold); color: var(--kb-accent); }
+.kb-ch-callout__toggle-open { display: none; }
+details[open] > .kb-ch-callout__sum .kb-ch-callout__toggle-open { display: inline; }
+details[open] > .kb-ch-callout__sum .kb-ch-callout__toggle-closed { display: none; }
+.kb-ch-callout__sum:hover .kb-ch-callout__toggle { text-decoration: underline; text-underline-offset: 0.2em; }
+.kb-ch-callout[data-collapsed] > .kb-ch-callout__body { padding-bottom: calc(var(--kb-space-md) * var(--rd-k)); }
+
+/* ---------- Code (§8): the text column's width, edge to edge with the paragraphs ---------- */
+.kb-ch-code { margin: calc(var(--kb-space-lg) * var(--rd-k)) 0 0; --rd-code-bg: var(--kb-surface-sunken); }
+.kb-ch-code__bar { display: flex; align-items: baseline; justify-content: space-between; gap: var(--kb-space-sm); padding: 0.5rem 1rem; border: 1px solid var(--kb-border); border-bottom: 0; border-radius: var(--kb-radius) var(--kb-radius) 0 0; background: var(--kb-surface); }
+.kb-ch-code__title { font-family: var(--font-mono); font-size: 0.8125rem; font-weight: 600; color: var(--kb-ink); overflow-wrap: anywhere; }
+.kb-ch-code__lang { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); flex: none; }
+.kb-ch-code__wrap { position: relative; }
+.kb-ch-code__pre {
+  margin: 0; padding: 0.9rem 1rem; background: var(--rd-code-bg); border: 1px solid var(--kb-border); border-radius: var(--kb-radius);
+  font-family: var(--font-mono); font-size: var(--rd-fs-s); line-height: 1.6; color: var(--kb-ink);
+  white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4;
+}
+/* The browser's own `code { font-family: monospace }` would otherwise set every code line in the platform mono face.
+   Code shows the characters as typed: no ligatures (JetBrains Mono would draw "->" as one arrow). */
+.kb-ch-code__pre code { font: inherit; font-variant-ligatures: none; }
+.kb-ch-code__bar + .kb-ch-code__wrap > .kb-ch-code__pre { border-radius: 0 0 var(--kb-radius) var(--kb-radius); }
+.kb-ch-code__ln { display: block; padding-left: 2ch; text-indent: -2ch; min-height: 1.6em; }
+/* An ASCII drawing keeps every line and column: no wrapping, and a line height no taller than the mono face's "|"
+   (0.94em in JetBrains Mono), so vertical strokes join from line to line. Wider than the column, it scrolls inside its
+   own box, with the fade and the hint, at every width. */
+.kb-ch-code--art { --rd-art-lead: 0.93; }
+.kb-ch-code--art .kb-ch-code__pre { white-space: pre; overflow-wrap: normal; overflow-x: auto; overscroll-behavior-inline: contain; line-height: var(--rd-art-lead); }
+.kb-ch-code--art .kb-ch-code__ln { padding-left: 0; text-indent: 0; min-height: calc(var(--rd-art-lead) * 1em); }
+.kb-ch-code__hint { display: none; margin: var(--kb-space-xs) 0 0; font-family: var(--font-body); font-size: 0.8125rem; color: var(--kb-secondary); }
+.kb-ch-code--art.is-over .kb-ch-fade, .kb-ch-code--art.is-over .kb-ch-code__hint { display: block; }
+
+/* ---------- The diagram slot (§8a): a figure in the text column; the drawing is the diagrams job's (S17/S18) ---------- */
+.kb-ch-diagram { margin: calc(var(--kb-space-lg) * var(--rd-k)) 0 0; }
+
+/* ---------- The scroll fades (§9a): a cue that more remains, only on a side where it does ---------- */
+.kb-ch-fade {
+  --fade-ground: var(--kb-surface);
+  display: none; position: absolute; top: 0; right: 0; bottom: 0; width: 2rem; pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--fade-ground)); border-radius: 0 var(--kb-radius) var(--kb-radius) 0;
+  opacity: 0; transition: opacity var(--rd-ease);
+}
+.kb-ch-fade--l { right: auto; left: 0; background: linear-gradient(to left, transparent, var(--fade-ground)); border-radius: var(--kb-radius) 0 0 var(--kb-radius); }
+/* a drawing's fade sits inside its border, on the drawing's own ground */
+.kb-ch-code .kb-ch-fade { --fade-ground: var(--rd-code-bg); top: 1px; right: 1px; bottom: 1px; }
+.kb-ch-code .kb-ch-fade--l { right: auto; left: 1px; }
+.kb-ch-code.is-more-r .kb-ch-fade--r, .kb-ch-code.is-more-l .kb-ch-fade--l,
+.kb-ch-table.is-more-r .kb-ch-fade--r, .kb-ch-table.is-more-l .kb-ch-fade--l { opacity: 1; }
+
+/* ---------- Tables (§9): the text column's width; wider content scrolls inside the table's own box ---------- */
+.kb-ch-table { margin: calc(var(--kb-space-lg) * var(--rd-k)) 0 0; position: relative; }
+.kb-ch-table__wrap { position: relative; }
+.kb-ch-table__scroll { overflow-x: auto; overscroll-behavior-inline: contain; border: 1px solid var(--kb-border); border-radius: var(--kb-radius); }
+.kb-ch-table table { width: 100%; border-collapse: separate; border-spacing: 0; font-family: var(--font-body); font-size: var(--rd-fs-s); line-height: 1.45; }
+.kb-ch-table :is(th, td) { padding: 0.55rem 0.75rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--kb-border); }
+.kb-ch-table tr > :not(:last-child) { border-right: 1px solid var(--kb-border); }
+.kb-ch-table tbody tr:last-child > * { border-bottom: 0; }
+.kb-ch-table th { background: var(--kb-surface-sunken); font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--kb-secondary); white-space: nowrap; }
+.kb-ch-table td { color: var(--kb-ink); overflow-wrap: normal; word-break: normal; }
+.kb-ch-table :is(th, td)[data-align="right"] { text-align: right; font-variant-numeric: tabular-nums; }
+.kb-ch-table :is(th, td)[data-align="center"] { text-align: center; }
+.kb-ch-table :not(pre) > code { font-size: 1em; white-space: nowrap; overflow-wrap: normal; }
+.kb-ch-table--wide table { min-width: 44rem; }
+/* A long table that fits the column has no box of its own: its header row sticks to the top of the reading area while
+   the chrome is hidden (just under the progress line), and flush under the top bar while it shows. The window scrolls,
+   so these are the canvas's values on the safe area. */
+.kb-ch-table--long .kb-ch-table__scroll { overflow: visible; }
+.kb-ch-table--long thead th { position: sticky; top: calc(var(--rd-safe-top) + var(--rd-line)); z-index: 2; box-shadow: 0 1px 0 var(--kb-border-strong); transition: top var(--rd-ease); }
+.rd-root:not(.rd-top-hidden) .kb-ch-table--long thead th { top: calc(var(--rd-safe-top) + var(--rd-line) + var(--rd-top-h)); }
+.kb-ch-table__hint { display: none; margin: var(--kb-space-xs) 0 0; font-family: var(--font-body); font-size: 0.8125rem; color: var(--kb-secondary); }
+/* Wider than the column (measured: the table's width is more than its box's), a table scrolls sideways inside its own
+   box at every width, with the fade and the hint. */
+.kb-ch-table.is-over .kb-ch-fade, .kb-ch-table.is-over .kb-ch-table__hint { display: block; }
+/* A long table wider than the column cannot keep a page-level sticky header (a sticky cell sticks to its nearest
+   scrolling box): it takes the phone's box, both ways, at every width, its header row sticky at the box's top. */
+.kb-ch-table--long.is-over .kb-ch-table__scroll { overflow: auto; max-height: 30rem; }
+.kb-ch-table--long.is-over thead th, .rd-root:not(.rd-top-hidden) .kb-ch-table--long.is-over thead th { top: 0; }
+/* In its own box, as on a phone, cells keep one line so the rows stay even. */
+.kb-ch-table--long.is-over td { white-space: nowrap; }
+@container rd (max-width: 39.99rem) {
+  .kb-ch-table--long .kb-ch-fade { display: block; }
+  .kb-ch-table--long .kb-ch-table__hint { display: block; }
+  /* On a phone a long table scrolls inside its own box, both ways: the box is shorter than the screen, so its header row
+     sticks to the top of the box and row 30 still sits under its column names. Cells keep one line so the rows stay even. */
+  .kb-ch-table--long .kb-ch-table__scroll { overflow: auto; max-height: 30rem; }
+  .kb-ch-table--long thead th, .rd-root:not(.rd-top-hidden) .kb-ch-table--long thead th { top: 0; }
+  .kb-ch-table--long td { white-space: nowrap; }
+}
+
+/* ---------- A block with no look of its own keeps a column rhythm ---------- */
+.kb-ch > :where(figure, section):not(.kb-ch-code, .kb-ch-diagram, .dg, .fg-fig, .fg-row, .qz) { margin-top: calc(var(--kb-space-lg) * var(--rd-k)); }
+.kb-ch-unshowable { margin: calc(var(--kb-space-md) * var(--rd-k)) 0 0; color: var(--kb-secondary); }
+.kb-ch img:not(.fg-media__img) { max-width: 100%; height: auto; }
+
+/* ---------- P30.S15: the chapter end, the Version history sheet, the resume pill ----------
+   Transcribed from the signed `01-reader` canvas (`reader.css`, rounds 02 and 03): the end (§10), the version rows
+   (§14) and the pill (§4). Class names stay as drawn. The pill is `position: fixed` here (the window scrolls). */
+.rd-end { padding-top: calc(var(--kb-space-xl) * var(--rd-k)); padding-bottom: calc(var(--kb-space-2xl) * var(--rd-k)); }
+.rd-end__mark { display: flex; align-items: center; gap: var(--kb-space-md); margin: 0; font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); }
+.rd-end__mark::before, .rd-end__mark::after { content: ""; flex: 1 1 0; height: 1px; background: var(--kb-border); }
+/* The status row holds still when the reader presses Mark as finished / Mark as unread: every sentence a member can
+   toggle between shares one grid cell (the others visibility: hidden), so the cell is always as tall as the longest one,
+   and the button keeps its place. Below 40rem the button sits under the sentence; from 40rem, at its end. */
+.rd-status { margin-top: var(--kb-space-lg); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; align-items: center; gap: var(--kb-space-sm) var(--kb-space-md); padding-block: var(--kb-space-sm); }
+.rd-status__text { margin: 0; display: grid; }
+.rd-status__line { grid-area: 1 / 1; margin: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.rd-status__line.is-off { visibility: hidden; }
+@container rd (min-width: 40rem) { .rd-status { grid-template-columns: minmax(0, 1fr) auto; } }
+.rd-status__state { font-size: 0.9375rem; font-weight: var(--kb-weight-semibold); color: var(--kb-ink); }
+.rd-status__sub { font-size: 0.8125rem; color: var(--kb-secondary); }
+.rd-status__btn { min-width: min(10.5rem, 100%); max-width: 100%; white-space: normal; } /* a large root font: the label wraps instead of widening the page */
+.rd-next { margin-top: var(--kb-space-lg); padding: var(--kb-space-lg) 0; border-top: 1px solid var(--kb-border); border-bottom: 1px solid var(--kb-border); display: flex; flex-direction: column; align-items: flex-start; gap: var(--kb-space-sm); }
+.rd-next__label { margin: 0; font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); }
+.rd-next__title { margin: 0; font-family: var(--font-display); font-weight: var(--kb-weight-semibold); font-size: calc(var(--rd-fs) * 1.18); line-height: 1.25; color: var(--kb-ink); text-wrap: balance; }
+.rd-next__lede { margin: 0; font-size: 0.9375rem; line-height: 1.5; color: var(--kb-secondary); max-width: 34rem; }
+.rd-next__title:lang(ko), .rd-next__lede:lang(ko) { word-break: keep-all; }
+.rd-next .rd-btn { margin-top: var(--kb-space-xs); }
+/* A large root font: the button never outgrows the column, its label wraps (the nowrap of .rd-btn holds everywhere else) */
+.rd-next .rd-btn { max-width: 100%; white-space: normal; text-align: center; }
+.rd-end__list { margin-top: var(--kb-space-xl); }
+.rd-end__listhead { margin: 0 0 var(--kb-space-xs); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--kb-space-xs) var(--kb-space-md); }
+.rd-end__listtitle { margin: 0; font-family: var(--font-display); font-weight: var(--kb-weight-semibold); font-size: var(--rd-fs); color: var(--kb-ink); }
+.rd-end__count { font-size: 0.8125rem; color: var(--kb-secondary); font-variant-numeric: tabular-nums; }
+.rd-end__prompt { margin-top: var(--kb-space-sm); }
+
+/* Version history */
+.rd-vers { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--kb-border); }
+.rd-ver { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--kb-space-xs) var(--kb-space-md); min-height: 3.5rem; padding: var(--kb-space-sm) 0; border-bottom: 1px solid var(--kb-border); }
+.rd-ver__main { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.rd-ver__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--kb-space-xs) var(--kb-space-sm); }
+.rd-ver__n { font-family: var(--font-mono); font-size: 0.9375rem; font-weight: 700; color: var(--kb-ink); font-variant-numeric: tabular-nums; }
+.rd-ver__date { font-size: 0.8125rem; color: var(--kb-secondary); font-variant-numeric: tabular-nums; }
+.rd-ver__from { font-size: 0.8125rem; color: var(--kb-secondary); }
+.rd-ver__reading { font-size: 0.8125rem; font-weight: var(--kb-weight-semibold); color: var(--kb-accent-strong); }
+.rd-ver[aria-current] { background: var(--kb-accent-soft); margin-inline: calc(var(--kb-space-sm) * -1); padding-inline: var(--kb-space-sm); border-radius: var(--kb-radius-sm); }
+.rd-ver__fail { margin: 0; display: flex; flex-direction: column; gap: var(--kb-space-xs); padding: var(--kb-space-md) 0; }
+.rd-ver__failcode { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); }
+.rd-ver__failsub { font-size: 0.9375rem; color: var(--kb-secondary); line-height: 1.45; }
+
+/* Resume pill: centred above the chapter bar, or above the bottom edge on a loose document. It hides with the chrome
+   (the rule above) and leaves when the chrome hides. */
+.rd-resume {
+  position: fixed; z-index: 21; left: 50%; transform: translateX(-50%); bottom: calc(var(--rd-bot-h) + var(--kb-space-sm) + var(--rd-safe-bottom));
+  display: flex; align-items: center; gap: var(--kb-space-xs) var(--kb-space-sm); max-width: calc(100% - 2 * var(--rd-gut)); width: max-content;
+  padding: 0.15rem 0.3rem 0.15rem 1rem; border: 1px solid var(--kb-border); border-radius: var(--kb-radius-pill);
+  background: var(--kb-surface); box-shadow: var(--kb-shadow-raise); font-size: 0.8125rem; color: var(--kb-secondary);
+  transition: opacity var(--rd-ease), visibility 0s linear 0s;
+}
+.rd-loose .rd-resume { bottom: calc(var(--kb-space-md) + var(--rd-safe-bottom)); }
+.rd-resume b { color: var(--kb-ink); font-weight: var(--kb-weight-semibold); }
+.rd-resume__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-resume .rd-btn { min-height: 2.75rem; border-radius: var(--kb-radius-pill); }
+
+/* ======================================================================================
+   P30.S16 — figures and sources, transcribed from the signed `02-figures` canvas
+   (round 01's `figures.css`; §1-§8 of its build prompt). The tone values are the signed
+   `03-diagrams` palette (wave choice 1: it replaced 02-figures' provisional values). The
+   rules keep the canvas's `fg-*` names; S12's renderer emits them. Where the prose kit's
+   rules (`.kb-ch a`, `.kb-ch ol`, `.kb-ch li`, `.rd-article [id]`) are more specific than
+   the canvas's single-class rules, these carry `.kb-ch` so the signed values win.
+   ====================================================================================== */
+
+/* ---------- Tones and the image plate (`03-diagrams` owns the palette; `02-figures` reads it) ----------
+   13 tones × (line, ink, tint) × light, dark, sepia and print, transcribed from the signed 03-diagrams canvas
+   (`diagram.css`). `--fg-plate` is the ground behind an image's transparent pixels; `--fg-edge` the image's edge. */
+.rd-root {
+  --fg-plate: var(--kb-surface);
+  --fg-edge: var(--kb-border-strong);
+  --dg-default: #7c7362; --dg-default-ink: #26211c; --dg-default-tint: #fffefa;
+  --dg-muted: #8a8071; --dg-muted-ink: #5c5347; --dg-muted-tint: #efe9db;
+  --dg-accent: #0f6f66; --dg-accent-ink: #0a544e; --dg-accent-tint: #dbe9e4;
+  --dg-ok: #4d6a2b; --dg-ok-ink: #3b5221; --dg-ok-tint: #e4e8db;
+  --dg-warn: #8a6a2a; --dg-warn-ink: #6b5220; --dg-warn-tint: #efe6d2;
+  --dg-bad: #a8503f; --dg-bad-ink: #8f4030; --dg-bad-tint: #f1e1db;
+  --dg-store: #44617a; --dg-store-ink: #33506a; --dg-store-tint: #e3e6e7;
+  --dg-series-1: #0f6f66; --dg-series-1-ink: #0a544e; --dg-series-1-tint: #dbe9e4;
+  --dg-series-2: #8a6a2a; --dg-series-2-ink: #6b5220; --dg-series-2-tint: #efe6d2;
+  --dg-series-3: #764f6c; --dg-series-3-ink: #5f3d57; --dg-series-3-tint: #eae4e5;
+  --dg-series-4: #44617a; --dg-series-4-ink: #33506a; --dg-series-4-tint: #e3e6e7;
+  --dg-series-5: #a8503f; --dg-series-5-ink: #8f4030; --dg-series-5-tint: #f1e1db;
+  --dg-series-6: #4d6a2b; --dg-series-6-ink: #3b5221; --dg-series-6-tint: #e4e8db;
+}
+.rd-root[data-md-color-scheme="slate"] {
+  --fg-plate: #ece4d7;
+  --dg-default: #9a9081; --dg-default-ink: #ece4d7; --dg-default-tint: #232019;
+  --dg-muted: #7e7566; --dg-muted-ink: #b6ad9d; --dg-muted-tint: #2a261e;
+  --dg-accent: #62bdb2; --dg-accent-ink: #86d4ca; --dg-accent-tint: #2e3c35;
+  --dg-ok: #a3bd6e; --dg-ok-ink: #bdd290; --dg-ok-tint: #373927;
+  --dg-warn: #c8a15e; --dg-warn-ink: #d8b673; --dg-warn-tint: #3d3524;
+  --dg-bad: #d68a76; --dg-bad-ink: #e0a08e; --dg-bad-tint: #403128;
+  --dg-store: #8fb0cc; --dg-store-ink: #aac5dc; --dg-store-tint: #343736;
+  --dg-series-1: #62bdb2; --dg-series-1-ink: #86d4ca; --dg-series-1-tint: #2e3c35;
+  --dg-series-2: #c8a15e; --dg-series-2-ink: #d8b673; --dg-series-2-tint: #3d3524;
+  --dg-series-3: #c99bc0; --dg-series-3-ink: #d9b4d2; --dg-series-3-tint: #3e3434;
+  --dg-series-4: #8fb0cc; --dg-series-4-ink: #aac5dc; --dg-series-4-tint: #343736;
+  --dg-series-5: #d68a76; --dg-series-5-ink: #e0a08e; --dg-series-5-tint: #403128;
+  --dg-series-6: #a3bd6e; --dg-series-6-ink: #bdd290; --dg-series-6-tint: #373927;
+}
+.rd-root[data-md-color-scheme="sepia"] {
+  --dg-default: #6b5c47; --dg-default-ink: #382a1b; --dg-default-tint: #f6ecd6;
+  --dg-muted: #8b785b; --dg-muted-ink: #5f4d37; --dg-muted-tint: #ecdcba;
+  --dg-accent: #0c6159; --dg-accent-ink: #08483f; --dg-accent-tint: #d3d7c3;
+  --dg-ok: #475f22; --dg-ok-ink: #374a19; --dg-ok-tint: #dcd7bb;
+  --dg-warn: #7d5c1d; --dg-warn-ink: #614716; --dg-warn-tint: #eedcb4;
+  --dg-bad: #9a4535; --dg-bad-ink: #833526; --dg-bad-tint: #efd7c6;
+  --dg-store: #3c5870; --dg-store-ink: #2e4559; --dg-store-tint: #dad6c7;
+  --dg-series-1: #0c6159; --dg-series-1-ink: #08483f; --dg-series-1-tint: #d3d7c3;
+  --dg-series-2: #7d5c1d; --dg-series-2-ink: #614716; --dg-series-2-tint: #eedcb4;
+  --dg-series-3: #6b4461; --dg-series-3-ink: #56344d; --dg-series-3-tint: #e1d3c4;
+  --dg-series-4: #3c5870; --dg-series-4-ink: #2e4559; --dg-series-4-tint: #dad6c7;
+  --dg-series-5: #9a4535; --dg-series-5-ink: #833526; --dg-series-5-tint: #efd7c6;
+  --dg-series-6: #475f22; --dg-series-6-ink: #374a19; --dg-series-6-tint: #dcd7bb;
+}
+@media (prefers-color-scheme: dark) {
+  .rd-root[data-theme-choice="system"] {
+    --fg-plate: #ece4d7;
+    --dg-default: #9a9081; --dg-default-ink: #ece4d7; --dg-default-tint: #232019;
+    --dg-muted: #7e7566; --dg-muted-ink: #b6ad9d; --dg-muted-tint: #2a261e;
+    --dg-accent: #62bdb2; --dg-accent-ink: #86d4ca; --dg-accent-tint: #2e3c35;
+    --dg-ok: #a3bd6e; --dg-ok-ink: #bdd290; --dg-ok-tint: #373927;
+    --dg-warn: #c8a15e; --dg-warn-ink: #d8b673; --dg-warn-tint: #3d3524;
+    --dg-bad: #d68a76; --dg-bad-ink: #e0a08e; --dg-bad-tint: #403128;
+    --dg-store: #8fb0cc; --dg-store-ink: #aac5dc; --dg-store-tint: #343736;
+    --dg-series-1: #62bdb2; --dg-series-1-ink: #86d4ca; --dg-series-1-tint: #2e3c35;
+    --dg-series-2: #c8a15e; --dg-series-2-ink: #d8b673; --dg-series-2-tint: #3d3524;
+    --dg-series-3: #c99bc0; --dg-series-3-ink: #d9b4d2; --dg-series-3-tint: #3e3434;
+    --dg-series-4: #8fb0cc; --dg-series-4-ink: #aac5dc; --dg-series-4-tint: #343736;
+    --dg-series-5: #d68a76; --dg-series-5-ink: #e0a08e; --dg-series-5-tint: #403128;
+    --dg-series-6: #a3bd6e; --dg-series-6-ink: #bdd290; --dg-series-6-tint: #373927;
+  }
+}
+@media print {
+  .rd-root, .rd-root[data-md-color-scheme] {
+    --fg-plate: var(--kb-surface);
+    --dg-default: #7c7362; --dg-default-ink: #26211c; --dg-default-tint: #fffefa;
+    --dg-muted: #8a8071; --dg-muted-ink: #5c5347; --dg-muted-tint: #efe9db;
+    --dg-accent: #0f6f66; --dg-accent-ink: #0a544e; --dg-accent-tint: #dbe9e4;
+    --dg-ok: #4d6a2b; --dg-ok-ink: #3b5221; --dg-ok-tint: #e4e8db;
+    --dg-warn: #8a6a2a; --dg-warn-ink: #6b5220; --dg-warn-tint: #efe6d2;
+    --dg-bad: #a8503f; --dg-bad-ink: #8f4030; --dg-bad-tint: #f1e1db;
+    --dg-store: #44617a; --dg-store-ink: #33506a; --dg-store-tint: #e3e6e7;
+    --dg-series-1: #0f6f66; --dg-series-1-ink: #0a544e; --dg-series-1-tint: #dbe9e4;
+    --dg-series-2: #8a6a2a; --dg-series-2-ink: #6b5220; --dg-series-2-tint: #efe6d2;
+    --dg-series-3: #764f6c; --dg-series-3-ink: #5f3d57; --dg-series-3-tint: #eae4e5;
+    --dg-series-4: #44617a; --dg-series-4-ink: #33506a; --dg-series-4-tint: #e3e6e7;
+    --dg-series-5: #a8503f; --dg-series-5-ink: #8f4030; --dg-series-5-tint: #f1e1db;
+    --dg-series-6: #4d6a2b; --dg-series-6-ink: #3b5221; --dg-series-6-tint: #e4e8db;
+  }
+}
+/* A card's tone: the tint is its ground, the ink its title. An unknown or absent tone is `default` (the renderer says so). */
+.fg-tone-default { --fg-ink: var(--dg-default-ink); --fg-soft: var(--dg-default-tint); }
+.fg-tone-muted { --fg-ink: var(--dg-muted-ink); --fg-soft: var(--dg-muted-tint); }
+.fg-tone-accent { --fg-ink: var(--dg-accent-ink); --fg-soft: var(--dg-accent-tint); }
+.fg-tone-ok { --fg-ink: var(--dg-ok-ink); --fg-soft: var(--dg-ok-tint); }
+.fg-tone-warn { --fg-ink: var(--dg-warn-ink); --fg-soft: var(--dg-warn-tint); }
+.fg-tone-bad { --fg-ink: var(--dg-bad-ink); --fg-soft: var(--dg-bad-tint); }
+.fg-tone-store { --fg-ink: var(--dg-store-ink); --fg-soft: var(--dg-store-tint); }
+.fg-tone-series-1 { --fg-ink: var(--dg-series-1-ink); --fg-soft: var(--dg-series-1-tint); }
+.fg-tone-series-2 { --fg-ink: var(--dg-series-2-ink); --fg-soft: var(--dg-series-2-tint); }
+.fg-tone-series-3 { --fg-ink: var(--dg-series-3-ink); --fg-soft: var(--dg-series-3-tint); }
+.fg-tone-series-4 { --fg-ink: var(--dg-series-4-ink); --fg-soft: var(--dg-series-4-tint); }
+.fg-tone-series-5 { --fg-ink: var(--dg-series-5-ink); --fg-soft: var(--dg-series-5-tint); }
+.fg-tone-series-6 { --fg-ink: var(--dg-series-6-ink); --fg-soft: var(--dg-series-6-tint); }
+
+/* ---------- The image box (§1): shared by the figure, the plain image and a row's image item ---------- */
+.fg-media {
+  --fg-cap: min(36rem, 75svh);
+  position: relative; display: block;
+  width: min(100%, calc(var(--fg-w) * 1px), calc(var(--fg-cap) * var(--fg-w) / var(--fg-h)));
+  aspect-ratio: var(--fg-w) / var(--fg-h);
+  border-radius: var(--kb-radius-sm); background: var(--fg-plate); overflow: hidden;
+}
+/* The edge: a hairline over the image, in every theme; takes no layout. The reader never dims or filters an image. */
+.fg-media::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--fg-edge); pointer-events: none; }
+.fg-media__pic, .fg-media__img { display: block; width: 100%; height: 100%; }
+.fg-media__img { object-fit: contain; }
+/* Loading: the reserved box on the sunken ground with the signed sheen; the picture paints over it (DOM order) and the edge over both. */
+.fg-media--loading { background: var(--kb-surface-sunken); }
+.fg-media__skel { position: absolute; inset: 0; border-radius: inherit; }
+.fg-media__pic { position: relative; }
+.fg-media.is-loaded { background: var(--fg-plate); }
+.fg-media.is-loaded > .fg-media__skel { display: none; }
+/* Missing: the image's box, holding its alt text under a label; it grows when the text needs more room */
+.fg-media--missing {
+  display: flex; flex-direction: column; justify-content: center; gap: var(--kb-space-xs);
+  padding: var(--kb-space-md); background: var(--kb-surface-sunken); overflow: visible; min-height: 6rem;
+}
+.fg-miss__label { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); }
+.fg-miss__alt { font-family: var(--font-body); font-size: var(--rd-fs-s); line-height: 1.45; color: var(--kb-ink); overflow-wrap: break-word; text-wrap: pretty; }
+
+/* ---------- The figure (§2) ---------- */
+.fg-fig {
+  margin: calc(var(--kb-space-lg) * var(--rd-k)) 0 0;
+  display: flex; flex-direction: column; gap: calc(var(--kb-space-sm) * var(--rd-k));
+}
+.fg-box { position: relative; }
+.fg-box__scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain; border-radius: var(--kb-radius-sm); }
+/* width: wide keeps the column's edges and never shrinks below 36rem: narrower than that (a phone), it scrolls in its box */
+.fg-fig--wide .fg-media { width: min(max(100%, 36rem), calc(var(--fg-w) * 1px), calc(var(--fg-cap) * var(--fg-w) / var(--fg-h))); }
+/* The caption: the interface face at the column's small step, in secondary, tight under the image */
+.fg-figcap { display: flex; flex-direction: column; gap: calc(var(--kb-space-xs) * var(--rd-k)); }
+.fg-cap { margin: 0; max-width: 34em; font-family: var(--font-body); font-size: var(--rd-fs-s); line-height: 1.45; color: var(--kb-secondary); text-wrap: pretty; overflow-wrap: break-word; }
+.fg-credit { margin: 0; max-width: 40rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--kb-space-sm); font-family: var(--font-body); font-size: 0.8125rem; line-height: 1.45; color: var(--kb-secondary); }
+.fg-credit__label { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; }
+.fg-credit__text { min-width: 0; }
+.fg-still { display: none; margin: 0; font-family: var(--font-body); font-size: 0.8125rem; line-height: 1.45; color: var(--kb-secondary); }
+@media (prefers-reduced-motion: reduce) { .fg-still { display: block; } }
+/* The hint and the scroll fades of a box that scrolls sideways (§9a), shown only while it is measured to overflow */
+.fg-hint { display: none; margin: 0; font-family: var(--font-body); font-size: 0.8125rem; color: var(--kb-secondary); }
+.fg-fig.is-over > .fg-hint { display: block; }
+.fg-fade { display: none; position: absolute; top: 0; bottom: 0; width: 2rem; pointer-events: none; opacity: 0; transition: opacity var(--rd-ease); }
+.fg-fade--r { right: 0; background: linear-gradient(to right, transparent, var(--kb-surface)); }
+.fg-fade--l { left: 0; background: linear-gradient(to left, transparent, var(--kb-surface)); }
+.fg-fig.is-over > .fg-box > .fg-fade { display: block; }
+.fg-fig.is-more-r > .fg-box > .fg-fade--r, .fg-fig.is-more-l > .fg-box > .fg-fade--l { opacity: 1; }
+/* Korean: the reader's rules reach the caption and credit (the chrome strings stay English) */
+.fg-figcap:lang(ko), .fg-figcap :lang(ko), .fg-row__cap:lang(ko), .fg-row__cap :lang(ko) { word-break: keep-all; overflow-wrap: anywhere; line-break: strict; }
+
+/* ---------- The plain Markdown image (§3): the same box, at a paragraph's spacing, with no caption ---------- */
+.fg-plain { margin: calc(var(--kb-space-md) * var(--rd-k)) 0 0; }
+
+/* ---------- The figure row (§4) ---------- */
+.fg-row {
+  margin: calc(var(--kb-space-lg) * var(--rd-k)) 0 0; padding-block: calc(var(--kb-space-md) * var(--rd-k));
+  border-top: 1px solid var(--kb-border); border-bottom: 1px solid var(--kb-border);
+  display: flex; flex-direction: column; gap: calc(var(--kb-space-md) * var(--rd-k));
+}
+.fg-row__cap { margin: 0; max-width: 34em; font-family: var(--font-body); font-size: var(--rd-fs-s); line-height: 1.45; font-weight: var(--kb-weight-semibold); color: var(--kb-ink); text-wrap: pretty; overflow-wrap: break-word; }
+/* The items' box is a container measured in its own em (the column's small step), so a row of three goes side by side
+   only when each item gets room for its text at the reader's size. `rd` is the page's container (.rd-page). */
+.fg-row__items { container: fgrow / inline-size; font-size: var(--rd-fs-s); }
+.fg-row__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(var(--kb-space-lg) * var(--rd-k)) calc(var(--kb-space-md) * var(--rd-k)); align-items: start; }
+.fg-row__grid > * { min-width: 0; }
+@container rd (min-width: 40rem) {
+  @container fgrow (min-width: 24em) { .fg-row--2 .fg-row__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @container fgrow (min-width: 33em) { .fg-row--3 .fg-row__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+}
+.fg-row--cards .fg-row__grid { align-items: stretch; }
+.fg-row--cards .fg-card { height: 100%; }
+.fg-item { margin: 0; display: flex; flex-direction: column; gap: calc(var(--kb-space-sm) * var(--rd-k)); min-width: 0; }
+.fg-item .kb-ch-diagram { margin: 0; }
+
+/* ---------- The row card (§5) ---------- */
+.fg-card {
+  display: flex; flex-direction: column; gap: calc(var(--kb-space-xs) * var(--rd-k));
+  padding: calc(var(--kb-space-md) * var(--rd-k)); border-radius: var(--kb-radius); background: var(--fg-soft);
+  font-family: var(--font-body); font-size: var(--rd-fs-s); line-height: 1.45; color: var(--kb-ink);
+}
+.fg-card__title { margin: 0; font-family: var(--font-display); font-weight: var(--kb-weight-semibold); font-size: 1em; line-height: 1.3; color: var(--fg-ink); text-wrap: pretty; overflow-wrap: break-word; }
+.fg-card__p { margin: 0; text-wrap: pretty; overflow-wrap: break-word; }
+.fg-card__p + .fg-card__p { margin-top: calc(var(--kb-space-sm) * var(--rd-k)); }
+.fg-card :lang(ko), .fg-card:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; line-break: strict; }
+
+/* ---------- The svg block (§6) ----------
+   Drawn in currentColor (kb-ink) and the tone classes only. Never drawn larger than its viewBox, and never narrower than
+   the width at which its smallest label is 11 px (--fg-minw, computed from the source); below that it scrolls in its
+   box. In a row it scales to the item (no --fg-minw). Strokes stay hairlines at every width. */
+.fg-svg__svg { display: block; width: min(100%, calc(var(--fg-vbw) * 1px)); min-width: var(--fg-minw, 0px); height: auto; overflow: visible; color: var(--kb-ink); font-family: var(--font-body); }
+.fg-svg__svg :where(*) { vector-effect: non-scaling-stroke; }
+.fg-svg__svg :where(text:not([fill]), tspan:not([fill])) { fill: currentColor; }
+.fg-svg__svg :where(rect, circle, ellipse, polygon, polyline, path):where(:not([fill])) { fill: none; }
+.fg-svg__svg .kb-fill-default { fill: var(--dg-default-tint); } .fg-svg__svg :is(text, tspan).kb-fill-default { fill: var(--dg-default-ink); } .fg-svg__svg .kb-stroke-default { stroke: var(--dg-default); color: var(--dg-default); }
+.fg-svg__svg .kb-fill-muted { fill: var(--dg-muted-tint); } .fg-svg__svg :is(text, tspan).kb-fill-muted { fill: var(--dg-muted-ink); } .fg-svg__svg .kb-stroke-muted { stroke: var(--dg-muted); color: var(--dg-muted); }
+.fg-svg__svg .kb-fill-accent { fill: var(--dg-accent-tint); } .fg-svg__svg :is(text, tspan).kb-fill-accent { fill: var(--dg-accent-ink); } .fg-svg__svg .kb-stroke-accent { stroke: var(--dg-accent); color: var(--dg-accent); }
+.fg-svg__svg .kb-fill-ok { fill: var(--dg-ok-tint); } .fg-svg__svg :is(text, tspan).kb-fill-ok { fill: var(--dg-ok-ink); } .fg-svg__svg .kb-stroke-ok { stroke: var(--dg-ok); color: var(--dg-ok); }
+.fg-svg__svg .kb-fill-warn { fill: var(--dg-warn-tint); } .fg-svg__svg :is(text, tspan).kb-fill-warn { fill: var(--dg-warn-ink); } .fg-svg__svg .kb-stroke-warn { stroke: var(--dg-warn); color: var(--dg-warn); }
+.fg-svg__svg .kb-fill-bad { fill: var(--dg-bad-tint); } .fg-svg__svg :is(text, tspan).kb-fill-bad { fill: var(--dg-bad-ink); } .fg-svg__svg .kb-stroke-bad { stroke: var(--dg-bad); color: var(--dg-bad); }
+.fg-svg__svg .kb-fill-store { fill: var(--dg-store-tint); } .fg-svg__svg :is(text, tspan).kb-fill-store { fill: var(--dg-store-ink); } .fg-svg__svg .kb-stroke-store { stroke: var(--dg-store); color: var(--dg-store); }
+.fg-svg__svg .kb-fill-series-1 { fill: var(--dg-series-1-tint); } .fg-svg__svg :is(text, tspan).kb-fill-series-1 { fill: var(--dg-series-1-ink); } .fg-svg__svg .kb-stroke-series-1 { stroke: var(--dg-series-1); color: var(--dg-series-1); }
+.fg-svg__svg .kb-fill-series-2 { fill: var(--dg-series-2-tint); } .fg-svg__svg :is(text, tspan).kb-fill-series-2 { fill: var(--dg-series-2-ink); } .fg-svg__svg .kb-stroke-series-2 { stroke: var(--dg-series-2); color: var(--dg-series-2); }
+.fg-svg__svg .kb-fill-series-3 { fill: var(--dg-series-3-tint); } .fg-svg__svg :is(text, tspan).kb-fill-series-3 { fill: var(--dg-series-3-ink); } .fg-svg__svg .kb-stroke-series-3 { stroke: var(--dg-series-3); color: var(--dg-series-3); }
+.fg-svg__svg .kb-fill-series-4 { fill: var(--dg-series-4-tint); } .fg-svg__svg :is(text, tspan).kb-fill-series-4 { fill: var(--dg-series-4-ink); } .fg-svg__svg .kb-stroke-series-4 { stroke: var(--dg-series-4); color: var(--dg-series-4); }
+.fg-svg__svg .kb-fill-series-5 { fill: var(--dg-series-5-tint); } .fg-svg__svg :is(text, tspan).kb-fill-series-5 { fill: var(--dg-series-5-ink); } .fg-svg__svg .kb-stroke-series-5 { stroke: var(--dg-series-5); color: var(--dg-series-5); }
+.fg-svg__svg .kb-fill-series-6 { fill: var(--dg-series-6-tint); } .fg-svg__svg :is(text, tspan).kb-fill-series-6 { fill: var(--dg-series-6-ink); } .fg-svg__svg .kb-stroke-series-6 { stroke: var(--dg-series-6); color: var(--dg-series-6); }
+
+/* ---------- The sources list (§7) ---------- */
+.kb-ch .fg-src {
+  list-style: none; margin: calc(var(--kb-space-md) * var(--rd-k)) 0 0; padding: 0;
+  display: flex; flex-direction: column; gap: calc(var(--kb-space-xs) * var(--rd-k));
+  font-family: var(--font-body); font-size: var(--rd-fs-s); line-height: 1.45; color: var(--kb-ink);
+}
+.kb-ch .fg-src__item {
+  display: grid; grid-template-columns: 2.4em minmax(0, 1fr); gap: 0 var(--kb-space-xs);
+  margin: 0; margin-inline: calc(var(--kb-space-sm) * -1); padding: var(--kb-space-sm); border-radius: var(--kb-radius-sm);
+}
+.kb-ch .fg-src__item > * { margin-top: 0; }
+/* The item a citation led to (:target): a sunken ground and a hairline box */
+.kb-ch .fg-src__item:target { background: var(--kb-surface-sunken); box-shadow: inset 0 0 0 1px var(--kb-border-strong); }
+.fg-src__n { font-weight: var(--kb-weight-semibold); font-variant-numeric: tabular-nums; color: var(--kb-secondary); }
+.fg-src__body { display: flex; flex-direction: column; min-width: 0; }
+.fg-src__title { margin: 0; font-weight: var(--kb-weight-semibold); color: var(--kb-ink); text-wrap: pretty; overflow-wrap: break-word; }
+.fg-src__meta { margin: 0; color: var(--kb-secondary); font-variant-numeric: tabular-nums; }
+.fg-src__url { margin: 0; }
+/* the URL is the link, as text; it wraps anywhere, so a long one stays in the column; its box is 44 px tall */
+.fg-src__link { display: inline-block; overflow-wrap: anywhere; padding-block: calc((var(--kb-tap) - 1.45em) / 2); margin-block: calc((1.45em - var(--kb-tap)) / 2); }
+.fg-src__note { margin: 0; color: var(--kb-ink); }
+.fg-src__back { margin: 0 0 calc((1.45em - var(--kb-tap)) / 2); display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--kb-space-xs); font-size: 0.8125rem; color: var(--kb-secondary); }
+.kb-ch a.fg-back { display: inline-flex; align-items: center; justify-content: center; gap: 0.3em; min-height: var(--kb-tap); min-width: var(--kb-tap); font-weight: var(--kb-weight-semibold); color: var(--kb-accent); text-decoration: none; }
+.kb-ch a.fg-back:hover { color: var(--kb-accent-strong); text-decoration: underline; text-underline-offset: 0.2em; }
+.fg-back__chev { color: var(--kb-secondary); }
+.fg-src:lang(ko), .fg-src :lang(ko) { word-break: keep-all; overflow-wrap: anywhere; line-break: strict; }
+.fg-src .fg-src__link { word-break: normal; }
+
+/* ---------- The citation (§8): the author's words and the source's number, one link ---------- */
+.fg-cite__n { font-family: var(--font-body); font-size: 0.8333em; font-weight: var(--kb-weight-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kb-ch a.fg-cite:target { background: var(--kb-accent-soft); box-shadow: 0 0 0 2px var(--kb-accent-soft); border-radius: 2px; }
+
+/* ---------- Jumps: a figure, a row, an svg block, a source item and a citation land below the top bar ---------- */
+.kb-ch .fg-fig, .kb-ch .fg-row, .kb-ch .fg-src__item { scroll-margin-top: calc(var(--rd-line) + var(--rd-top-h) + 1rem); }
+.kb-ch .fg-cite { scroll-margin-top: calc(var(--rd-line) + var(--rd-top-h) + 2rem); }
+
+/* ---------- P30.S17: the diagram block's frame and the drawn kinds (flow, state) ----------
+   Transcribed from the signed `03-diagrams` canvas (`diagram.css`, round 01). Class names stay as drawn. The tones
+   (`--dg-<tone>`) are defined above. Flow and state are SVG laid out on the server (`diagram-layout.ts`), in px at the
+   default text size; the SVG scales with the figure's font size (`--dg-vbw` is the natural width, `--dg-floor` the
+   width where its 13 px text has become 11 px). */
+.dg { margin: calc(var(--kb-space-lg) * var(--rd-k)) 0 0; padding: 0; font-size: max(11px, var(--rd-fs-s)); position: relative; scroll-margin-top: calc(var(--rd-line) + var(--rd-top-h) + 1rem); }
+.dg__title { margin: 0; font-family: var(--font-body); font-size: var(--rd-fs-s); font-weight: 600; line-height: 1.35; color: var(--kb-ink); text-wrap: balance; overflow-wrap: break-word; }
+.dg__title:lang(ko), .dg__title :lang(ko), .dg__cap:lang(ko), .dg__cap :lang(ko), .dg :lang(ko) { word-break: keep-all; overflow-wrap: anywhere; line-break: strict; }
+.dg__box { position: relative; margin-top: calc(var(--kb-space-sm) * var(--rd-k)); }
+.dg__scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+.dg__scroll:focus-visible { outline: var(--kb-focus-w) solid var(--kb-accent); outline-offset: var(--kb-focus-offset); border-radius: var(--kb-radius-sm); }
+.dg__svg { display: block; height: auto; max-width: none; overflow: visible; width: clamp(calc(var(--dg-floor) * 1px), 100%, calc(var(--dg-vbw) / 15 * 1em)); }
+/* a flow or state laid out for more than one column (the broad 1152 px box, the 612 px column, the 358 px phone
+   column) draws each layout once, marked with the columns it serves; the drawing's own box is a size container, and
+   its width picks one, so the server's markup needs no script */
+.dg__scroll { container-type: inline-size; }
+.dg__svg--narrow, .dg__svg--broad { display: none; }
+.dg__svg--wide { display: block; }
+@container (min-width: 1152px) {
+  .dg__svg--wide { display: none; }
+  .dg__svg--broad { display: block; }
+}
+@container (max-width: 611.98px) {
+  .dg__svg--wide, .dg__svg--broad { display: none; }
+  .dg__svg--narrow { display: block; }
+}
+/* a box wider than the text column (a figure that left it for the reader's width): the drawing sits in its middle,
+   and grows past its natural size until its 15 px labels reach the body text (`--rd-fs`; `diagram-score.ts` GROW) */
+@container (min-width: 612.02px) {
+  .dg__svg { margin-inline: auto; width: clamp(calc(var(--dg-floor) * 1px), 100%, calc(var(--dg-vbw) / 15 * var(--rd-fs, 18px))); }
+}
+/* the drawing in its full view (the Library's `DiagramExpand` dialog, which scrolls): at its natural size */
+.dg--full { margin: 0; }
+.dg--full .dg__scroll { overflow: visible; }
+.dg--full .dg__svg { width: calc(var(--dg-vbw) / 15 * 1em); }
+.dg__fade { display: none; position: absolute; top: 0; bottom: 0; width: 2rem; pointer-events: none; opacity: 0; transition: opacity var(--rd-ease, 0.15s ease); }
+.dg__fade--r { right: 0; background: linear-gradient(to right, transparent, var(--kb-surface)); }
+.dg__fade--l { left: 0; background: linear-gradient(to left, transparent, var(--kb-surface)); }
+.dg.is-over .dg__fade, .dg.is-over .dg__hint { display: block; }
+.dg.is-more-r .dg__fade--r, .dg.is-more-l .dg__fade--l { opacity: 1; }
+.dg__hint { display: none; margin: var(--kb-space-xs) 0 0; font-family: var(--font-body); font-size: 0.8125rem; color: var(--kb-secondary); }
+.dg__cap { margin: calc(var(--kb-space-sm) * var(--rd-k)) 0 0; font-family: var(--font-reading); font-size: var(--rd-fs-s); line-height: 1.55; color: var(--kb-secondary); text-wrap: pretty; overflow-wrap: break-word; }
+.dg__cap em:lang(ko), .dg__cap em :lang(ko) { font-style: normal; font-weight: var(--kb-weight-semibold); }
+.dg__sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.dg__sr > * { display: block; }
+.dg__sr li { display: block; }
+@media (prefers-reduced-motion: reduce) { .dg__fade { transition: none; } }
+@media print {
+  .dg { break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .dg__fade, .dg__hint { display: none !important; }
+  .dg__scroll { overflow: visible; }
+  .dg__svg { width: 100% !important; min-width: 0 !important; }
+}
+
+/* the drawn kinds: SVG, px at the default size */
+.dg-t { font-family: var(--font-body); font-size: 13px; font-weight: 400; fill: var(--kb-secondary); text-anchor: middle; }
+.dg-t--label { font-size: 15px; font-weight: 600; fill: var(--kb-ink); }
+.dg-t--grp { font-weight: 600; fill: var(--kb-secondary); }
+.dg-t--field { font-family: var(--font-mono); font-variant-ligatures: none; fill: var(--kb-ink); }
+.dg-t--num { font-weight: 600; fill: var(--kb-ink); font-variant-numeric: tabular-nums; }
+.dg-t--note { fill: var(--kb-ink); }
+.dg-t--start { text-anchor: start; }
+.dg-t--end { text-anchor: end; }
+.dg-tone-default { --dgl: var(--dg-default); --dgi: var(--dg-default-ink); --dgt: var(--dg-default-tint); }
+.dg-tone-muted { --dgl: var(--dg-muted); --dgi: var(--dg-muted-ink); --dgt: var(--dg-muted-tint); }
+.dg-tone-accent { --dgl: var(--dg-accent); --dgi: var(--dg-accent-ink); --dgt: var(--dg-accent-tint); }
+.dg-tone-ok { --dgl: var(--dg-ok); --dgi: var(--dg-ok-ink); --dgt: var(--dg-ok-tint); }
+.dg-tone-warn { --dgl: var(--dg-warn); --dgi: var(--dg-warn-ink); --dgt: var(--dg-warn-tint); }
+.dg-tone-bad { --dgl: var(--dg-bad); --dgi: var(--dg-bad-ink); --dgt: var(--dg-bad-tint); }
+.dg-tone-store { --dgl: var(--dg-store); --dgi: var(--dg-store-ink); --dgt: var(--dg-store-tint); }
+.dg-tone-series-1 { --dgl: var(--dg-series-1); --dgi: var(--dg-series-1-ink); --dgt: var(--dg-series-1-tint); }
+.dg-tone-series-2 { --dgl: var(--dg-series-2); --dgi: var(--dg-series-2-ink); --dgt: var(--dg-series-2-tint); }
+.dg-tone-series-3 { --dgl: var(--dg-series-3); --dgi: var(--dg-series-3-ink); --dgt: var(--dg-series-3-tint); }
+.dg-tone-series-4 { --dgl: var(--dg-series-4); --dgi: var(--dg-series-4-ink); --dgt: var(--dg-series-4-tint); }
+.dg-tone-series-5 { --dgl: var(--dg-series-5); --dgi: var(--dg-series-5-ink); --dgt: var(--dg-series-5-tint); }
+.dg-tone-series-6 { --dgl: var(--dg-series-6); --dgi: var(--dg-series-6-ink); --dgt: var(--dg-series-6-tint); }
+.dg-n { fill: var(--dgt); stroke: var(--dgl); stroke-width: 1.25; }
+.dg-n--entity { fill: var(--kb-surface); }
+.dg-enthead { fill: var(--dgt); stroke: none; }
+.dg-enthead.dg-tone-default { fill: var(--kb-surface-sunken); }
+.dg-grp { fill: var(--dgt); stroke: var(--dgl); stroke-width: 1; }
+.dg-e { fill: none; stroke: var(--dg-default); stroke-width: 1.5; stroke-linejoin: round; }
+.dg-e--dash { stroke-dasharray: 6 4; }
+.dg-h { fill: var(--dg-default); stroke: none; }
+.dg-start { fill: var(--kb-ink); stroke: none; }
+.dg-line { fill: none; stroke-width: 1.25; }
+.dg-hair { fill: none; stroke: var(--kb-border); stroke-width: 1; }
+.dg-life { fill: none; stroke: var(--dg-muted); stroke-width: 1.25; }
+.dg-note { fill: var(--dg-warn-tint); stroke: var(--dg-warn); stroke-width: 1.25; }
+.dg-knock { fill: var(--kb-surface); stroke: none; }
+.dg-knock--grp { fill: var(--dgt); }
+/* a toned edge, arrowhead or label: after the drawn-kind rules, so the tone wins over the default line and ink */
+.dg-st-default { stroke: var(--dg-default); } .dg-hf-default { fill: var(--dg-default); } .dg-ink-default { fill: var(--dg-default-ink); color: var(--dg-default-ink); }
+.dg-st-muted { stroke: var(--dg-muted); } .dg-hf-muted { fill: var(--dg-muted); } .dg-ink-muted { fill: var(--dg-muted-ink); color: var(--dg-muted-ink); }
+.dg-st-accent { stroke: var(--dg-accent); } .dg-hf-accent { fill: var(--dg-accent); } .dg-ink-accent { fill: var(--dg-accent-ink); color: var(--dg-accent-ink); }
+.dg-st-ok { stroke: var(--dg-ok); } .dg-hf-ok { fill: var(--dg-ok); } .dg-ink-ok { fill: var(--dg-ok-ink); color: var(--dg-ok-ink); }
+.dg-st-warn { stroke: var(--dg-warn); } .dg-hf-warn { fill: var(--dg-warn); } .dg-ink-warn { fill: var(--dg-warn-ink); color: var(--dg-warn-ink); }
+.dg-st-bad { stroke: var(--dg-bad); } .dg-hf-bad { fill: var(--dg-bad); } .dg-ink-bad { fill: var(--dg-bad-ink); color: var(--dg-bad-ink); }
+.dg-st-store { stroke: var(--dg-store); } .dg-hf-store { fill: var(--dg-store); } .dg-ink-store { fill: var(--dg-store-ink); color: var(--dg-store-ink); }
+.dg-st-series-1 { stroke: var(--dg-series-1); } .dg-hf-series-1 { fill: var(--dg-series-1); } .dg-ink-series-1 { fill: var(--dg-series-1-ink); color: var(--dg-series-1-ink); }
+.dg-st-series-2 { stroke: var(--dg-series-2); } .dg-hf-series-2 { fill: var(--dg-series-2); } .dg-ink-series-2 { fill: var(--dg-series-2-ink); color: var(--dg-series-2-ink); }
+.dg-st-series-3 { stroke: var(--dg-series-3); } .dg-hf-series-3 { fill: var(--dg-series-3); } .dg-ink-series-3 { fill: var(--dg-series-3-ink); color: var(--dg-series-3-ink); }
+.dg-st-series-4 { stroke: var(--dg-series-4); } .dg-hf-series-4 { fill: var(--dg-series-4); } .dg-ink-series-4 { fill: var(--dg-series-4-ink); color: var(--dg-series-4-ink); }
+.dg-st-series-5 { stroke: var(--dg-series-5); } .dg-hf-series-5 { fill: var(--dg-series-5); } .dg-ink-series-5 { fill: var(--dg-series-5-ink); color: var(--dg-series-5-ink); }
+.dg-st-series-6 { stroke: var(--dg-series-6); } .dg-hf-series-6 { fill: var(--dg-series-6); } .dg-ink-series-6 { fill: var(--dg-series-6-ink); color: var(--dg-series-6-ink); }
+.dg-st-ink { stroke: var(--kb-ink); }
+
+/* ---------- P30.S18: sequence, stack, timeline and chart (`03-diagrams` round 01) ----------
+   Sequence is SVG like flow and state (its classes are above). Stack, timeline and chart are HTML in `em` of the figure's
+   font size. Transcribed from the canvas's `diagram.css`; where the canvas set a position or a size inline, the server
+   sets a number as a `--dg-*` custom property and the rule below turns it into the value (an inline style is only ever
+   a number the renderer computed): l/r/t/b = left/right/top/bottom in %, a = a bar's start in %, w/h = width/height in %, n = a count,
+   mw = a minimum width in em, lab = a name column in em, ew = room past the plot in em, ra/rb/ca/cb = grid lines,
+   pl/pr = padding in %. */
+
+/* stack: fixed rows, top to bottom. `.dg` in front of each rule keeps the reader's own list rules (`.kb-ch ul`, `.kb-ch li`) off these lists. */
+.dg .dgs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4em; font-family: var(--font-body); }
+.dg .dgs__layer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15em 0.9em; margin: 0; padding: 0.55em 0.8em; background: var(--dgt); border: 1.25px solid var(--dgl); border-radius: 4px; }
+.dg .dgs__label { margin: 0; font-size: 1em; font-weight: 600; line-height: 1.3; color: var(--kb-ink); flex: 0 1 auto; min-width: 0; overflow-wrap: break-word; }
+/* items: every item carries its separator before it, and the list is pulled one separator to the left and clipped there,
+   so the separator of whichever item opens a line is cut away: a line never opens with a dot, and never ends with one. */
+.dg .dgs__items { list-style: none; margin: 0 0 0 -1.25em; padding: 0; display: flex; flex-wrap: wrap; gap: 0; font-size: max(11px, 0.8667em); line-height: 1.45; color: var(--kb-secondary); min-width: 0; clip-path: inset(0 0 0 1.25em); }
+.dg .dgs__items li { position: relative; margin: 0; padding-left: 1.25em; min-width: 0; overflow-wrap: anywhere; }
+.dg .dgs__items li::before { content: "\00B7"; content: "\00B7" / ""; position: absolute; left: 0; top: 0; width: 1.25em; text-align: center; color: var(--kb-secondary); }
+/* nested: each layer holds the next; its name sits in its own top band, inside its border */
+.dg .dgs--nested { --dgs-ind: 0.75em; display: grid; gap: 0; grid-template-columns: repeat(var(--dg-n), var(--dgs-ind)) minmax(0, 1fr) repeat(var(--dg-n), var(--dgs-ind)); grid-template-rows: repeat(var(--dg-n), auto) repeat(var(--dg-n), var(--dgs-ind)); }
+.dg .dgs--nested .dgs__layer { display: block; padding: 0; margin: 0; }
+.dg .dgs--nested .dgs__box { grid-row: var(--dg-ra) / var(--dg-rb); grid-column: var(--dg-ca) / var(--dg-cb); pointer-events: none; }
+.dg .dgs--nested .dgs__head { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15em 0.9em; padding: 0.5em 0.05em 0.45em; min-width: 0; z-index: 1; grid-row: var(--dg-ra); grid-column: var(--dg-ca) / var(--dg-cb); }
+.dg .dgs--nested .dgs__box--lift { --dgl: var(--dg-default); }
+
+/* timeline: lanes on one scaled axis */
+.dgt { --dgt-lab: calc(var(--dg-lab, 9) * 1em); font-family: var(--font-body); min-width: 18.7em; container: dgt / inline-size; }
+.dgt__lanes { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
+.dgt__lane { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.15em 0; padding: 0.5em 0 0.55em; border-top: 1px solid var(--kb-border); }
+.dgt__lane:first-child { border-top: 0; }
+.dgt__name { margin: 0; font-size: max(11px, 0.8667em); font-weight: 600; line-height: 1.3; color: var(--kb-ink); overflow-wrap: break-word; }
+.dgt__track { position: relative; }
+.dgt__grid { position: absolute; inset: 0; pointer-events: none; }
+.dgt__gl { position: absolute; top: 0; bottom: 0; left: calc(var(--dg-l) * 1%); border-left: 1px solid var(--kb-border); }
+.dgt__row { position: relative; min-height: 2.35em; }
+.dgt__bar { position: absolute; z-index: 1; top: 0.2em; height: 0.85em; left: calc(var(--dg-l) * 1%); width: max(calc(var(--dg-w) * 1%), 3px); background: var(--dgt); border: 1.25px solid var(--dgl); border-radius: 3px; box-sizing: border-box; }
+/* bar and mark labels are knocked out of the gridlines and mark lines they cross, as an edge label is in a flow */
+.dgt__blab { position: absolute; top: 1.15em; left: calc(var(--dg-l) * 1%); font-size: max(11px, 0.8667em); line-height: 1.25; color: var(--kb-ink); white-space: nowrap; background: var(--kb-surface); box-shadow: 3px 0 0 var(--kb-surface), -3px 0 0 var(--kb-surface); }
+.dgt__blab.is-end { left: auto; right: calc(var(--dg-r) * 1%); text-align: right; }
+/* a label too long for the room on either side of its bar (or mark) moves back by part of its own width, so it ends
+   at the track's end and is never cut at its start; one longer than the track takes the track's width and wraps */
+.dgt__blab.is-shift, .dgt__mlab.is-shift { transform: translateX(calc(var(--dg-k) * -1%)); }
+.dgt__blab.is-wrap { position: relative; display: block; top: auto; left: auto; margin-top: 1.15em; white-space: normal; overflow-wrap: break-word; }
+/* a label longer than its bar sits beside it, on the bar's own line (its middle at the bar's), never across its
+   ends: past its end (`is-after`, `--dg-l` the bar's end) or before its start (`is-before`, `--dg-r` from the axis's
+   end to the bar's start); the 0.4em between is the room `diagram-rows.ts` keeps (BESIDE_GAP) */
+.dgt__blab.is-after, .dgt__blab.is-before { top: 0.1em; }
+.dgt__blab.is-after { margin-left: 0.4em; }
+.dgt__blab.is-before { left: auto; right: calc(var(--dg-r) * 1%); margin-right: 0.4em; text-align: right; }
+/* from the timeline's width where its track holds such a label under its bar (`is-in-<n>`: the phone column, the
+   desktop column, the broad box, as the ticks' bands), it is drawn there, from the bar's start (`--dg-a`) */
+@container dgt (min-width: 23.8667em) { .dgt__blab.is-in-1 { position: absolute; display: inline; top: 1.15em; left: calc(var(--dg-a) * 1%); right: auto; margin: 0; transform: none; text-align: left; white-space: nowrap; } }
+@container dgt (min-width: 40.8em) { .dgt__blab.is-in-2 { position: absolute; display: inline; top: 1.15em; left: calc(var(--dg-a) * 1%); right: auto; margin: 0; transform: none; text-align: left; white-space: nowrap; } }
+@container dgt (min-width: 76.8em) { .dgt__blab.is-in-3 { position: absolute; display: inline; top: 1.15em; left: calc(var(--dg-a) * 1%); right: auto; margin: 0; transform: none; text-align: left; white-space: nowrap; } }
+.dgt__mrow { position: relative; min-height: 1.5em; }
+/* a mark at either end of the axis keeps its whole diamond (0.7em turned 45deg, about 0.5em each side) inside the track */
+.dgt__mark { position: absolute; top: 0; bottom: -0.2em; width: 0; left: clamp(0.5em, calc(var(--dg-l) * 1%), calc(100% - 0.5em)); }
+.dgt__mline { position: absolute; left: -0.5px; top: 0.5em; height: 60em; border-left: 1px dashed var(--kb-ink); }
+.dgt__mdot { position: absolute; left: -0.35em; top: 0.15em; width: 0.7em; height: 0.7em; background: var(--kb-ink); transform: rotate(45deg); }
+/* a mark's label hangs from the same held-in point as its diamond (0.577em at the label's 0.8667em is the mark's
+   0.5em; at the 11 px floor it is a hair further out), and keeps its 0.65em off the diamond as a margin, so its box
+   never lies over the diamond. One too long for either side sits on the line under the diamond (`is-below`), or
+   wraps there (`is-wrap`) */
+.dgt__mlab { position: absolute; top: 0; left: clamp(0.577em, calc(var(--dg-l) * 1%), calc(100% - 0.577em)); margin-left: 0.65em; font-size: max(11px, 0.8667em); line-height: 1.25; font-weight: 600; color: var(--kb-ink); white-space: nowrap; background: var(--kb-surface); }
+.dgt__mlab.is-end { left: auto; right: clamp(0.577em, calc(var(--dg-r) * 1%), calc(100% - 0.577em)); text-align: right; margin: 0 0.65em 0 0; }
+/* a line with a label under its diamond is two lines tall; flow-root keeps a wrapped label's top margin inside it */
+.dgt__mrow.is-tall { display: flow-root; min-height: 2.35em; }
+.dgt__mlab.is-below { top: 1.3em; margin: 0; transform: translateX(calc(var(--dg-k) * -1%)); }
+.dgt__mlab.is-wrap { position: relative; display: block; left: auto; margin: 1.3em 0 0; white-space: normal; overflow-wrap: break-word; }
+/* the track cuts the mark lines (60em long) at its foot. `clip` cuts without making the track a scroll box: with
+   `hidden`, bringing a mark or label into view (as scrollIntoView does) scrolled the track itself, so
+   its marks and bars slid up past its top edge, and a lane of marks only lost the tip of every diamond */
+.dgt__lane .dgt__track { overflow: clip; }
+.dgt__axis { position: relative; height: 1.6em; margin-top: 0.1em; border-top: 1.25px solid var(--dg-default); }
+.dgt__tick { position: absolute; top: 0; left: calc(var(--dg-l) * 1%); padding-top: 0.3em; font-size: max(11px, 0.8667em); line-height: 1.2; color: var(--kb-secondary); transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dgt__tick::before { content: ""; position: absolute; left: 50%; top: -0.05em; height: 0.3em; border-left: 1.25px solid var(--dg-default); }
+.dgt__tick.is-first { transform: none; }
+.dgt__tick.is-first::before { left: 0; }
+.dgt__tick.is-last { transform: translateX(-100%); }
+.dgt__tick.is-last::before { left: auto; right: 0; }
+.dgt__unit { margin: 0.15em 0 0; font-size: max(11px, 0.8667em); color: var(--kb-secondary); text-align: right; }
+@container dgt (min-width: 30em) {
+  .dgt__lane { grid-template-columns: var(--dgt-lab) minmax(0, 1fr); gap: 0 0.8em; align-items: start; }
+  .dgt__name { padding-top: 0.15em; }
+  .dgt__foot { margin-left: calc(var(--dgt-lab) + 0.8em); }
+}
+/* tick labels thinned by their width (`diagram-rows.ts` TL_BANDS): a tick `is-from-<n>` shows its label from the
+   timeline's width of band n (the phone column 358 px, the desktop column 612, the broad box 1152, at the figure's
+   15 px em), so no two shown labels overlap; `is-from-4` never shows it. Its gridline always shows */
+.dgt__tick.is-from-1, .dgt__tick.is-from-2, .dgt__tick.is-from-3, .dgt__tick.is-from-4 { visibility: hidden; }
+@container dgt (min-width: 23.8667em) { .dgt__tick.is-from-1 { visibility: visible; } }
+@container dgt (min-width: 40.8em) { .dgt__tick.is-from-2 { visibility: visible; } }
+@container dgt (min-width: 76.8em) { .dgt__tick.is-from-3 { visibility: visible; } }
+
+/* chart: bar, line, interval */
+.dgc { --dgc-vw: calc(var(--dg-vw, 3.2) * 1em); --dgc-endw: calc(var(--dg-ew, 6) * 1em); --dgc-lab: calc(var(--dg-lab, 9) * 1em); min-width: calc(var(--dg-mw, 0) * 1em); font-family: var(--font-body); container: dgc / inline-size; }
+.dgc__y { margin: 0 0 0.45em; font-size: max(11px, 0.8667em); font-weight: 600; line-height: 1.3; color: var(--kb-secondary); }
+.dgc__x { margin: 0.35em 0 0; font-size: max(11px, 0.8667em); font-weight: 600; line-height: 1.3; color: var(--kb-secondary); text-align: center; }
+.dg .dgc__legend { list-style: none; margin: 0 0 0.7em; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3em 1.1em; font-size: max(11px, 0.8667em); line-height: 1.3; color: var(--kb-ink); }
+.dg .dgc__legend li { margin: 0; padding: 0; display: inline-flex; align-items: center; gap: 0.45em; }
+.dgc-sw { display: inline-block; flex: none; width: 1.1em; height: 0.8em; background-color: var(--dgt); border: 1.25px solid var(--dgl); border-radius: 2px; box-sizing: border-box; }
+.dgc-swl { display: inline-block; flex: none; width: 1.8em; height: 0.7em; overflow: visible; }
+.dgc-swl line { stroke-width: 2; }
+.dgc-pat-2 { background-image: repeating-linear-gradient(135deg, var(--dgl) 0 1px, transparent 1px 5px); }
+.dgc-pat-3 { background-image: repeating-linear-gradient(0deg, var(--dgl) 0 1px, transparent 1px 4px); }
+.dgc-pat-4 { background-image: radial-gradient(var(--dgl) 0.9px, transparent 1.2px); background-size: 4px 4px; }
+.dgc-pat-5 { background-image: repeating-linear-gradient(45deg, var(--dgl) 0 1px, transparent 1px 5px), repeating-linear-gradient(135deg, var(--dgl) 0 1px, transparent 1px 5px); }
+.dgc-pat-6 { background-image: repeating-linear-gradient(90deg, var(--dgl) 0 1px, transparent 1px 4px); }
+/* a line's dash, by the series' position (solid, 6 3, 1.5 3, 8 3 1.5 3, 12 4, 4 2 1.5 2 1.5 2) */
+.dg-dash-2 { stroke-dasharray: 6 3; }
+.dg-dash-3 { stroke-dasharray: 1.5 3; }
+.dg-dash-4 { stroke-dasharray: 8 3 1.5 3; }
+.dg-dash-5 { stroke-dasharray: 12 4; }
+.dg-dash-6 { stroke-dasharray: 4 2 1.5 2 1.5 2; }
+/* vertical bars and lines: the y ticks beside the plot, the x labels under it */
+.dgc__frame { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.45em; }
+.dgc__yt { position: relative; min-width: 1.5em; }
+.dgc__ytl { position: absolute; right: 0; bottom: calc(var(--dg-b) * 1%); transform: translateY(50%); font-size: max(11px, 0.8667em); line-height: 1; color: var(--kb-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dgc__yt-sizer { visibility: hidden; height: 0; overflow: hidden; font-size: max(11px, 0.8667em); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dgc__plot { position: relative; height: 13em; border-bottom: 1.25px solid var(--dg-default); }
+.dgc--neg .dgc__plot { border-bottom: 1px solid var(--kb-border); }
+.dgc-grid { position: absolute; left: 0; right: 0; bottom: calc(var(--dg-b) * 1%); height: 0; border-top: 1px solid var(--kb-border); }
+.dgc-zero { position: absolute; left: 0; right: 0; bottom: calc(var(--dg-b) * 1%); height: 0; border-top: 1.5px solid var(--dg-default-ink); z-index: 2; }
+.dgc__cats { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--dg-n), minmax(0, 1fr)); }
+.dgc__cat { position: relative; }
+.dgc-bar { position: absolute; left: calc(var(--dg-l) * 1%); width: calc(var(--dg-w) * 1%); bottom: calc(var(--dg-b) * 1%); height: calc(var(--dg-h) * 1%); background-color: var(--dgt); border: 1.25px solid var(--dgl); box-sizing: border-box; border-radius: 2px 2px 0 0; z-index: 1; }
+.dgc-bar.is-neg { border-radius: 0 0 2px 2px; }
+.dgc-val { position: absolute; left: calc(var(--dg-l) * 1%); bottom: calc(var(--dg-b) * 1%); transform: translateX(-50%); padding: 0.2em 0; font-size: max(11px, 0.8667em); line-height: 1; color: var(--kb-ink); font-variant-numeric: tabular-nums; white-space: nowrap; z-index: 3; }
+.dgc-val.is-neg { bottom: auto; top: calc(var(--dg-t) * 1%); }
+/* a bar that reaches the plot's top (a negative one, its bottom) carries its value inside its end, so the label stays in the plot */
+.dgc-val.is-in { transform: translate(-50%, 100%); }
+.dgc-val.is-neg.is-in { transform: translate(-50%, -100%); }
+.dgc__xl { display: grid; grid-template-columns: repeat(var(--dg-n), minmax(0, 1fr)); }
+.dgc__xlab { padding: 0.35em 0.15em 0; font-size: max(11px, 0.8667em); line-height: 1.25; color: var(--kb-ink); text-align: center; overflow-wrap: anywhere; }
+.dgc-rule { position: absolute; left: 0; right: 0; bottom: calc(var(--dg-b) * 1%); height: 0; border-top: 1.5px dashed var(--kb-ink); z-index: 4; }
+/* horizontal rows: a category per row (bar and interval); the label beside the track, or above it when narrow */
+.dgc__rows { display: grid; grid-template-columns: minmax(0, 1fr); }
+.dgc__row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.15em 0; padding: 0.3em 0; }
+.dgc__rlab { align-self: center; font-size: max(11px, 0.8667em); line-height: 1.3; color: var(--kb-ink); overflow-wrap: anywhere; }
+.dgc__rlab--head { font-weight: 600; color: var(--kb-secondary); }
+.dgc__track { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+/* the room past the plot's end holds the widest value label (`--dg-vw`, 3.2em at the least), so none is cut */
+.dgc__trackin { position: relative; margin-right: var(--dgc-vw); }
+.dgc--neg .dgc__trackin, .dgc--neg .dgc__haxis { margin-left: var(--dgc-vw); }
+.dgc__hgrid { position: absolute; left: 0; right: 0; top: -0.3em; bottom: -0.3em; pointer-events: none; }
+.dgc__hgl { position: absolute; top: 0; bottom: 0; left: calc(var(--dg-l) * 1%); border-left: 1px solid var(--kb-border); }
+.dgc__hgl.is-zero { border-left: 1.5px solid var(--dg-default-ink); }
+.dgc-vrule { position: absolute; top: 0; bottom: 0; left: calc(var(--dg-l) * 1%); border-left: 1.5px dashed var(--kb-ink); z-index: 2; }
+.dgc__hb { position: relative; }
+.dgc-hbar, .dgc-range { display: block; left: calc(var(--dg-l) * 1%); width: calc(var(--dg-w) * 1%); }
+.dgc-hbar { position: relative; height: 0.95em; margin: 0.1em 0; background-color: var(--dgt); border: 1.25px solid var(--dgl); box-sizing: border-box; border-radius: 0 2px 2px 0; z-index: 1; }
+.dgc-hbar.is-neg { border-radius: 2px 0 0 2px; }
+.dgc-hval { position: absolute; top: 50%; left: calc(var(--dg-l) * 1%); transform: translateY(-50%); padding: 0 0.35em; font-size: max(11px, 0.8667em); line-height: 1; color: var(--kb-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dgc-hval.is-neg { left: auto; right: calc(var(--dg-r) * 1%); }
+.dgc__heads { position: relative; height: 1.3em; margin-right: var(--dgc-vw); }
+.dgc--neg .dgc__heads { margin-left: var(--dgc-vw); }
+.dgc-vhead { position: absolute; bottom: 0.1em; left: calc(var(--dg-l) * 1%); padding: 0 0.35em; font-size: max(11px, 0.8667em); line-height: 1.2; font-weight: 600; color: var(--kb-ink); white-space: nowrap; }
+.dgc-vhead.is-end { left: auto; right: calc(var(--dg-r) * 1%); text-align: right; }
+.dgc__haxis { position: relative; height: 1.5em; margin-right: var(--dgc-vw); border-top: 1.25px solid var(--dg-default); }
+.dgc-range { position: relative; height: 0.7em; margin: 0.35em 0 0.25em; background-color: var(--dgt); border: 1.25px solid var(--dgl); box-sizing: border-box; z-index: 1; }
+.dgc-range::before, .dgc-range::after { content: ""; position: absolute; top: -0.3em; bottom: -0.3em; border-left: 2px solid var(--dgl); }
+.dgc-range::before { left: -1.25px; }
+.dgc-range::after { right: -1.25px; }
+.dgc-mid { position: absolute; top: -0.3em; bottom: -0.3em; left: calc(var(--dg-l) * 1%); width: 0; border-left: 2.5px solid var(--dgi); transform: translateX(-1.25px); }
+.dgc-rtext { position: relative; margin: 0.15em 0 0; padding-left: calc(var(--dg-pl) * 1%); font-size: max(11px, 0.8667em); line-height: 1.25; color: var(--kb-secondary); font-variant-numeric: tabular-nums; z-index: 1; }
+.dgc-rtext.is-r { padding-left: 0; padding-right: calc(var(--dg-pr) * 1%); text-align: right; }
+@container dgc (min-width: 30em) {
+  .dgc__row { grid-template-columns: var(--dgc-lab, 9em) minmax(0, 1fr); column-gap: 0.8em; }
+  .dgc__hfoot { margin-left: calc(var(--dgc-lab, 9em) + 0.8em); }
+}
+@container dgc (max-width: 30em) {
+  .dgc__hgrid { top: 0; }
+  .dgc__row--head .dgc__rlab--head:empty { display: none; }
+}
+/* line: one polyline per series in a 1000 × 1000 box stretched over the plot, its name at its end */
+.dgc--line .dgc__frame, .dgc--endrules .dgc__frame { margin-right: var(--dgc-endw, 6em); }
+.dgc__lineplot { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; z-index: 1; }
+.dgc-line { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.dgc__ends { position: absolute; top: 0; bottom: 0; left: 100%; width: 0; }
+.dgc-end { position: absolute; left: 0.5em; bottom: calc(var(--dg-b) * 1%); transform: translateY(50%); font-size: max(11px, 0.8667em); line-height: 1.1; font-weight: 600; white-space: nowrap; }
+.dgc-end--rule { color: var(--kb-ink); }
+.dgc__xt { position: relative; height: 1.6em; }
+.dgc-xt { position: absolute; top: 0.35em; left: calc(var(--dg-l) * 1%); transform: translateX(-50%); font-size: max(11px, 0.8667em); line-height: 1.2; color: var(--kb-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dgc-xt.is-first { transform: none; }
+.dgc-xt.is-last { transform: translateX(-100%); }
+@container dgc (max-width: 26em) { .dgc-xt.is-minor { visibility: hidden; } }
+
+/* ======================================================================================
+   P30.S19 — the quiz, transcribed from the signed `04-quiz` canvas (round 01's `quiz.css`;
+   its build prompt §1-§9). Class names stay as drawn (`qz-*`). The prose kit's list, link and
+   paragraph rules (`.kb-ch ol`, `.kb-ch li`, `.kb-ch a`) are more specific than the canvas's
+   single-class rules, so each rule here carries `.kb-ch`. Only the option's border differs
+   from the canvas: it is the reader's control edge (round 03 §1). Every value is a `kb-*`
+   token or a signed `--rd-*` value; the block adds `--qz-nfs` and `--qz-hang`.
+   ====================================================================================== */
+/* ---------- The block ---------- */
+.kb-ch .qz {
+  --qz-nfs: calc(var(--rd-fs) * 1.18);
+  --qz-hang: calc(var(--qz-nfs) * 1.75);
+  --qz-gap: var(--kb-space-sm);
+  margin: calc(var(--kb-space-xl) * var(--rd-k)) 0 0;
+  border-top: 1px solid var(--kb-border-strong);
+  scroll-margin-top: calc(var(--rd-line) + var(--rd-top-h) + var(--kb-space-md));
+}
+.kb-ch .qz__head {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--kb-space-xs) var(--kb-space-md);
+  padding-top: calc(var(--kb-space-sm) * var(--rd-k));
+}
+.kb-ch .qz__label {
+  margin: 0; font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; line-height: 1.4;
+  letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary);
+}
+.kb-ch .qz__count { margin: 0; font-family: var(--font-body); font-size: 0.8125rem; line-height: 1.4; color: var(--kb-secondary); font-variant-numeric: tabular-nums; }
+/* Always in the head, hidden until the first answer, so the head keeps one height and nothing below it moves. */
+.kb-ch .qz__count.is-off { visibility: hidden; }
+.kb-ch .qz__title {
+  margin: calc(var(--kb-space-xs) * var(--rd-k)) 0 0; font-family: var(--font-display); font-weight: var(--kb-weight-semibold);
+  font-size: 1.18em; line-height: 1.25; letter-spacing: var(--kb-tracking-display); color: var(--kb-ink); text-wrap: balance; overflow-wrap: break-word;
+}
+.kb-ch .qz__title:lang(ko),
+.kb-ch .qz__title :lang(ko) { word-break: keep-all; }
+.kb-ch .qz__items { list-style: none; margin: calc(var(--kb-space-sm) * var(--rd-k)) 0 0; padding: 0; border-bottom: 1px solid var(--kb-border-strong); }
+.kb-ch .qz__li { margin: 0; padding: 0; scroll-margin-top: calc(var(--rd-line) + var(--rd-top-h) + var(--kb-space-md)); }
+.kb-ch .qz__li + .qz__li { border-top: 1px solid var(--kb-border); }
+/* Read by assistive technology only: the 1 px box clips the sentence (overflow), so a long announcement never widens the page. */
+.kb-ch .qz-vh { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; pointer-events: none; }
+/* ---------- One question: the grading margin and the body ---------- */
+.kb-ch .qz-item {
+  --qz-nfs: calc(var(--rd-fs) * 1.18);
+  --qz-hang: calc(var(--qz-nfs) * 1.75);
+  display: grid; grid-template-columns: var(--qz-hang) minmax(0, 1fr); column-gap: var(--kb-space-sm); align-items: baseline;
+  padding: calc(var(--kb-space-lg) * var(--rd-k)) 0;
+}
+/* The bold move: the number hangs in its own column, in the display face, and is marked as a teacher marks a page,
+   circled when right and struck through when wrong. The words say the same thing; the mark is for the eye. */
+.kb-ch .qz-n {
+  position: relative; display: grid; place-items: center; width: 1.75em; height: 1.75em; border-radius: 50%;
+  font-family: var(--font-display); font-weight: var(--kb-weight-semibold); font-size: var(--qz-nfs); line-height: 1;
+  color: var(--kb-secondary); font-variant-numeric: lining-nums tabular-nums;
+}
+.kb-ch .qz-n--ok { color: var(--kb-status-active-ink); box-shadow: inset 0 0 0 2px var(--kb-status-active); }
+.kb-ch .qz-n--bad { color: var(--kb-status-revoked-ink); }
+.kb-ch .qz-n--bad::after {
+  content: ""; position: absolute; left: calc(50% - 1px); top: -0.1em; width: 2px; height: calc(100% + 0.2em);
+  border-radius: 1px; background: var(--kb-status-revoked); transform: rotate(38deg);
+}
+.kb-ch .qz-body { min-width: 0; }
+.kb-ch .qz-q { margin: 0; text-wrap: pretty; overflow-wrap: break-word; }
+.kb-ch .qz-hint { margin: calc(var(--kb-space-xs) * var(--rd-k)) 0 0; font-family: var(--font-body); font-size: 0.8125rem; line-height: 1.4; color: var(--kb-secondary); }
+.kb-ch .qz-note {
+  margin: calc(var(--kb-space-sm) * var(--rd-k)) 0 0; padding: var(--kb-space-xs) var(--kb-space-sm);
+  font-family: var(--font-body); font-size: 0.8125rem; line-height: 1.45; color: var(--kb-ink);
+  background: var(--kb-surface-sunken); border-radius: var(--kb-radius-sm);
+}
+/* ---------- Choice: the options ---------- */
+/* Options sit md apart, so a tag on an option's top border (half of it above the border) clears the option above. */
+.kb-ch .qz-opts { list-style: none; margin: calc(var(--kb-space-md) * var(--rd-k)) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--kb-space-md); }
+/* The signed Display panel's choice look (.rd-opt). Its 1px border is the 3:1 control edge (`01-reader` round 03 §1; quiz
+   critique C09), not kb-border-strong (1.6:1); hover, pressed and graded keep their own rings. */
+.kb-ch .qz-opt {
+  position: relative; margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--kb-space-sm);
+  align-items: start; align-content: center; min-height: var(--kb-tap); padding: 0.5rem 0.85rem 0.5rem 0.55rem;
+  border: 1px solid var(--rd-control-edge); border-radius: var(--kb-radius-sm); background: var(--kb-surface);
+  box-shadow: inset 0 0 0 1px transparent; transition: border-color var(--rd-ease), box-shadow var(--rd-ease), background var(--rd-ease);
+}
+.kb-ch .qz-opt:not(.is-done):hover { border-color: var(--kb-accent); }
+.kb-ch .qz-opt.is-sel { border-color: var(--kb-accent); box-shadow: inset 0 0 0 1px var(--kb-accent); background: var(--kb-accent-soft); }
+.kb-ch .qz-opt.is-ok-mine { border-color: var(--kb-status-active); box-shadow: inset 0 0 0 1px var(--kb-status-active); background: var(--kb-status-active-soft); }
+.kb-ch .qz-opt.is-bad-mine { border-color: var(--kb-status-revoked); box-shadow: inset 0 0 0 1px var(--kb-status-revoked); background: var(--kb-status-revoked-soft); }
+.kb-ch .qz-opt.is-ok-other { border-color: var(--kb-status-active); box-shadow: inset 0 0 0 1px var(--kb-status-active); }
+/* The whole row is the target; a link inside the option's text sits above it and stays a link. */
+.kb-ch .qz-opt__hit {
+  position: absolute; inset: -1px; z-index: 1; margin: 0; padding: 0; border: 0; border-radius: inherit;
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.kb-ch .qz-opt.is-done .qz-opt__hit { cursor: default; }
+/* `margin-top: 0` on the text and the tag: the prose kit's `li > * + *` step would push them down inside the option. */
+.kb-ch .qz-opt__text { margin-top: 0; min-width: 0; font-size: var(--rd-fs); line-height: 1.5; overflow-wrap: break-word; }
+.kb-ch .qz-opt__text a { position: relative; z-index: 2; }
+.kb-ch .qz-key {
+  display: grid; place-items: center; width: 1.75rem; height: 1.75rem; margin-top: calc((var(--rd-fs) * 1.5 - 1.75rem) / 2);
+  border: 1.5px solid var(--kb-secondary); border-radius: 50%; background: var(--kb-surface);
+  font-family: var(--font-mono); font-size: 0.8125rem; font-weight: 700; line-height: 1; color: var(--kb-secondary);
+}
+.kb-ch .qz-key--sq { border-radius: var(--kb-radius-sm); }
+.kb-ch .qz-key.is-sel { background: var(--kb-accent); border-color: var(--kb-accent); color: var(--rd-on-accent); }
+.kb-ch .qz-key.is-ok-mine { background: var(--kb-status-active); border-color: var(--kb-status-active); color: var(--rd-on-accent); }
+.kb-ch .qz-key.is-bad-mine { background: var(--kb-status-revoked); border-color: var(--kb-status-revoked); color: var(--rd-on-accent); }
+.kb-ch .qz-key.is-ok-other { border-color: var(--kb-status-active); color: var(--kb-status-active-ink); }
+/* The word on a graded option sits on its top border, like a legend: it takes no space, so nothing moves. */
+.kb-ch .qz-tag {
+  margin-top: 0; position: absolute; z-index: 2; top: 0; right: 0.7rem; transform: translateY(-50%); padding: 0 0.3rem;
+  background: var(--kb-surface); font-family: var(--font-body); font-size: 0.8125rem; font-weight: var(--kb-weight-semibold);
+  line-height: 1.15; white-space: nowrap; pointer-events: none;
+}
+.kb-ch .qz-tag--ok { color: var(--kb-status-active-ink); }
+.kb-ch .qz-tag--bad { color: var(--kb-status-revoked-ink); }
+/* ---------- Recall: the answer card ---------- */
+.kb-ch .qz-card {
+  margin-top: calc(var(--kb-space-md) * var(--rd-k)); padding: var(--kb-space-sm) var(--kb-space-md) calc(var(--kb-space-md) * var(--rd-k));
+  background: var(--kb-surface-sunken); border-radius: var(--kb-radius-sm);
+}
+.kb-ch .qz-card--hidden { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--kb-space-xs) var(--kb-space-md); padding: var(--kb-space-sm) var(--kb-space-sm) var(--kb-space-sm) var(--kb-space-md); }
+.kb-ch .qz-card__label {
+  margin: 0; font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; line-height: 1.4;
+  letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary);
+}
+.kb-ch .qz-card__answer { margin: calc(var(--kb-space-xs) * var(--rd-k)) 0 0; text-wrap: pretty; overflow-wrap: break-word; }
+.kb-ch .qz-card__why { margin: calc(var(--kb-space-sm) * var(--rd-k)) 0 0; color: var(--kb-secondary); text-wrap: pretty; overflow-wrap: break-word; }
+.kb-ch .qz-card .rd-btn { flex: none; }
+/* A large root font: the quiz's buttons wrap inside the column instead of widening the page (the Review card has its own, review.css) */
+.kb-ch:not(.rv-body) .qz-card .rd-btn, .kb-ch:not(.rv-body) .qz-acts .rd-btn { max-width: 100%; white-space: normal; text-align: center; }
+.kb-ch:not(.rv-body) .qz-acts .qz-swap { align-items: center; } /* the shorter of the two labels sits mid-button when the longer wraps */
+/* ---------- Cloze: blanks inside the sentence ---------- */
+/* Lines are tall enough for a 44px field on every line, so a blank never pushes its line apart from the next. */
+.kb-ch .qz-cloze { line-height: max(3.25rem, 2.3em); }
+.kb-ch .qz-bw { white-space: nowrap; }
+.kb-ch .qz-bn { margin-inline: 0.1em 0.15em; font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; color: var(--kb-secondary); }
+/* Every blank is the same width whatever it accepts, so its length gives nothing away; longer text scrolls inside it. */
+.kb-ch .qz-blank {
+  box-sizing: border-box; width: min(7.5em, calc(100% - 2em)); height: var(--kb-tap); margin: 0 0.1em; padding: 0 0.3em; vertical-align: baseline;
+  font-family: var(--font-reading); font-size: max(1rem, 1em); line-height: normal; color: var(--kb-ink);
+  background: transparent; border: 0; border-bottom: 2px solid var(--kb-secondary); border-radius: 0; appearance: none; -webkit-appearance: none;
+  scroll-margin-block: calc(var(--rd-line) + var(--rd-top-h) + var(--kb-space-md)) calc(var(--rd-bot-h) + var(--kb-space-md));
+  transition: border-color var(--rd-ease);
+}
+.kb-ch .qz-blank:not([readonly]):hover,
+.kb-ch .qz-blank:not([readonly]):focus { border-bottom-color: var(--kb-accent); }
+/* Graded, a long answer is cut on purpose with an ellipsis (the width stays, so nothing moves); a wrong blank's whole
+   answer is in its "You wrote" line below. */
+.kb-ch .qz-blank[readonly] { cursor: default; text-overflow: ellipsis; }
+.kb-ch .qz-blank.is-ok { border-bottom-color: var(--kb-status-active); color: var(--kb-status-active-ink); }
+.kb-ch .qz-blank.is-bad { border-bottom-color: var(--kb-status-revoked); color: var(--kb-status-revoked-ink); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.kb-ch .qz-card:focus { outline: none; }
+/* ---------- The foot: what happened, beside the action ---------- */
+.kb-ch .qz-foot {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: var(--kb-space-md);
+  margin-top: calc(var(--kb-space-md) * var(--rd-k)); font-family: var(--font-body);
+}
+/* Every sentence the status can show is in one cell, the others hidden, so it is always as tall as the longest:
+   grading changes the words and moves nothing (the chapter end's own rule). */
+.kb-ch .qz-stack { display: grid; min-width: 0; padding-top: calc((var(--kb-tap) - 0.9375rem * 1.3) / 2); }
+.kb-ch .qz-st { grid-area: 1 / 1; margin: 0; display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.kb-ch .qz-st.is-off { visibility: hidden; }
+.kb-ch .qz-st__word { font-size: 0.9375rem; font-weight: var(--kb-weight-semibold); line-height: 1.3; color: var(--kb-ink); }
+.kb-ch .qz-st__word--ok { color: var(--kb-status-active-ink); }
+.kb-ch .qz-st__word--bad { color: var(--kb-status-revoked-ink); }
+.kb-ch .qz-st__sub { font-size: 0.8125rem; line-height: 1.4; color: var(--kb-secondary); font-variant-numeric: tabular-nums; }
+.kb-ch .qz-acts { display: grid; justify-items: end; }
+.kb-ch .qz-acts__layer { grid-area: 1 / 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--kb-space-xs); }
+.kb-ch .qz-acts__layer.is-off { visibility: hidden; }
+/* One button, two labels: it keeps the width of the longer, so Check → Try again moves nothing. */
+.kb-ch .qz-swap { display: grid; }
+.kb-ch .qz-swap > span { grid-area: 1 / 1; }
+.kb-ch .qz-swap > .is-off { visibility: hidden; }
+.kb-ch .rd-btn.qz-act { padding-inline: 1rem; }
+/* ---------- After grading: accepted answers and the explanation ---------- */
+.kb-ch .qz-result { margin-top: calc(var(--kb-space-sm) * var(--rd-k)); }
+.kb-ch .qz-why { margin: 0; text-wrap: pretty; overflow-wrap: break-word; }
+.kb-ch .qz-acc {
+  list-style: none; margin: 0 0 calc(var(--kb-space-sm) * var(--rd-k)); padding: 0; display: flex; flex-direction: column; gap: var(--kb-space-xs);
+  font-family: var(--font-body); font-size: 0.9375rem; line-height: 1.45; color: var(--kb-secondary);
+}
+.kb-ch .qz-acc li { margin: 0; }
+.kb-ch .qz-acc b { font-weight: var(--kb-weight-semibold); color: var(--kb-ink); }
+.kb-ch .qz-acc__n { display: inline-block; min-width: 1.1rem; font-family: var(--font-mono); font-size: 0.8125rem; font-weight: 700; color: var(--kb-secondary); }
+.kb-ch .qz-acc__wrote { color: var(--kb-ink); white-space: pre-wrap; }
+/* ---------- Sign in to save, under the first question a signed-out reader grades ---------- */
+.kb-ch .qz-save { margin: 0 0 calc(var(--kb-space-lg) * var(--rd-k)) calc(var(--qz-hang) + var(--kb-space-sm)); }
+/* The system's focus ring on a blank (the reader's generic rule covers buttons and [tabindex]); the answer card takes
+   focus from a click, so only a keyboard-reached card shows the ring. */
+.rd-root .qz-blank:focus-visible, .rd-root .qz-card:focus-visible { outline: var(--kb-focus-w) solid var(--kb-accent); outline-offset: var(--kb-focus-offset); }
+.kb-ch .qz-card:focus { outline: none; }
+.kb-ch .qz-card:focus-visible { outline: var(--kb-focus-w) solid var(--kb-accent); }
+@media print { .kb-ch .qz { break-inside: auto; } .kb-ch .qz-li, .kb-ch .qz-item { break-inside: avoid; } }
+
+/* ======================================================================================
+   P30.S20 — highlights and notes, transcribed from the signed `05-annotations` canvas
+   (round 01's `annot.css`, with round 02's keyboard stop): the paint, the selection bar,
+   the popover and its note editor, Review this, and the undo line. Class names stay as
+   drawn (`an-*`). The canvas's `[data-theme]` becomes the reader's `data-md-color-scheme`
+   (default / slate / sepia, and System on a dark device); its scrolling frame becomes the
+   window, so the bottom slot is `position: fixed` (rendered outside `.rd-page`, the `rd`
+   container). The margin, the rows, the place bar, the Notes sheet and the per-book list
+   are S21's.
+   ====================================================================================== */
+
+/* ---------- The highlight (reader-scoped; Q2 as signed) ---------- */
+.rd-root, .rd-root[data-md-color-scheme="default"] { --an-mark: #f5dc8a; --an-mark-2: #eccb66; --an-edge: #8a6a2a; }
+.rd-root[data-md-color-scheme="slate"] { --an-mark: #4a3c17; --an-mark-2: #574720; --an-edge: #c8a15e; }
+.rd-root[data-md-color-scheme="sepia"] { --an-mark: #e9cc72; --an-mark-2: #e0bd57; --an-edge: #7d5c1d; }
+@media (prefers-color-scheme: dark) {
+  .rd-root[data-theme-choice="system"] { --an-mark: #4a3c17; --an-mark-2: #574720; --an-edge: #c8a15e; }
+}
+
+.rd-root mark.an-m {
+  background: var(--an-mark); color: var(--kb-ink); padding: 0; border-radius: 0;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone; cursor: pointer;
+  box-shadow: inset 0 -1px 0 var(--an-edge);
+}
+.rd-root mark.an-m--2 { background: var(--an-mark-2); }
+.rd-root mark.an-m--note { box-shadow: inset 0 -2px 0 var(--an-edge); }
+.rd-root mark.an-m:hover { box-shadow: inset 0 -2px 0 var(--an-edge); }
+.rd-root mark.an-m.is-active, .rd-root mark.an-m.is-active:hover { box-shadow: inset 0 -2px 0 var(--kb-accent); }
+/* A highlighted link still reads as a link: its colour steps to accent-strong on the paint, its underline stays. */
+.kb-ch a mark.an-m { color: var(--kb-accent-strong); }
+/* The text being highlighted, before it is saved: the accent's tint, so it is never mistaken for a highlight. */
+.rd-root mark.an-pending, .rd-root mark.an-pending:hover { background: color-mix(in srgb, var(--kb-accent) 22%, var(--kb-surface)); color: var(--kb-ink); box-shadow: none; cursor: text; padding: 0; border-radius: 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.kb-ch a mark.an-pending { color: var(--kb-accent-strong); }
+@media (forced-colors: active) { .rd-root mark.an-m { forced-color-adjust: none; outline: 1px solid CanvasText; } }
+/* Round 02: a highlight's first piece is a tab stop (role button). Its focus is the system ring (the reader's rule on every
+   [tabindex]); in forced colours the ring takes the system's Highlight, over the paint's 1px CanvasText line. */
+@media (forced-colors: active) { .rd-root mark.an-m:focus-visible { outline: var(--kb-focus-w) solid Highlight; outline-offset: var(--kb-focus-offset); } }
+/* The descriptions a highlight's stop points at (aria-describedby): never shown. */
+.an-sr-desc { display: none; }
+/* A member's highlights and notes do not print (`legacy-and-print`). */
+@media print {
+  .rd-root mark.an-m, .rd-root mark.an-pending { background: none; box-shadow: none; color: inherit; outline: none; }
+  .an-float, .an-slot, .an-save { display: none !important; }
+}
+
+/* The article holds the floating parts (the bar, the popover), so it is their positioning box. */
+.rd-article { position: relative; }
+/* The layer itself takes no place in the text column's grid. */
+.an-layer { display: contents; }
+
+/* ---------- Floating boxes: the selection bar, the popover, the note editor ---------- */
+.an-float { position: absolute; z-index: 15; }
+.an-float[data-placed="0"] { visibility: hidden; }
+.an-box {
+  display: flex; flex-direction: column; gap: var(--kb-space-sm);
+  padding: var(--kb-space-sm) var(--kb-space-md) var(--kb-space-md); border: 1px solid var(--kb-border-strong); border-radius: var(--kb-radius);
+  background: var(--kb-surface); color: var(--kb-ink); box-shadow: var(--kb-shadow-raise); font-family: var(--font-body);
+  font-size: 1rem; line-height: 1.4; text-align: left;
+}
+.an-box--bar { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--kb-space-xs); padding: var(--kb-space-xs); border-radius: var(--kb-radius); width: fit-content; max-width: 100%; }
+.an-box--bar .rd-btn { min-height: var(--kb-tap); }
+.an-box__msg { flex: 1 1 100%; margin: 0; padding: 0.2rem var(--kb-space-sm) 0; font-size: 0.8125rem; line-height: 1.4; color: var(--kb-secondary); text-wrap: pretty; }
+.an-box__msg b { color: var(--kb-ink); font-weight: var(--kb-weight-semibold); }
+.an-box__msg :lang(ko), .an-box__msg b:lang(ko) { word-break: keep-all; }
+.an-box__msg--only { padding: 0.55rem var(--kb-space-sm); font-size: 0.9375rem; color: var(--kb-ink); }
+.an-box__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--kb-space-sm); }
+.an-box__k { margin: 0; font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); }
+.an-box__where { margin: 0; font-size: 0.8125rem; color: var(--kb-secondary); overflow-wrap: anywhere; }
+.an-box__where:lang(ko) { word-break: keep-all; }
+.an-box__note { margin: 0; font-size: 0.9375rem; line-height: 1.5; color: var(--kb-ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 15rem; overflow-y: auto; }
+.an-box__note:lang(ko) { word-break: keep-all; }
+.an-box__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--kb-space-xs) var(--kb-space-sm); }
+.an-box__rule { margin: 0; border: 0; height: 1px; background: var(--kb-border); }
+.an-box__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--kb-border); }
+.an-box__list li { border-bottom: 1px solid var(--kb-border); }
+.an-pick {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; width: 100%; min-height: var(--kb-tap); padding: 0.45rem 0;
+  border: 0; background: transparent; font-family: var(--font-body); text-align: left; cursor: pointer; color: var(--kb-ink);
+}
+.an-pick:hover .an-pick__q { text-decoration: underline; text-underline-offset: 0.2em; }
+.an-pick__q { font-family: var(--font-reading); font-size: 0.9375rem; line-height: 1.45; }
+.an-pick__q:lang(ko) { word-break: keep-all; }
+.an-pick__q mark { background: var(--an-mark); color: var(--kb-ink); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.an-pick__m { font-size: 0.8125rem; color: var(--kb-secondary); }
+.an-del { color: var(--kb-status-revoked-ink); }
+.an-del:hover { color: var(--kb-status-revoked-ink); background: var(--kb-status-revoked-soft); }
+.an-btn-w { display: inline-grid; }
+.an-btn-w > * { grid-area: 1 / 1; }
+.an-btn-w > [aria-hidden="true"] { visibility: hidden; }
+.an-bar__btn { color: var(--kb-ink); }
+.an-pop { max-height: min(32rem, 70vh); overflow-y: auto; }
+.an-pop > *, .an-pop .an-box__note, .an-pop .an-box__list { flex-shrink: 0; }
+.an-pop:focus { outline: none; }
+.an-pop:focus-visible { outline: var(--kb-focus-w) solid var(--kb-accent); outline-offset: var(--kb-focus-offset); }
+.an-box__x { flex: none; margin: calc(var(--kb-space-xs) * -1) calc(var(--kb-space-sm) * -1) 0 0; }
+.an-box__actions--split { justify-content: space-between; }
+.an-box__fine { margin: 0; font-size: 0.8125rem; line-height: 1.45; color: var(--kb-secondary); }
+.an-push { margin-left: auto; }
+.an-float--pop .an-box, .an-float--save .rd-save { width: 100%; box-sizing: border-box; }
+/* The selection bar's separator (the place bar's, drawn in the bar too). */
+.an-place__sep { width: 1px; align-self: stretch; margin-block: 0.55rem; background: var(--kb-border); flex: none; }
+
+/* The note field: 16px, so iOS does not zoom; a visible label. */
+.an-ed { display: flex; flex-direction: column; gap: var(--kb-space-xs); }
+.an-ed__label { font-size: 0.8125rem; font-weight: var(--kb-weight-semibold); color: var(--kb-ink); }
+.an-ed__field {
+  width: 100%; min-height: 6.5rem; max-height: 16rem; resize: vertical; margin: 0; padding: 0.6rem 0.75rem;
+  border: 1px solid var(--kb-secondary); border-radius: var(--kb-radius-sm); background: var(--kb-surface); color: var(--kb-ink);
+  font-family: var(--font-body); font-size: 1rem; line-height: 1.5; box-sizing: border-box;
+}
+.an-ed__field:lang(ko) { word-break: keep-all; }
+.an-ed__field:focus-visible, .an-ed__field:focus { outline: var(--kb-focus-w) solid var(--kb-accent); outline-offset: var(--kb-focus-offset); }
+.an-ed__field::placeholder { color: var(--kb-secondary); opacity: 1; }
+.an-ed__hint { margin: 0; font-size: 0.8125rem; line-height: 1.4; color: var(--kb-secondary); font-variant-numeric: tabular-nums; }
+/* Q17: the count joins the end of the hint line; on a coarse pointer the keys are hidden and the line's row is kept for the
+   count, so nothing moves when it appears. */
+.an-ed__count::before { content: " · "; }
+@media (pointer: coarse) {
+  .an-ed__hint { min-height: 1.4em; }
+  .an-ed__keys { display: none; }
+  .an-ed__count::before { content: none; }
+}
+
+/* "Review this": a switch whose state is said in words */
+.an-rev {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.15rem var(--kb-space-sm); width: 100%;
+  min-height: var(--kb-tap); padding: 0.35rem 0; border: 0; background: transparent; color: var(--kb-ink); cursor: pointer; text-align: left;
+  font-family: var(--font-body);
+}
+.an-rev__track { grid-row: 1 / span 2; position: relative; width: 2.25rem; height: 1.25rem; border-radius: var(--kb-radius-pill); border: 1.5px solid var(--kb-secondary); background: var(--kb-surface); transition: background var(--rd-ease), border-color var(--rd-ease); }
+.an-rev__thumb { position: absolute; top: 2px; left: 2px; width: calc(1.25rem - 7px); height: calc(1.25rem - 7px); border-radius: 50%; background: var(--kb-secondary); transition: transform var(--rd-ease), background var(--rd-ease); }
+.an-rev[aria-checked="true"] .an-rev__track { background: var(--kb-accent); border-color: var(--kb-accent); }
+.an-rev[aria-checked="true"] .an-rev__thumb { transform: translateX(1rem); background: var(--rd-on-accent); }
+.an-rev__label { font-size: 0.9375rem; font-weight: var(--kb-weight-semibold); }
+.an-rev__label b { font-weight: var(--kb-weight-semibold); color: var(--kb-accent-strong); }
+.an-rev__sub { font-size: 0.8125rem; color: var(--kb-secondary); line-height: 1.35; }
+.an-rev:hover .an-rev__track { border-color: var(--kb-accent); }
+
+/* ---------- The bottom slot: the undo line ---------- */
+.an-slot {
+  position: fixed; z-index: 21; left: 50%; transform: translateX(-50%); bottom: calc(var(--rd-bot-h) + var(--kb-space-sm) + var(--rd-safe-bottom));
+  max-width: calc(100% - 2 * var(--rd-gut)); width: max-content;
+}
+.rd-loose .an-slot { bottom: calc(var(--kb-space-md) + var(--rd-safe-bottom)); }
+.an-slot--toast { z-index: 46; }
+.an-toast {
+  display: flex; align-items: center; gap: var(--kb-space-xs) var(--kb-space-sm); max-width: 100%;
+  padding: 0.15rem 0.2rem 0.15rem 1rem; border-radius: var(--kb-radius-pill);
+  background: var(--kb-ink); color: var(--kb-surface); box-shadow: var(--kb-shadow-raise); font-family: var(--font-body); font-size: 0.9375rem;
+}
+.an-toast__text { min-width: 0; padding-block: 0.4rem; line-height: 1.35; }
+.an-toast .rd-btn { min-height: 2.75rem; border-radius: var(--kb-radius-pill); color: var(--kb-surface); flex: none; }
+.an-toast .rd-btn:hover { background: color-mix(in srgb, var(--kb-surface) 14%, var(--kb-ink)); color: var(--kb-surface); }
+.an-toast .rd-btn:focus-visible { outline-color: var(--kb-surface); }
+.an-save { position: fixed; z-index: 22; left: 50%; transform: translateX(-50%); bottom: calc(var(--rd-bot-h) + var(--kb-space-sm) + var(--rd-safe-bottom)); width: min(30rem, calc(100% - 2 * var(--rd-gut))); }
+.rd-loose .an-save { bottom: calc(var(--kb-space-md) + var(--rd-safe-bottom)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .an-rev__track, .an-rev__thumb { transition: none; }
+}
+
+/* ======================================================================================
+   P30.S21 — bookmarks, the place bar, the margin and the rows, the Notes sheet, a row in a list
+   and the per-book list, transcribed from the signed `05-annotations` canvas (round 01's
+   `annot.css`, with round 02's back link). Class names stay as drawn. Product adaptations:
+   the canvas's `[data-theme]` is the reader's `data-md-color-scheme` (handled by the tokens
+   already), the bottom slot is `position: fixed` (above), and the per-book list is a page of
+   its own in the window (the canvas draws it in a scrolling frame).
+   ====================================================================================== */
+
+/* A block that carries the "Bookmarked" tag is the tag's positioning box (a list or a table: a zero-height box before it). */
+.kb-ch [data-block]:has(> .an-tag) { position: relative; }
+.an-tag-w { position: relative; height: 0; }
+@container rd (min-width: 64rem) { .an-tag-w { display: none; } }
+
+/* ---------- Below 64rem: what sits under a block ---------- */
+/* "Bookmarked", set in the block's top margin: no text moves when a bookmark is added or removed. */
+.an-tag {
+  position: absolute; right: 0; bottom: 100%; margin-bottom: 0.3rem; line-height: 1;
+  font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase;
+  color: var(--kb-accent-strong); pointer-events: none; white-space: nowrap; user-select: none;
+}
+/* A block's markers: its note, "Text changed" and the other language. Hidden from 64rem, where the margin shows them. */
+.an-rows { display: flex; flex-direction: column; gap: var(--kb-space-xs); margin-top: calc(var(--kb-space-sm) * var(--rd-k)); }
+.an-rows:empty { display: none; }
+.an-row {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; width: 100%; min-height: var(--kb-tap);
+  padding: 0.45rem var(--kb-space-sm); border: 0; border-radius: var(--kb-radius-sm); background: var(--kb-surface-sunken);
+  font-family: var(--font-body); font-size: 0.9375rem; line-height: 1.4; color: var(--kb-ink); text-align: left; cursor: pointer;
+}
+.an-row:hover { background: color-mix(in srgb, var(--kb-surface-sunken) 70%, var(--kb-border-strong)); }
+.an-row__k { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); }
+.an-row__t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.an-row__t:lang(ko), .an-row__t :lang(ko) { word-break: keep-all; }
+.an-row__go { color: var(--kb-accent-strong); font-weight: var(--kb-weight-semibold); }
+@container rd (min-width: 64rem) { .an-rows, .an-tag { display: none; } }
+
+/* ---------- From 64rem: the margin (the reader's notebook) ---------- */
+.an-rail { display: none; position: absolute; top: 0; bottom: 0; pointer-events: none;
+  left: calc(50% + var(--rd-measure) / 2 + var(--kb-space-lg));
+  width: min(16rem, calc(50% - var(--rd-measure) / 2 - var(--kb-space-lg) - var(--rd-gut))); }
+@container rd (min-width: 64rem) { .an-rail { display: block; } }
+.an-ri { position: absolute; left: 0; right: 0; pointer-events: auto; }
+.an-mi {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; width: 100%; min-height: var(--kb-tap);
+  margin: 0 0 0 calc(var(--kb-space-sm) * -1); padding: 0.3rem var(--kb-space-sm); border: 0; border-radius: var(--kb-radius-sm); background: transparent;
+  font-family: var(--font-body); font-size: 0.8125rem; line-height: 1.4; color: var(--kb-ink); text-align: left; cursor: pointer;
+  transition: background var(--rd-ease);
+}
+.an-mi:hover { background: var(--kb-surface-sunken); }
+.an-mi[aria-current="true"] { background: var(--kb-accent-soft); }
+.an-mi__k { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); }
+.an-mi__k--on { color: var(--kb-accent-strong); }
+.an-mi__t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }
+.an-mi__t:lang(ko), .an-mi__t :lang(ko) { word-break: keep-all; }
+.an-mi__go { color: var(--kb-accent-strong); font-weight: var(--kb-weight-semibold); }
+@media (prefers-reduced-motion: reduce) { .an-mi { transition: none; } }
+
+/* ---------- The popovers for Text changed, the other language and a bookmark ---------- */
+.an-box__quote { margin: 0; font-family: var(--font-reading); font-size: 0.9375rem; line-height: 1.5; color: var(--kb-ink); overflow-wrap: anywhere; }
+.an-box__quote:lang(ko) { word-break: keep-all; }
+.an-box__item { display: flex; flex-direction: column; gap: var(--kb-space-xs); padding: var(--kb-space-sm) 0; }
+.an-box__grp { display: flex; flex-direction: column; gap: var(--kb-space-sm); }
+.an-box__note--item { max-height: none; }
+.an-box__label { font-weight: var(--kb-weight-semibold); }
+.an-ed__field--line { min-height: var(--kb-tap); resize: none; }
+.an-box__list .an-box__item:last-child { padding-bottom: var(--kb-space-xs); }
+.an-link { display: inline-flex; align-items: center; min-height: var(--kb-tap); padding: 0; border: 0; background: none; font-family: var(--font-body); font-size: 0.9375rem; font-weight: var(--kb-weight-semibold); color: var(--kb-accent-strong); cursor: pointer; text-decoration: none; }
+.an-link:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+
+/* ---------- The bottom slot: the place bar ---------- */
+.rd-bot-hidden .an-slot--chrome { visibility: hidden; opacity: 0; transition: opacity var(--rd-ease), visibility 0s linear 0.15s; }
+.an-place {
+  display: flex; align-items: center; gap: 0 var(--kb-space-xs); max-width: 100%;
+  padding: 0.15rem 0.2rem 0.15rem 1rem; border: 1px solid var(--kb-border); border-radius: var(--kb-radius-pill);
+  background: var(--kb-surface); box-shadow: var(--kb-shadow-raise); font-family: var(--font-body); font-size: 0.8125rem; color: var(--kb-secondary);
+}
+.an-place__where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.an-place__where b { color: var(--kb-ink); font-weight: var(--kb-weight-semibold); }
+.an-place__where:lang(ko), .an-place__where :lang(ko) { word-break: keep-all; }
+.an-place .rd-btn { min-height: 2.75rem; border-radius: var(--kb-radius-pill); flex: none; }
+.an-place .rd-btn[aria-pressed="true"] { background: var(--kb-accent-soft); color: var(--kb-accent-strong); }
+.an-bar__btn[aria-pressed="true"] { background: var(--kb-accent-soft); color: var(--kb-accent-strong); }
+@media (prefers-reduced-motion: reduce) { .rd-bot-hidden .an-slot--chrome { transition: none; } }
+
+/* ---------- The sheet: the Contents sheet's switch to Notes ---------- */
+.an-shead { display: flex; align-items: center; gap: var(--kb-space-xs); min-width: 0; }
+.an-shead .rd-btn { font-size: 0.9375rem; }
+.an-shead__n { font-variant-numeric: tabular-nums; color: var(--kb-secondary); font-weight: var(--kb-weight-regular); }
+.an-host { display: contents; }
+.an-notes { display: flex; flex-direction: column; gap: 0; }
+
+/* ---------- Lists of marks: the chapter's Notes sheet and the book's list ---------- */
+.an-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--kb-border); }
+.an-li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 var(--kb-space-xs); padding: var(--kb-space-sm) 0; border-bottom: 1px solid var(--kb-border); }
+.an-li__go {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; min-width: 0; min-height: var(--kb-tap);
+  margin: 0; padding: 0.15rem var(--kb-space-sm) 0.15rem 0; border: 0; background: transparent; color: var(--kb-ink); font-family: var(--font-body); text-align: left; cursor: pointer; text-decoration: none;
+}
+.an-li__go:hover .an-li__main { text-decoration: underline; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+div.an-li__go { cursor: default; }
+div.an-li__go:hover .an-li__main { text-decoration: none; }
+.an-li__k { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem var(--kb-space-sm); font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); }
+.an-li__k--on { color: var(--kb-accent-strong); }
+.an-li__sep { color: var(--kb-secondary); margin-right: var(--kb-space-xs); }
+.an-li__main.an-li__main--code { font-family: var(--font-mono); font-size: 0.8125rem; }
+.an-li__main { font-size: 0.9375rem; line-height: 1.45; overflow-wrap: anywhere; }
+.an-li__main--q { font-family: var(--font-reading); }
+.an-li__main--q mark { background: var(--an-mark); color: var(--kb-ink); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.an-li__main--b { font-weight: var(--kb-weight-semibold); }
+.an-li__main--gone { font-family: var(--font-reading); color: var(--kb-secondary); text-decoration: line-through; text-decoration-thickness: 1px; }
+.an-li__main:lang(ko), .an-li__main :lang(ko), .an-li__note:lang(ko) { word-break: keep-all; }
+.an-li__main--plain { color: var(--kb-ink); }
+.an-li__note { font-size: 0.9375rem; line-height: 1.45; color: var(--kb-ink); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.an-li__meta { display: flex; flex-wrap: wrap; gap: 0.1rem var(--kb-space-sm); font-size: 0.8125rem; color: var(--kb-secondary); font-variant-numeric: tabular-nums; }
+.an-li__meta b { font-weight: var(--kb-weight-semibold); color: var(--kb-ink); }
+.an-li__meta :lang(ko) { word-break: keep-all; }
+.an-li__acts { display: flex; flex-direction: column; align-items: flex-end; }
+.an-li__acts .rd-btn { padding-inline: 0.6rem; }
+/* in a list of many rows, Delete stays quiet until it is pointed at; the popover keeps the red */
+.an-li__acts .an-del { color: var(--kb-secondary); }
+.an-li__acts .an-del:hover { color: var(--kb-status-revoked-ink); background: var(--kb-status-revoked-soft); }
+.an-li__edit { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--kb-space-xs); padding-top: var(--kb-space-xs); }
+.an-li__edit .an-box__actions { justify-content: flex-start; }
+.an-group { margin-top: var(--kb-space-lg); }
+.an-group:first-child { margin-top: 0; }
+.an-group__head { margin: 0 0 var(--kb-space-xs); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.1rem var(--kb-space-md); }
+.an-group__title { margin: 0; font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); }
+.an-group__lead { margin: 0 0 var(--kb-space-xs); font-size: 0.8125rem; line-height: 1.45; color: var(--kb-secondary); }
+.an-group__lead :lang(ko) { word-break: keep-all; }
+.an-empty { margin: 0; padding: var(--kb-space-md) 0; font-size: 0.9375rem; line-height: 1.5; color: var(--kb-secondary); border-top: 1px solid var(--kb-border); border-bottom: 1px solid var(--kb-border); }
+.an-foot { margin-top: var(--kb-space-lg); }
+
+/* ---------- The book's list (a page of its own) ---------- */
+.an-page { min-height: 100vh; background: var(--kb-surface); color: var(--kb-ink); font-family: var(--font-body); }
+.an-page__top { position: sticky; top: 0; z-index: 20; height: var(--rd-top-h); display: flex; align-items: center; gap: var(--kb-space-xs); padding-inline: calc(var(--rd-gut) - 0.6rem); background: var(--kb-surface); border-bottom: 1px solid var(--kb-border); font-size: 0.9375rem; }
+.an-page__main { max-width: calc(var(--rd-measure) + 2 * var(--rd-gut)); margin-inline: auto; padding: var(--kb-space-xl) var(--rd-gut) var(--kb-space-2xl); container: rd / inline-size; }
+.an-page__book { margin: 0 0 var(--kb-space-xs); font-size: 0.9375rem; color: var(--kb-secondary); }
+.an-page__book:lang(ko) { word-break: keep-all; }
+.an-page__title { margin: 0; font-family: var(--font-display); font-weight: var(--kb-weight-semibold); font-size: calc(var(--rd-fs) * 1.75); line-height: 1.14; letter-spacing: var(--kb-tracking-display); text-wrap: balance; }
+.an-page__count { margin: var(--kb-space-sm) 0 0; font-size: 0.8125rem; color: var(--kb-secondary); font-variant-numeric: tabular-nums; }
+.an-page__filters { margin: var(--kb-space-md) 0 var(--kb-space-lg); }
+.an-filter { display: inline-flex; flex-wrap: wrap; align-items: stretch; border: 1px solid var(--kb-border-strong); border-radius: var(--kb-radius-sm); padding: 1px; gap: 1px; max-width: 100%; }
+.an-filter__opt { display: inline-flex; align-items: center; gap: 0.35rem; min-height: var(--kb-tap); padding: 0 0.8rem; border: 0; border-radius: calc(var(--kb-radius-sm) - 1px); background: transparent; color: var(--kb-secondary); font-family: var(--font-body); font-size: 0.9375rem; font-weight: var(--kb-weight-semibold); cursor: pointer; }
+.an-filter__opt:hover { color: var(--kb-ink); background: var(--kb-surface-sunken); }
+.an-filter__opt[aria-pressed="true"] { background: var(--kb-accent-soft); color: var(--kb-accent-strong); }
+.an-filter__n { font-variant-numeric: tabular-nums; font-weight: var(--kb-weight-regular); }
+.an-chap { margin-top: var(--kb-space-xl); }
+.an-chap__head { margin: 0 0 var(--kb-space-sm); display: flex; flex-direction: column; gap: 0.15rem; }
+.an-chap__n { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: var(--kb-tracking-label); text-transform: uppercase; color: var(--kb-secondary); }
+.an-chap__title { margin: 0; font-family: var(--font-display); font-weight: var(--kb-weight-semibold); font-size: 1.125rem; line-height: 1.3; color: var(--kb-ink); text-wrap: pretty; }
+.an-chap__title:lang(ko) { word-break: keep-all; }
+.an-page__backt { white-space: nowrap; }
+@container rd (min-width: 40rem) { .an-page__title { font-size: calc(var(--rd-fs) * 2.1); } }
+/* The undo line on the list's own page sits kb-space-md from the bottom. */
+.an-slot--page { bottom: calc(var(--kb-space-md) + var(--rd-safe-bottom)); }
+@media print {
+  .an-rail, .an-rows, .an-tag { display: none !important; }
+}
+
+/* ---------- The compact top bar on a two-language loose document (F26) ----------
+   The signed compact chrome (round 03), at the widths a loose document's bar needs: with Notes in the bar, the language
+   switch takes the second slot's row under 23rem (a chapter keeps the signed 21rem), and from 23rem to 26rem the logo
+   steps aside for "‹ Library" (under 14rem it does at every count, above). Tab order follows the rows. */
+@media (max-width: 22.99rem) {
+  .rd-root.rd-loose.rd-langs { --rd-top-h: 6.5rem; }
+  .rd-loose.rd-langs .rd-top { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: repeat(2, minmax(0, 1fr)); }
+  .rd-loose.rd-langs .rd-top__end { display: contents; }
+  .rd-loose.rd-langs .rd-top__start { grid-row: 1; grid-column: 1; }
+  .rd-loose.rd-langs .rd-lang--bar { display: none; }
+  .rd-loose.rd-langs .rd-lang--row { display: inline-flex; grid-row: 2; grid-column: 1 / -1; justify-self: end; }
+  .rd-loose.rd-langs .rd-top__end > .rd-tbtn { grid-row: 1; grid-column: auto; }
+}
+@media (min-width: 23rem) and (max-width: 25.99rem) {
+  .rd-loose.rd-langs .rd-logo { display: none; }
+}

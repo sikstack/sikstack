@@ -1,0 +1,8 @@
+/* sikstack — the native disclosure marker, hidden outside `@scope` (see ./README.md, Browsers).
+   A system disclosure (`.md-jump`, the way to a section and the Backlog's The ask; `.callout`, a collapsed callout)
+   draws its own chevron and takes the browser's marker away with `list-style: none` on its summary. WebKit 18.2
+   (iOS 18.2) still draws its marker, `::-webkit-details-marker`, and does not apply a rule for that pseudo-element written inside `@scope (.ui) to ([data-ui-legacy])`: the scoped rule left the triangle beside
+   the chevron. So the rule sits here, unscoped and unlayered, held to a `.ui` root by its selector; no old page draws
+   these classes. tests/sikstack-styles.test.ts holds one rule here for every summary a scoped sheet unmarks. */
+.ui .callout > summary::-webkit-details-marker { display: none; }
+.ui .md-jump > summary::-webkit-details-marker { display: none; }

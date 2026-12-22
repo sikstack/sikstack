@@ -1,0 +1,84 @@
+<template>
+  <style>
+    @font-face { font-family: "Apple SD Gothic Neo"; src: local("Apple SD Gothic Neo Heavy"); font-weight: 900; }
+    #root { position: absolute; inset: 0; }
+    /* Shorts-style Korean subtitles: heavy Hangul, thick outline, centred on x 540 in the
+       narrowest safe band (x 300-780 below y 840; bottom edge at y 1248 less a margin for
+       the outline). The pop scales from the bottom edge, so it never crosses the band. */
+    .cap {
+      position: absolute; left: 300px; width: 480px; bottom: 688px;
+      text-align: center; overflow: visible;
+    }
+    .cap-in {
+      display: inline-block; transform-origin: 50% 100%;
+      font-family: "Apple SD Gothic Neo", sans-serif; font-weight: 900;
+      font-size: 62px; line-height: 1.16; letter-spacing: -0.02em; color: #ffffff;
+      -webkit-text-stroke: 12px #000000; paint-order: stroke fill;
+      text-shadow: 0 6px 0 rgba(0, 0, 0, 0.55);
+      word-break: keep-all;
+    }
+    .cap-in b { font-weight: 900; }
+    .cap-in .emo { -webkit-text-stroke: 0; text-shadow: none; }
+  </style>
+  <div id="root" data-composition-id="captions" data-width="1080" data-height="1920">
+    <div id="cap-l01-1" class="clip cap" data-start="0.00" data-duration="2.02" data-track-index="0"><span class="cap-in" id="cap-l01-1-in">Claude Code한테</span></div>
+    <div id="cap-l01-2" class="clip cap" data-start="2.02" data-duration="1.01" data-track-index="0"><span class="cap-in" id="cap-l01-2-in">큰 일 맡겼더니</span></div>
+    <div id="cap-l01-3" class="clip cap" data-start="3.04" data-duration="1.01" data-track-index="0"><span class="cap-in" id="cap-l01-3-in">혼자 <b style="color:#ffd400">폭주함</b> <span class="emo">🫠</span></span></div>
+    <div id="cap-l02-1" class="clip cap" data-start="4.45" data-duration="0.93" data-track-index="0"><span class="cap-in" id="cap-l02-1-in">그래서 요즘은</span></div>
+    <div id="cap-l02-2" class="clip cap" data-start="5.38" data-duration="0.77" data-track-index="0"><span class="cap-in" id="cap-l02-2-in">이렇게 시킴</span></div>
+    <div id="cap-l02-3" class="clip cap" data-start="6.15" data-duration="1.85" data-track-index="0"><span class="cap-in" id="cap-l02-3-in">create-phase</span></div>
+    <div id="cap-l03-1" class="clip cap" data-start="8.40" data-duration="0.76" data-track-index="0"><span class="cap-in" id="cap-l03-1-in">그럼 일을</span></div>
+    <div id="cap-l03-2" class="clip cap" data-start="9.16" data-duration="0.95" data-track-index="0"><span class="cap-in" id="cap-l03-2-in">슬라이스로</span></div>
+    <div id="cap-l03-3" class="clip cap" data-start="10.11" data-duration="1.14" data-track-index="0"><span class="cap-in" id="cap-l03-3-in">잘게 썰어줌 <span class="emo">🔪</span></span></div>
+    <div id="cap-l04-1" class="clip cap" data-start="11.65" data-duration="1.08" data-track-index="0"><span class="cap-in" id="cap-l04-1-in">슬라이스마다</span></div>
+    <div id="cap-l04-2" class="clip cap" data-start="12.73" data-duration="1.26" data-track-index="0"><span class="cap-in" id="cap-l04-2-in">서브에이전트가</span></div>
+    <div id="cap-l04-3" class="clip cap" data-start="14.00" data-duration="0.90" data-track-index="0"><span class="cap-in" id="cap-l04-3-in">붙어서 돌림</span></div>
+    <div id="cap-l05-1" class="clip cap" data-start="15.30" data-duration="1.27" data-track-index="0"><span class="cap-in" id="cap-l05-1-in">다 하면 리뷰어가</span></div>
+    <div id="cap-l05-2" class="clip cap" data-start="16.57" data-duration="1.27" data-track-index="0"><span class="cap-in" id="cap-l05-2-in">처음 보는 눈으로</span></div>
+    <div id="cap-l05-3" class="clip cap" data-start="17.84" data-duration="0.91" data-track-index="0"><span class="cap-in" id="cap-l05-3-in">코드를 읽음</span></div>
+    <div id="cap-l06-1" class="clip cap" data-start="19.15" data-duration="1.22" data-track-index="0"><span class="cap-in" id="cap-l06-1-in">그리고 <b style="color:#ff7eb6">멈춤</b> <span class="emo">✋</span></span></div>
+    <div id="cap-l06-2" class="clip cap" data-start="20.37" data-duration="1.22" data-track-index="0"><span class="cap-in" id="cap-l06-2-in">내가 보기 전엔</span></div>
+    <div id="cap-l06-3" class="clip cap" data-start="21.58" data-duration="1.22" data-track-index="0"><span class="cap-in" id="cap-l06-3-in"><b style="color:#ff7eb6">아무것도</b> 안 함</span></div>
+    <div id="cap-l07-1" class="clip cap" data-start="23.20" data-duration="1.55" data-track-index="0"><span class="cap-in" id="cap-l07-1-in"><b style="color:#ffd400">accept</b> 치면,</span></div>
+    <div id="cap-l08-1" class="clip cap" data-start="25.65" data-duration="1.45" data-track-index="0"><span class="cap-in" id="cap-l08-1-in">그제야 머지 <span class="emo">✅</span></span></div>
+    <div id="cap-l09-1" class="clip cap" data-start="28.60" data-duration="0.67" data-track-index="0"><span class="cap-in" id="cap-l09-1-in">진행 상황은</span></div>
+    <div id="cap-l09-2" class="clip cap" data-start="29.27" data-duration="1.88" data-track-index="0"><span class="cap-in" id="cap-l09-2-in">sikstack.com에서</span></div>
+    <div id="cap-l09-3" class="clip cap" data-start="31.15" data-duration="0.40" data-track-index="0"><span class="cap-in" id="cap-l09-3-in">다 보임</span></div>
+    <div id="cap-l10-1" class="clip cap" data-start="32.20" data-duration="1.07" data-track-index="0"><span class="cap-in" id="cap-l10-1-in">참고로 이 영상도</span></div>
+    <div id="cap-l10-2" class="clip cap" data-start="33.27" data-duration="1.68" data-track-index="0"><span class="cap-in" id="cap-l10-2-in">sikstack이 만듦</span></div>
+    <div id="cap-l11-1" class="clip cap" data-start="35.35" data-duration="1.40" data-track-index="0"><span class="cap-in" id="cap-l11-1-in"><b style="color:#5cf2a8">무료</b> 플러그인</span></div>
+    <div id="cap-l11-2" class="clip cap" data-start="36.75" data-duration="2.80" data-track-index="0"><span class="cap-in" id="cap-l11-2-in">sikstack.com</span></div>
+  </div>
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo("#cap-l01-2-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 2.02);
+      tl.fromTo("#cap-l01-3-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 3.04);
+      tl.fromTo("#cap-l02-1-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 4.45);
+      tl.fromTo("#cap-l02-2-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 5.38);
+      tl.fromTo("#cap-l02-3-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 6.15);
+      tl.fromTo("#cap-l03-1-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 8.40);
+      tl.fromTo("#cap-l03-2-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 9.16);
+      tl.fromTo("#cap-l03-3-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 10.11);
+      tl.fromTo("#cap-l04-1-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 11.65);
+      tl.fromTo("#cap-l04-2-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 12.73);
+      tl.fromTo("#cap-l04-3-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 14.00);
+      tl.fromTo("#cap-l05-1-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 15.30);
+      tl.fromTo("#cap-l05-2-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 16.57);
+      tl.fromTo("#cap-l05-3-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 17.84);
+      tl.fromTo("#cap-l06-1-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 19.15);
+      tl.fromTo("#cap-l06-2-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 20.37);
+      tl.fromTo("#cap-l06-3-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 21.58);
+      tl.fromTo("#cap-l07-1-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 23.20);
+      tl.fromTo("#cap-l08-1-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 25.65);
+      tl.fromTo("#cap-l09-1-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 28.60);
+      tl.fromTo("#cap-l09-2-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 29.27);
+      tl.fromTo("#cap-l09-3-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 31.15);
+      tl.fromTo("#cap-l10-1-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 32.20);
+      tl.fromTo("#cap-l10-2-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 33.27);
+      tl.fromTo("#cap-l11-1-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 35.35);
+      tl.fromTo("#cap-l11-2-in", { scale: 0.82, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.14, ease: "back.out(2.5)" }, 36.75);
+      window.__timelines["captions"] = tl;
+    })();
+  </script>
+</template>

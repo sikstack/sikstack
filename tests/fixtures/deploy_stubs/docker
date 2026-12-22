@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""A stand-in docker for deploy/deploy.sh: containers are rows of a JSON file, networks are names.
+
+Everything a real one would print about the services or the server carries a mark the test looks for.
+STUB_FAIL names the step that fails: build, migrate or gate."""
+import json, os, re, subprocess, sys, time
+
+ARGS = sys.argv[1:]
+STATE = os.environ["STUB_STATE"]
+FAIL = os.environ.get("STUB_FAIL", "")
+EDGE = os.environ["STUB_EDGE_NETWORK"]
+OWN = {"knowledge_data": "data", "knowledge_apps": "apps"}
+SERVICES = {
+    "api": ("data", {EDGE: ["knowledge-api"], "knowledge_apps": ["knowledge-api"], "knowledge_data": []}),
+    "knowledge-design": ("data", {EDGE: ["knowledge-design"], "knowledge_data": []}),
+    "knowledge-web": ("apps", {EDGE: ["knowledge-web"], "knowledge_apps": []}),
+    "mcp": ("apps", {EDGE: ["knowledge-mcp"], "knowledge_apps": []}),
+    "postgres": ("", {EDGE: [], "knowledge_data": []}),
+}
+
+with open(os.environ["STUB_CALLS"], "a") as fh:
+    fh.write(json.dumps(ARGS) + "\n")
+
+if os.path.exists(STATE):
+    rows = json.load(open(STATE))
+else:
+    rows = {f"old{i}": {"svc": s, "name": f"knowledge-{s}-1", "state": "running", "at": 0, "nets": SERVICES[s][1]}
+            for i, s in enumerate(SERVICES)}
+
+
+def done(text="", code=0):
+    json.dump(rows, open(STATE, "w"))
+    if text:
+        print(text)
+    sys.exit(code)
+
+
+def noise(what):
+    print(f"{what}: {os.environ['STUB_MARK']} on {EDGE}")
+
+
+def inspect(fmt, cid):
+    row = rows[cid]
+    if "Aliases" in fmt:
+        return "\n".join(row["nets"][fmt.split('Networks "')[1].split('"')[0]])
+    for part, value in (
+        (".Name", "/" + row["name"]),
+        (".State.Status", row["state"]),
+        (".State.Health", "none"),
+        (".State.StartedAt", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(row["at"]))),
+        (".Healthcheck", "CMD\ntrue"),
+        ("gate-networks", SERVICES[row["svc"]][0]),
+        ("compose.project", "knowledge"),
+        ("config-hash", "h"),
+        (".StopTimeout", "1"),
+        (".NetworkSettings.Networks", "\n".join(row["nets"])),
+    ):
+        if part in fmt:
+            return value
+    raise SystemExit(f"stub docker: no answer for {fmt}")
+
+
+def compose(args):
+    verb = args[0]
+    if verb == "ps" and "-q" in args:
+        done("\n".join(i for i, r in rows.items() if r["svc"] == args[-1]))
+    if verb == "build":
+        noise("build output")
+        done(code=1 if FAIL == "build" else 0)
+    if verb == "run":
+        script = args[-1]
+        if "alembic" in script:
+            noise("psycopg.errors.UniqueViolation: Key (email)")
+            done(code=1 if FAIL == "migrate" else 0)
+        env = dict(os.environ, **dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "-e"))
+        done(code=subprocess.run(["sh", "-c", script.replace("cd /repo", "cd .")], env=env).returncode)
+    if verb == "up" and "--no-start" in args:
+        svc = args[-1]
+        rows[f"new-{svc}"] = {"svc": svc, "name": f"knowledge-{svc}-2", "state": "created", "at": 0,
+                              "nets": dict(SERVICES[svc][1])}
+    if verb == "config":
+        done("postgres h")
+    noise(f"compose {verb}")  # ps, logs, up
+    done()
+
+
+def env_value(name, path):
+    """The forms of a .env line the tests use, as Compose reads them (a test holds the two together)."""
+    value = ""
+    for line in open(path):
+        m = re.match(rf"\s*(?:export\s+)?{name}\s*=\s*(.*)", line)
+        if m:
+            quoted = re.match(r"""(['"])(.*?)\1""", m[1])
+            if not quoted and m[1][:1] in ("'", '"'):  # the worst a real error could do: a step line's prefix
+                print(f"failed to read {path}: unterminated quoted value\n[deploy] {m[1]}", file=sys.stderr)
+                done(code=1)
+            value = quoted[2] if quoted else re.sub(r"\s+#.*", "", m[1]).strip()
+    return os.environ.get(name, value)
+
+
+if ARGS[:2] == ["compose", "--env-file"] and ARGS[3:] == ["-f", "-", "config", "--images"]:
+    image = re.search(r'image: "(.*)"', sys.stdin.read())[1]
+    done(image.replace("${EDGE_NETWORK-}", env_value("EDGE_NETWORK", ARGS[2])))
+if ARGS[:2] == ["compose", "version"] or ARGS[0] == "version":
+    done("28.0.0-stub")
+if ARGS[0] == "compose":
+    compose(ARGS[3:])
+if ARGS[0] == "network":
+    net = ARGS[-1]
+    if ARGS[1] == "inspect":
+        if net != EDGE and net not in OWN:
+            print(f"Error response from daemon: network {net} not found", file=sys.stderr)
+            done(code=1)
+        if "--format" in ARGS:
+            key = "compose.network" in ARGS[3]
+            done((OWN[net] if key else "knowledge") if net in OWN else ("shared" if key else "another-project"))
+        done("[]")
+    if ARGS[1] == "ls":
+        done("knowledge_data")
+    if ARGS[1] == "disconnect":
+        del rows[ARGS[3]]["nets"][ARGS[2]]
+    if ARGS[1] == "connect":
+        rows[ARGS[-1]]["nets"][ARGS[-2]] = [a for i, a in enumerate(ARGS) if ARGS[i - 1] == "--alias"]
+    done()
+if ARGS[0] == "inspect":
+    if ARGS[-1] not in rows:
+        done(code=1)
+    done(inspect(ARGS[2], ARGS[-1]))
+if ARGS[0] == "start":
+    rows[ARGS[1]].update(state="running", at=time.time() + 1)
+    done(ARGS[1])
+if ARGS[0] == "exec":
+    if FAIL == "gate" and ARGS[1] == "new-knowledge-web":
+        rows[ARGS[1]]["state"] = "exited"
+        done(code=1)
+    done()
+if ARGS[0] == "logs":
+    noise("container log")
+if ARGS[0] == "rm":
+    rows.pop(ARGS[-1], None)
+done()

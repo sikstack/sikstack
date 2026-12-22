@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The operator's Mac pulls the box's nightly backups every morning (deploy/backup-pull.sh).
+  Install: copy deploy/backup-pull.sh to ~/.local/bin/sikstack-backup-pull.sh, replace
+  __HOME__ below with your home folder and __BOX__ with the box's ssh host, copy this file to ~/Library/LaunchAgents/ and
+  `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.sikstack.backup-pull.plist`.
+  A Mac asleep at 09:00 runs it when it wakes.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.sikstack.backup-pull</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__HOME__/.local/bin/sikstack-backup-pull.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>SIKSTACK_BOX</key>
+    <string>__BOX__</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>9</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/sikstack-backup-pull.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/sikstack-backup-pull.log</string>
+</dict>
+</plist>

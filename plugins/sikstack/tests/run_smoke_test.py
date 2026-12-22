@@ -85,7 +85,7 @@ def build(root):
     p = root / "plugins" / "sikstack"
     files = {
         "README.md": "toy\n", "plugins/sikstack/.toy": "", ".gitignore": "__pycache__/\n", "web/app.ts": "x\n",
-        ".github/workflows/publish-plugin.yml": "on: push\n", ".github/workflows/sikstack-ci.yml": "on: push\n",
+        ".github/workflows/sikstack-ci.yml": "on: push\n",
         "scripts/plugin_version_check.py": "print('ok')\n",
         "plugins/sikstack/scripts/workflow.py": "print('engine')\n", "plugins/sikstack/hooks/guard.py": "pass\n",
         "plugins/sikstack/skills/x/SKILL.md": "a skill\n", "plugins/sikstack/agents/a.md": "an agent\n",
@@ -104,7 +104,7 @@ def build(root):
         + block("31", 'python3 "$PLUGIN/tests/shared_help.py"\ngrep -rq toy "$PLUGIN" || true\n'
                       'if command -v rs-sh-tool >/dev/null 2>&1; then ok "the tool"; else ok "no tool: skipped"; fi\n'),
         "plugins/sikstack/tests/smoke/05-other.sh": block(
-            "40", 'python3 "$PLUGIN/tests/shared_help.py"\ngrep -q on "$PLUGIN/../../.github/workflows/publish-plugin.yml"\n'),
+            "40", 'python3 "$PLUGIN/tests/shared_help.py"\ngrep -q on "$PLUGIN/../../.github/workflows/sikstack-ci.yml"\n'),
     }
     for rel, text in files.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -254,7 +254,6 @@ def matrix(t):
         ("a skill edit", lambda: edit(P + "skills/x/SKILL.md")),
         ("a test file edit", lambda: edit(P + "tests/tool_test.py")),
         ("an area file edit", lambda: edit(P + "tests/smoke/03-prose.sh")),
-        ("a publish-plugin.yml edit", lambda: edit(".github/workflows/publish-plugin.yml")),
         ("a sikstack-ci.yml edit", lambda: edit(".github/workflows/sikstack-ci.yml")),
         ("a plugin_version_check.py edit", lambda: edit("scripts/plugin_version_check.py")),
         ("a README.md edit (Test 42 greps it)", lambda: edit("README.md")),
@@ -366,7 +365,7 @@ def selection(t):
         ("a test file one area file uses", P + "tests/tool_test.py", ["0", "0b", "0u", "30", "31"]),
         ("prose (a skill)", P + "skills/x/SKILL.md", ["0", "0b", "0u", "5-9", "20", "31"]),
         ("prose (the contract)", P + "contract.md", ["0", "0b", "0u", "5-9", "20", "31"]),
-        ("a key path outside the plugin a unit names", ".github/workflows/publish-plugin.yml", ["0", "0b", "0u", "40"]),
+        ("a key path outside the plugin a unit names", ".github/workflows/sikstack-ci.yml", ["0", "0b", "0u", "40"]),
     ]
     for what, rel, want in cases:
         t.reset()
@@ -388,7 +387,7 @@ def selection(t):
     check(all(parts) and sorted(parts[0] + parts[1], key=ALL.index) == ["0", "0b", "0u", "5-9", "20", "31"],
           "--since with --shard deals the selection into the shards", f"{parts}")
     t.reset()
-    with open(t.root / ".github/workflows/publish-plugin.yml", "a") as f:
+    with open(t.root / ".github/workflows/sikstack-ci.yml", "a") as f:
         f.write("# changed\n")
     rc, out, ran, _ = t.run("--since", t.base, "--shard", "8/8")
     check(rc == 0 and ran == [] and "nothing to run (shard 8/8)" in out,

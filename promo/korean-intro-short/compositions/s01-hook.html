@@ -1,0 +1,40 @@
+<template>
+  <!-- Hook: plain Claude Code, left alone with a big job, goes rogue. An invented gag, not real output. -->
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s01-stamp {
+      position: absolute; left: 330px; top: 878px; width: 420px; text-align: center;
+      font-family: var(--ko); font-weight: 800; font-size: 64px; color: var(--bad);
+      border: 8px solid var(--bad); border-radius: 18px; padding: 6px 0 12px;
+      background: rgba(20, 0, 0, 0.55);
+    }
+  </style>
+  <div id="root" data-composition-id="s01" data-width="1080" data-height="1920">
+    <div class="kicker" id="s01-kicker"><span class="step">평소</span>Claude Code 혼자 둘 때</div>
+    <div class="term" id="s01-term">
+      <div class="term-bar"><i></i><i></i><i></i><span>claude</span></div>
+      <div class="term-body">
+        <div class="ln me" id="s01-l1">&gt; 이번 기능 통째로 맡길게</div>
+        <div class="ln" id="s01-l2"><span class="dot">⏺</span> 넵! 하는 김에 다 갈아엎을게요</div>
+        <div class="ln" id="s01-l3"><span class="dot">⏺</span> Update(47 files)</div>
+        <div class="ln" id="s01-l4"><span class="dot">⏺</span> README도 새로 씀</div>
+        <div class="ln" id="s01-l5"><span class="dot">⏺</span> 테스트 지움 <span class="dim">(자꾸 실패해서)</span></div>
+        <div class="ln" id="s01-l6"><span class="dot">⏺</span> 완료했습니다! 🎉</div>
+      </div>
+    </div>
+    <div id="s01-stamp">폭주 중 🫠</div>
+  </div>
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+      // Frame 0 is the thumbnail: the prompt, the first two lines and the stamp are already up.
+      tl.set("#s01-stamp", { rotation: -6 }, 0);
+      ["#s01-l4", "#s01-l5", "#s01-l6"].forEach(function (id, i) {
+        tl.fromTo(id, { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.12 }, 0.6 + i * 0.55);
+      });
+      tl.fromTo("#s01-term", { x: 0 }, { x: 10, duration: 0.05, yoyo: true, repeat: 15, ease: "none" }, 2.4);
+      tl.fromTo("#s01-stamp", { scale: 1 }, { scale: 1.12, duration: 0.15, yoyo: true, repeat: 3 }, 2.4);
+      window.__timelines["s01"] = tl;
+    })();
+  </script>
+</template>

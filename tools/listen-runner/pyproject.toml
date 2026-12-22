@@ -1,0 +1,28 @@
+[project]
+name = "kb-listen-runner"
+version = "0.1.0"
+description = "The Mac voice runner for Listen: claims jobs, renders them with Libra-TTS (MLX), uploads parts"
+requires-python = "==3.12.*"
+# Pinned to the environment Libra-TTS was measured in (code commit 2642632, libra-tts 0.1.1).
+dependencies = [
+    "libra-tts @ https://github.com/ekambrar100/Libra-TTS/archive/2642632179db91866041ba1a90d0988705217a09.zip",
+    "mlx==0.32.5",
+    "numpy==2.5.5",
+    "huggingface_hub==2.5.0",
+]
+
+[project.scripts]
+kb-listen-runner = "listen_runner.__main__:main"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.9"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "listen_runner"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

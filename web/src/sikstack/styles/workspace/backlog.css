@@ -1,0 +1,120 @@
+/* sikstack — the Workspace's backlog sheet (design job 02, round 02-agenda-and-links). Holds the backlog: what waits on the operator, Now, Phases and Archived phases (`Backlog*.dc.html`, frame.md F304).
+   The boards' own rules, as signed (`BacklogWaiting.dc.html`, `BacklogNow.dc.html`, `BacklogPhases.dc.html`); the
+   frame's and the system's classes are never redefined here (src/sikstack/styles/README.md). Loaded once, through
+   ../index.css. */
+@scope (.ui) to ([data-ui-legacy]) {
+
+/* what waits on the operator: the thing as the row's link (it carries the row's 12 px, as a Workspace row's name does), then what is asked and what the operator's words will do */
+.backlog-wait { container: backlog-wait / inline-size; grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); padding-top: 0; }
+.backlog-wait > p { max-width: var(--measure); }
+/* both panels sit on one page: every rule of the id and name is scoped to its panel, so neither reaches the other's */
+/* the link's text: trimmed to its cap height and its baseline, so its ink, not its line box, is centred in the control
+   (the line height stays as the fallback). The 16 px above and below are what one line has in a control's 44 px, so a link that wraps
+   keeps a single line's distance to the row's edge and to the text under it */
+.backlog-wait .backlog-ref { display: flex; flex-direction: column; min-width: 0; padding-block: var(--space-4); }
+.backlog-wait .backlog-ref > span { min-width: 0; text-box: trim-both cap alphabetic; }
+/* a long word in a name breaks inside its link (as wide as its text), never pushing the page sideways */
+.backlog-ref > span { overflow-wrap: anywhere; }
+/* the id keeps its own width: beside a name that wraps, the row shrinks the name, never the id under it (an id that
+   shrank let the name's first line draw over its end) */
+.backlog-ref > .ws-id { flex: none; }
+/* an id and its name. Under 20em of row width (a 320 px phone, enlarged text): the id over the name, one line step apart,
+   as a Workspace row does, so a long word has the whole line */
+.backlog-wait .backlog-ref > span:not(:last-child) { text-box-trim: trim-start; }
+.backlog-wait .backlog-ref > span + span { text-box-trim: trim-end; }
+/* from 20em the name sits beside its id and wraps there, never under it */
+@container backlog-wait (min-width: 20em) {
+  .backlog-wait .backlog-ref { flex-direction: row; align-items: baseline; gap: var(--space-2); }
+  .backlog-wait .backlog-ref > span:not(:last-child), .backlog-wait .backlog-ref > span + span { text-box-trim: trim-both; }
+}
+
+/* the pointer: a cell a fact, three across while 20em each fits. Cells share their rows (label, name, state),
+   so names and states sit on shared lines whatever wraps; an empty track keeps a second stream's cells under the first's */
+.backlog-pointer { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20em, 100%), 1fr)); gap: var(--space-4) var(--space-5); }
+.backlog-cell { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; min-width: 0; }
+.backlog-pointer.is-facts > .backlog-cell { grid-row: span 2; }
+/* a value's text is centred in a box one control tall: 12 px of the box stand in for the body's own space under it */
+.backlog-facts { padding-bottom: var(--space-1); }
+.backlog-cell > dt { color: var(--ink-2); font-size: var(--fs-meta); font-weight: 500; line-height: var(--lh-meta); }
+/* the value: one control tall, at the head step. It is the size container of the id and the name it holds */
+.backlog-value { container: backlog-value / inline-size; display: flex; align-items: center; min-width: 0; min-height: var(--control-h); font: 600 var(--fs-head)/var(--lh-head) var(--font); }
+.backlog-value > .link-strong { font-weight: 600; }
+.backlog-value.is-none { color: var(--ink-2); font-weight: 400; }
+/* a value's text, every value alike: trimmed to its cap height and its baseline, so its ink, not its line box, is centred in the control
+   (the line height stays as the fallback). The 16 px above and below are what one line has in a control's 44 px, so a value that wraps
+   keeps a single line's distance to its label and to its state */
+.backlog-value .backlog-ref { display: flex; flex-direction: column; min-width: 0; padding-block: var(--space-4); }
+.backlog-value .backlog-ref > span { min-width: 0; text-box: trim-both cap alphabetic; }
+/* an id and its name. Narrower than the cell's own least width (a 320 px phone, enlarged text): the id over the name, one line step apart,
+   as a Workspace row does, so a long word has the whole line */
+.backlog-value .backlog-ref > span:not(:last-child) { text-box-trim: trim-start; }
+.backlog-value .backlog-ref > span + span { text-box-trim: trim-end; }
+/* from that width (20em of the body's text is 17.5em at the head step) the name sits beside its id and wraps there, never under it */
+@container backlog-value (min-width: 17.5em) {
+  .backlog-value .backlog-ref { flex-direction: row; align-items: baseline; gap: var(--space-2); }
+  .backlog-value .backlog-ref > span:not(:last-child), .backlog-value .backlog-ref > span + span { text-box-trim: trim-both; }
+}
+.backlog-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); min-width: 0; }
+
+/* a phase's own cell holds two things: its review verdict, then its progress.
+   Under 30em of list width each takes a line; from 30em they share the line under the name; from 68em the row is one line */
+.backlog-end { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); }
+.backlog-verdict { position: relative; display: flex; flex: 1 1 100%; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.backlog-end > .progress { flex: 1 1 12em; }
+/* under 68em the verdict says what it is; from 68em the column's label does */
+.backlog-k, .backlog-col { color: var(--ink-2); font-size: var(--fs-meta); font-weight: 500; line-height: var(--lh-meta); }
+.backlog-cols { display: none; }
+/* a row still loading keeps a row's height */
+.backlog-skel { display: flex; align-items: center; min-height: var(--control-h); }
+/* archived phases: a table of their own under the phases, the same columns, ten a page with the one pager (frame.md F300, F304) */
+.backlog-foot { padding-inline: var(--space-4); }
+/* the pager sizes itself by its own width: its host takes the foot's whole line */
+.backlog-foot > * { flex: 1 1 100%; min-width: 0; }
+/* a phase's row has no id column: its name leads, its id on the quiet line under it */
+.backlog-phases .ws-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "status" "end"; }
+@container (min-width: 30em) {
+  .backlog-verdict { flex: 0 0 14em; }
+  .backlog-phases .ws-row { grid-template-columns: minmax(0, 1fr) var(--status-w); grid-template-areas: "name status" "end end"; }
+}
+@container (min-width: 52em) and (max-width: 67.99em) {
+  /* five cells do not fit one line yet: the row keeps the two lines it has from 30em */
+  .backlog-phases .ws-row { grid-template-columns: minmax(0, 1fr) var(--status-w); grid-template-areas: "name status" "end end"; padding-block: 0 var(--space-3); }
+}
+@container (min-width: 68em) {
+  /* one line: name, status, review, slices. The name gives room to the two cells a phase adds */
+  .backlog-phases .ws-row { grid-template-columns: minmax(12em, 1.2fr) var(--status-w) minmax(0, 2fr); grid-template-areas: "name status end"; }
+  .backlog-verdict { flex: 0 0 var(--status-w); }
+  .backlog-cols { display: grid; padding-block: var(--space-2); }
+  .backlog-cols > :first-child { grid-area: name; }
+  .backlog-k { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: 1; }
+}
+/* a task's row, as signed: a phase row's cells and columns, so a task's state sits under Phases' Status at
+   every width. Its title leads (no link: a task has no page, so the name cell carries the link's own padding), its id
+   and dates on the quiet line under it, as a phase's id is, then its note; its pull requests and the phase it became
+   in the end cell; the operator's words last, a native disclosure across the row, kept as written (their line breaks
+   too), so opening them never pushes the state or the pull requests away from the title. */
+.backlog-tasks .ws-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "status" "end" "words"; padding-block: 0; }
+.backlog-tasks .ws-row > .backlog-task-words { grid-area: words; min-width: 0; }
+/* a row without words ends on its own 12 px (with them, the summary's 44 px is the row's foot) */
+.backlog-tasks .ws-row:not(:has(> .backlog-task-words)) { padding-bottom: var(--space-3); }
+.backlog-task-name { min-width: 0; padding-block: var(--space-3) 0; }
+/* the title at a name's weight, as a phase's name link is */
+.backlog-task-name .ws-name-text { font-weight: 500; }
+/* a date keeps its line whole ("Closed 2026-12-02"); the id and the two dates wrap between each other */
+.backlog-task-date { white-space: nowrap; }
+.backlog-task-words > summary { color: var(--ink-2); font-size: var(--fs-meta); }
+.backlog-task-words > p { max-width: var(--measure); padding-bottom: var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* closed, the words take no place at all (a closed disclosure's content is otherwise laid out, hidden, where it would open) */
+.backlog-task-words:not([open]) > p { display: none; }
+/* the pull requests keep 8 px over The ask under them, so a link and the disclosure are two targets, not one */
+.backlog-task-end { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); padding-bottom: var(--space-2); }
+.backlog-task-end:empty { display: none; }
+.backlog-task-prs { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+@container (min-width: 30em) {
+  .backlog-tasks .ws-row { grid-template-columns: minmax(0, 1fr) var(--status-w); grid-template-areas: "name status" "end end" "words words"; }
+}
+@container (min-width: 68em) {
+  /* one line, as a phase's: title, status, then the pull requests or the phase under Review and Slices */
+  .backlog-tasks .ws-row { grid-template-columns: minmax(12em, 1.2fr) var(--status-w) minmax(0, 2fr); grid-template-areas: "name status end" "words words words"; }
+}
+}

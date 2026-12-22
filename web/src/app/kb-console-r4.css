@@ -1,0 +1,28 @@
+/* ==========================================================================
+   Knowledge Base — Console SURFACES layer  (Round 04 · P27.S3)
+   --------------------------------------------------------------------------
+   Sits on top of console-responsive.css (Round 03). Round 03 built the kit —
+   breakpoints on the container, the navbar, the topbar, the table rule, the
+   states. Round 04 composes the six real surfaces out of it, and this file is
+   only what that composition needed and the kit did not already have.
+
+   ADDITIVE ONLY. Nothing above this file is edited: no token name or value
+   changes, no `.kb-*` class is renamed, and console.css / app-frame.css /
+   console-responsive.css are untouched verbatim records of earlier rounds.
+
+   Same structural rule as Round 03: every console query is an `@container`
+   query on `kbapp` (shell) or `kbmain` (content): there are no `@media` rules
+   in this file. (The auth gate's own `kbauth` container went with the gate.)
+
+   Load order: kb-tokens.css → kb-console.css → app-frame.css →
+   kb-console-responsive.css → THIS.
+   ========================================================================== */
+
+/* -------- Panel head ------------------------------------------------------ */
+/* The head carries a heading, optionally a lead or a mono caption, and at most
+   one trigger. Below 40rem it stacks and the trigger goes full width — a 44px
+   target beside a heading leaves the heading nowhere to go. */
+@container kbmain (width < 40rem) {
+  .kb-panel__head { flex-direction: column; align-items: stretch; gap: 0.55rem; }
+  .kb-panel__head > .kb-appbtn, .kb-panel__head > form > .kb-appbtn { width: 100%; }
+}

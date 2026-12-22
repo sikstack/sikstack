@@ -1,0 +1,17 @@
+/*
+ * What stays of the old library page's sheet (P30.S22, the signed `06-library` rounds): the reader's tags, and the
+ * reduced-motion floor of an old page.
+ */
+
+/* ---------- The reader's tags (copied verbatim from the signed reader) ---------- */
+.rd-tag {
+  display: inline-flex; align-items: center; flex: none; white-space: nowrap;
+  font-family: var(--kb-font-mono); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--kb-status-idle-ink); background: var(--kb-status-idle-soft); border-radius: var(--kb-radius-sm); padding: 0.2em 0.5em;
+}
+.rd-tag--accent { color: var(--kb-accent-strong); background: var(--kb-accent-soft); }
+.rd-tag--plain { color: var(--kb-secondary); background: var(--kb-surface-sunken); }
+
+@media (prefers-reduced-motion: reduce) {
+  .kb-app *, .kb-app *::before, .kb-app *::after { transition-duration: 0s !important; transition-delay: 0s !important; }
+}

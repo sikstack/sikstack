@@ -1,0 +1,79 @@
+name: Antigravity bundle
+
+# Writes plugins/sikstack-antigravity/, the plugin built for Antigravity (scripts/build_antigravity_plugin.py), which
+# `agy plugin install https://github.com/sikstack/sikstack/tree/main/plugins/sikstack-antigravity` reads. After the
+# `sikstack` workflow passed on a push to main, or by hand from main, it builds the folder from main's tip and, when it
+# differs, commits that folder alone to main as github-actions[bot]. Until then the folder holds the last release.
+#
+# The one workflow whose token can write. It takes only main's own copy of this file and of the code: `workflow_run`
+# runs the default branch's file, the job wants a green push to this repository's main (a run of a fork's pull request
+# is an event of another kind, from another repository), and what it checks out is main. Its commit starts no
+# workflow (GitHub starts none for a push made with the run's own token), and the `sikstack` workflow's push paths do
+# not hold the folder. Two runs at once need no lock: the push is never forced, so the later one is refused, builds
+# again on the new tip and finds nothing to commit.
+
+on:
+  workflow_run:
+    workflows: [sikstack]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    if: >-
+      github.repository == 'sikstack/sikstack' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      # PASSED_SHA is the commit CI passed (empty by hand). When main has since moved on to other plugin code, that
+      # code's own run brings the bundle, so nothing CI has not passed is built.
+      - name: build the bundle and commit it when it differs
+        env:
+          PASSED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          bundle=plugins/sikstack-antigravity
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for _ in 1 2; do
+            git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+            git checkout --quiet --force --detach origin/main
+            if [ -n "${PASSED_SHA}" ]; then
+              newer="$(git diff --name-only "${PASSED_SHA}" HEAD -- plugins/sikstack scripts/build_antigravity_plugin.py)"
+              if [ -n "${newer}" ]; then
+                echo "main has other plugin code than ${PASSED_SHA}: its own run brings the bundle"
+                exit 0
+              fi
+            fi
+            python3 scripts/build_antigravity_plugin.py --out "${bundle}"
+            git add --all -- "${bundle}"
+            if git diff --cached --quiet; then
+              echo "the bundle is in step with main: nothing to commit"
+              exit 0
+            fi
+            version="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "${bundle}/plugin.json")"
+            git commit --quiet -m "chore(antigravity): build the bundle at ${version}"
+            if git push origin HEAD:refs/heads/main; then
+              exit 0
+            fi
+            echo "the push was refused: main moved, or the token may not write"
+          done
+          echo "the bundle was not pushed in two tries: run this workflow again from main" >&2
+          exit 1

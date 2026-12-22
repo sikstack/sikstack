@@ -1,0 +1,35 @@
+<template>
+  <!-- Step 7: only now is the PR merged. gh's real output shape; the count is real. -->
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s08-badge {
+      display: inline-block; padding: 10px 34px 14px; border-radius: 999px; background: var(--merge);
+      font-family: var(--ko); font-weight: 800; font-size: 64px; color: #fff;
+    }
+    #s08-count { font-size: 34px; color: var(--dim); margin-top: 18px; }
+    #s08-count b { color: var(--accent); }
+  </style>
+  <div id="root" data-composition-id="s08" data-width="1080" data-height="1920">
+    <div class="kicker" id="s08-kicker"><span class="step">STEP 7</span>그제야 머지</div>
+    <div class="term" id="s08-term" style="height: 220px">
+      <div class="term-bar"><i></i><i></i><i></i><span>claude</span></div>
+      <div class="term-body">
+        <div class="ln me" id="s08-l1">$ gh pr merge --merge</div>
+        <div class="ln" id="s08-l2"><span class="ok">✓</span> Merged pull request</div>
+      </div>
+    </div>
+    <div class="sticker" id="s08-sticker" style="top: 732px">
+      <div id="s08-badge">✓ Merged</div>
+      <div id="s08-count">지금까지 머지된 PR <b>176</b>개</div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo("#s08-l2", { opacity: 0 }, { opacity: 1, duration: 0.1 }, 0.4);
+      tl.fromTo("#s08-badge", { scale: 0.3, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.3, ease: "back.out(3)" }, 0.5);
+      tl.fromTo("#s08-count", { opacity: 0 }, { opacity: 1, duration: 0.2 }, 1.2);
+      window.__timelines["s08"] = tl;
+    })();
+  </script>
+</template>

@@ -1,0 +1,75 @@
+name: design layout check
+
+# The layout check (plugins/sikstack/templates/design/check.mjs) over the whole design build (web/design/): every
+# page and state at 1440, 768 and 375, and 375 again on WebKit 18.2. A failure fails the job; its crops are the
+# run's artifact.
+#
+# The browsers run in Playwright's image, pinned at check.mjs's WebKit pin (playwright-core 1.49.1), which carries
+# the browsers' system libraries. It runs by `docker run` as the runner's own user, with a home inside the container:
+# Chrome for Testing for playwright-cli (PLAYWRIGHT_MCP_BROWSER=chromium) and check.mjs's WebKit driver install there
+# on each run and go with the container.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'plugins/sikstack/templates/design/**'
+      - '.github/workflows/design-check.yml'
+  pull_request:
+    paths:
+      - 'web/**'
+      - 'plugins/sikstack/templates/design/**'
+      - '.github/workflows/design-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A PR's newer run cancels its older one; main's and a dispatch's runs each get a group of their own (GitHub cancels
+# an older pending run in a shared group even without cancel-in-progress).
+concurrency:
+  group: >-
+    ${{ github.event_name == 'pull_request'
+    && format('design-check-pr-{0}', github.event.pull_request.number)
+    || format('design-check-{0}-{1}', github.event_name, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  layout:
+    name: design layout check
+    runs-on: ubuntu-latest
+    # The whole step (installs, build, check over the whole manifest) took 24 minutes alone on a faster arm64
+    # machine and has not been timed on this runner (4 CPUs, x64), so the room is wide.
+    timeout-minutes: 120
+    env:
+      IMAGE: mcr.microsoft.com/playwright:v1.49.1-noble
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm at web/package.json's packageManager pin; the design build served on loopback inside the container.
+      - name: build, serve and check the design folder
+        run: |
+          docker run --rm -i --init --user "$(id -u):$(id -g)" -e HOME=/tmp/home \
+            -e PLAYWRIGHT_MCP_BROWSER=chromium -e CI=true -v "$PWD:/work" -w /work "$IMAGE" \
+            bash -euo pipefail -s <<'SCRIPT'
+          export PATH="$HOME/.local/bin:$PATH"
+          npm install --global --prefix "$HOME/.local" --no-audit --no-fund --loglevel=error \
+            "$(node -p 'require("./web/package.json").packageManager')" @playwright/cli@0.1.25
+          playwright-cli install-browser chromium --no-shell
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web design:build
+          node web/design/scripts/serve.mjs --port 3040 &
+          for _ in $(seq 60); do curl -fsso /dev/null http://127.0.0.1:3040/ && break; sleep 1; done
+          node plugins/sikstack/templates/design/check.mjs --base http://127.0.0.1:3040 \
+            --manifest web/design/out/manifest.json --out design-check-out
+          SCRIPT
+
+      - name: the failures' crops
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: design-check-crops
+          path: design-check-out/
+          if-no-files-found: ignore
+          retention-days: 14

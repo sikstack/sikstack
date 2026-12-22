@@ -1,0 +1,39 @@
+<template>
+  <!-- Step 3: a subagent per slice. The lines follow Claude Code's agent display; the count is real. -->
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s04-bots { font-size: 72px; line-height: 1.1; }
+    #s04-count { font-size: 34px; color: var(--dim); margin-top: 8px; }
+    #s04-count b { color: var(--accent); }
+  </style>
+  <div id="root" data-composition-id="s04" data-width="1080" data-height="1920">
+    <div class="kicker" id="s04-kicker"><span class="step">STEP 3</span>서브에이전트가 실행</div>
+    <div class="term" id="s04-term">
+      <div class="term-bar"><i></i><i></i><i></i><span>claude</span></div>
+      <div class="term-body">
+        <div class="ln" id="s04-a1"><span class="dot">⏺</span> slice-executor(decompose)</div>
+        <div class="ln dim" id="s04-a1s">  ⎿ <span class="ok">Done</span></div>
+        <div class="ln" id="s04-a2"><span class="dot">⏺</span> slice-executor(Script…)</div>
+        <div class="ln dim" id="s04-a2s">  ⎿ <span class="me" id="s04-run">Running…</span></div>
+        <div class="ln" id="s04-a3"><span class="dot">⏺</span> slice-executor(Voice…)</div>
+        <div class="ln dim" id="s04-a3s">  ⎿ Waiting</div>
+      </div>
+    </div>
+    <div class="sticker" id="s04-sticker">
+      <div id="s04-bots">🤖 🤖 🤖</div>
+      <div id="s04-count">지금까지 슬라이스 <b>2,314</b>개</div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+      [["#s04-a1", 0.1], ["#s04-a1s", 0.2], ["#s04-a2", 0.5], ["#s04-a2s", 0.6], ["#s04-a3", 0.9], ["#s04-a3s", 1.0]].forEach(function (p) {
+        tl.fromTo(p[0], { opacity: 0 }, { opacity: 1, duration: 0.1 }, p[1]);
+      });
+      tl.fromTo("#s04-run", { opacity: 1 }, { opacity: 0.3, duration: 0.3, yoyo: true, repeat: 7 }, 0.6);
+      tl.fromTo("#s04-bots", { y: 0 }, { y: -18, duration: 0.18, yoyo: true, repeat: 9, ease: "power1.inOut" }, 0.3);
+      tl.fromTo("#s04-count", { opacity: 0 }, { opacity: 1, duration: 0.2 }, 1.6);
+      window.__timelines["s04"] = tl;
+    })();
+  </script>
+</template>

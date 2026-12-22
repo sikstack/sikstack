@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ko" data-resolution="portrait">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      /* The look: a dark desk, one terminal, a yellow accent. Everything is centred on the
+         frame's x 540 and the block sits low in the Shorts/Reels/TikTok safe band (y 288-1248):
+         above y 840 it spans x 192-888, below y 840 x 300-780 (the narrowest band, centred). */
+      /* Hangul: the Mac's own Apple SD Gothic Neo (not redistributable, so never in assets/;
+         the renderer embeds it from this machine). */
+      @font-face { font-family: "Apple SD Gothic Neo"; src: local("Apple SD Gothic Neo Regular"); font-weight: 400; }
+      @font-face { font-family: "Apple SD Gothic Neo"; src: local("Apple SD Gothic Neo Bold"); font-weight: 700; }
+      @font-face { font-family: "Apple SD Gothic Neo"; src: local("Apple SD Gothic Neo ExtraBold"); font-weight: 800; }
+      @font-face { font-family: "Apple SD Gothic Neo"; src: local("Apple SD Gothic Neo Heavy"); font-weight: 900; }
+      :root {
+        --ground: #15171c;
+        --panel: #0b0d10;
+        --ink: #f4f1e8;
+        --dim: #8b93a1;
+        --accent: #ffd400;
+        --ok: #5cf2a8;
+        --bad: #ff5f5f;
+        --merge: #a371f7;
+        --ko: "Apple SD Gothic Neo", sans-serif;
+        --mono: "JetBrains Mono", "Apple SD Gothic Neo", monospace;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: var(--ground);
+      }
+      #root { width: 100%; height: 100%; position: relative; font-family: var(--ko); }
+      #bg {
+        position: absolute; inset: 0;
+        background:
+          radial-gradient(ellipse 900px 760px at 50% 44%, #232733 0%, rgba(21, 23, 28, 0) 70%),
+          repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 64px),
+          repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 64px),
+          var(--ground);
+      }
+
+      /* Shared scene parts (each scene file places them). */
+      .kicker {
+        position: absolute; left: 192px; top: 410px; width: 696px; text-align: center;
+        font-family: var(--ko); font-weight: 800; font-size: 40px; color: var(--ink);
+        letter-spacing: -0.01em;
+      }
+      .kicker .step {
+        display: inline-block; margin-right: 14px; padding: 4px 16px 6px; border-radius: 12px;
+        background: var(--accent); color: #111; font-size: 32px; vertical-align: 4px;
+      }
+      .term {
+        position: absolute; left: 192px; top: 480px; width: 696px; height: 360px;
+        border-radius: 22px; background: var(--panel); border: 3px solid #2b313b;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      }
+      .term-bar {
+        height: 50px; padding: 0 20px; display: flex; align-items: center; gap: 10px;
+        border-bottom: 2px solid #1d222a;
+        font-family: var(--mono); font-size: 28px; color: var(--dim);
+      }
+      .term-bar i { width: 16px; height: 16px; border-radius: 50%; background: #3a404b; }
+      .term-bar i:nth-child(1) { background: #ff5f57; }
+      .term-bar i:nth-child(2) { background: #febc2e; }
+      .term-bar i:nth-child(3) { background: #28c840; }
+      .term-bar span { margin-left: 12px; }
+      .term-body {
+        padding: 12px 24px; font-family: var(--mono); font-size: 28px; line-height: 1.4;
+        color: var(--ink);
+      }
+      .ln { min-height: 1.4em; white-space: pre; }
+      .me { color: var(--accent); }
+      .dot { color: var(--ok); }
+      .dim { color: var(--dim); }
+      .bad { color: var(--bad); }
+      .ok { color: var(--ok); }
+      .sticker {
+        position: absolute; left: 300px; width: 480px; top: 868px; text-align: center;
+        font-family: var(--ko); font-weight: 800; color: var(--ink); word-break: keep-all;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="39.55" data-width="1080" data-height="1920">
+      <div id="bg"></div>
+
+      <div id="s01" data-composition-id="s01" data-composition-src="compositions/s01-hook.html" data-start="0" data-duration="4.25" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+      <div id="s02" data-composition-id="s02" data-composition-src="compositions/s02-create-phase.html" data-start="4.25" data-duration="3.95" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+      <div id="s03" data-composition-id="s03" data-composition-src="compositions/s03-slices.html" data-start="8.2" data-duration="3.25" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+      <div id="s04" data-composition-id="s04" data-composition-src="compositions/s04-subagents.html" data-start="11.45" data-duration="3.65" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+      <div id="s05" data-composition-id="s05" data-composition-src="compositions/s05-review.html" data-start="15.1" data-duration="3.85" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+      <div id="s06" data-composition-id="s06" data-composition-src="compositions/s06-waits.html" data-start="18.95" data-duration="4.05" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+      <div id="s07" data-composition-id="s07" data-composition-src="compositions/s07-accept.html" data-start="23" data-duration="2.45" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+      <div id="s08" data-composition-id="s08" data-composition-src="compositions/s08-merged.html" data-start="25.45" data-duration="2.95" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+      <div id="s09" data-composition-id="s09" data-composition-src="compositions/s09-web.html" data-start="28.4" data-duration="3.6" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+      <div id="s10" data-composition-id="s10" data-composition-src="compositions/s10-meta.html" data-start="32" data-duration="3.15" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+      <div id="s11" data-composition-id="s11" data-composition-src="compositions/s11-end.html" data-start="35.15" data-duration="4.4" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+
+      <div id="captions" data-composition-id="captions" data-composition-src="compositions/captions.html" data-start="0" data-duration="39.55" data-track-index="2" data-track-kind="captions" data-width="1080" data-height="1920"></div>
+
+      <!-- The voice and the sound effects, mixed and loudness-normalized by tools/mix.py (gitignored, rebuilt by render.sh). -->
+      <audio id="mix" class="clip" data-start="0" data-duration="39.55" data-track-index="3" data-volume="1" src="assets/audio/mix.wav"></audio>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,22 @@
+# The build context needs only pyproject.toml + uv.lock, and web/ for the review
+# frame's node stage (Dockerfile, target `design`); the application code, docs/,
+# DB, and workspace state all arrive at runtime via the bind mount.
+# Of web/, only what `next build review` reads: never the host's installs, build
+# output, the design folder (never in an image), tests or local env files.
+web/node_modules
+web/.next
+web/**/.next
+web/**/out
+web/design
+web/tests
+web/**/*.tsbuildinfo
+web/.env*
+.git
+data/
+docs/
+site/
+.cache/
+.venv/
+works/
+__pycache__/
+plugins/

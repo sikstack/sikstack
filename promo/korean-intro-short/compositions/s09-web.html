@@ -1,0 +1,42 @@
+<template>
+  <!-- Step 8: sikstack.com shows it all. Two real screenshots of the operator's own project,
+       taken by `render.sh shoot` into assets/screenshots/ (gitignored, never committed):
+       the backlog cut to this phase alone, then this phase's page (its slices), each panned slowly. -->
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s09-browser { height: 600px; overflow: hidden; }
+    #s09-url {
+      margin-left: 18px; flex: 1; height: 34px; border-radius: 10px; background: #1d222a;
+      color: var(--ink); font-family: var(--mono); font-size: 28px; line-height: 34px; padding-left: 14px;
+    }
+    #s09-page {
+      position: absolute; left: 0; right: 0; top: 50px; bottom: 0; overflow: hidden;
+      border-radius: 0 0 19px 19px; background: #ffffff;
+    }
+    #s09-page img { position: absolute; left: 0; top: 0; width: 690px; display: block; }
+  </style>
+  <div id="root" data-composition-id="s09" data-width="1080" data-height="1920">
+    <div class="kicker" id="s09-kicker"><span class="step">STEP 8</span>웹에서 다 보임</div>
+    <div class="term" id="s09-browser">
+      <div class="term-bar"><i></i><i></i><i></i><span id="s09-url">sikstack.com</span></div>
+      <div id="s09-page" data-layout-allow-overflow>
+        <img id="s09-shot1" src="assets/screenshots/backlog.png" alt="" />
+        <img id="s09-shot2" src="assets/screenshots/phase.png" alt="" />
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo("#s09-page", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" }, 0.1);
+      tl.set("#s09-shot2", { autoAlpha: 0 }, 0);
+      // The backlog, cut to this phase alone (shoot-hide.js), panned down slowly.
+      tl.fromTo("#s09-shot1", { y: 0 }, { y: -230, duration: 1.5, ease: "sine.inOut" }, 0.3);
+      // Cut to this phase's page: its slices and their states.
+      tl.set("#s09-shot1", { autoAlpha: 0 }, 1.85);
+      tl.set("#s09-shot2", { autoAlpha: 1 }, 1.85);
+      tl.fromTo("#s09-shot2", { y: 0 }, { y: -420, duration: 1.6, ease: "sine.inOut" }, 1.95);
+      window.__timelines["s09"] = tl;
+    })();
+  </script>
+</template>

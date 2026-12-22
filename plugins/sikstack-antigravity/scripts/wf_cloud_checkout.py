@@ -197,7 +197,8 @@ def cloud_phase_checkout_join(nested_wt, host_wt, child: str) -> tuple:
 def cloud_phase_join() -> int:
     """`link --phase-join`, run by worktree start in a worktree phase's new checkout (its nested worktree, whose
     [cloud] table worktree start wrote): its tracked files never count as truth, so the truth set on disk is cleared
-    and sikstack's taken (the cold set recorded, never fetched), under its own lock and its own .hi2vi/ base. The
+    and sikstack's taken (the cold set recorded, never fetched), under its own lock and its own .hi2vi/ base. Each file
+    the default checkout on this disk holds at sikstack's sha256 is copied from there; only the rest is downloaded. The
     engine stamp it judges, before anything is written, is the one sikstack holds (engine_judge_join). Its
     rebuilds never refresh the default checkout: worktree start, its parent, holds that checkout's lock all along (a
     refresh only waited on it), and rendered it before cutting; the stream's own commands refresh it after."""
@@ -226,12 +227,14 @@ def cloud_phase_join() -> int:
             for rel in sorted(cloud_scan({})):  # the tracked copy: never truth here
                 _cloud_remove(rel)
             session.cache = {}
+            session.near = wf_section._default_checkout_root()
             session.begin()
             session.commit()
     except Exception as exc:  # noqa: BLE001 - one line, whatever stopped the join
         raise SystemExit(f"{prog}: {cloud_stop_line(exc, 'link')}")
     print(f"phase checkout {session.link.checkout} joined sikstack's workspace at r{session.base['head']} "
-          "(its own .hi2vi/ base; the tracked files never count as truth there)")
+          f"({session.copied} file(s) copied from the default checkout, {session.downloaded} downloaded; its own .hi2vi/ "
+          "base; the tracked files never count as truth there)")
     return 0
 
 

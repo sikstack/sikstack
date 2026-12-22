@@ -382,8 +382,8 @@ def _parallel_start_nested(args: argparse.Namespace, pdir: Path, data: dict, bra
             raise SystemExit(f"copying CLAUDE.local.md failed: {exc}\nboth worktrees exist; without the copy a session there loads no workspace contract. Finish by hand:\n  {copy_cmd}")
     joined = None
     if cloud:  # the phase checkout: its own [cloud] table and its own sync base, its truth set taken from sikstack
-        print("waiting on sikstack: the phase checkout joins it (link --phase-join: it pulls the whole workspace, "
-              "so a big project takes a while)", file=sys.stderr, flush=True)
+        print("waiting on sikstack: the phase checkout joins it (link --phase-join: it copies this checkout's files and "
+              "downloads only what differs)", file=sys.stderr, flush=True)
         code, out = cloud_phase_checkout_join(nested_wt, host_wt, child)
         if code != 0:
             raise SystemExit(f"{out}\nthe worktrees are cut and {args.phase} is leased to {child} in sikstack, but its checkout did not join; "

@@ -12,6 +12,17 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.80.1 — 2026-12-22
+
+A phase's worktree starts without downloading the workspace again.
+
+- **`worktree start` in a linked checkout copies what this disk already holds.** The new checkout takes each file from
+  the default checkout when its sha256 is the one sikstack holds, and downloads only the rest. Before, it downloaded
+  every file of every active phase, so screenshots in other phases could hold a start (and the default checkout's lock)
+  for minutes. `phase reopen` and an adopted worktree join the same way.
+- **The join says what it did:** its line counts the files copied and downloaded, and the line before the wait no
+  longer calls it a pull of the whole workspace.
+
 ## 0.80.0 — 2026-12-22
 
 What nothing uses is gone: PR components and `pr carve`, recorded team PR rules, private PR previews, and the commands

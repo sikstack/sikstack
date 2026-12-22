@@ -82,6 +82,30 @@ pw_held=$(pw_get "/_fake/file?path=works/engine.json")
   && [ "$pw_l1" = "$pw_id.P1" ] && [ "$pw_cid" = "$pw_id.P1" ] && [ "$pw_cid" != "$pw_id" ] && grep -q "^lease=$pw_id.P1 " "$PWW/start.txt" \
   && ok "worktree start in a linked multi-repo checkout cuts the host, nested and repo worktrees with no workflow commit, leaves execution.lease.checkout=$pw_id.P1 in sikstack, and the nested worktree joins as its own linked checkout (its own [cloud].checkout, its own .hi2vi/ base)" \
   || bad "worktree start in cloud mode wrong -- rc=$pw_rc lease=[$pw_l1] child=[$pw_cid] head moved=$([ "$(git -C "$PWH/.sikstack" rev-parse HEAD)" = "$pw_wh" ] && echo no || echo yes) $(tail -3 "$PWW/start.txt")"
+# (C1b) the join copies from the default checkout what it holds at sikstack's bytes and downloads only the rest: at the
+# start, nothing but the stamp it judges; joined again by hand with one file changed and one gone there, those two.
+# pw_asked <mark>: the paths the phase checkout's fetches asked for since <mark>, sorted, on one line.
+pw_asked() { python3 - "$PWW/fake/requests.jsonl" "$1" "$pw_id.P1" <<'PY'
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[int(sys.argv[2]):]]
+print(" ".join(sorted({p for r in rows if r["path"].endswith("/fetch") and r.get("checkout") == sys.argv[3] for p in r["paths"]})))
+PY
+}
+pw_a1=$(pw_asked 0); pw_n1=$(sed -n 's/.* (\([0-9]*\) file(s) copied from the default checkout, 0 downloaded; .*/\1/p' "$PWW/start.txt")
+pw_same=$(diff <(pw_tree "$PWH/.sikstack" | grep '^works/phases/active/') <(pw_tree "$PWT/.sikstack" | grep '^works/phases/active/') > /dev/null && echo same)
+[ "$pw_a1" = works/engine.json ] && [ "${pw_n1:-0}" -gt 3 ] && [ "$pw_same" = same ] \
+  && ok "worktree start's join copies its $pw_n1 files from the default checkout and asks sikstack for the engine stamp alone; both checkouts hold the same phase files" \
+  || bad "the join downloaded what the default checkout holds -- asked=[$pw_a1] copied=[$pw_n1] phases=[$pw_same] $(grep '^phase checkout ' "$PWW/start.txt")"
+pw_f2=works/phases/active/P2/intent.md; pw_f3=works/phases/active/P3/phase.md; mkdir "$PWW/aside"
+cp "$PWH/.sikstack/$pw_f2" "$PWW/aside/f2"; mv "$PWH/.sikstack/$pw_f3" "$PWW/aside/f3"; printf 'not sent\n' >> "$PWH/.sikstack/$pw_f2"
+mv "$PWT/.sikstack/.hi2vi" "$PWW/aside/hi2vi"; pw_m=$(fake_mark "$PWW")
+( cd "$PWT" && XDG_CONFIG_HOME="$PWX" SIKSTACK_ROOT="$PWT/.sikstack" python3 "$ENG" link --phase-join ) > "$PWW/rejoin.txt" 2>&1; pw_rc=$?
+pw_a2=$(pw_asked "$pw_m")
+[ "$pw_rc" = 0 ] && [ "$pw_a2" = "works/engine.json $pw_f2 $pw_f3" ] && grep -q ' copied from the default checkout, 2 downloaded; ' "$PWW/rejoin.txt" \
+  && cmp -s "$PWT/.sikstack/$pw_f2" "$PWW/aside/f2" && cmp -s "$PWT/.sikstack/$pw_f3" "$PWW/aside/f3" \
+  && ok "a join with one file changed and one missing in the default checkout downloads those two alone and holds sikstack's bytes of both, never the unsent edit" \
+  || bad "the join took the default checkout's own bytes, or asked for the wrong files -- rc=$pw_rc asked=[$pw_a2] $(tail -1 "$PWW/rejoin.txt")"
+cp "$PWW/aside/f2" "$PWH/.sikstack/$pw_f2"; mv "$PWW/aside/f3" "$PWH/.sikstack/$pw_f3"
 # (C2) the default checkout lists P1 elsewhere and points at another phase; the phase checkout is scoped to P1.
 pw "$PWH" next > "$PWW/next-d.txt"; pw "$PWT" next > "$PWW/next-p.txt"
 grep -q '^parallel_phases_elsewhere=P1:phase/P1-toy ' "$PWW/next-d.txt" && grep -qx 'current_phase=P2' "$PWW/next-d.txt" \

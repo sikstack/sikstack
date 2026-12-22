@@ -31,6 +31,7 @@ class CloudSession(CloudPush):
     session (and the lock) that command already holds."""
 
     active = None
+    near = None  # the default checkout's workspace root, on this disk: a join copies from it what sikstack holds (_near_copies)
     read_only = False  # mirror's reads: a refused key is not noted either (CLOUD_REFUSED_FILE), so nothing is written here
 
     def __init__(self, tokens: list, deadline=None) -> None:
@@ -48,6 +49,7 @@ class CloudSession(CloudPush):
         self.feedback_untriaged = None  # P1's untriaged feedback count (0.22.0), for next's line; None: not named
         self.cloud_head = None  # the newest head sikstack named (P1, a manifest, a landed batch): eviction needs base = it
         self.evicted = 0  # files the last eviction took off the disk
+        self.copied = self.downloaded = 0  # the last pull's files, taken from `near` and from sikstack
         self.leased = {}  # {phase id: holder}: the phases leased to another checkout, read after the begin step's pull
         self.put_back = {}  # {phase id: (holder, [paths])}: local divergences in a phase leased elsewhere, put back
         self.lease_exempt = set()  # phases whose lease this command releases (worktree teardown)
@@ -117,6 +119,20 @@ class CloudSession(CloudPush):
                 if len(rest) >= len(ask):
                     raise self._unreachable("a fetch page returned nothing")
                 ask = rest
+        return got
+
+    def _near_copies(self, changes: dict) -> dict:
+        """{rel: (item, bytes)}, as fetch answers, of the paths in `changes` (a manifest's) that `near` holds at exactly
+        the manifest's sha256. The sha decides alone: a file that is absent, unreadable or at other bytes there is left
+        out, and sikstack is asked for it."""
+        got = {}
+        for rel, change in changes.items() if self.near is not None else ():
+            try:
+                data = (self.near / rel).read_bytes()
+            except OSError:
+                continue
+            if _sha(data) == change.get("sha256"):
+                got[rel] = (change, data)
         return got
 
     def save_base(self) -> None:
@@ -330,7 +346,10 @@ class CloudSession(CloudPush):
                              "(nothing was changed)")
         got = {}
         if fetch:
-            got = self.fetch(sorted(fetch))
+            got = self._near_copies(fetch)
+            need = sorted(set(fetch) - set(got))
+            self.copied, self.downloaded = len(got), len(need)
+            got.update(self.fetch(need))
             missing = sorted(set(fetch) - set(got))
             if missing:
                 raise self._unreachable(f"{len(missing)} file(s) missing from the fetch, first {missing[0]}")

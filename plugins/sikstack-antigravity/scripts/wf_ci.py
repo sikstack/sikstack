@@ -20,8 +20,8 @@ nothing here writes.
   (MAIN_EVENTS only, never a `workflow_dispatch` deploy), plus the tip's own runs of those events, must each be
   completed and green on the tip. One read per event (`--event push`, `--event workflow_run`, filtered by GitHub), so
   no number of `schedule` or `workflow_dispatch` runs fills the window; the earlier tip is the newest other sha among
-  them (a landing's roll runs only on its pushed tip). One queued, in progress, failed, or not started yet (the publish
-  starts only after CI) is a wait, naming its run and command; one not started yet also says a `paths:` filter or
+  them (a landing's roll runs only on its pushed tip). One queued, in progress, failed, or not started yet (a
+  `workflow_run` one starts only after CI) is a wait, naming its run and command; one not started yet also says a `paths:` filter or
   `[skip ci]` may skip it and when the stop clears (rounded up to the minute, as a PR tip's). Every bound counts from
   the tip's committer date (git's, no extra read), not from its push: one not started CI_BOUND after it is not waited
   on, so a tip pushed long after it was committed gets less wait, or none."""

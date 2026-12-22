@@ -442,7 +442,7 @@ def _batch_build(path, repo, label: str, base: str, main_read: str, members: lis
             prev = merge
     plans = list({p["changelog"]: p for m in chain for p in m["plans"]}.values())
     tip, rolled = wf_land._roll(path, prev, plans, chain[-1]["branch"], base)
-    if rolled and more:  # the publish gate reads a roll only on top of a two-parent merge: the next landing's roll
+    if rolled and more:  # a roll goes only on top of a two-parent merge: the next landing's roll moves them
         print(f"land: no roll this landing (its last merge keeps the batch's earlier combined tips): the next landing's "
               f"roll moves {'; '.join(rolled)}")
         tip, rolled = prev, []

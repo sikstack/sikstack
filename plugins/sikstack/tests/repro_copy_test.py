@@ -15,7 +15,11 @@ findings file in its own output folder, `<phase folder>` a scratch phase folder)
 - another stem: its folder and its carried `run` are untouched, and the run still exits its probe's code;
 - none: a reader that left no `repro/` (no findings) fails nothing, and keeps no probe even where an earlier read
   at that head had some;
-- two readers: on a multi-repo phase each reader's own folder keeps its own probes, so each stem's run is its own.
+- two readers: on a multi-repo phase each reader's own folder keeps its own probes, so each stem's run is its own;
+- the reader's folder (case_folder): a `sikstack-read-*` one directly under the temp root is gone once kept, the kept
+  copy whole and its `run` working; it stays, whole, when the read failed or replaced an earlier one, when it holds a
+  second findings file, when its name or place is another or it is a link to one, and when it is a git worktree: then an
+  older skill's `git worktree remove --force` after the keep exits 0 and leaves no registration.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 56, or alone:
 
@@ -36,6 +40,7 @@ PLUGIN = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().par
 SKILLS = ("skills/read-code/SKILL.md", "skills/review-phase/SKILL.md")
 ENV = {**os.environ, "PATH": f"{PLUGIN / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}  # the plugin's bin/ first
 FAILED = []
+MADE = []  # the temp folders case_folder makes: keep-read deletes some, main the rest
 
 
 def check(name: str, ok: bool, detail="") -> None:
@@ -105,6 +110,56 @@ class Phase:
     def wrong_runs(self) -> list:
         """Every kept ruling whose `run` does not run the probe of its own finding."""
         return [(s, c, i, e, self.run(s, c)) for s, c, i, e in self.rulings if self.run(s, c) != (i, e)]
+
+
+def case_folder(cmd: str, base: Path) -> None:
+    """What keep-read deletes: the reader's own temp folder, and nothing else."""
+    def made(prefix="sikstack-read-", under=None) -> Path:
+        d = Path(tempfile.mkdtemp(prefix=prefix, dir=under)).resolve()
+        MADE.append(d)
+        return d
+
+    def git(*args) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, env=ENV)
+
+    S = "code-read-abc1234"
+    ph, out = Phase(base / "folder", cmd), made()
+    rc = ph.read(S, {"C01": ("kept C01", 1)}, out=out)
+    check("folder: a sikstack-read-* folder under the temp root is gone, the findings and the probe kept and running",
+          rc == 0 and not out.exists() and (ph.dir / "topics" / f"{S}.md").is_file() and not ph.wrong_runs(), (rc, out.exists()))
+    out = made()
+    rc = ph.read(S, {"C01": ("again C01", 1)}, out=out)
+    old = [p.read_text(encoding="utf-8") for p in out.glob(f"replaced-*/{S}/C01.py")]
+    check("folder: one that took an earlier read's probes stays, holding them", rc == 0 and old == [probe("kept C01", 1)], (rc, old))
+    ph, out = Phase(base / "failed", cmd), made()
+    rc = ph.read(S, {"C01": ("partial", 1)}, rule=False, out=out, findings="")
+    check("folder: a failed read's stays", rc == 1 and (out / "repro/C01.py").is_file(), rc)
+    for name, out in (("another name", made("sikstack-other-")), ("another place", made(under=str(base)))):
+        ph = Phase(base / name.replace(" ", "-"), cmd)
+        rc = ph.read(S, {"C01": ("x", 1)}, out=out)
+        check(f"folder: one of {name} stays", rc == 0 and (out / f"{S}.md").is_file() and (out / "repro/C01.py").is_file(), rc)
+    ph, out, link = Phase(base / "link", cmd), made("mine-"), Path(tempfile.gettempdir()) / f"sikstack-read-link{os.getpid()}"
+    link.symlink_to(out)
+    try:
+        rc = ph.read(S, {"C01": ("x", 1)}, out=link)
+    finally:
+        link.unlink()
+    check("folder: a link by that name to a folder of another name leaves it", rc == 0 and (out / f"{S}.md").is_file(), rc)
+    ph, out = Phase(base / "beside", cmd), made()
+    (out / "code-read-web-def5678.md").write_text("### C01 · tests · major · confirmed\n", encoding="utf-8")
+    rc = ph.read(S, {}, out=out)
+    check("folder: one holding a second findings file stays", rc == 0 and (out / "code-read-web-def5678.md").is_file(), rc)
+    # an older skill makes that folder a git worktree before the read and removes it after the keep
+    ph, repo, out = Phase(base / "worktree", cmd), base / "repo", made()
+    repo.mkdir()
+    for args in (("init", "-q"), ("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x"),
+                 ("worktree", "add", "-q", "--detach", "--no-checkout", str(out))):
+        assert git(*args).returncode == 0, args
+    rc = ph.read(S, {"C01": ("x", 1)}, out=out)
+    stayed, gone = (out / f"{S}.md").is_file(), git("worktree", "remove", "--force", str(out))
+    listed = git("worktree", "list", "--porcelain").stdout.count("worktree ")
+    check("folder: a git worktree is left to `git worktree remove --force`, which exits 0 after the keep, no registration left",
+          rc == 0 and stayed and gone.returncode == 0 and not out.exists() and listed == 1 and not ph.wrong_runs(), (rc, stayed, gone.stderr, listed))
 
 
 def main() -> int:
@@ -180,8 +235,11 @@ def main() -> int:
             for stem, code in pairs:
                 ph.read(stem, {"C01": (stem, code)})
             check(f"{rel}: two readers: each stem's run is its own reader's probe", not ph.wrong_runs(), ph.wrong_runs())
+            if rel == SKILLS[0]:
+                case_folder(cmd, tmp)
         finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+            for d in (tmp, *MADE):
+                shutil.rmtree(d, ignore_errors=True)
     print(f"repro copy: {len(FAILED)} failed")
     return 1 if FAILED else 0
 

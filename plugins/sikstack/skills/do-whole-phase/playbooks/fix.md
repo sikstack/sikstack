@@ -4,12 +4,12 @@
 - A fix repairs a whole **problem class**, never one finding: every input or state that fails for the same reason. Start from the plan's acceptance matrix and add any case it missed.
 - Reproduce first: each case runs red before your change, in the real runtime (CI's shell and flags, the real entry point). A case you cannot make fail is not yet understood. A plan's ban on calls means paid or quota calls: a zero-cost probe is expected.
 - Repair at the root, by the contract's correction ladder. Then each case runs green. Keep one tiny test per class when it guards core behaviour.
-- Run only your fast checks: the orchestrator runs the full suite, once per round at its final tip.
-- Ship no reason or number no run measured: a shrink deletes one.
+- Run only your fast checks: the full suite is the orchestrator's.
+- Ship no reason or number no run measured.
 - A user-visible case is driven in `playwright-cli` in the runtime `## Operator Runtime` names.
 
 **A fix the review cut** touches only the files its plan names. One more is a deviation, and only when `git status --porcelain -- <file>`, run in that file's repo, prints nothing before this slice first touches it: else leave it and return `needs_operator`. `files_changed` lists every path you changed or added, and nothing else: the orchestrator commits only those.
 
 **What done proves.** Every case of each class, each with its result in `result.md`; a case still failing is not `done`.
 
-**Where it may deviate.** The root cause is not where the plan located it, or the class reaches a core invariant: on the mid row that is an `escalate` with what you found; on the high row, follow the cause and say so under `deviations`. A class back in an area already fixed once is fixed by a smaller promise (delete the allowance or guard, narrow the claim; your `## Promise`'s `shrink:` line names it), never another patch. A shrink that deletes a check carries every case that check caught into the matrix, each run green after; a shrink that would cut what `intent.md` asks goes to `## Operator Questions`.
+**Where it may deviate.** The root cause is not where the plan located it, or the class reaches a core invariant: on the mid row that is an `escalate` with what you found; on the high row, follow the cause and say so under `deviations`. **A shrink** (your `## Promise` has a `shrink:` line) removes the allowance, guard or claim that line names and adds nothing in its place. One that deletes a check carries every case that check caught into the matrix, each run green after; one that would cut what `intent.md` asks is `needs_operator`.

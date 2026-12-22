@@ -5,8 +5,11 @@ no workspace and no engine: adapter.py runs them before the engine import.
   (`<tmp>/code-read-<sha7>.md` in its own `mktemp -d` folder, the probes in `repro/` beside it). It copies the file
   to `<phase>/topics/<name>.md` and the probes to `<phase>/topics/repro/<stem>/` (`<stem>`: the name less `.md`),
   unnested. A read at a stem already kept replaces it whole: the old probes folder moves into a new folder inside
-  `<tmp>` (nothing is deleted), so no probe of the earlier read is left. A missing or empty file is a failed read:
-  exit 1, nothing written. Run by read-code and review-phase; tests/repro_copy_test.py (smoke Test 56).
+  `<tmp>`, so no probe of the earlier read is left. A missing or empty file is a failed read: exit 1, nothing written.
+  Then `<tmp>` is deleted, only when it is a `sikstack-read-*` folder directly under the temp root (symlinks resolved)
+  and nothing in it is a last copy: it replaced no earlier read and holds no second findings file. One that is, or
+  holds, a git worktree is left to `git worktree remove`, so no registration is left without its folder; every
+  folder left is named with why. Run by read-code and review-phase; tests/repro_copy_test.py (smoke Test 56).
 - `contract-patch --repo <repo> --slice-dir <slice folder> <path>...`: a slice's uncommitted edits to the named paths
   (repo-relative; a folder names the files under it), saved as `contract.patch` in the slice folder (taken: the next
   free `contract-<n>.patch`), then those paths alone restored to HEAD. The change is what `git status` reports for
@@ -31,7 +34,9 @@ from pathlib import Path
 KEEP_READ_HELP = ("Keep a code reader's output in the phase, no workspace needed: copy <file> (its findings file) to "
                   "<phase folder>/topics/<name>.md and the repro/ folder beside it to topics/repro/<stem>/, unnested; a "
                   "read at a stem already kept replaces its probes whole (the old folder moves into <file>'s own "
-                  "folder, nothing deleted). A missing or empty <file> is a failed read: exit 1, nothing written")
+                  "folder). Then <file>'s folder is deleted when it is a sikstack-read-* folder directly under the temp "
+                  "root holding nothing else to keep and no git worktree; else it stays, named with why. A missing or "
+                  "empty <file> is a failed read: exit 1, nothing written or deleted")
 CONTRACT_PATCH_HELP = ("Save what git status reports for the named paths (repo-relative, new files included; both "
                        "sides of an exact staged move, else refused) as contract.patch in its slice folder (taken: "
                        "contract-<n>.patch), checked to rebuild them from HEAD, then restore those paths alone to HEAD, "
@@ -44,13 +49,28 @@ def keep_read_add_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("phase", help="the phase folder (holds topics/)")
 
 
+def _left_why(folder: Path, src: Path, phase: Path, replaced: bool):
+    """Why keep-read leaves the reader's `folder` (resolved) on disk, or None: it may be deleted."""
+    if not folder.name.startswith("sikstack-read-") or str(folder.parent) not in {
+            os.path.realpath(root) for root in (tempfile.gettempdir(), "/tmp")}:
+        return "no sikstack-read-* folder directly under the temp root"
+    if replaced or any(folder.glob("replaced-*")):
+        return "it took the earlier read this one replaced"
+    if any(f != src for f in folder.glob("code-read*.md")) or folder in phase.parents:
+        return "it holds another findings file or the phase itself"
+    if any(f.is_file() for f in folder.rglob(".git")):
+        return "a git worktree: remove it with git -C <repo> worktree remove --force <folder>"
+    return None
+
+
 def cmd_keep_read(args) -> int:
     src, phase = Path(args.file).resolve(), Path(args.phase).resolve()
     if not phase.is_dir():
         print(f"keep_read=failed: no phase folder {phase}")
         return 2
     if src.suffix != ".md" or not src.is_file() or src.stat().st_size == 0:
-        print(f"keep_read=failed: {args.file} is missing or empty (a failed read: dispatch it once more)")
+        kept = f"; topics/{src.name} is there from an earlier keep" if (phase / "topics" / src.name).is_file() else ""
+        print(f"keep_read=failed: {args.file} is missing or empty (a failed read: dispatch it once more{kept})")
         return 1
     topics = phase / "topics"
     if src.parent == topics or topics in src.parents:
@@ -58,10 +78,10 @@ def cmd_keep_read(args) -> int:
         return 2
     stem = src.stem
     topics.mkdir(exist_ok=True)
-    shutil.copyfile(src, topics / src.name)
     dest = topics / "repro" / stem
-    replaced = dest.exists()
-    if replaced:  # the earlier read at this stem goes whole, into the reader's own temp folder
+    replaced, had_probes = (topics / src.name).exists(), dest.exists()
+    shutil.copyfile(src, topics / src.name)
+    if had_probes:  # the earlier read at this stem goes whole, into the reader's own temp folder
         shutil.move(str(dest), str(Path(tempfile.mkdtemp(prefix="replaced-", dir=src.parent)) / stem))
     probes = src.parent / "repro"
     n = 0
@@ -69,7 +89,14 @@ def cmd_keep_read(args) -> int:
         dest.parent.mkdir(exist_ok=True)
         shutil.copytree(probes, dest, symlinks=True)
         n = sum(1 for f in dest.rglob("*") if f.is_file())
-    print(f"kept=topics/{src.name} probes={n} at topics/repro/{stem}/ replaced={'yes' if replaced else 'no'}")
+    left = _left_why(src.parent, src, phase, replaced or had_probes)
+    if left is None:
+        try:
+            shutil.rmtree(src.parent)
+        except OSError as exc:  # the read is kept: a folder that will not go fails nothing
+            left = str(exc)
+    print(f"kept=topics/{src.name} probes={n} at topics/repro/{stem}/ replaced={'yes' if replaced or had_probes else 'no'} "
+          + (f"folder=left {src.parent} ({left})" if left else "folder=deleted"))
     return 0
 
 

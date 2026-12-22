@@ -20,7 +20,7 @@ rrsame() {  # $1 card, $2 next: both print the round's one line, the same, for t
 mkhost "$RRH" >/dev/null 2>&1 && rr phase new --phase P1 --name toy --objective toy >/dev/null && rr slice status P1.DECOMP done >/dev/null \
   && rr slice start P1.REVIEW >/dev/null && rr slice new --phase P1 --slice P1.F1 --name fix --kind fix >/dev/null \
   && printf '# P1.F1\n' > "$RRP/P1.F1/plan.md" || rr_bad="$rr_bad [setup]"
-# (1) the orchestrator cut it (no --cut-by: the waived gate's "fix them", or the wording precheck's) beside the running review
+# (1) the orchestrator cut it (no --cut-by: the operator's "fix them") beside the running review
 c0=$(rr next --card); n0=$(rr next); rrsame "$c0" "$n0" P1.F1 || rr_bad="$rr_bad [1: $c0 // $n0]"
 # (2) --cut-by names no review slice: refused, nothing written
 s_bad=$(rrsig); o_bad=$(rr slice new --phase P1 --slice P1.F9 --name x --kind fix --cut-by P1.F1); rc_bad=$?

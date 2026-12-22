@@ -33,10 +33,11 @@ sikstack also runs in Antigravity. In a terminal; the same line updates it:
 
     agy plugin install https://github.com/sikstack/sikstack/tree/main/plugins/sikstack-antigravity
 
-### Moving from the old marketplace
+### Moving an older install
 
-Before 0.25.0, sikstack was installed from another marketplace, which gets no new releases. Move an install once, in
-a terminal, then restart Claude Code:
+An install made before 23 December 2026 may not update: Claude Code says "this GitHub address may belong to somebody
+else now", because this repository was created again under the same name. It keeps working, but gets no new releases.
+Move it once, in a terminal, then restart Claude Code:
 
     claude plugin uninstall sikstack@sikstack --keep-data
     claude plugin marketplace remove sikstack
@@ -45,7 +46,6 @@ a terminal, then restart Claude Code:
 
 The first step keeps the plugin's data folder (its install id, saved sign-in and registration), which removing the
 marketplace alone would delete. If you had set the optional email, add `--config email=<address>` to the last command.
-Until you move, a session prints these steps once.
 
 ## No account needed
 

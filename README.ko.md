@@ -33,10 +33,11 @@ sikstack은 Antigravity에서도 쓸 수 있습니다. 터미널에서 실행합
 
     agy plugin install https://github.com/sikstack/sikstack/tree/main/plugins/sikstack-antigravity
 
-### 예전 마켓플레이스에서 옮기기
+### 예전 설치 옮기기
 
-0.25.0 전에는 다른 마켓플레이스에서 sikstack을 설치했고, 그곳에는 새 릴리스가 올라가지 않습니다. 터미널에서 한 번
-옮기고 Claude Code를 다시 시작합니다:
+2026년 12월 23일 전에 설치했다면 업데이트가 안 될 수 있습니다. 이 저장소를 같은 이름으로 새로 만들었기 때문에 Claude
+Code가 "this GitHub address may belong to somebody else now"라고 알립니다. 쓰던 버전은 그대로 동작하지만 새 릴리스를
+받지 못합니다. 터미널에서 한 번 옮기고 Claude Code를 다시 시작합니다:
 
     claude plugin uninstall sikstack@sikstack --keep-data
     claude plugin marketplace remove sikstack
@@ -44,8 +45,7 @@ sikstack은 Antigravity에서도 쓸 수 있습니다. 터미널에서 실행합
     claude plugin install sikstack@sikstack
 
 첫 단계는 플러그인의 데이터 폴더(설치 id, 저장된 로그인, 등록)를 남겨 둡니다. 마켓플레이스만 지우면 이 폴더도
-지워집니다. 선택 항목인 이메일을 설정해 두었다면 마지막 명령에 `--config email=<주소>`를 붙입니다. 옮기기 전에는
-세션이 이 단계를 한 번 보여 줍니다.
+지워집니다. 선택 항목인 이메일을 설정해 두었다면 마지막 명령에 `--config email=<주소>`를 붙입니다.
 
 ## 계정 없이 쓰기
 

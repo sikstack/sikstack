@@ -11,6 +11,7 @@ from wf_store import HOST_ROOT, NESTED, reload_nested, ROOT, shown, WORKFLOW_CMD
 from wf_model import _one_line, MAIN_HOST, nested_repo_path, nested_repos, now_iso, read_json
 from wf_stamp import stamp_works_files, write_json
 from wf_ids import append_event, phase_execution
+from wf_record import rework_line
 from wf_gitio import _git, _git_available, _git_operation_in_progress, _phase_json_at_ref, _rev_parse
 from wf_select import git_current_branch, phase_acceptance
 from wf_section import rebuild_index_and_state
@@ -68,7 +69,7 @@ def close_feedback_line() -> str:
     except (OSError, UnicodeDecodeError, ValueError) as exc:
         return f"{on}; warning: config.toml's [feedback] could not be read ({str(exc)[:160]}), so it reads as on"
     if value is False:
-        return "feedback=off -- [feedback] at_close = false in config.toml: no look-back, ask nothing"
+        return "feedback=off -- [feedback] at_close = false in config.toml: ## Rework only, no drafts"
     if value == "send":
         return ("feedback=send -- look back over this phase's run by the pr skill's close.md (Look back) and send the "
                 "drafts without asking ([feedback] at_close = \"send\" in config.toml)")
@@ -310,7 +311,8 @@ def _close_merge_first(P: str, execution: dict, dry: bool, rerun: str) -> tuple:
 def cmd_close(args: argparse.Namespace) -> int:
     """`close <P> [--dry-run]`: walk CLOSE_STEPS (a worktree phase: CLOSE_STEPS_WORKTREE) for an accepted phase; one
     `step=<name> state=done|due|skipped|stop` line each, then `stop=<name> do=<what>` or `close=done`; a real
-    `close=done` (not --dry-run) follows one `feedback=on|send|off` line (close_feedback_line). Refused (exit 1, nothing
+    `close=done` (not --dry-run) follows one `rework=` line (wf_record.rework_line), then one `feedback=on|send|off` line
+    (close_feedback_line). Refused (exit 1, nothing
     written): a required gate not cleared with the operator's words, or a waived or legacy gate's phase whose review
     has not passed. --dry-run reads and prints, and writes nothing (the engine's own steps print due)."""
     P, dry = args.phase, args.dry_run
@@ -634,6 +636,7 @@ def cmd_close(args: argparse.Namespace) -> int:
     if preview_note:
         print(preview_note)
     if last == "close=done" and not dry:
+        print(rework_line(pdir))
         print(close_feedback_line())
     print(last)
     return 0

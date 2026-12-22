@@ -12,7 +12,7 @@ import re
 from wf_store import ROOT
 from wf_model import read_json
 from wf_phases import require_phase, require_slice
-from adapter_route_lines import grounding_advice, slice_plan_lines
+from adapter_route_lines import grounding_advice, promise_advice, slice_plan_lines
 
 CONFIG_NAME = "config.toml"
 ADAPTER_CMD = "sikstack-adapter"
@@ -144,7 +144,7 @@ def cmd_route(args) -> None:
         print(f"reason={reason}")
         print(f"subagent_type={ROUTE_AGENT[row]}")
         for line in (_dispatch_lines(model) + slice_plan_lines(kind, sdir, KIND_PLAYBOOKS, "antigravity")
-                     + grounding_advice(kind, sdir, "antigravity")):
+                     + grounding_advice(kind, sdir, "antigravity") + promise_advice(kind, sdir)):
             print(line)
     elif args.drafter or args.critic or args.code or args.explore:
         row = "design" if args.drafter else "critic" if args.critic else "code" if args.code else "explore"

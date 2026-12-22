@@ -19,7 +19,9 @@ first cause. Each check prints PASS or FAIL; the exit is 1 when any failed. Run 
   call, and a URL given as an option's value, keep the hold's first sentence;
 - `sikstack-adapter route`: a decomposition (`DECOMP`, `DECOMP2`) whose plan.md names neither `ground.md` nor
   `grounding.md` prints one `advice=` line naming reference/ground.md, a plan that names either prints none, nor does
-  another kind; a checkout whose own `plugins/sikstack/agents/<agent>.md` the phase changed (committed on its branch
+  another kind; an `implementation` or `fix` plan.md lacking the `## Promise` heading, a sentence under it or its
+  `run:` line prints one promise `advice=` line, in Claude Code's route and Antigravity's, and the form, no plan.md
+  and another kind print none, with `slice status ready` refusing nothing; a checkout whose own `plugins/sikstack/agents/<agent>.md` the phase changed (committed on its branch
   since the merge-base with main, or an uncommitted edit) and that differs from the running plugin's prints
   `branch_agent=`, `branch_dispatch=` (the bare subagent_type, the copy under the checkout's `.claude/agents/`) and
   `branch_limit=` (session start), at root and on a multi-repo host, for a slice and for `--code`; the same bytes, a
@@ -159,6 +161,53 @@ def text_checks():
     check("every shipped text naming mktemp points to scratch.md", not missing, missing)
 
 
+def promise_checks(install: Path, sdir: Path):
+    """An implementation or fix plan lacking the `## Promise` form gets one advice= line from both harnesses' route;
+    a `shrink:` line is no sentence; the form (each of `good`), another kind and no plan.md get none; slice status ready
+    refuses nothing either way."""
+    for sid, kind in (("S2", "implementation"), ("F1", "fix"), ("R1", "research"), ("C1", "co-work")):
+        must([sys.executable, ENG, "slice", "new", "--phase", "P1", "--slice", sid, "--name", kind, "--kind", kind], install)
+    agy = PLUGIN / "adapters" / "antigravity" / "adapter.py"
+
+    def advice(sid, adapter):
+        rc, out = run([sys.executable, adapter, "route", sid], install)
+        return rc, [ln for ln in out.splitlines() if ln.startswith("advice=") and "## Promise" in ln], out
+
+    good = {"plain": "# Plan\n\n## Promise\n\nThe narrowest guarantee.\nrun: the smoke test that fails at the base.\n\n## Goal\n\nx\n",
+            "run as a list item": "# Plan\n\n## Promise\n\nThe narrowest guarantee.\n- run: the smoke test\n* run: and its twin\n",
+            "run in bold": "# Plan\n\n## Promise\n\nThe narrowest guarantee.\n**run:** the smoke test\n",
+            "the whole run line bold": "# Plan\n\n## Promise\n\nThe narrowest guarantee.\n**run: the smoke test**\n",
+            "run as a numbered item": "# Plan\n\n## Promise\n\n1. The narrowest guarantee.\n2. run: the smoke test\n",
+            "run in a task item, in backticks": "# Plan\n\n## Promise\n\nThe narrowest guarantee.\n- [ ] `run: the smoke test`\n"}
+    bad = {"no heading": "# Plan\n\n## Goal\n\nWhat must hold.\nrun: a test\n",
+           "no sentence": "# Plan\n\n## Promise\n\nrun: the smoke test\n\n## Goal\n\nx\n",
+           "a shrink: line and no sentence": "# Plan\n\n## Promise\n\nshrink: the fallback\nrun: the smoke test\n",
+           "no run: line": "# Plan\n\n## Promise\n\nThe narrowest guarantee.\n\n## Goal\n\nrun: a test\n",
+           "an empty run:": "# Plan\n\n## Promise\n\nThe narrowest guarantee.\nrun:\n",
+           "an empty bold run:": "# Plan\n\n## Promise\n\nThe narrowest guarantee.\n- **run:**\n",
+           "a bold shrink: line and no sentence": "# Plan\n\n## Promise\n\n1. **shrink: the fallback**\n2. **run: the smoke test**\n"}
+    for name, adapter in (("claude_code", ADP), ("antigravity", agy)):
+        (sdir / "P1.S2" / "plan.md").unlink(missing_ok=True)
+        rc, lines, out = advice("P1.S2", adapter)
+        check(f"{name} route: an implementation slice with no plan.md gets no promise advice (plan it)", rc == 0 and not lines, out)
+        for sid in ("P1.S2", "P1.F1"):
+            for why, plan in bad.items():
+                (sdir / sid / "plan.md").write_text(plan)
+                rc, lines, out = advice(sid, adapter)
+                check(f"{name} route {sid}: a plan with {why} prints one promise advice= line", rc == 0 and len(lines) == 1, out)
+            for how, plan in good.items():
+                (sdir / sid / "plan.md").write_text(plan)
+                rc, lines, out = advice(sid, adapter)
+                check(f"{name} route {sid}: a plan in the ## Promise form ({how}) prints none", rc == 0 and not lines, out)
+        for sid in ("P1.R1", "P1.C1", "P1.DECOMP2"):
+            (sdir / sid / "plan.md").write_text(bad["no heading"])
+            rc, lines, out = advice(sid, adapter)
+            check(f"{name} route {sid}: another kind never gets promise advice", rc == 0 and not lines, out)
+    (sdir / "P1.S2" / "plan.md").write_text(bad["no heading"])
+    rc, out = run([sys.executable, ENG, "slice", "status", "P1.S2", "ready"], install)
+    check("slice status ready refuses nothing on a plan lacking its promise", rc == 0, out)
+
+
 def route_checks(install: Path, nested_host: Path):
     must([sys.executable, ENG, "phase", "new", "--phase", "P1", "--name", "edges", "--objective", "probe"], install)
     must([sys.executable, ENG, "slice", "new", "--phase", "P1", "--slice", "DECOMP2", "--name", "re-cut", "--kind", "decomposition"], install)
@@ -183,7 +232,7 @@ def route_checks(install: Path, nested_host: Path):
         check(f"route P1.DECOMP2 on a plan naming the read prints no advice= ({plan.splitlines()[2][:40]})", rc == 0 and not lines, out)
     rc, lines, out = advice("P1.S1")
     check("an implementation slice gets no grounding advice", rc == 0 and not lines, out)
-
+    promise_checks(install, sdir)
     def branch(cwd, *args):
         rc, out = route(cwd, *args)
         return rc, {ln.split("=", 1)[0]: ln.split("=", 1)[1] for ln in out.splitlines() if ln.startswith("branch_")}, out

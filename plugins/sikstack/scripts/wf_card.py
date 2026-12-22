@@ -118,10 +118,9 @@ def review_line(phase, sdata, spans):
     """The next action for a `todo`/`ready` fix slice while a review of its phase is `in_progress`, else None
     (read-only; `next --card` and `next` print it alike).
 
-    The review owns the fix slices it cut only while its own span runs. Which slice it cut, and what is on disk (a
-    plan.md, a result.md, a fix.patch), decide nothing here: with a span running, wait; with none (or spans unknown,
+    The review cuts fix slices and never dispatches them: with its span running, wait; with none (or spans unknown,
     as in `next`), the round is the orchestrator's, every todo fix slice alike. The line names review-phase's
-    rounds.md sections (*The orchestrator*, *A lost review*) and restates none of their steps: those are the skill's."""
+    rounds.md sections (*After the hand-back*, *A lost review*) and restates none of their steps: those are the skill's."""
     if not phase or not sdata or sdata.get("kind") != "fix" or sdata.get("status") not in ("todo", "ready"):
         return None
     rid = next((s["id"] for s in phase.get("slices") or [] if s.get("kind") == "review" and s.get("status") == "in_progress"), None)
@@ -129,8 +128,8 @@ def review_line(phase, sdata, spans):
         return None
     if spans:
         return f"{rid} is in_progress and an executor is running (see spans): wait for its notification, never dispatch a fix slice or re-dispatch"
-    yours = (f"the round is yours, by review-phase's rounds.md: *The orchestrator* if {rid} returned (the todo fix "
-             f"slices {rid}'s result.md's fixed_in_review names), *A lost review* if it did not")
+    yours = (f"the round is yours, by review-phase's rounds.md: *After the hand-back* if {rid} returned (the todo fix "
+             f"slices {rid}'s result.md's fixes names), *A lost review* if it did not")
     if spans is None:
         return f"if {rid}'s span still runs, wait for its notification; else {yours}"
     return f"{rid} is in_progress and no span runs: {yours}"

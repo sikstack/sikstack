@@ -238,7 +238,7 @@ def findings_entries(rec, pdir) -> list:
 
 
 def phase_slices(pdir: Path) -> list:
-    """[{id, kind, status}] for the phase's slices (R1's fix slices)."""
+    """[{id, kind, status, order}] for the phase's slices (R1's fix slices), by folder name."""
     out = []
     sroot = Path(pdir) / "slices"
     for sdir in sorted(sroot.iterdir()) if sroot.is_dir() else []:
@@ -246,8 +246,18 @@ def phase_slices(pdir: Path) -> list:
             data = json.loads((sdir / "slice.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        out.append({k: data.get(k) for k in ("id", "kind", "status")})
+        out.append({k: data.get(k) for k in ("id", "kind", "status", "order")})
     return out
+
+
+def rework_line(pdir: Path) -> str:
+    """The `rework=` line a real `close=done` prints before its feedback= line, whatever `[feedback] at_close` says:
+    the phase's fix slices in its slice order (`order`, as wf_ids.slice_dirs), a dropped one left out (it repaired
+    nothing), for the notebook's `## Rework` (the pr skill's close.md, Look back)."""
+    rows = [s for s in phase_slices(pdir) if s.get("kind") == "fix" and s.get("id") and s.get("status") != "dropped"]
+    fixes = [str(s["id"]) for s in sorted(rows, key=lambda s: s["order"] if isinstance(s.get("order"), (int, float)) else 999999)]
+    return f"rework={','.join(fixes)} -- tag each in the notebook's ## Rework by the pr skill's close.md (Look back)" \
+        if fixes else "rework=none"
 
 
 # ------------------------------------------------------------------------------------------------------ the rules

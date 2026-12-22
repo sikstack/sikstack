@@ -53,7 +53,7 @@ Each of these commands may ask once (a multi-repo host: once per repo). Report w
 
 ## Look back, after `close=done`
 
-`feedback=off`: nothing. `feedback=on` or `feedback=send`: look for what sikstack itself (plugin, engine, skills, rules) could do better.
+Under any `feedback=`, tag each fix slice the `rework=` line names: `sikstack section <P> Rework --append "<line>"`, one line each: its origin (the cut, the slice's plan, or the execution), the slice it repaired, the promise involved, shrink or patch; then one workflow commit. `feedback=off`: nothing more. `feedback=on` or `feedback=send`: read `## Rework` first, then look for what sikstack itself (plugin, engine, skills, rules) could do better.
 
 - **Sources:** each slice's `result.md` (status not done, `deviations`, not checked), fix slices, review findings, `## Operator Questions`; then this session's relayed refusals, rules in the way, workarounds.
 - **Drafts:** at most 3 (the server takes 30 per install per 15 minutes), by `../../feedback/SKILL.md` step 1, naming no repo (host or product); the version line may go: the engine sends it.

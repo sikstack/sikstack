@@ -11,7 +11,7 @@ from wf_store import ROOT
 from wf_model import ACTIVE, ARCHIVED, read_json
 from wf_phases import require_phase, require_slice
 import wf_cold
-from adapter_route_lines import branch_agent_lines, grounding_advice, slice_plan_lines
+from adapter_route_lines import branch_agent_lines, grounding_advice, promise_advice, slice_plan_lines
 
 
 
@@ -422,7 +422,7 @@ def cmd_executor_route(args: argparse.Namespace) -> None:
         print(f"subagent_type={subagent_type(ROUTE_AGENT[row])}")
         print("\n".join(lines))
         print("\n".join(slice_plan_lines(kind, sdir, PLAYBOOKS, "claude_code") + grounding_advice(kind, sdir, "claude_code")
-                        + branch_lines(ROUTE_AGENT[row])))
+                        + promise_advice(kind, sdir) + branch_lines(ROUTE_AGENT[row])))
         extra = [fallback] if fallback else []
     elif args.drafter or args.critic or args.code or args.explore:
         row = ("design" if args.drafter else "critic" if args.critic else "code" if args.code else "explore")

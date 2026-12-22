@@ -12,6 +12,40 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.77.0 — 2026-12-22
+
+Plans that converge: each implementation or fix plan opens with its smallest promise, a review hands its fixes back
+instead of running them, and rounds shrink a promise instead of patching an area a third time.
+
+- **A plan's promise.** `sikstack-adapter route` prints one `advice=` line for an implementation or fix slice whose
+  `plan.md` lacks its `## Promise` (one or two sentences, then a `run:` line naming what fails before the change), in
+  Claude Code and Antigravity; advice only, nothing refuses. `do-whole-phase` states the form: the narrowest guarantee
+  that meets the intent, with no recovery, fallback or allowance it did not ask for. The decompose playbook lists a cut
+  that would loosen a guard or protective rule the intent did not ask to loosen as a scope question, never a slice.
+- **The orchestrator runs a round's fixes.** A review no longer dispatches fix slices itself. It cuts each code class's
+  fix slice (`slice new --kind fix --cut-by <P>.REVIEW`, its plan in the `## Promise` form), makes wording fixes in
+  place and hands back. The orchestrator commits the wording fixes first, then dispatches and commits each fix slice,
+  then runs the review again for the closing read on the committed tip, so a hand-back leaves no running executor and
+  no half-built round. Gone: the staged-tree chain, each fix slice's `fix.patch` and the byte-compare resume rule. The
+  review's notebook replacements go in its `result.md` under `## Notebook replacements`, each a whole
+  `sikstack section ... --replace` command the orchestrator runs as written; its return field `fixed_in_review` is now
+  `fixes`. When the commit of the review's wording fixes reads as code, those files go back to the read head and one
+  fix slice redoes them. A words-only round runs the light check and records with no closing run. The orchestrator runs
+  the full suite once per round, at its final tip.
+- **Your own files stay yours in a round.** The files check on a fix slice's return used to delete any untracked file
+  the slice had not listed. It is gone: a round commits only the files its fixes name and never unstages, puts back or
+  deletes another path, so an edit a slice made and did not list stays in your tree, named in the report. A file a fix
+  is to change that already holds uncommitted edits stops the round and asks you first.
+- **Rounds converge.** A closing run's finding that opens another round, in the area of a slice already fixed once, is
+  fixed by shrinking that slice's promise (`shrink:` in its `## Promise`, ruling `change: shrink`) or by `re-plan`,
+  never a third patch; this replaces "rounds have no count" (the engine's round count stays uncapped). A probe going 0
+  then 1 on behaviour a shrink removed on purpose goes to the accept question and opens no round, and so does a
+  suggestion whose fix failed, which used to get another fix unasked.
+- **Rework tagged at close.** `close` prints a `rework=` line naming the phase's fix slices in slice order, dropped
+  ones left out (`rework=none` without one), on every real `close=done`, whatever `[feedback] at_close` is set to;
+  with it `false`, the `feedback=off` line reads `## Rework only, no drafts`. The look-back writes the notebook's
+  `## Rework`, one line per fix slice: its origin, the slice it repaired, the promise involved, and shrink or patch.
+
 ## 0.76.0 — 2026-12-21
 
 One shared engine per machine, the newest any installed harness carries; the Claude Code and Antigravity plugins only

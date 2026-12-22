@@ -1,7 +1,7 @@
 {
   "name": "sikstack",
   "displayName": "sikstack",
-  "version": "0.76.0",
+  "version": "0.77.0",
   "description": "A phase-and-slice workflow for Antigravity: plan a phase, run each slice on its own subagent executor, review it, and walk it before it lands. State lives in .sikstack/.",
   "logo": "assets/logo.svg",
   "author": {

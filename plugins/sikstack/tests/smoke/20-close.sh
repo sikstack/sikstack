@@ -150,6 +150,27 @@ if [ "$fb_seed $fb_old $fb_none $fb_off $fb_on $fb_bad $fb_broken $fb_send" = "y
     && ! printf '%s\n' "$fb_dry" | grep -q '^feedback=' && [ "$(printf '%s\n' "$fb_dry" | tail -1)" = close=done ]; then
   ok "close: a real close=done follows one feedback= line -- on with the seed, an old config without the block, no config.toml and at_close = true; off with at_close = false; send with at_close = \"send\"; on with a warning for at_close = \"no\" and an unreadable [feedback] (still close=done, exit 0); none at a stop= or on --dry-run"
 else bad "close: the feedback line wrong -- seed $fb_seed / old $fb_old / none $fb_none / off $fb_off / on $fb_on / bad $fb_bad / broken $fb_broken / send $fb_send / stop: $c_mg / dry: $fb_dry"; fi
+# (6c) the rework line: one rework= line right before the feedback= line of a real close=done, naming the phase's fix
+# slices in the phase's slice order, not by folder name (F2 before F10; F3, given a fractional order, between F1 and
+# F2), a dropped one left out (rework=none without
+# one), under every [feedback] at_close, whose off line never tells the agent to skip it; none at a stop= or on --dry-run.
+rw_none=$(cl close P1 | grep '^rework=')
+rw_f1() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["order"] + 0.5)' "$CLW/works/phases/active/P1/slices/P1.F1/slice.json"; }
+for f in F1 F2 F10 F3; do cl slice new --phase P1 --slice P1.$f --name "fix $f" --kind fix --risk low $([ $f = F3 ] && echo "--order $(rw_f1)") > /dev/null 2>&1; cl slice start P1.$f > /dev/null 2>&1
+  : > "$CLW/works/phases/active/P1/slices/P1.$f/result.md"; cl slice finish P1.$f > /dev/null 2>&1; done
+cl slice new --phase P1 --slice P1.F11 --name "fix F11" --kind fix --risk low > /dev/null 2>&1; cl slice status P1.F11 dropped --note "nothing applied" > /dev/null 2>&1
+clg add -A >/dev/null 2>&1; clg commit -qm "chore: fixes" >/dev/null 2>&1
+rw_want='rework=P1.F1,P1.F3,P1.F2,P1.F10 -- tag each in the notebook.s ## Rework by the pr skill.s close.md (Look back)$'
+rw_seed=$(clfb 'feedback=on -- look back'); rw_on=$(cl close P1)
+printf '%s\n[feedback]\nat_close = false\n' "$(cat "$CLT/config.seed")" > "$CLC"; rw_off=$(cl close P1)
+printf '%s\n[feedback]\nat_close = "send"\n' "$(cat "$CLT/config.seed")" > "$CLC"; rw_send=$(cl close P1); cp "$CLT/config.seed" "$CLC"
+rw_dry=$(cl close P1 --dry-run)
+rw_ok=yes; for o in "$rw_on" "$rw_off" "$rw_send"; do
+  [ "$(printf '%s\n' "$o" | grep -c '^rework=')" = 1 ] && printf '%s\n' "$o" | tail -3 | head -1 | grep -q "^$rw_want" || rw_ok="no: $o"; done
+[ "$(printf '%s\n' "$rw_off" | tail -2 | head -1)" = 'feedback=off -- [feedback] at_close = false in config.toml: ## Rework only, no drafts' ] || rw_ok="no off line: $rw_off"
+if [ "$rw_none" = rework=none ] && [ "$rw_seed" = yes ] && [ "$rw_ok" = yes ] && ! printf '%s\n' "$c_mg $rw_dry" | grep -q '^rework='; then
+  ok "close: a real close=done prints one rework= line before its feedback= line -- rework=none with no fix slice; the fix slices F1, F3 (a fractional order), F2, F10 in the phase's order, the dropped F11 left out, under at_close on, false (its off line keeps the ## Rework tagging) and \"send\"; none at a stop= or on --dry-run"
+else bad "close: the rework line wrong -- none: $rw_none / seed $rw_seed / $rw_ok / dry: $rw_dry"; fi
 # (7) zero GitHub writes: every call the stub saw is a read.
 c_w=$(grep -cvE '^(pr view https://github\.com/[^ ]+ --json [a-zA-Z,]+|pr checks https://github\.com/[^ ]+ --json name,bucket|run list (--branch [^ ]+|--event pull_request --limit 1|--commit [0-9a-f]{40}) --repo [^ ]+ --json databaseId,headSha,status,conclusion,event,workflowName(,createdAt)?)$' "$CLG/gh.log")
 [ "$c_w" = 0 ] && [ "$(grep -c '' "$CLG/gh.log")" -ge 5 ] && grep -q '^run list --branch feat/close ' "$CLG/gh.log" && ok "close: zero GitHub writes -- every one of the $(grep -c '' "$CLG/gh.log") calls the stub gh saw is a read (pr view --json, pr checks --json, run list --json)" \

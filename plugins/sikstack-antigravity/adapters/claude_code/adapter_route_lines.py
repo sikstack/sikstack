@@ -76,6 +76,27 @@ def grounding_advice(kind, sdir: Path, harness: str) -> list:
             f"({ground}): run it, or say in plan.md why this cut needs none, naming ground.md"]
 
 
+# An implementation or fix plan opens with its promise (do-whole-phase/SKILL.md): a `## Promise` heading, a sentence
+# under it and a `run:` line naming what fails before the change. Advice, never a refusal; no plan.md is "plan it".
+# A body line is read without its emphasis marks and what leads it (a list marker); a `shrink:` line is no sentence.
+PROMISE_RE = re.compile(r"^##[ \t]+Promise[ \t]*\n(.*?)(?=^##[ \t]|\Z)", re.M | re.S)
+PROMISE_LABEL_RE = re.compile(r"(?:\d+[.)]|\W)*(?:(run|shrink):)?\s*(.*)")
+
+
+def promise_advice(kind, sdir: Path) -> list:
+    """The advice= line for an implementation or fix slice whose plan.md lacks the `## Promise` form; else []."""
+    if kind not in ("implementation", "fix") or not (sdir / "plan.md").is_file():
+        return []
+    match = PROMISE_RE.search(_plan_text(sdir))
+    body = re.sub(r"[*_`]", "", match.group(1)).splitlines() if match else []
+    filled = {m[1] for m in map(PROMISE_LABEL_RE.match, body) if m[2]}  # the labels holding text; None: a sentence
+    if {None, "run"} <= filled:
+        return []
+    return ["advice=this plan.md lacks its promise: open it with `## Promise`, one or two sentences on the narrowest "
+            "thing this slice guarantees, then a `run:` line naming the test or walkthrough step that fails before "
+            "the change and passes after"]
+
+
 # A phase that changes the plugin's own agent texts runs them (59271105): Claude Code dispatches `sikstack:<agent>` from
 # the installed plugin, and loads a project agent (`.claude/agents/*.md` under the session's folder, its frontmatter
 # `name` the subagent_type, outranking a plugin's) at session start only (a file written mid-session was not found by

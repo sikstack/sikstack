@@ -15,17 +15,17 @@ disable-model-invocation: true
 
 **First, a `planned` phase starts in its own worktree** (`reference/worktree.md`), unless the operator kept it on this checkout.
 
-1. **Plan** the slice into its `plan.md`, free-form: the goal and what must hold; the how is the executor's, which also reads `intent.md` and the walkthrough. Pull context through `section`; never pre-fill another slice's `plan.md`. An `implementation` or `fix` plan names what must hold as the claims a check can fail and how each is validated, in any form. A plan's ban on real calls covers paid or quota calls only: a zero-cost probe of real behaviour is allowed, and expected when a claim rests on it.
+1. **Plan** the slice into its `plan.md`: the goal and what must hold; the how is the executor's, which also reads `intent.md` and the walkthrough. Pull context through `section`; never pre-fill another slice's `plan.md`. An `implementation` or `fix` plan opens with `## Promise`: in one or two sentences the narrowest guarantee that meets the intent (no recovery, fallback or allowance it did not ask for), then `run:`, a test or walkthrough step failing before the change and passing after. A plan bans only paid or quota calls: a zero-cost probe of real behaviour is expected when a claim rests on it.
 2. **Dispatch** one executor in the background (`reference/dispatch.md`).
 3. **Read the verdict** and the head of `result.md`, then act on it (`reference/verdicts.md`).
 4. Then `section <P> Now` and only the sections the next plan needs.
 
-While an executor runs you may prepare the **next** slice only, read-only (an `Explore` lookup, inline reads, scratchpad notes), and drop it on any verdict but `done`; never write to the repo or move state meanwhile. Declared slices (`next` prints `ready_slices=` with more than one id) run together by `reference/wave.md`, whose *Resume* runs first at every session start and after every compaction in a declared phase.
+While an executor runs you may prepare the **next** slice only, read-only, and drop it on any verdict but `done`; never write to the repo or move state meanwhile. Declared slices (`next` prints `ready_slices=` with more than one id) run together by `reference/wave.md`, whose *Resume* runs first at every session start and after every compaction in a declared phase.
 
 ## Modes
 
 - **`auto`, the default:** plan inline and `Write` the full `plan.md`, a DECOMP's too; no plan mode, no approval pause. A slice that spends money (vendor models, paid APIs, per-use cloud; never this workspace's dispatches) still plans at the gate unless the operator said `auto` explicitly.
-- **`gate`:** `EnterPlanMode`, read-only research, `ExitPlanMode` for the operator's approval, then copy the harness plan file the harness named for this session (never glob `~/.claude/plans/`, never pick by time) to the slice's `plan.md` after checking its opening lines are the plan just approved; copy before the next `EnterPlanMode`.
+- **`gate`:** `EnterPlanMode`, read-only research, `ExitPlanMode` for the operator's approval, then copy the plan file the harness named for this session (never glob `~/.claude/plans/`, never pick by time) to the slice's `plan.md` after checking its opening lines are the plan just approved; copy before the next `EnterPlanMode`.
 - **`plan only`:** ready each plan at the gate, `slice status <slice> ready`, commit; dispatch nothing. Stop before a plan that depends on work not landed yet: the `REVIEW`, a `DECOMP2`, a `paired` apply slice. A `ready` slice later dispatches from its approved plan.
 
 ## Stops

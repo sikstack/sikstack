@@ -1,0 +1,125 @@
+/* sikstack — Listen's sheet (job 07-listen-review, round 01: the Listen classes of its frame.css sections 6 to 9, and
+   Listen.dc.html's own rules). Values are the signed ones; names are the system's (P58-yw class-names: the job's
+   `.track` is `.meter`, `.status-wait` is `.status-busy`). Owned by the Listen chain: the head and follow along
+   (P64-3y.S2), the dock and the pill (S3), the player (S4), the book page (S5), a document (S6); each adds its own
+   rules here. Listen's shared parts (the marks, the state word, the thin line, `.hold`) are the system's
+   (../bundle.css), never redefined here.
+   Scoped like the system (../README.md): it applies inside a `.ui` root and stops at `[data-ui-legacy]`; root rules
+   read `:scope`; no colour is written here. A custom property it declares is restored at the old-page boundary.
+   Imported once, by ../index.css. */
+@scope (.ui) to ([data-ui-legacy]) {
+/* 5 ── the thin line in a note: its row takes the note's width (frame.css `.note > .track-row`) */
+.note > .meter-row { align-self: stretch; }
+
+/* 6 ── the Listen slot in a head (F206, F207; AudioHead.dc.html draws it; P64-3y.S2) */
+.listen-slot { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.listen-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; }
+.listen-q { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* F238 (the join, listen C02): Listen and Starting… share one cell; the cell starts at the mark, so the mark stands
+   one gap from either label (as 03-library's .shelf-more .swap) */
+.listen-ctl .swap { justify-items: start; }
+.note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+.note-text { max-width: 60ch; color: var(--ink-2); }
+.note-ref { color: var(--ink-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+
+/* 7 ── the dock (F208): one floating capsule, in the reading column's track (frame.css section 7; P64-3y.S3) */
+/* the track: in the flow at the page's foot and sticky to the window's foot, so it floats over the text while
+   reading and stands under the last line at the page's end: it never covers it */
+.dock-track { position: sticky; bottom: var(--space-4); z-index: 2; display: flex; justify-content: center; padding-inline: var(--gutter-narrow); pointer-events: none; }
+.dock-track > * { pointer-events: auto; }
+.dock { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--space-3); width: 100%; max-width: var(--dock-w); padding: var(--space-2); border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+/* the lead: a 44 px square that plays, pauses, starts over or tries again */
+.dock-lead { min-width: var(--control-h); padding: 0; }
+.dock-lead:not(:has(.ico)) { padding: 0 var(--space-3); }   /* Sign in: the lead in words */
+/* the rest of the capsule opens the player: the title on one line, the state word and its rest under it, the up mark at its end */
+.dock-open { display: grid; grid-template-columns: minmax(0, 1fr) var(--ico); align-items: center; gap: 0 var(--space-3); min-width: 0; min-height: var(--control-h); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-s); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dock-open:hover { background: var(--hover); }
+.dock-text { display: flex; flex-direction: column; min-width: 0; }
+.dock-title { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.dock-open .say { font-size: var(--fs-meta); line-height: var(--lh-meta); }
+/* the position, under both */
+.dock > .meter { grid-column: 1 / -1; }
+/* C03 (ListenDock.dc.html): the lead holds one width in every state, the widest lead word's (Try again), so the
+   title and the state line never move when the lead changes; a mark sits centred in it */
+.dock .dock-lead { padding: 0 var(--space-3); }
+.lead-hold { display: inline-grid; place-items: center; }
+.lead-hold > * { grid-area: 1 / 1; }
+.lead-hold > .lead-size { visibility: hidden; }
+/* C04 (ListenDock.dc.html): the middle dot sits centred in the gap between the word and its rest; when the rest
+   wraps under the word, the dot falls outside the line's start and is clipped, so no line opens with a dot */
+.dock .say { column-gap: var(--space-4); overflow: hidden; }
+.dock .say-rest { position: relative; }
+.dock .say-rest::before { content: "\00B7"; position: absolute; right: 100%; width: var(--space-4); text-align: center; }
+/* listen:FG1 (Listen.dc.html): on a chapter the track floats above the foot bar (one bar's height and its rule).
+   On a reading page it never floats over the text while the bars are hidden: it slides away with them, past the
+   window's foot (`is-away`, a transform: the dock stays mounted and the audio plays on), and comes back with them */
+.reader .dock-track { --track-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); bottom: var(--track-bottom); transition: transform 0.18s ease; }
+.reader .dock-track.over-foot { --track-bottom: calc(var(--reader-foot-h) + var(--space-2)); }
+.reader .dock-track.is-away { transform: translateY(calc(100% + var(--track-bottom))); }
+.reader .dock-track.is-away > * { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .reader .dock-track { transition: none; } }
+/* listen:FG3 (Listen.dc.html): Listen's pill, the reader's pill (F93's slot), as one button */
+.listen-pill { flex-wrap: nowrap; gap: var(--space-2); font: inherit; color: var(--ink); cursor: pointer; }
+/* the pill's mark is the system's 16 px square, as the board's `i` is: the Library's `.pill > span` (a 44 px flex
+   row) would stretch the mark's `span` to the pill's height and lift the triangle out of it (P64-3y.S11) */
+.listen-pill > .ico { display: inline-block; min-height: 0; }
+/* C04: the middle dot centred between the label and its figure (8 px of gap and 8 px of margin), the same
+   spacing as the dock's line */
+.listen-pill .listen-q { position: relative; margin-left: var(--space-2); white-space: nowrap; }
+.listen-pill .listen-q::before { content: "\00B7"; position: absolute; right: 100%; width: var(--space-4); text-align: center; }
+.listen-pill:hover { background: var(--hover); }
+
+/* 8 ── the opened player (F211): the reader's sheet, from the end side; its parts (frame.css section 8; P64-3y.S4) */
+/* the player's head: Go to the text and Close wrap (F211; Listen.dc.html) */
+.listen-sheet-head { flex-wrap: wrap; }
+.player { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+/* the one bold move: the position at the system's figure step, the only figure on the sheet */
+.position { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+.position-at { font: 600 var(--fs-figure)/var(--lh-figure) var(--font); font-variant-numeric: tabular-nums; }
+.position-of { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* the seek bar: a native range, 44 px tall, a 4 px track in --edge (3:1) with the played part in --accent */
+.seek { display: block; width: 100%; height: var(--control-h); margin: 0; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none; }
+.seek::-webkit-slider-runnable-track { height: var(--seek-track); border-radius: var(--radius-xs); background: linear-gradient(to right, var(--accent) var(--at, 0%), var(--edge) var(--at, 0%)); }
+.seek::-moz-range-track { height: var(--seek-track); border-radius: var(--radius-xs); background: var(--edge); }
+.seek::-moz-range-progress { height: var(--seek-track); border-radius: var(--radius-xs); background: var(--accent); }
+.seek::-webkit-slider-thumb { width: var(--seek-thumb); height: var(--seek-thumb); margin-top: calc((var(--seek-track) - var(--seek-thumb)) / 2); border: 2px solid var(--surface); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); -webkit-appearance: none; appearance: none; }
+.seek::-moz-range-thumb { width: var(--seek-thumb); height: var(--seek-thumb); border: 2px solid var(--surface); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.seek:disabled { cursor: not-allowed; opacity: 1; }
+/* the transport, two rows: back 15, play, forward 15 (play fills the middle, so a new label never moves it); then the previous and
+   the next chapter at the two ends. A chapter that does not exist leaves its place empty. */
+.transport { display: flex; flex-direction: column; gap: var(--space-2); }
+.transport-main { display: grid; grid-template-columns: var(--control-h) minmax(0, 1fr) var(--control-h); gap: var(--space-2); }
+.transport-play { min-width: 0; }
+.transport-skip { min-width: var(--control-h); padding: 0; font-variant-numeric: tabular-nums; }
+.transport-ch { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); }
+.transport-ch > .is-next { margin-left: auto; }
+/* speed: six choices in two even rows of three */
+.speed { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); width: 100%; }
+.speed > .btn { padding: 0 var(--space-2); }
+/* a row of the player: its name, then its control at the row's end */
+.player-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-height: var(--control-h); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.player-row > .label { font-weight: 500; }
+/* a button that is on or off: filled as a pressed choice (03-library F93), its two words in one cell so it keeps its width
+   (frame.css writes it on the system's .btn alone; a job sheet redefines no system name, so it is the player row's) */
+.player-row > .btn[role="switch"][aria-checked="true"], .player-row > .btn[role="switch"][aria-checked="true"]:hover { border-color: var(--ink); background: var(--ink); color: var(--surface); }
+
+/* 9 ── follow along (F210): a 2 px accent rule beside the block being read, outside the text's column (P64-3y.S2) */
+.read [data-follow="true"] { position: relative; }
+.read [data-follow="true"]::before { content: ""; position: absolute; top: 0.2em; bottom: 0.2em; left: calc(-1 * var(--space-4)); width: 2px; border-radius: 1px; background: var(--accent); }
+
+/* 10 ── the book page (F208, F209, listen:FG2, C01; Listen.dc.html's book view, BookChapters.dc.html; P64-3y.S5) */
+/* the book's rows (F209): the audio line on the row's second line, under the title, with Playing or Paused beside it */
+.row-audio { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); min-width: 0; padding-bottom: var(--space-2); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* listen:FG2: the book's 52em column sits centred in the window whether or not the track shows (P110: the pair was
+   centred, which pushed the column left). Where the room to the column's right holds the track (at least 18em beside the
+   centred column: 52em + 2 x (18em + the gap), about 93em of the app), the track sits there, sticky under the bar,
+   up to --sheet-w wide, without moving the column; below that it follows the column. Held for a member whether or not a
+   Listen is under way (C01); a visitor's column stands alone */
+.listen-book { display: flow-root; }
+.listen-book > .dock-track { margin-top: var(--space-6); }
+@container app (min-width: 93em) {
+  .listen-book.has-track { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 52em) minmax(0, 1fr); column-gap: var(--space-6); }
+  .listen-book.has-track > .column { grid-column: 2; margin-inline: 0; }
+  .listen-book.has-track > .dock-track { grid-column: 3; justify-self: start; width: 100%; max-width: var(--sheet-w); position: sticky; top: calc(var(--top-h) + var(--space-4)); bottom: auto; align-self: start; margin-top: 0; padding-inline: 0; }
+}
+}

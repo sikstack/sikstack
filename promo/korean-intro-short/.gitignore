@@ -1,0 +1,18 @@
+# Outputs and scratch: only the source is committed (the repo is public).
+.venv/
+renders/
+.hyperframes/
+node_modules/
+*.mp4
+*.mov
+*.webm
+# Voice and sound effects are rebuilt by render.sh.
+assets/audio/
+*.aiff
+*.wav
+# sikstack.com screenshots of a real project never enter git.
+assets/screenshots/
+stills/
+*.png
+*.jpg
+.env

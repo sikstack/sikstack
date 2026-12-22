@@ -1,0 +1,113 @@
+/* sikstack — the Library: the reader's frame (ReaderHead, ReaderEnd, ReaderFoot, its sheets). Owner: P63-fk.S8; no other slice edits this file.
+   Pre-created by P63-fk.S1 and imported once by ../index.css (so no page or component imports a sheet of its own).
+   Scoped like the system's sheets (../README.md): unlayered, root rules as `:scope`; colours and gaps are the
+   tokens' roles; the frame's classes are ./frame.css's, never redefined here.
+
+   What the reader adds to frame.css, and nothing else:
+   - the sections' fold's one rule (P63-fk.S12, by the operator's answer: the fold is the head's own line);
+   - P64-3y.F4: the reader's top bar's real height in one place of its own, `--reader-top-h` (the bar wraps to two
+     rows, or three, on a narrow window: 03-library F89), which every "below the reader's top bar" reads (the
+     landing margins in frame.css and blocks.css, the side panel's sticky top); `--top-h` stays the system's one-row
+     bar (the foot bar, the sheets' heads and the landing page read it too). The frame measures the bar and writes
+     its height here (`sikstack/reader/frame-measure.ts`); until then, and in print, the one-row bar's;
+   - P64-3y.F4: the one slot above the foot bar stands on the dock while a Listen is under way (07-listen-review
+     F208: the dock is "under F207's slot"); the frame measures how far (`--reader-slot-lift`, none without a dock);
+   - print: ⌘P of a chapter keeps printing as today (the old body's own print rules in app/kb-print.css, its
+     masthead and colophon), so the new frame's chrome (the bar, the head, the end, the foot) prints nothing and
+     the column gives the page its whole width, as the old reader's page did. */
+@scope (.ui) to ([data-ui-legacy]) {
+  /* the reader's root sets its own scheme (Display: light, dark, sepia) but is not the `.ui` root, so it takes the
+     base rule's colour itself, as the board's root (`.ui.app.bare.reader`) does: an inherited text colour then
+     follows the reader's scheme, not the device's (P63-fk.S21) */
+  .app.reader {
+    --reader-top-h: var(--top-h);
+    /* the reading chrome is quiet: a 2 px progress line; the foot bar one control high, over the home indicator */
+    --line-h: 2px;
+    --reader-foot-h: calc(var(--control-h) + 1px + env(safe-area-inset-bottom, 0px));
+    color: var(--ink);
+    /* the reading design: in the reader Hangul is set in Pretendard (the face the root layout already loads on
+       every page), Latin still in IBM Plex Sans: the system's stack with one face changed, for the whole reader
+       (its bars and sheets too), so a title reads the same in the bar as in the head */
+    --font: var(--font-plex-sans), var(--font-pretendard), system-ui, sans-serif;
+    font-family: var(--font);
+  }
+
+  /* the calm bars: one control high (44 px, each target still 44 px), no padding round the row, controls without
+     their frames in the secondary ink until hovered; the language pressed by a soft fill, not a black one; the
+     progress line low in contrast, on the bar's own rule (no grey track) */
+  .app.reader .bar .top-row {
+    align-items: center; /* baseline alignment of the 16 px wordmark and the 14 px controls adds 2 px to the row */
+    min-height: var(--control-h);
+    padding-block: 0;
+  }
+  .app.reader .foot-row {
+    min-height: var(--control-h);
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+  }
+  .app.reader .bar .btn,
+  .app.reader .foot-bar .btn {
+    border-color: transparent;
+    background: transparent;
+    color: var(--ink-2);
+  }
+  .app.reader .bar .btn:hover,
+  .app.reader .foot-bar .btn:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .app.reader .bar .btn[aria-pressed="true"],
+  .app.reader .bar .btn[aria-pressed="true"]:hover {
+    border-color: transparent;
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .app.reader .foot-mid {
+    padding-inline: var(--space-3);
+  }
+  .app.reader .bar-line {
+    background: transparent;
+  }
+  .app.reader .bar-line > i {
+    opacity: 0.45;
+  }
+
+  /* the keyboard's focus coming into hidden chrome: back at once, no slide, so the focused control is on screen
+     before the browser would scroll to it (`sikstack/reader/chrome-focus.ts`) */
+  .app.reader[data-chrome-snap] :is(.bar, .bar-line, .foot-bar, .dock-track) {
+    transition: none;
+  }
+
+  /* the slot above the foot bar stands on the slimmer bar */
+  .app.reader > .marks-slot {
+    bottom: calc(var(--reader-foot-h) + var(--space-3));
+  }
+
+  /* the slot's holder on the dock: the marks layer's part and the resume pill (P64-3y.F4) */
+  .app.reader > .marks-slot,
+  .app.reader > .reader-foot > .pill {
+    translate: 0 calc(-1 * var(--reader-slot-lift, 0px));
+  }
+
+  /* the sections' fold (a loose document, `Document.dc.html`, FG8; P63-fk.S12): Show all N sections / Show
+     fewer, the nav's last line on the column's left edge, both labels in one cell */
+  .read-toc-more .swap {
+    justify-items: start;
+  }
+
+  @media print {
+    .reader .bar-wrap,
+    .reader .read-head,
+    .reader .read-end,
+    .reader .reader-foot {
+      display: none;
+    }
+    .reader .reader-main {
+      padding: 0;
+    }
+    .reader .reader-col {
+      max-width: none;
+      gap: 0;
+    }
+  }
+}

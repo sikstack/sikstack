@@ -1,0 +1,247 @@
+name: sikstack
+
+# The sikstack plugin (plugins/sikstack/): its smoke suite, run against scratch repos made with
+# `sikstack init`, and the release rule: a change under plugins/sikstack/** moves the plugin's
+# version above current main's (installs pull an update only when plugin.json's version changes);
+# scripts/plugin_version_check.py holds the rule.
+#
+# What runs is the `plan` job's call (scripts/ci_plan.py): a draft PR head runs the units its diff can
+# affect (a words or release-only diff: one job when it weighs at most a quarter of the suite), a Ready
+# head runs every unit (the one whole-suite run), and a push to main skips the shards when its tip is a
+# landing merge whose second parent passed such a full run with the same key-path tree (the run still
+# concludes success, so the bundle's workflow, antigravity-bundle.yml, follows).
+# A pull request that edits plugins/sikstack-antigravity/, the folder that workflow writes, fails `version`.
+# The paths hold every KEY_PATHS entry of plugins/sikstack/tests/run_smoke.py (tests/test_ci_plan.py checks it).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/sikstack/**'
+      - 'scripts/plugin_version_check.py'
+      - 'scripts/ci_plan.py'
+      - 'scripts/build_antigravity_plugin.py'
+      - '.github/workflows/sikstack-ci.yml'
+      - 'README.md'
+      - '.gitignore'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'plugins/sikstack/**'
+      - 'plugins/sikstack-antigravity/**'
+      - 'scripts/plugin_version_check.py'
+      - 'scripts/ci_plan.py'
+      - 'scripts/build_antigravity_plugin.py'
+      - '.github/workflows/sikstack-ci.yml'
+      - 'README.md'
+      - '.gitignore'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+# A PR's newer run cancels its older one. Main's and a dispatch's runs each get a group of their own
+# (GitHub cancels an older pending run in a shared group even without cancel-in-progress), so serial
+# landings never cancel the run a landing or the bundle waits on.
+concurrency:
+  group: >-
+    ${{ github.event_name == 'pull_request'
+    && format('sikstack-pr-{0}', github.event.pull_request.number)
+    || format('sikstack-{0}-{1}', github.event_name, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # On a PR: bumped from the PR base and above current main (fetched now), or its head already on
+      # main (landed: the push-to-main run checks it); on main: risen above `before` and its heading once
+      # in the changelog. A PR's change to plugins/sikstack-antigravity/ fails. Event fields reach it by env only.
+      - name: the plugin version is above main
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: python3 scripts/plugin_version_check.py
+
+  # The plan's own test (scratch repos, GitHub's answers faked), beside the plan.
+  plan-test:
+    name: ci_plan test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: tests/test_ci_plan.py
+        run: python3 tests/test_ci_plan.py
+
+  # mode: full | select (the four shards) | words (one job) | skip (none). runner: the shards' command, run_smoke.py,
+  # or `ci_plan.py words` for a words diff too heavy for one job (its selection dealt like a code diff's). The PR jobs
+  # check out the PR head, never GitHub's test merge, so a full run's tree is its head commit's.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      since: ${{ steps.plan.outputs.since }}
+      step: ${{ steps.plan.outputs.step }}
+      depth: ${{ steps.plan.outputs.depth }}
+      runner: ${{ steps.plan.outputs.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: what this event runs
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_plan.py plan
+
+  # The smoke suite as four side-by-side shard jobs, one job each, not a matrix: every run, skipped or not, carries
+  # the same four `smoke (i)` names (a matrix skipped by its `if` is not expanded into them), and `gh pr checks`
+  # keeps the newest check per name, so a superseded run's cancelled shard never outlives it. tests/run_smoke.py deals the
+  # units into 4 shards balanced on CI's measured unit times (its WEIGHTS); each job runs its shard's units 4 at
+  # once (the runner's 4 CPUs). The step's name says full or selected: main's skip honours only a full run. A second
+  # step runs the same shard again on Python 3.8, the oldest the READMEs promise, a uv build put first on PATH as
+  # python3 (actions/setup-python has no 3.8 for Ubuntu 26.04); the job passes only when both do.
+  smoke-1:
+    name: smoke (1)
+    needs: plan
+    if: needs.plan.outputs.mode == 'full' || needs.plan.outputs.mode == 'select'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ needs.plan.outputs.depth }}
+      - name: ${{ needs.plan.outputs.step }} (shard 1/4)
+        env:
+          SINCE: ${{ needs.plan.outputs.since }}
+          RUNNER: ${{ needs.plan.outputs.runner }}
+        run: read -ra cmd <<< "$RUNNER" && python3 "${cmd[@]}" ${SINCE:+--since "$SINCE"} --shard 1/4
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      - name: the same units on Python 3.8 (shard 1/4)
+        env:
+          SINCE: ${{ needs.plan.outputs.since }}
+          RUNNER: ${{ needs.plan.outputs.runner }}
+        run: |
+          uv python install 3.8
+          uv venv -q --python 3.8 "$RUNNER_TEMP/py38"
+          export PATH="$RUNNER_TEMP/py38/bin:$PATH"
+          python3 -c 'import sys; print("Python", sys.version.split()[0]); sys.exit(sys.version_info[:2] != (3, 8))'
+          read -ra cmd <<< "$RUNNER" && python3 "${cmd[@]}" ${SINCE:+--since "$SINCE"} --shard 1/4
+
+  smoke-2:
+    name: smoke (2)
+    needs: plan
+    if: needs.plan.outputs.mode == 'full' || needs.plan.outputs.mode == 'select'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ needs.plan.outputs.depth }}
+      - name: ${{ needs.plan.outputs.step }} (shard 2/4)
+        env:
+          SINCE: ${{ needs.plan.outputs.since }}
+          RUNNER: ${{ needs.plan.outputs.runner }}
+        run: read -ra cmd <<< "$RUNNER" && python3 "${cmd[@]}" ${SINCE:+--since "$SINCE"} --shard 2/4
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      - name: the same units on Python 3.8 (shard 2/4)
+        env:
+          SINCE: ${{ needs.plan.outputs.since }}
+          RUNNER: ${{ needs.plan.outputs.runner }}
+        run: |
+          uv python install 3.8
+          uv venv -q --python 3.8 "$RUNNER_TEMP/py38"
+          export PATH="$RUNNER_TEMP/py38/bin:$PATH"
+          python3 -c 'import sys; print("Python", sys.version.split()[0]); sys.exit(sys.version_info[:2] != (3, 8))'
+          read -ra cmd <<< "$RUNNER" && python3 "${cmd[@]}" ${SINCE:+--since "$SINCE"} --shard 2/4
+
+  smoke-3:
+    name: smoke (3)
+    needs: plan
+    if: needs.plan.outputs.mode == 'full' || needs.plan.outputs.mode == 'select'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ needs.plan.outputs.depth }}
+      - name: ${{ needs.plan.outputs.step }} (shard 3/4)
+        env:
+          SINCE: ${{ needs.plan.outputs.since }}
+          RUNNER: ${{ needs.plan.outputs.runner }}
+        run: read -ra cmd <<< "$RUNNER" && python3 "${cmd[@]}" ${SINCE:+--since "$SINCE"} --shard 3/4
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      - name: the same units on Python 3.8 (shard 3/4)
+        env:
+          SINCE: ${{ needs.plan.outputs.since }}
+          RUNNER: ${{ needs.plan.outputs.runner }}
+        run: |
+          uv python install 3.8
+          uv venv -q --python 3.8 "$RUNNER_TEMP/py38"
+          export PATH="$RUNNER_TEMP/py38/bin:$PATH"
+          python3 -c 'import sys; print("Python", sys.version.split()[0]); sys.exit(sys.version_info[:2] != (3, 8))'
+          read -ra cmd <<< "$RUNNER" && python3 "${cmd[@]}" ${SINCE:+--since "$SINCE"} --shard 3/4
+
+  smoke-4:
+    name: smoke (4)
+    needs: plan
+    if: needs.plan.outputs.mode == 'full' || needs.plan.outputs.mode == 'select'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ needs.plan.outputs.depth }}
+      - name: ${{ needs.plan.outputs.step }} (shard 4/4)
+        env:
+          SINCE: ${{ needs.plan.outputs.since }}
+          RUNNER: ${{ needs.plan.outputs.runner }}
+        run: read -ra cmd <<< "$RUNNER" && python3 "${cmd[@]}" ${SINCE:+--since "$SINCE"} --shard 4/4
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      - name: the same units on Python 3.8 (shard 4/4)
+        env:
+          SINCE: ${{ needs.plan.outputs.since }}
+          RUNNER: ${{ needs.plan.outputs.runner }}
+        run: |
+          uv python install 3.8
+          uv venv -q --python 3.8 "$RUNNER_TEMP/py38"
+          export PATH="$RUNNER_TEMP/py38/bin:$PATH"
+          python3 -c 'import sys; print("Python", sys.version.split()[0]); sys.exit(sys.version_info[:2] != (3, 8))'
+          read -ra cmd <<< "$RUNNER" && python3 "${cmd[@]}" ${SINCE:+--since "$SINCE"} --shard 4/4
+
+  # A draft head whose diff is words or the release alone, when that selection weighs at most a quarter of the
+  # suite: the units its prose and release lines can affect and the text units, in one job, not the four shards.
+  words:
+    name: smoke (words)
+    needs: plan
+    if: needs.plan.outputs.mode == 'words'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: the words and release units
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci_plan.py words

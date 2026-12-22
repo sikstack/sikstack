@@ -9,8 +9,8 @@ checked. Each case is a scratch repo (sikstack init) with a local bare origin an
   that run, main unchanged; the second close joins it (its settle on the first's merge, numbered above it, the carrier
   now its branch) and stops too; once the carrier's run reads green the first session's rerun moves main to it by one
   fast-forward push: both PRs read merged, no record, queue entry or batch file left;
-- first-parent: main's first parents read the old tip, merge 1, merge 2; publish-read: the publish workflow's gate
-  (tests/publish_gate_test.py's runner) on the pushed tip publishes, and that tip names the last member's version;
+- first-parent: main's first parents read the old tip, merge 1, merge 2; tip-version: the pushed tip
+  names the last member's version, its first parent the first member's;
 - second-session: the second session's close then reads land done by the verify, with no second landing or push;
 - already-checked: a PR whose settle makes no commit lands at once on its own green run, nothing pushed to its branch;
 - member-unchecked: such a PR whose own run is pending stops before any push; main-unconfirmed: main's tip with a run
@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from base_in_check import check, ENV, FAILS, git, PLUGIN, sik  # noqa: E402
 from land_test import closable, land_line, run, run_cases, solo, stub as base_stub, URL  # noqa: E402
 
-REL = "plugins/sikstack"  # the publish gate reads this folder's plugin.json
+REL = "plugins/sikstack"  # the release's folder
 PJ, CL = f"{REL}/.claude-plugin/plugin.json", f"{REL}/CHANGELOG.md"
 WRAP = r'''#!/usr/bin/env python3
 import json, os, subprocess, sys
@@ -228,23 +228,13 @@ def case_two_members(base):
     fp = git(base / "origin.git", "log", "--first-parent", "--format=%H", "-3", "main").splitlines()
     check("first-parent: main's first parents read the old tip, merge 1, merge 2 (no new merge at the push)",
           fp == [c2, c1, main0], f"{fp} {[c2, c1, main0]}")
-    check_publish(base, c2, c1)
+    check("tip-version: the pushed tip names the last member's version (0.45.0), its first parent the first member's "
+          "(0.44.0)", version_at(base, c2) == "0.45.0" and version_at(base, c1) == "0.44.0",
+          f"{version_at(base, c2)} {version_at(base, c1)}")
     rc, out5 = run(repo, env, "close", "P2")
     check("second-session: the second session's close, whose PR the batch landed, reads land done by the verify: no "
           "second landing, no push and no GitHub write",
           land_line(out5).startswith("step=land state=done") and origin(base, "main") == c2 and not gh_writes(env), out5)
-
-
-def check_publish(base, tip, before):
-    sys.argv[1:2] = [str(PLUGIN)]
-    import publish_gate_test  # noqa: E402 -- its runner reads the workflow from the plugin's repo
-    if not publish_gate_test.WORKFLOW.is_file():
-        print("SKIP: publish-read (no .github/ two folders up: the public tree)")
-        return
-    rc, pub, out = publish_gate_test.gate(base / "origin.git", tip)
-    check("publish-read: the publish gate on the pushed tip publishes, and that tip names the last member's version "
-          "(0.45.0, its first parent the first member's 0.44.0)",
-          rc == 0 and pub == "true" and version_at(base, tip) == "0.45.0" and version_at(base, before) == "0.44.0", out)
 
 
 def case_already_checked(base):

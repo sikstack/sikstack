@@ -1,0 +1,8 @@
+/* The account page, as signed. Scoped like the
+   system's sheets: one `@scope (.ui) to ([data-ui-legacy])` block. The password form (its notice, fields, and Cancel
+   and Save, which end on the fields' right edge) and Delete account's sentence keep to the one text measure, so a
+   field or a line never runs the panel's width. */
+@scope (.ui) to ([data-ui-legacy]) {
+.account-form > *,
+.account-text { max-width: var(--measure); }
+}

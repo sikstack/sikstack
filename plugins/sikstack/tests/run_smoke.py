@@ -65,9 +65,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # their working tree, and CI compares them between a merge and its PR head. README.md: Test 42 greps it; .gitignore:
 # Test 0b's file list (tests/text_budget.py) is git's, which reads it. scripts/build_antigravity_plugin.py: Test 110
 # builds the Antigravity bundle with it.
-KEY_PATHS = ("plugins/sikstack", ".github/workflows/sikstack-ci.yml", ".github/workflows/publish-plugin.yml",
-             "scripts/plugin_version_check.py", "scripts/ci_plan.py", "scripts/build_antigravity_plugin.py", "README.md",
-             ".gitignore")
+KEY_PATHS = ("plugins/sikstack", ".github/workflows/sikstack-ci.yml", "scripts/plugin_version_check.py",
+             "scripts/ci_plan.py", "scripts/build_antigravity_plugin.py", "README.md", ".gitignore")
 PLUGIN_REL = "plugins/sikstack"
 # The variables the units read whose value changes what they check (SMOKE_PLUGIN_DIR aside: it must name this plugin).
 KEY_ENV = re.compile(r"(SIKSTACK_|SMOKE_|XDG_|PYTHON|GIT_(?!(EDITOR|PAGER|SEQUENCE_EDITOR|TERMINAL_PROMPT|ASKPASS)$)"
@@ -87,9 +86,9 @@ WHOLE_READ = re.compile(r'(?:\bcp|\bgrep|\bfind|\btar|\brsync|\bvalidate|_scan)\
 ENGINE_PROSE = re.compile(r'^"(?:contract\.md|skills|agents)(?:/[^"\n]*)?"$', re.M)
 END_LINE = "ALL SIKSTACK SMOKE TESTS PASSED"
 STORE_KEYS = 100
-# Seconds per test as CI's smoke jobs measure them (ubuntu-latest, 2 units at once per job): the mean of each unit's
+# Seconds per test as CI's smoke jobs measured them (ubuntu-latest, then 2 units at once): the mean of each unit's
 # time in the sikstack runs 49443677624 and 49444633652 (2026-12-15), a unit of several tests split by their earlier
-# local proportions, Test 66's old block by its four files' times alone (now 66, 66b, 66c, 66d). They deal the shards
+# local proportions, Test 66's old block by its files' times alone (now 66, 66b, 66c). They deal the shards
 # (CI starts with an empty store, so its 4 jobs must agree on the deal from the tree alone): a test not named here
 # weighs DEFAULT_WEIGHT and still runs. A local run orders its units by the store's seconds where it has them.
 # 66, 66b, 66c, 55, 62 and 47 (rebuilt since) and 66e/66f (split from 66): each is the CI time of the base e6f2f7d0
@@ -107,7 +106,7 @@ WEIGHTS = {
     "29": 39.2, "29b": 30.1, "30": 4.2, "31": 6.6, "32": 10.8, "33": 6.7, "33c": 13.5, "33b": 5.3, "39": 4.0, "36": 3.5,
     "37": 4.2, "38": 11.3, "40": 16.3, "41": 4.1, "42": 14.9, "43": 21.9, "44": 8.1, "45": 32.2, "46": 9.6, "47": 33.2,
     "48": 4.7, "49": 15.1, "50": 10.6, "51": 0.8, "52": 16.7, "53": 25.5, "54": 27.1, "55": 15.4, "56": 34.5,
-    "66": 16.8, "66e": 16.8, "66f": 27.6, "66b": 26.4, "66c": 4.7, "66d": 4.9, "71": 1.2, "57": 8.6, "61": 31.9,
+    "66": 16.8, "66e": 16.8, "66f": 27.6, "66b": 26.4, "66c": 4.7, "71": 1.2, "57": 8.6, "61": 31.9,
     "58": 9.6, "59": 11.4, "60": 8.2, "63": 9.2, "69": 14.6, "76": 11.8,
     "62b": 8.7, "89": 50.0, "90": 7.0, "22c": 3.3, "29c": 1.3, "93": 19.5, "94": 0.8, "91": 22.5, "95": 5.6,
     "96": 6.3, "99": 11.0, "100": 11.6, "101": 0.6,

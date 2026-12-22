@@ -1,0 +1,607 @@
+{
+ "$recorded": "The local verify stack's answers (run.sh up; a fresh account, then nine projects made through POST /app/projects and one document published): GET /app/usage (one: one project; ten: ten projects), GET /app/dashboard (ten projects), GET /app/credentials (no org key: the Org API keys panel draws none). Dates moved to the recording's clock; project ids made sample ones, the first project named as the recording's. The usage answers' plan and caps were dropped when the server stopped sending them.",
+ "usage": {
+  "one": {
+   "window": {
+    "start": "2026-10-22T05:54:18.264Z",
+    "end": "2026-11-21T05:54:18.264Z"
+   },
+   "totals": {
+    "total": 0,
+    "documents_created": 0,
+    "documents_deleted": 0,
+    "searches": 0
+   },
+   "daily_counts": [
+    {
+     "day": "2026-10-22",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-23",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-24",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-25",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-26",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-27",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-28",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-29",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-30",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-31",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-01",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-02",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-03",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-04",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-05",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-06",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-07",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-08",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-09",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-10",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-11",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-12",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-13",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-14",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-15",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-16",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-17",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-18",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-19",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-20",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    }
+   ]
+  },
+  "ten": {
+   "window": {
+    "start": "2026-10-22T05:54:18.264Z",
+    "end": "2026-11-21T05:54:18.264Z"
+   },
+   "totals": {
+    "total": 1,
+    "documents_created": 1,
+    "documents_deleted": 0,
+    "searches": 0
+   },
+   "daily_counts": [
+    {
+     "day": "2026-10-22",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-23",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-24",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-25",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-26",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-27",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-28",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-29",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-30",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-10-31",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-01",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-02",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-03",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-04",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-05",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-06",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-07",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-08",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-09",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-10",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-11",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-12",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-13",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-14",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-15",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-16",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-17",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-18",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-19",
+     "total": 0,
+     "documents_created": 0,
+     "documents_deleted": 0,
+     "searches": 0
+    },
+    {
+     "day": "2026-11-20",
+     "total": 1,
+     "documents_created": 1,
+     "documents_deleted": 0,
+     "searches": 0
+    }
+   ]
+  }
+ },
+ "dashboard": {
+  "projects": [
+   {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "name": "sample-product",
+    "created_at": "2026-11-20T08:58:32.909Z",
+    "documents": 0,
+    "active_documents": 0,
+    "keys": 1,
+    "last_used_at": null,
+    "visibility": "private"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000101",
+    "name": "web-app",
+    "created_at": "2026-11-20T08:58:58.959Z",
+    "documents": 1,
+    "active_documents": 1,
+    "keys": 0,
+    "last_used_at": null,
+    "visibility": "private"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000102",
+    "name": "docs-site",
+    "created_at": "2026-11-20T08:58:59.092Z",
+    "documents": 0,
+    "active_documents": 0,
+    "keys": 0,
+    "last_used_at": null,
+    "visibility": "private"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000103",
+    "name": "mobile",
+    "created_at": "2026-11-20T08:58:59.225Z",
+    "documents": 0,
+    "active_documents": 0,
+    "keys": 0,
+    "last_used_at": null,
+    "visibility": "private"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000104",
+    "name": "billing",
+    "created_at": "2026-11-20T08:58:59.355Z",
+    "documents": 0,
+    "active_documents": 0,
+    "keys": 0,
+    "last_used_at": null,
+    "visibility": "private"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000105",
+    "name": "infra",
+    "created_at": "2026-11-20T08:58:59.482Z",
+    "documents": 0,
+    "active_documents": 0,
+    "keys": 0,
+    "last_used_at": null,
+    "visibility": "private"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000106",
+    "name": "design-system",
+    "created_at": "2026-11-20T08:58:59.615Z",
+    "documents": 0,
+    "active_documents": 0,
+    "keys": 0,
+    "last_used_at": null,
+    "visibility": "private"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000107",
+    "name": "marketing",
+    "created_at": "2026-11-20T08:58:59.747Z",
+    "documents": 0,
+    "active_documents": 0,
+    "keys": 0,
+    "last_used_at": null,
+    "visibility": "private"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000108",
+    "name": "data-pipeline",
+    "created_at": "2026-11-20T08:58:59.878Z",
+    "documents": 0,
+    "active_documents": 0,
+    "keys": 0,
+    "last_used_at": null,
+    "visibility": "private"
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000109",
+    "name": "support-bot",
+    "created_at": "2026-11-20T08:59:00.000Z",
+    "documents": 0,
+    "active_documents": 0,
+    "keys": 0,
+    "last_used_at": null,
+    "visibility": "private"
+   }
+  ],
+  "activity": [
+   {
+    "type": "project_created",
+    "at": "2026-11-20T08:59:00.000Z",
+    "project_name": "support-bot",
+    "credential_name": null
+   },
+   {
+    "type": "project_created",
+    "at": "2026-11-20T08:58:59.878Z",
+    "project_name": "data-pipeline",
+    "credential_name": null
+   },
+   {
+    "type": "project_created",
+    "at": "2026-11-20T08:58:59.747Z",
+    "project_name": "marketing",
+    "credential_name": null
+   },
+   {
+    "type": "project_created",
+    "at": "2026-11-20T08:58:59.615Z",
+    "project_name": "design-system",
+    "credential_name": null
+   },
+   {
+    "type": "project_created",
+    "at": "2026-11-20T08:58:59.482Z",
+    "project_name": "infra",
+    "credential_name": null
+   },
+   {
+    "type": "project_created",
+    "at": "2026-11-20T08:58:59.355Z",
+    "project_name": "billing",
+    "credential_name": null
+   },
+   {
+    "type": "project_created",
+    "at": "2026-11-20T08:58:59.225Z",
+    "project_name": "mobile",
+    "credential_name": null
+   },
+   {
+    "type": "project_created",
+    "at": "2026-11-20T08:58:59.092Z",
+    "project_name": "docs-site",
+    "credential_name": null
+   }
+  ]
+ }
+}

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# A stand-in scp: copies here; a path of the server's /tmp is under STUB_BOX_TMP.
+paths=()
+while (( $# )); do
+  case "$1" in
+    -o | -i | -P) shift 2 ;;
+    -*) shift ;;
+    *) paths+=("$1"); shift ;;
+  esac
+done
+local_path() { local p="$1"; [[ "$p" != *@*:* ]] || p="${p#*:}"; printf '%s\n' "${p//\/tmp\/knowledge-gha/$STUB_BOX_TMP/knowledge-gha}"; }
+if [[ "${STUB_SSH:-}" == scp ]]; then
+  echo "scp: dest open \"${paths[*]: -1}\": No space left on device" >&2
+  exit 1
+fi
+args=()
+for p in "${paths[@]}"; do args+=("$(local_path "$p")"); done
+exec cp -R "${args[@]}"

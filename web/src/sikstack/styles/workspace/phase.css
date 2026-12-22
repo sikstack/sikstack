@@ -1,0 +1,58 @@
+/* sikstack — the Workspace's phase sheet (design job 02, round 02-agenda-and-links). Holds a phase's page: its gate, its slices, its notebook, its pull requests (`Phase*.dc.html`, frame.md F306).
+   The boards' own rules, as signed, added by the build of that part; the frame's and the system's classes are
+   never redefined here (src/sikstack/styles/README.md). Loaded once, through ../index.css.
+   Changes from the signed boards: `.phase-head` is the frame's one `.ws-head` (F85, ./frame.css), so it is not
+   repeated here; the board's `.track` names are the system's `.steps` (the system's class names). */
+@scope (.ui) to ([data-ui-legacy]) {
+
+/* a row whose name is a link: the link carries the row's 12 px, as td.has-control does in a table (the signed rule, F24) */
+.phase-link-row { padding-block: 0; }
+.phase-link-row > .link-strong { padding-block: var(--space-3); }
+/* beside the title the count hugs its steps: there is no column of counts to line up with */
+.phase-progress { gap: var(--space-2); }
+.phase-progress > .progress-count { min-width: 0; }
+/* a sentence under the title keeps the frame's measure, as the Markdown under it does (frame.md F80) */
+.phase-text { max-width: var(--measure); }
+/* a branch's pull request (frame.md F306): the link, then its state word and shape, on the value's second line.
+   The link's 44 px box is its hit area only: it starts 4 px above the text and runs on below it, so the fact keeps its lines (F80) */
+.phase-pr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); }
+.link.phase-pr-link { display: inline-flex; align-items: flex-start; box-sizing: border-box; min-width: var(--control-h); min-height: var(--control-h); margin-block: calc(-1 * var(--space-1)) min(0px, calc(1em * var(--lh-text) + var(--space-1) - var(--control-h))); padding-top: var(--space-1); text-decoration: none; }
+.link.phase-pr-link > span { text-decoration: underline; text-underline-offset: 2px; }
+.link.phase-pr-link:hover > span { text-decoration-thickness: 2px; }
+.link.phase-pr-link:focus-visible { outline: none; }
+.link.phase-pr-link:focus-visible > span { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-xs); }
+
+/* the gate (`PhaseGate.dc.html`): a sentence keeps the frame's measure, as the walkthrough beside it does (frame.md F80) */
+.phase-gate-text { max-width: var(--measure); }
+
+/* the notebook (`PhaseNotebook.dc.html`): a group is its label, then its lines. A hairline says a new group starts;
+   lines inside a group are told apart by space */
+.phase-group { display: flex; flex-direction: column; gap: var(--space-2); padding-block: var(--space-4); border-top: 1px solid var(--line); }
+.phase-group > h3, .phase-now, .phase-plain > li, .phase-more { padding-inline: var(--space-4); }
+/* prose keeps the measure inside its 16 px edges */
+.phase-now, .phase-plain > li { max-width: calc(var(--measure) + 2 * var(--space-4)); }
+/* Now as the workspace wrote it: its lines, and a list in the Markdown list style (./md.css) */
+.phase-now { display: flex; flex-direction: column; gap: var(--space-2); }
+.phase-now ul, .phase-now ol { display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-5); }
+.phase-now ul { list-style: disc; }
+.phase-now ol { list-style: decimal; }
+.phase-now li::marker { color: var(--ink-2); }
+/* the workspace's lines are Markdown: a long path or address breaks rather than pushing the page sideways; their
+   bold and code are the frame's stored prose (./frame.css, `.ws-prose`, frame.md F46) */
+.phase-md, .phase-gate-text { overflow-wrap: break-word; }
+.phase-notes, .phase-plain { display: flex; flex-direction: column; gap: var(--space-2); }
+/* the list is as wide as the Slices list above it, so it turns at the same widths */
+.phase-notes { container-type: inline-size; }
+/* a line with a key. From 52em it takes the columns of a Workspace row (./frame.css): the key on the id edge, the
+   text on the name edge, the end cell on the kind column */
+.phase-note { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "key" "text" "end"; column-gap: var(--space-4); row-gap: var(--space-1); align-items: baseline; padding-inline: var(--space-4); }
+.phase-note > .ws-id { grid-area: key; }
+.phase-note-text { grid-area: text; min-width: 0; max-width: var(--measure); text-wrap: pretty; }
+.phase-note-end { grid-area: end; min-width: 0; }
+@container (min-width: 22em) {
+  .phase-note { grid-template-columns: var(--id-w) minmax(0, 1fr); grid-template-areas: "key text" ". end"; }
+}
+@container (min-width: 52em) {
+  .phase-note { grid-template-columns: var(--id-w) minmax(12em, 2fr) var(--status-w) minmax(0, 1.4fr); grid-template-areas: "key text text end"; }
+}
+}

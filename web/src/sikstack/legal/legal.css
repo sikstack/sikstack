@@ -1,0 +1,256 @@
+/* sikstack — the policy pages and the site footer (src/sikstack/legal/). One `@scope (.ui) to ([data-ui-legacy])`
+   block, like the landing's sheet: `.lg` is the first element inside the pages' `UiRoot` and their size container;
+   `.sf` (the site footer) also sits inside the landing's `.lp`, so its queries name no container and measure the
+   nearest one. No theme variable is named here beyond the system's tokens. */
+@scope (.ui) to ([data-ui-legacy]) {
+  .lg {
+    container: lg / inline-size;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 100dvh;
+    background: var(--bg);
+  }
+  .lg-head {
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .lg-head-row {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-4);
+    min-height: var(--top-h);
+    padding-inline: var(--gutter-narrow);
+  }
+  .lg-head .lg-head-row {
+    box-sizing: content-box;
+    width: auto;
+  }
+  .lg-mark {
+    margin-left: calc(-1 * var(--space-3));
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-m);
+  }
+  .lg-skip {
+    position: absolute;
+    left: var(--gutter-narrow);
+    z-index: 2;
+  }
+  .lg-skip:not(:focus) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .lg-jump {
+    display: flex;
+    gap: 0;
+    margin-left: auto;
+    margin-right: calc(-1 * var(--space-3));
+  }
+  .lg-jump-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-h);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-m);
+    color: var(--ink);
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .lg-jump-link:hover {
+    background: var(--hover);
+  }
+  .lg-main {
+    flex: 1 0 auto;
+    min-width: 0;
+  }
+  .lg-main:focus {
+    outline: none;
+  }
+  .lg-version {
+    padding: var(--space-7) var(--gutter-narrow);
+    scroll-margin-top: var(--space-4);
+  }
+  .lg-version + .lg-version > .center {
+    padding-top: var(--space-7);
+    border-top: 1px solid var(--line);
+  }
+  .lg-version + .lg-version {
+    padding-top: 0;
+  }
+  .lg-prose {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .lg-prose > p,
+  .lg-section > p,
+  .lg-section > .lg-list {
+    max-width: 72ch;
+  }
+  .lg-h1 {
+    font: 600 var(--fs-title) / var(--lh-title) var(--font);
+    text-wrap: balance;
+  }
+  .lg-h2 {
+    font: 600 var(--fs-head) / var(--lh-head) var(--font);
+  }
+  .lg-lede {
+    max-width: 60ch;
+    color: var(--ink-2);
+    font-size: var(--fs-head);
+    line-height: var(--lh-head);
+  }
+  .lg-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding-top: var(--space-4);
+    scroll-margin-top: var(--space-4);
+  }
+  .lg-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-left: var(--space-5);
+    list-style: disc;
+  }
+  .lg-list li::marker {
+    color: var(--ink-2);
+  }
+  .lg-prose p,
+  .lg-list li,
+  .lg-table td {
+    overflow-wrap: anywhere;
+    word-break: keep-all;
+    text-wrap: pretty;
+  }
+  /* a table: rows of cells on a wide page; under 48em each row stacks into labelled lines */
+  .lg-table-wrap {
+    min-width: 0;
+  }
+  .lg-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .lg-table th,
+  .lg-table td {
+    padding: var(--space-2) var(--space-3) var(--space-2) 0;
+    border-bottom: 1px solid var(--line);
+    min-width: 4em;
+    text-align: start;
+    vertical-align: top;
+  }
+  .lg-table th {
+    color: var(--ink-2);
+    font-size: var(--fs-meta);
+    font-weight: 600;
+    line-height: var(--lh-meta);
+  }
+  @container lg (max-width: 47.99em) {
+    .lg-table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .lg-table,
+    .lg-table tbody,
+    .lg-table tr,
+    .lg-table td {
+      display: block;
+    }
+    .lg-table tr {
+      padding: var(--space-2) 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .lg-table td {
+      padding: var(--space-1) 0;
+      border: 0;
+    }
+    .lg-table td::before {
+      content: attr(data-label);
+      display: block;
+      color: var(--ink-2);
+      font-size: var(--fs-meta);
+      font-weight: 600;
+      line-height: var(--lh-meta);
+    }
+  }
+
+  @container lg (min-width: 60em) {
+    .lg-version {
+      padding-block: var(--space-8);
+    }
+    .lg-version + .lg-version {
+      padding-top: 0;
+    }
+    .lg-version + .lg-version > .center {
+      padding-top: var(--space-8);
+    }
+  }
+  @container lg (min-width: 72em) {
+    .lg-version,
+    .lg-head-row {
+      padding-inline: var(--gutter);
+    }
+    .lg-head-row {
+      margin-inline: auto;
+    }
+  }
+
+  /* the site footer: the policy links, then the one contact */
+  .sf {
+    padding: var(--space-6) var(--gutter-narrow) var(--space-7);
+  }
+  .sf > .center {
+    padding-top: var(--space-5);
+    border-top: 1px solid var(--line);
+  }
+  .sf-in {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .sf-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    margin-left: calc(-1 * var(--space-3));
+  }
+  .sf-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: var(--control-h);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-m);
+    color: var(--ink);
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .sf-link:hover {
+    background: var(--hover);
+  }
+  .sf-link.is-privacy {
+    font-weight: 700;
+  }
+  .sf-en {
+    color: var(--ink-2);
+    font-weight: 400;
+  }
+  .sf-contact {
+    color: var(--ink-2);
+    font-size: var(--fs-meta);
+    line-height: var(--lh-meta);
+    overflow-wrap: anywhere;
+  }
+  @container (min-width: 72em) {
+    .sf {
+      padding-inline: var(--gutter);
+    }
+  }
+}

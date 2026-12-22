@@ -1,0 +1,18 @@
+[project]
+name = "korean-intro-short-voice"
+version = "0.1.0"
+description = "The Korean intro short's voice build (tools/voice.py): Ming-3.0 0.5B through mlx-audio, local"
+requires-python = "==3.12.*"
+# Pinned to the environment the short's voice was rendered in (the Listen runner's lock
+# when it still read with Ming-3.0); tools/voice.py imports each of these.
+dependencies = [
+    "mlx-audio==0.6.5",
+    "mlx==0.32.4",
+    "numpy==2.5.4",
+    "scipy==1.18.1",
+    "transformers==5.22.2",
+    "huggingface_hub==2.4.0",
+]
+
+[tool.uv]
+package = false

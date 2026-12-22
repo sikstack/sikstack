@@ -1,0 +1,203 @@
+{
+  "blocks": [
+    {
+      "content": [
+        {
+          "text": "Axes",
+          "type": "text"
+        }
+      ],
+      "id": "axes",
+      "level": 2,
+      "type": "heading"
+    },
+    {
+      "content": [
+        {
+          "text": "A date axis, a time-of-day axis, a lane of marks only, and labelled ticks.",
+          "type": "text"
+        }
+      ],
+      "id": null,
+      "type": "paragraph"
+    },
+    {
+      "axis": {
+        "from": 20770,
+        "kind": "date",
+        "ticks": [
+          {
+            "at": 20773,
+            "label": null
+          },
+          {
+            "at": 20780,
+            "label": "Freeze"
+          },
+          {
+            "at": 20787,
+            "label": null
+          }
+        ],
+        "to": 20791,
+        "unit": null
+      },
+      "caption": null,
+      "id": "by-date",
+      "kind": "timeline",
+      "lanes": [
+        {
+          "bars": [
+            {
+              "from": 20770,
+              "label": "Schema",
+              "to": 20772,
+              "tone": null
+            },
+            {
+              "from": 20781,
+              "label": "Review and the deploy window that follows it",
+              "to": 20784,
+              "tone": null
+            },
+            {
+              "from": 20787,
+              "label": "The release and the long tail of fixes after it",
+              "to": 20791,
+              "tone": null
+            }
+          ],
+          "label": "Build",
+          "marks": [
+            {
+              "at": 20770,
+              "label": "Kickoff"
+            },
+            {
+              "at": 20791,
+              "label": "Ship"
+            }
+          ]
+        },
+        {
+          "bars": [],
+          "label": "Announce",
+          "marks": [
+            {
+              "at": 20777,
+              "label": "Draft"
+            }
+          ]
+        }
+      ],
+      "title": "Rollout by date",
+      "type": "diagram"
+    },
+    {
+      "axis": {
+        "from": 480,
+        "kind": "time",
+        "ticks": [
+          {
+            "at": 540,
+            "label": null
+          },
+          {
+            "at": 720,
+            "label": null
+          },
+          {
+            "at": 930,
+            "label": "Cutoff"
+          }
+        ],
+        "to": 1080,
+        "unit": null
+      },
+      "caption": null,
+      "id": "by-time",
+      "kind": "timeline",
+      "lanes": [
+        {
+          "bars": [
+            {
+              "from": 570,
+              "label": "Canary",
+              "to": 660,
+              "tone": null
+            },
+            {
+              "from": 780,
+              "label": null,
+              "to": 1065,
+              "tone": null
+            }
+          ],
+          "label": "Deploy",
+          "marks": null
+        },
+        {
+          "bars": [],
+          "label": "Checks",
+          "marks": [
+            {
+              "at": 480,
+              "label": "Open"
+            },
+            {
+              "at": 1080,
+              "label": "Close"
+            }
+          ]
+        }
+      ],
+      "title": "One release day",
+      "type": "diagram"
+    },
+    {
+      "axis": {
+        "from": 0,
+        "kind": null,
+        "ticks": [
+          {
+            "at": 0,
+            "label": null
+          },
+          {
+            "at": 4,
+            "label": "Midpoint"
+          },
+          {
+            "at": 8,
+            "label": null
+          }
+        ],
+        "to": 8,
+        "unit": "weeks"
+      },
+      "caption": null,
+      "id": "by-number",
+      "kind": "timeline",
+      "lanes": [
+        {
+          "bars": [],
+          "label": "Milestones",
+          "marks": [
+            {
+              "at": 0,
+              "label": "Start"
+            },
+            {
+              "at": 8,
+              "label": "End"
+            }
+          ]
+        }
+      ],
+      "title": "Labelled numeric ticks",
+      "type": "diagram"
+    }
+  ],
+  "summary": null,
+  "syntax": 1
+}

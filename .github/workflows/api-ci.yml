@@ -1,0 +1,108 @@
+name: API tests
+
+# The API's root pytest suite (server/, alembic/, tests/) on every pull request that can change it,
+# against a real Postgres 17 (compose.prod.yml's major version) as a service container, so the
+# Postgres-gated tests run instead of skipping. One interpreter per event: a pull request runs 3.12,
+# production's (Dockerfile: python:3.12-slim); a weekly schedule on main runs 3.14, uv's default on a
+# developer's Mac (tarfile, for one, differs between them: tests/test_design_unpack.py); a dispatch
+# runs both. No push trigger: a landing never waits on this workflow.
+
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - 'alembic/**'
+      - 'alembic.ini'
+      - 'tests/**'
+      # What a production deploy's public run shows (tests/test_deploy_output.py), its probes, the edge's routes.
+      - 'deploy/**'
+      - 'compose.prod.yml'
+      # The web's side of what the suite checks: every route reaches the web app through the edge
+      # (tests/test_edge_routes.py), the client's limits (tests/test_mail_shares.py), the design host's cases
+      # (tests/test_design_pages.py).
+      - 'web/src/app/**/route.ts*'
+      - 'web/src/app/**/page.tsx'
+      - 'web/src/lib/knowledge/client.ts'
+      - 'web/design/scripts/serve-cases.json'
+      # The engine's side of the workspace inbox (tests/test_workspace_inbox.py).
+      - 'plugins/sikstack/scripts/wf_agenda.py'
+      - 'plugins/sikstack/scripts/wf_cloud_inbox.py'
+      - 'plugins/sikstack/scripts/wf_model.py'
+      # sikstack CI runs this script, not its test (tests/test_plugin_version_check.py).
+      - 'scripts/plugin_version_check.py'
+      # Library content stays out of git (tests/test_private_publish.py).
+      - '.gitignore'
+      - 'docs/**'
+      # The API test checks the served Feedback skill's 403 texts (tests/test_feedback_api.py), its two copies
+      # named by scripts/skills_parity.py.
+      - 'scripts/skills_parity.py'
+      - 'skills/**'
+      - 'web/public/feedback/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      # Every workflow's runner, triggers and permissions (tests/test_ci_plan.py).
+      - '.github/workflows/**'
+  # 3.14 weekly, on main's tree: no push trigger, so no landing waits on it (wf_ci.base_tip reads only main's push and
+  # workflow_run runs).
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A PR's newer run cancels its older one; a scheduled and a dispatched run each get a group of their own, so
+# none is ever cancelled (GitHub cancels an older pending run in a shared group even without
+# cancel-in-progress).
+concurrency:
+  group: >-
+    ${{ github.event_name == 'pull_request'
+    && format('api-ci-pr-{0}', github.event.pull_request.number)
+    || format('api-ci-{0}-{1}', github.event_name, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pytest:
+    name: pytest (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '["3.12"]'
+          || github.event_name == 'schedule' && '["3.14"]' || '["3.12", "3.14"]') }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: kb
+          POSTGRES_PASSWORD: kb
+          POSTGRES_DB: kb
+        options: >-
+          --health-cmd "pg_isready -U kb -d kb"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+        ports:
+          - 5432
+    steps:
+      - uses: actions/checkout@v4
+
+      # Some tests commit in scratch repos.
+      - name: git identity
+        run: |
+          git config --global user.name "api-ci"
+          git config --global user.email "api-ci@localhost"
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      # In parallel workers, twice the runner's 4 CPUs, each with its own database (tests/conftest.py).
+      - name: pytest
+        env:
+          # The tests' disposable Postgres (tests/test_accounts_provisioning.py and its neighbours).
+          # No box secrets: no Gemini key, no SMTP; the suite fakes both.
+          KB_TEST_DATABASE_URL: postgresql+psycopg://kb:kb@localhost:${{ job.services.postgres.ports['5432'] }}/kb
+        run: uv run --locked pytest -q

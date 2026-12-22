@@ -1,0 +1,232 @@
+name: Production Deploy
+
+# Manual, main-only production deploy of https://sikstack.com (web UI, API, MCP and the design hosts;
+# deploy/README.md). The job SSHes into the server and runs deploy/oracle-production-deploy-remote.sh,
+# which reconciles the checkout (/opt/knowledge), rebuilds, migrates and rolls the four app services one
+# by one behind their health gates; this workflow then smokes the public site (the `smoke_host` input).
+# Through the whole deploy step a probe on the runner (deploy/deploy_probe.py) keeps asking every public
+# surface and writes its counts into the run summary, whatever the deploy's own outcome; a request that
+# gets any answer but the surface's own fails the job in its last step, after the smoke and the artifact
+# upload have run. It installs no edge vhost.
+#
+# ANYONE CAN READ A RUN: its log, its summary and its artifact. They carry the deploy's step lines and the
+# probe's counts, never the server's address or login, nor a build's, a migration's or a service's output;
+# the deploy scripts see to that, and a failed run names the folder on the server that holds the rest.
+# The ORACLE_SSH_* secrets live in the `production` environment, which only `main` may use, so no fork and
+# no pull request can reach them. `workflow_dispatch` ONLY: a push to `main` must NEVER trigger a deploy.
+
+on:
+  workflow_dispatch:
+    inputs:
+      smoke_host:
+        description: >-
+          Host the external smoke runs against. sikstack.com; hi2vi.com is the fallback while its
+          redirect is pending or if the sikstack.com vhost has to come out.
+          Once hi2vi.com only redirects, its smoke fails.
+        type: choice
+        options:
+          - sikstack.com
+          - hi2vi.com
+        default: sikstack.com
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-latest
+    outputs:
+      target_sha: ${{ steps.target.outputs.sha }}
+    steps:
+      - name: Guard main branch and the smoke host
+        id: target
+        shell: bash
+        env:
+          # Through env, never interpolated into the script text (script-injection rule).
+          SMOKE_HOST: ${{ inputs.smoke_host }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "Production deploys must be run from main; got ${GITHUB_REF}." >&2
+            exit 1
+          fi
+          # Refuse a bad smoke host before anything deploys (the smoke step checks again).
+          case "${SMOKE_HOST}" in
+            sikstack.com|hi2vi.com) ;;
+            *) echo "smoke_host must be sikstack.com or hi2vi.com; got '${SMOKE_HOST}'." >&2; exit 1 ;;
+          esac
+          echo "sha=${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
+
+  deploy:
+    name: Deploy Oracle Production
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment:
+      name: production
+      url: https://sikstack.com
+    concurrency:
+      group: knowledge-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.target_sha }}
+
+      - name: Validate deploy helpers
+        shell: bash
+        # One `bash -n` per file: `bash -n a b c` parses only `a` (the rest are its arguments).
+        run: |
+          set -euo pipefail
+          for f in deploy/deploy.sh \
+                   deploy/github-actions-production-deploy.sh \
+                   deploy/oracle-production-deploy-remote.sh; do
+            bash -n "${f}"
+          done
+          python3 -m py_compile deploy/deploy_probe.py
+
+      - name: Deploy through Oracle deploy.sh (with the deploy probe)
+        id: deploy
+        shell: bash
+        env:
+          TARGET_SHA: ${{ needs.preflight.outputs.target_sha }}
+          ORACLE_SSH_HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          ORACLE_SSH_USER: ${{ secrets.ORACLE_SSH_USER }}
+          ORACLE_SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          ORACLE_SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+          ORACLE_SSH_PASSPHRASE: ${{ secrets.ORACLE_SSH_PASSPHRASE }}
+          ARTIFACT_DIR: production-deploy-artifacts
+          # The dispatch input, through env and never interpolated into the script text.
+          SMOKE_HOST: ${{ inputs.smoke_host }}
+        # The probe runs in the background of THIS step, so it spans exactly the deploy. Each surface
+        # names its own answer to a signed-out GET (NAME=URL=STATUS); any other status, or none, is a
+        # failed request. Rate: 6 requests a second in all (one per surface per second) through
+        # Cloudflare. GitHub runs this with `bash -e`, so the step turns -e off: whatever the deploy
+        # does, the probe is stopped and judged and its summary, log and verdict are written; the step
+        # then exits with the deploy's own status. The verdict is judged by the job's last step, so a
+        # probe failure never cuts a deploy, its smoke or the artifact upload short.
+        run: |
+          set +e -uo pipefail
+          case "${SMOKE_HOST}" in
+            sikstack.com|hi2vi.com) ;;
+            *) echo "smoke_host must be sikstack.com or hi2vi.com; got '${SMOKE_HOST}'." >&2; exit 1 ;;
+          esac
+          base="https://${SMOKE_HOST}"
+          probe_dir="${RUNNER_TEMP}/deploy-probe"
+          mkdir -p "${probe_dir}" "${ARTIFACT_DIR}"
+          python3 deploy/deploy_probe.py --rate 6 --stop-file "${probe_dir}/stop" \
+            --summary "${probe_dir}/summary.md" \
+            --surface "/=${base}/=200" \
+            --surface "/ko=${base}/ko=200" \
+            --surface "/healthz=${base}/healthz=200" \
+            --surface "/api read=${base}/api/search?q=deploy-probe=401" \
+            --surface "/mcp=${base}/mcp=406" \
+            --surface "design host=https://uptime.sikstack.page/_healthz=200" \
+            > "${probe_dir}/probe.log" 2>&1 &
+          probe_pid=$!
+          sleep 5   # the probe is asking before anything changes
+
+          deploy/github-actions-production-deploy.sh
+          deploy_status=$?
+
+          touch "${probe_dir}/stop"
+          wait "${probe_pid}"
+          probe_status=$?
+          cp "${probe_dir}/probe.log" "${ARTIFACT_DIR}/deploy-probe.log"
+          if [ -s "${probe_dir}/summary.md" ]; then
+            cat "${probe_dir}/summary.md" >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "### Deploy probe: no summary (the probe did not finish; see deploy-probe.log)" >> "${GITHUB_STEP_SUMMARY}"
+            probe_status=1
+          fi
+          echo "Deploy script exit status: ${deploy_status}." >> "${GITHUB_STEP_SUMMARY}"
+          echo "probe_status=${probe_status}" >> "${GITHUB_OUTPUT}"
+          cat "${probe_dir}/probe.log"
+          exit "${deploy_status}"
+
+      - name: External smoke (public URLs, all surfaces, no secrets)
+        shell: bash
+        env:
+          # The dispatch input, through env and never interpolated into the script text.
+          SMOKE_HOST: ${{ inputs.smoke_host }}
+        run: |
+          set -euo pipefail
+          # Only the two known hosts; anything else fails before a single request.
+          case "${SMOKE_HOST}" in
+            sikstack.com|hi2vi.com) ;;
+            *) echo "smoke_host must be sikstack.com or hi2vi.com; got '${SMOKE_HOST}'." >&2; exit 1 ;;
+          esac
+          base="https://${SMOKE_HOST}"
+          smoke_one() {
+            local url="$1"
+            for i in 1 2 3 4 5; do
+              code="$(curl -fsS -o /dev/null -w '%{http_code}' "${url}" || true)"
+              if [ "${code}" = "200" ]; then echo "smoke OK (200): ${url}"; return 0; fi
+              echo "attempt ${i} for ${url}: got ${code:-none}; retrying in 6s"; sleep 6
+            done
+            echo "external smoke failed: ${url} did not return 200" >&2
+            return 1
+          }
+          # The MCP server's /healthz is INTERNAL only (the api owns the public `= /healthz`),
+          # so prove the edge routes an MCP path to a LIVE MCP server via the endpoint itself. A
+          # bare GET (no `Accept: text/event-stream`) makes the Streamable-HTTP server answer
+          # 406 "Client must accept text/event-stream" with a JSON-RPC error body — a routed
+          # MCP-server response, NOT a gateway 502/504 (and not the 421 a Host missing from
+          # MCP_ALLOWED_HOSTS gets). NB: NO `curl -f` here — 406 IS the success signal (a
+          # non-2xx), so `-f` (fail on HTTP error) would wrongly discard it.
+          smoke_mcp() {
+            local url="$1" code tmp
+            tmp="$(mktemp)"
+            for i in 1 2 3 4 5; do
+              code="$(curl -sS -m 15 -o "${tmp}" -w '%{http_code}' "${url}" || true)"
+              # 406 (bare GET) or 400 — a routed MCP-server client-error carrying a JSON-RPC
+              # body — proves liveness; a 5xx/000 means the edge is not reaching knowledge-mcp.
+              if { [ "${code}" = "406" ] || [ "${code}" = "400" ]; } && grep -q 'jsonrpc' "${tmp}"; then
+                echo "smoke OK (${code}, routed MCP server): ${url}"; rm -f "${tmp}"; return 0
+              fi
+              echo "attempt ${i} for ${url}: got ${code:-none}; retrying in 6s"; sleep 6
+            done
+            echo "external MCP smoke failed: ${url} did not answer as a routed MCP server (got ${code:-none}; a 502/504/none means the edge is not reaching knowledge-mcp)" >&2
+            rm -f "${tmp}"; return 1
+          }
+          # All public surfaces: the api health endpoint, `/` (the Next web app), and the
+          # MCP retrieval endpoint (routed-liveness, not a full protocol handshake — the
+          # authenticated tool-call E2E over both reachability paths is P15.S4's job).
+          smoke_one "${base}/healthz"
+          smoke_one "${base}/"
+          smoke_mcp "${base}/mcp"
+          # Feedback's MCP endpoint, routed by the serving apex vhost on either host: by
+          # deploy/sikstack.conf on sikstack.com, and by the old apex vhost on hi2vi.com while it
+          # still serves (before its redirect lands). The MCP server accepts both hosts
+          # (MCP_ALLOWED_HOSTS in compose.prod.yml).
+          smoke_mcp "${base}/feedback/mcp"
+
+      - name: Upload deploy artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-deploy-${{ github.run_id }}
+          path: production-deploy-artifacts
+          if-no-files-found: warn
+          retention-days: 14
+
+      # Runs whenever the deploy step ran, whatever it and the smoke did. No verdict from the deploy
+      # step (it was cancelled or failed before writing one) is a red verdict too.
+      - name: Deploy probe verdict (0 failed requests)
+        if: always() && steps.deploy.outcome != 'skipped'
+        shell: bash
+        env:
+          PROBE_STATUS: ${{ steps.deploy.outputs.probe_status }}
+        run: |
+          if [ -z "${PROBE_STATUS}" ]; then
+            echo "::error::The deploy step wrote no probe verdict (cancelled, or it failed before the probe was judged)."
+            exit 1
+          fi
+          if [ "${PROBE_STATUS}" != "0" ]; then
+            echo "::error::The deploy probe counted failed requests during the deploy (run summary, deploy-probe.log)."
+            exit 1
+          fi
+          echo "deploy probe: 0 failed requests"

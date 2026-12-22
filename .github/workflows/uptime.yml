@@ -1,0 +1,49 @@
+name: Uptime
+
+# Is sikstack.com up: every hour, a plain GET of the API's health, the web app's landing and the
+# design builds' server on sikstack.page (`/_healthz` answers on any page host, server/design_serve.py),
+# by deploy/uptime_probe.py. A failed run is the alert: GitHub mails it to the schedule's owner, the
+# account that last changed this file's cron line on main (whoever merged that change: the
+# repository owner's account), and that account's Settings > Notifications > Actions must leave
+# failed-run mail on.
+#
+# GitHub's terms for `schedule`: it runs on the default branch only, at most every 5 minutes, and may
+# be late under load. In a public repository GitHub switches it off after 60 days with no activity there;
+# the Actions tab switches it on again.
+#
+# By hand (Run workflow) it takes other URLs, which is how a dead address is shown to fail.
+
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: Space-separated URLs to probe instead of production's three.
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: probe
+        env:
+          # Through env, never interpolated into the script text (script-injection rule).
+          URLS: ${{ inputs.urls }}
+        run: |
+          if [ -z "${URLS}" ]; then
+            URLS="https://sikstack.com/healthz https://sikstack.com/ https://uptime.sikstack.page/_healthz"
+          fi
+          read -ra list <<< "${URLS}"
+          python3 deploy/uptime_probe.py "${list[@]}"

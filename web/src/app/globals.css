@@ -1,0 +1,333 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./kb-tokens.css";
+@import "./kb-console.css";
+@import "./kb-console-responsive.css";
+@import "./kb-console-r4.css";
+/* The PRINT layer (round 06 §3.2, P28.S8) — the first `@media print` rule this
+   product has ever had, and the whole answer to "what comes out of the printer".
+   It also carries the one SCREEN rule the print-only blocks need: `.kb-printonly`
+   is `display: none` outside `@media print`. */
+@import "./kb-print.css";
+/* The reader's tags and the old pages' reduced-motion floor. After the console sheets it adds to. */
+@import "./library.css";
+/* The sikstack design system (src/sikstack/) uses no Tailwind utility, so Tailwind scans none of its files.
+   Its sheets are imported by the root layout after this file, not through Tailwind: a theme variable the
+   system reads would make Tailwind emit its own value of it on `:root` (src/sikstack/styles/README.md). */
+@source not "../sikstack";
+/*
+ * knowledge design system — Tailwind v4 CSS-first tokens (P12.S2R).
+ *
+ * The app now wears the Knowledge Base "calm editorial library" design system
+ * (warm ivory/charcoal paper, one deep-teal accent, Fraunces / Source Sans 3 /
+ * JetBrains Mono, hairline borders, the single soft shadow). The placeholder
+ * bright-green skin is GONE — the whole `--color-green*` ramp now
+ * collapses to the single teal accent, and every `@theme` color below is
+ * repointed at the per-scheme `--kb-*` source tokens (kb-tokens.css), so any
+ * lingering Tailwind utility auto-recolors. Both schemes ship and are wired per
+ * route via `data-md-color-scheme` (login = dark `slate`, app = light `default`).
+ *
+ * Token NAMES are unchanged (the CVA primitives, `cn()`'s type-scale list, and
+ * every page class depend on them — do not rename tokens). The console `.kb-*`
+ * classes (kb-console.css) are the source of truth the fixed components adopt.
+ */
+
+@theme {
+  /* ── Colors — repointed at the --kb-* source tokens (per-scheme) ─────────── */
+  /* Surfaces */
+  --color-canvas: var(--kb-paper); /* page background */
+  --color-canvas-dark: var(--kb-surface-sunken);
+  --color-surface: var(--kb-surface);
+  --color-surface-soft: var(--kb-surface-sunken);
+  --color-surface-green: var(--kb-accent-soft); /* accent wash (was signal green) */
+  --color-surface-archive: var(--kb-surface-sunken);
+  --color-surface-security: var(--kb-surface-sunken);
+  --color-surface-band: var(--kb-surface-sunken); /* topbar / table band */
+
+  /* Ink / text tiers */
+  --color-ink: var(--kb-ink); /* primary text */
+  --color-charcoal: var(--kb-ink);
+  --color-slate: var(--kb-secondary);
+  --color-steel: var(--kb-secondary);
+  --color-muted: var(--kb-hint); /* hints, captions */
+  --color-on-primary: #fbfaf5; /* text on the teal CTA */
+
+  /* The teal accent — the whole green ramp collapses to one accent hue */
+  --color-green: var(--kb-accent); /* primary / CTA / active */
+  --color-green-deep: var(--kb-accent-strong); /* hover / pressed / focus ring */
+  --color-green-dark: var(--kb-accent-strong);
+  --color-green-soft: var(--kb-accent-soft);
+
+  /* Security accents → fold into the teal accent (dots/chips reuse status tokens) */
+  --color-security-mint: var(--kb-accent-strong);
+  --color-security-teal: var(--kb-accent);
+  --color-trust-sage: var(--kb-accent-soft);
+
+  /* Warm history accents → the idle (amber-bronze) status tone */
+  --color-victory-lime: var(--kb-status-idle);
+  --color-archive-olive: var(--kb-status-idle);
+  --color-archive-cream: var(--kb-status-idle-soft);
+
+  /* Signal states — revoked (terracotta) + idle (amber-bronze) status tones */
+  --color-danger: var(--kb-status-revoked);
+  --color-danger-deep: var(--kb-status-revoked-ink);
+  --color-surface-danger: var(--kb-status-revoked-soft);
+  --color-hairline-danger: var(--kb-status-revoked-soft);
+  --color-caution: var(--kb-status-idle);
+  --color-caution-deep: var(--kb-status-idle-ink);
+  --color-surface-caution: var(--kb-status-idle-soft);
+  --color-hairline-caution: var(--kb-status-idle-soft);
+
+  /* Hairlines / borders */
+  --color-hairline: var(--kb-border); /* default border */
+  --color-hairline-soft: var(--kb-border);
+  --color-hairline-strong: var(--kb-border-strong); /* input border */
+  --color-hairline-dark: var(--kb-border-strong);
+
+  /* ── Font families ───────────────────────────────────────────────────────── */
+  /* Source Sans 3 (body) · Fraunces (display / headings + stat numerals) ·
+   * JetBrains Mono (data/eyebrows/tokens) — each self-hosted via next/font/local
+   * (src/lib/fonts.ts) and ending in a Pretendard Hangul fallback so unbounded
+   * operator/agent Korean renders in the brand face. `--font-en` (marketing
+   * button.tsx) folds into the Source stack — no legacy accent face remains. */
+  --font-sans:
+    var(--font-source), var(--font-pretendard), "Apple SD Gothic Neo",
+    "Noto Sans KR", system-ui, sans-serif;
+  --font-display:
+    var(--font-fraunces), "Nanum Myeongjo", var(--font-pretendard), Georgia,
+    serif;
+  --font-en:
+    var(--font-source), var(--font-pretendard), "Apple SD Gothic Neo",
+    "Noto Sans KR", system-ui, sans-serif;
+  --font-mono:
+    var(--font-jetbrains), var(--font-pretendard), ui-monospace, "SF Mono",
+    "Menlo", monospace;
+
+  /* ── Type scale (→ text-<name>, with bundled lh/tracking/weight) ─────────── */
+  /* Marketing scale — kept verbatim; `cn()`'s font-size registration (utils.ts)
+   * lists these exact names, so they must not be renamed. */
+  --text-hero-display: 68px;
+  --text-hero-display--line-height: 1.08;
+  --text-hero-display--letter-spacing: -1.6px;
+  --text-hero-display--font-weight: 680;
+
+  --text-display-lg: 56px;
+  --text-display-lg--line-height: 1.12;
+  --text-display-lg--letter-spacing: -1.2px;
+  --text-display-lg--font-weight: 680;
+
+  --text-heading-1: 48px;
+  --text-heading-1--line-height: 1.18;
+  --text-heading-1--letter-spacing: -0.9px;
+  --text-heading-1--font-weight: 680;
+
+  --text-heading-2: 36px;
+  --text-heading-2--line-height: 1.25;
+  --text-heading-2--letter-spacing: -0.5px;
+  --text-heading-2--font-weight: 680;
+
+  --text-heading-3: 28px;
+  --text-heading-3--line-height: 1.32;
+  --text-heading-3--letter-spacing: -0.3px;
+  --text-heading-3--font-weight: 680;
+
+  --text-heading-4: 22px;
+  --text-heading-4--line-height: 1.38;
+  --text-heading-4--font-weight: 680;
+
+  --text-body-lg: 19px;
+  --text-body-lg--line-height: 1.65;
+  --text-body-lg--font-weight: 400;
+
+  --text-body-md: 16px;
+  --text-body-md--line-height: 1.65;
+  --text-body-md--font-weight: 400;
+
+  --text-body-md-medium: 16px;
+  --text-body-md-medium--line-height: 1.6;
+  --text-body-md-medium--font-weight: 550;
+
+  --text-body-sm: 14px;
+  --text-body-sm--line-height: 1.6;
+  --text-body-sm--font-weight: 400;
+
+  --text-caption: 13px;
+  --text-caption--line-height: 1.45;
+  --text-caption--font-weight: 450;
+
+  --text-micro: 11px;
+  --text-micro--line-height: 1.4;
+  --text-micro--letter-spacing: 1px;
+  --text-micro--font-weight: 700;
+
+  --text-button-md: 14px;
+  --text-button-md--line-height: 1.3;
+  --text-button-md--font-weight: 700;
+
+  --text-code-md: 13px;
+  --text-code-md--line-height: 1.55;
+  --text-code-md--font-weight: 400;
+
+  /* ── Radius (→ rounded-<name>) ───────────────────────────────────────────── */
+  --radius: var(--kb-radius); /* base / rounded-DEFAULT */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-xxl: 28px;
+  --radius-full: 9999px;
+
+  /* ── Named spacing (→ p-/m-/gap-section etc.) ────────────────────────────── */
+  --spacing-section-sm: 48px;
+  --spacing-section: 72px;
+  --spacing-section-lg: 104px;
+  --spacing-hero: 128px;
+
+  /* ── Container widths (→ max-w-page / max-w-wide) ────────────────────────── */
+  --container-page: 1180px;
+  --container-wide: 1320px;
+
+  /* ── Breakpoints (sm/md/lg/xl keep Tailwind defaults; add xs = 480px) ────── */
+  --breakpoint-xs: 30rem;
+
+  /* Data-viz categorical inks (made for the graph motif, which P37-1p retired) —
+   * the documented accent extension, data-viz surfaces ONLY. Teal is the anchor;
+   * the `-dark` variants are the slate-scheme steps for a recessed plate. */
+  --kb-ink-teal: #0f6f66;
+  --kb-ink-bronze: #8a6a2a;
+  --kb-ink-plum: #764f6c;
+  --kb-ink-teal-dark: #62bdb2;
+  --kb-ink-bronze-dark: #c8a15e;
+  --kb-ink-plum-dark: #c99bc0;
+}
+
+/*
+ * shadcn/ui semantic layer. Maps shadcn's conventional variable names onto the
+ * brand tokens (now the KB teal/paper system via the repoint above) so a future
+ * `shadcn add` renders on-brand and utilities like bg-background / text-foreground
+ * / border-border / ring-ring resolve per scheme.
+ */
+:root {
+  --background: var(--color-canvas);
+  --foreground: var(--color-ink);
+
+  --card: var(--color-surface);
+  --card-foreground: var(--color-ink);
+
+  --popover: var(--color-surface);
+  --popover-foreground: var(--color-ink);
+
+  --primary: var(--color-green);
+  --primary-foreground: var(--color-on-primary);
+
+  --secondary: var(--color-surface-soft);
+  --secondary-foreground: var(--color-ink);
+
+  --muted: var(--color-surface);
+  --muted-foreground: var(--color-steel);
+
+  --accent: var(--color-green-soft);
+  --accent-foreground: var(--color-green-dark);
+
+  --destructive: var(--color-danger);
+  --destructive-foreground: var(--color-on-dark);
+
+  --border: var(--color-hairline);
+  --input: var(--color-hairline-strong);
+  --ring: var(--color-green-deep);
+
+  --radius: var(--kb-radius);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+/*
+ * Note: --radius-sm/md/lg/xl are NOT remapped to shadcn's calc() scale — the
+ * locked design radius scale (rounded-xs/sm/md/lg/xl/xxl) owns those names.
+ * Likewise --color-muted is NOT remapped: the design TEXT token --color-muted
+ * (→ --kb-hint) owns that name (drives text-muted); shadcn pieces that want the
+ * muted SURFACE use raw var(--muted) or bg-surface.
+ */
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  /* No background here: html and body take the page's own surface (canvas.css, P78 F4). */
+  body {
+    @apply font-sans text-ink antialiased;
+    min-height: 100dvh;
+  }
+
+  /* Korean line-breaking: never split a word/eojeol across lines. */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    word-break: keep-all;
+  }
+
+  /* Focus ring: teal accent-strong outline + offset, keyboard only. (--color-
+   * green-deep now resolves to the KB teal accent-strong via the repoint.) */
+  :focus-visible {
+    outline: 2px solid var(--color-green-deep);
+    outline-offset: 2px;
+  }
+
+  /* Respect reduced-motion: near-instant, no auto-scroll easing. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /*
+   * Scroll-reveal layer — one-shot, progressive-enhancement only. The hidden
+   * start-state is armed only after the <Reveal> client island adds the
+   * `data-reveal` hook (JS + motion confirmed), and lives under
+   * `prefers-reduced-motion: no-preference`, so no-JS and reduced-motion users
+   * always see the content immediately.
+   */
+  @media (prefers-reduced-motion: no-preference) {
+    [data-reveal] {
+      opacity: 0;
+      transform: translateY(12px);
+      transition:
+        opacity 0.6s ease-out,
+        transform 0.6s ease-out;
+    }
+    [data-reveal].is-visible {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}

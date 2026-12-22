@@ -1,0 +1,11 @@
+/* Project settings, as signed. Scoped like the
+   system's sheets: one `@scope (.ui) to ([data-ui-legacy])` block. Feedback sources: the lead, the notice and the pick
+   keep to the one text measure, so a sentence or the project pick never runs the panel's width; a source is one row at
+   every width, its name and, an owner's, Remove at the row's end on the inset a panel head's button has, the row a
+   control's height with a hairline between rows (the system's `.row`). */
+@scope (.ui) to ([data-ui-legacy]) {
+.sources-measure { max-width: var(--measure); }
+.sources-list { margin: 0; padding: 0; list-style: none; }
+.sources-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: calc(var(--control-h) + 2 * var(--space-1)); padding-block: var(--space-1); }
+.sources-row > .btn { margin-right: calc(var(--space-2) - var(--space-4)); }
+}

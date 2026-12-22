@@ -1,0 +1,32 @@
+<template>
+  <!-- Step 1: ask for a phase. The prompt is the request that started this very video. -->
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s02-cmd { display: inline-block; }
+  </style>
+  <div id="root" data-composition-id="s02" data-width="1080" data-height="1920">
+    <div class="kicker" id="s02-kicker"><span class="step">STEP 1</span>페이즈 만들기</div>
+    <div class="term" id="s02-term">
+      <div class="term-bar"><i></i><i></i><i></i><span>claude</span></div>
+      <div class="term-body">
+        <div class="ln me"><span id="s02-cmd">&gt; /sikstack:create-phase</span></div>
+        <div class="ln" id="s02-l2">  gonna make short form video</div>
+        <div class="ln" id="s02-l3">  of introducing sikstack.</div>
+        <div class="ln" id="s02-l4"><span class="dot">⏺</span> Q: Where does it live?</div>
+        <div class="ln dim" id="s02-l5">  (recommended: promo/)</div>
+        <div class="ln me" id="s02-l6">&gt; yes</div>
+        <div class="ln" id="s02-l7"><span class="dot">⏺</span> intent.md <span class="ok">정리 완료</span></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo("#s02-cmd", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: 0.9, ease: "steps(24)" }, 0.1);
+      [["#s02-l2", 0.9], ["#s02-l3", 1.0], ["#s02-l4", 1.4], ["#s02-l5", 1.5], ["#s02-l6", 1.9], ["#s02-l7", 2.3]].forEach(function (p) {
+        tl.fromTo(p[0], { opacity: 0 }, { opacity: 1, duration: 0.1 }, p[1]);
+      });
+      window.__timelines["s02"] = tl;
+    })();
+  </script>
+</template>

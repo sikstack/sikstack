@@ -23,12 +23,6 @@ until it moved into sikstack's source in November 2026. Every commit in that
 repository was authored by its sole author, who relicenses that work, and its history
 as carried in sikstack's source, under the MIT License above.
 
-The public repository
----------------------
-https://github.com/sikstack/sikstack is generated from sikstack's source at each
-release of the plugin: it holds the marketplace, the plugin, this NOTICE, the LICENSE
-and a README, and is never edited by hand.
-
 The design drafter's craft lines
 --------------------------------
 plugins/sikstack/agents/design-drafter.md carries ideas, in our own words, from

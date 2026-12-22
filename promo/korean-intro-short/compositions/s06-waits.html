@@ -1,0 +1,39 @@
+<template>
+  <!-- Step 5: it stops. The block is the engine's real stop text, with the phase id taken out. -->
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s06-term { border-color: var(--bad); }
+    #s06-head { color: #111; background: var(--bad); display: inline-block; padding: 0 10px; font-weight: 700; }
+    #s06-cursor { display: inline-block; width: 16px; height: 30px; background: var(--ink); vertical-align: -4px; }
+    #s06-tea { font-size: 72px; line-height: 1.1; }
+    #s06-note { font-size: 38px; color: var(--dim); margin-top: 8px; }
+  </style>
+  <div id="root" data-composition-id="s06" data-width="1080" data-height="1920">
+    <div class="kicker" id="s06-kicker"><span class="step">STEP 5</span>멈추고 기다림</div>
+    <div class="term" id="s06-term">
+      <div class="term-bar"><i></i><i></i><i></i><span>sikstack next</span></div>
+      <div class="term-body">
+        <div class="ln"><span id="s06-head">WAITING ON OPERATOR</span></div>
+        <div class="ln">phase is pending [~]</div>
+        <div class="ln dim">-- operator co-work needed</div>
+        <div class="ln me">acceptance_gate=open</div>
+        <div class="ln dim">-- the operator must walk the</div>
+        <div class="ln dim">   running product first.</div>
+        <div class="ln"><span id="s06-cursor"></span></div>
+      </div>
+    </div>
+    <div class="sticker" id="s06-sticker">
+      <div id="s06-tea">☕</div>
+      <div id="s06-note">(진짜 아무것도 안 함)</div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo("#s06-head", { scale: 1.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.2, ease: "back.out(3)" }, 0.1);
+      tl.fromTo("#s06-cursor", { opacity: 1 }, { opacity: 0, duration: 0.01, yoyo: true, repeat: 7, repeatDelay: 0.4 }, 0.5);
+      tl.fromTo("#s06-note", { opacity: 0 }, { opacity: 1, duration: 0.2 }, 2.0);
+      window.__timelines["s06"] = tl;
+    })();
+  </script>
+</template>

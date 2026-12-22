@@ -1,0 +1,499 @@
+# Production deployment for https://sikstack.com (P8.S3; the domain moved in P70).
+#
+# This is the server's compose project — NOT the local dev stack (compose.yml).
+# It ships `api` (the document API + CLI control plane, and Feedback's REST),
+# `web` (the Next.js standalone app — the public landing at `/`, the
+# authenticated UI, and the `/api/auth/*` BFF, P14.S3), `mcp` (MCP over HTTP:
+# `/mcp` and `/feedback/mcp`), and `postgres` (the control-plane datastore, P10).
+# The mkdocs `site` viewer that used to serve `/` was RETIRED in P14 (its content
+# lives on as tenant #1's knowledge in the app + api; nothing is lost).
+# The box runs the API from its
+# OWN git clone (/opt/knowledge), whose `origin` is the public repository's https address:
+# deploy/deploy.sh fetches origin/main in a one-shot api container, with no credential.
+#
+# Reached by the box's own edge (an nginx of another compose project) over the external
+# network that EDGE_NETWORK in the box's `.env` names, by the NETWORK ALIASES below
+# (knowledge-api, knowledge-web, knowledge-mcp, knowledge-design) — NO public host-port
+# publish. The four app services carry no `container_name`: deploy/deploy.sh rolls each
+# one (a second copy starts held off the networks it serves on, passes its health check,
+# is connected with its aliases, the edge's resolver learns it, then the old copy stops
+# gracefully), so for a switch two copies answer to one alias and Compose names them
+# <project>-<service>-<n>. While held, a copy keeps only the networks its
+# `org.sikstack.deploy.gate-networks` label names: `data` (postgres, for the api and
+# knowledge-design) or `apps` (the api, for knowledge-web and mcp; the api's alias there
+# is held too, so they reach only a gated api). Postgres and the backup keep their pinned
+# names and are never rolled. See deploy/README.md for how a deploy works,
+# deploy/sikstack.conf for the apex vhost that serves it and
+# deploy/sikstack-page.conf for the design builds' hosts on sikstack.page and
+# deploy/sikstack-design.conf for their old d-<build>.sikstack.com hosts (landed on the
+# edge through the edge repo, by the operator; the Production Deploy installs no vhost). NO
+# SECRETS live here: KB_API_TOKEN, GOOGLE_API_KEY and the optional KB_SMTP_* come
+# from the box's gitignored `.env` (as do the KB_SIGNUP_WAITLIST switch and
+# EDGE_NETWORK, which has no default: without it nothing here starts).
+
+# Every container's log is capped (json-file, 5 files of 10 MB): without it Docker's
+# default keeps one file growing until the disk is full.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  api:
+    build: .                       # same Dockerfile as local (git + tzdata + deps)
+    # Box clone bind-mounts at /repo exactly like local: `.` is the box clone
+    # root (/opt/knowledge), which the deploy reconciles with origin/main.
+    volumes:
+      - .:/repo
+      # Feedback attachments (uploaded images): a named volume, so they survive a
+      # recreate and stay out of the git clone. KB_FEEDBACK_ATTACHMENTS_DIR below
+      # points the api at it (server/feedback/storage.py).
+      - knowledge-feedback-attachments:/data/feedback-attachments
+      # Design builds (each publish's static files): a named volume, shared read-only
+      # with knowledge-design below. KB_DESIGN_BUILDS_DIR points the api at it.
+      - knowledge-design-builds:/data/design-builds
+    env_file:
+      # Box-only, gitignored. Holds the SECRETS by name (no values in the repo):
+      #   KB_API_TOKEN=<generated>          # bearer for writes + (with the flag) reads
+      #   GOOGLE_API_KEY=<optional Gemini>  # empty/absent = BM25-only search
+      #   POSTGRES_PASSWORD=<generated>     # accounts-plane Postgres password
+      #   KB_OPERATOR_EMAIL=<operator email> # pins KB_API_TOKEN -> tenant #1 (P10)
+      #   KB_OPERATOR_PASSWORD=<operator pw> # seeds the operator user (P10.S6 seed)
+      #   EDGE_NETWORK=<docker network>      # not a secret: the network the edge serves on
+      # Optional — the api's outgoing mail: Feedback's owner alert and the sign-up
+      # waitlist's two mails share this sender (no host, or no sender = no
+      # mail). At sikstack.com the sender is info@sikstack.com
+      # over Resend (smtp.resend.com, 587, user `resend`):
+      #   KB_SMTP_HOST=<smtp host>
+      #   KB_SMTP_PORT=<smtp port>           # default 587
+      #   KB_SMTP_USER=<smtp user>
+      #   KB_SMTP_PASSWORD=<smtp password>   # the secret of the five
+      #   KB_SMTP_FROM=<sender address>      # default: KB_SMTP_USER
+      # Optional — the sign-up waitlist switch (not a secret; off when absent, so a
+      # self-hosted install signs up as before):
+      #   KB_SIGNUP_WAITLIST=on              # on at sikstack.com
+      # `docker compose config` needs this file
+      # to exist (a dummy one suffices for local validation).
+      - .env
+    environment:
+      # --- Non-secret box config (literals; safe to commit) ---
+      KB_ROOT: /repo
+      TZ: Asia/Seoul
+      # Gate reads/search behind the same bearer on the hosted deployment
+      # (local/plugin default is false → reads open). healthz stays open.
+      KB_REQUIRE_READ_AUTH: "true"
+      # Origin for the 201 `url` field (server/main.py builds {base}/{project}/
+      # {date}-{slug}/). config.py rstrips any trailing slash, so give none here.
+      # ⚠ CAVEAT (P14.S3): the mkdocs `site` that used to serve that path at `/` is
+      # retired, so this `url` no longer resolves to a rendered page (the Next app
+      # has no such route). COSMETIC ONLY — docs are read by id via the api/app,
+      # never this link. Repointing the path (to the public docs/GitHub-Pages track,
+      # or degrading it cleanly) is left to a future docs effort; only the origin
+      # moved to the apex.
+      KB_PUBLIC_BASE_URL: https://sikstack.com
+      # Feedback attachments live on the named volume mounted above (default
+      # without it: KB_ROOT/data/feedback-attachments, inside the git clone).
+      KB_FEEDBACK_ATTACHMENTS_DIR: /data/feedback-attachments
+      # Design builds live on the named volume mounted above. KB_DESIGN_PAGES_ORIGIN is
+      # the user-pages domain's host pattern, `{label}` as the host's whole first label:
+      # https://{label}.sikstack.page, the one level deploy/sikstack-page.conf serves. The
+      # api writes each build's friendly address and mints the viewer's frame-session
+      # hosts from it. KB_DESIGN_SECRET signs the tickets knowledge-design trades for its
+      # cookie. Both from the box's `.env` (the secret generated in
+      # place). Blank pattern = builds are stored and listed but have no
+      # address and open nowhere (server/design/settings.py). The app origin that may
+      # frame a build is KB_PUBLIC_BASE_URL above (no KB_DESIGN_APP_ORIGIN needed: the app
+      # is the apex). The old hosts' pattern, KB_DESIGN_LEGACY_ORIGIN, only
+      # knowledge-design reads (below).
+      KB_DESIGN_BUILDS_DIR: /data/design-builds
+      KB_DESIGN_PAGES_ORIGIN: ${KB_DESIGN_PAGES_ORIGIN:-}
+      KB_DESIGN_SECRET: ${KB_DESIGN_SECRET:-}
+      # The project an install's `/sikstack:feedback` report lands in: the id of the
+      # `sikstack` project in the operator's org (not a secret).
+      # Blank = the route is dormant and answers 404 (server/config.py). The optional
+      # per-install limit (default 30 per install window; <= 0 turns it off) beside it.
+      # The api's `env_file: .env` already loads both; they are named here so the wiring
+      # is visible and a missing value is one grep away.
+      KB_INSTALL_FEEDBACK_PROJECT_ID: ${KB_INSTALL_FEEDBACK_PROJECT_ID:-}
+      KB_INSTALL_FEEDBACK_RATE_LIMIT: ${KB_INSTALL_FEEDBACK_RATE_LIMIT:-}
+      # Fetch + reindex on boot (drift + deleted-doc reconciliation self-heal).
+      KB_STARTUP_REINDEX: "true"
+      # Async accounts plane (Postgres control plane, P10). Points at the durable
+      # `postgres` service below by container name over the shared network. The
+      # password is the SECRET POSTGRES_PASSWORD from the box's gitignored `.env`
+      # (never committed); user/db are the literals `kb`. Migrations run
+      # explicitly on deploy — deploy/deploy.sh step 3b runs `alembic upgrade
+      # head` in a one-shot api-service container before the api is rolled
+      # (never on app boot; manual form: `docker compose run --rm --no-deps
+      # api alembic upgrade head`).
+      DATABASE_URL: postgresql+psycopg://kb:${POSTGRES_PASSWORD}@knowledge-postgres:5432/kb
+      # Pins the legacy KB_API_TOKEN master bearer to tenant #1 in tenant mode:
+      # the operator's SIGNUP email (must match the user seeded in S6). Whatever still
+      # uses KB_API_TOKEN resolves to tenant #1 (interpolated from the box's gitignored `.env`, a P10 deploy
+      # prerequisite alongside POSTGRES_PASSWORD — an email, not a secret, but
+      # kept out of the committed file so it can't drift from the seeded value).
+      # Unset -> the master bearer is unresolvable (vk_/session tokens still work).
+      KB_OPERATOR_EMAIL: ${KB_OPERATOR_EMAIL}
+      # Operator's password for the one-shot seed (`docker compose exec api python
+      # -m server.seed`): creates the operator user + tenant #1 + the live docs/
+      # projects so the KB_API_TOKEN master bearer resolves and the docs/ corpus
+      # re-stamps as tenant #1 (P10.S6). Interpolated from the box's gitignored
+      # `.env` (a P10 deploy prerequisite alongside POSTGRES_PASSWORD +
+      # KB_OPERATOR_EMAIL). Only the seed CLI reads it — never at request time.
+      KB_OPERATOR_PASSWORD: ${KB_OPERATOR_PASSWORD}
+    # Wait for the accounts-plane Postgres to be healthy before the api boots
+    # (so alembic + the control-plane endpoints always have a live DB).
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Attach to the existing external Docker network the edge lives on. The api
+    # is reachable ONLY here, at its alias (knowledge-api:8000), never on a public
+    # host port; web and mcp call it at the same alias on `apps`. During a deploy's
+    # switch the alias names both copies, the new one only once it is gated: until
+    # then it is on `data` alone (postgres).
+    networks:
+      edge:
+        aliases:
+          - knowledge-api
+      apps:
+        aliases:
+          - knowledge-api
+      data: {}
+    labels:
+      org.sikstack.deploy.gate-networks: "data"
+    # A rolled-out copy gets SIGTERM and this long to finish: uvicorn stops accepting,
+    # finishes in-flight requests (the edge allows the api 120 s), then the lifespan
+    # drains the publish worker (10 s). Docker's default is 10 s.
+    stop_grace_period: 135s
+    logging: *logging
+    # Container health for `docker compose ps` + the runbook health assertion.
+    # Uses the image's own python (curl is not in the slim image); start_period
+    # covers the KB_STARTUP_REINDEX boot window before the server accepts traffic.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0) if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).status==200 else sys.exit(1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+
+  # Named knowledge-web (NOT `web`): the edge's network is shared with other projects, and
+  # a bare `web` here collided with another one's `web` alias, so Docker DNS round-robined
+  # that site's upstream onto this container (2026-07-25 incident).
+  # Keep this name unique; the edge proxies to the knowledge-web alias.
+  knowledge-web:
+    # The Next.js 16 standalone app (P14): the public landing at `/`, the
+    # authenticated UI (/dashboard, /graph, /documents, /projects, /login,
+    # /signup), and the `/api/auth/*` BFF. Multi-stage build from web/Dockerfile
+    # (output:'standalone' → node server.js). Reached by the edge BY ITS ALIAS
+    # (knowledge-web:3000) over the edge's network — NO public host-port
+    # publish. Replaces the retired mkdocs `site` as the `/` web UI (P14.S3).
+    build:
+      context: ./web
+      args:
+        # Public app origin, baked into the client bundle at build time
+        # (src/content/site.ts → canonical URL / OG / sitemap / robots). A build
+        # arg, not a runtime env — changing it needs a rebuild. Safe to commit.
+        NEXT_PUBLIC_APP_URL: "https://sikstack.com"
+    environment:
+      # Server-to-server base URL of the api container the BFF calls (the browser
+      # NEVER sees it — server-only, not NEXT_PUBLIC_). The api's alias over the
+      # shared network; NOT a secret.
+      KB_API_BASE_URL: http://knowledge-api:8000
+      # Secret the AES-256-GCM session key derives from (sha256) to seal the
+      # bearer token into the httpOnly session cookie. A NEW box secret the
+      # OPERATOR MUST GENERATE into the gitignored `.env` (e.g. `openssl rand
+      # -base64 32`) — SESSION_SECRET=<value>. Rotating it invalidates every live
+      # session (all users re-login). Interpolated from `.env` here (like the api's
+      # POSTGRES_PASSWORD) rather than `env_file: .env`, so the api's KB_API_TOKEN /
+      # POSTGRES_PASSWORD / operator creds are NOT injected into the web container.
+      # Unset/blank → the BFF throws at request time (src/lib/env.ts) — `docker
+      # compose config` still passes (a dummy value suffices for local validation).
+      SESSION_SECRET: ${SESSION_SECRET}
+      # The user-pages domain's host pattern, the api's value (`{label}` as the first
+      # label): a Design build's viewer frames a host of that domain, named in its CSP
+      # as one wildcard (https://*.sikstack.page) at request time (src/proxy.ts,
+      # src/lib/csp.ts). Unset: the viewer frames nothing. The web reads no design
+      # secret: only the api (which mints tickets) and knowledge-design (which checks
+      # them) hold KB_DESIGN_SECRET.
+      KB_DESIGN_PAGES_ORIGIN: ${KB_DESIGN_PAGES_ORIGIN:-}
+      # sikstack's own Send feedback control (landing footer, org home). OPTIONAL, all
+      # seven, interpolated from the box's `.env` with `:-` so an unset name passes
+      # an empty value (never a compose warning, never a default key):
+      # - SIKSTACK_FEEDBACK_CAPTURE_KEY: a SECRET, the project-bound `capture` key of
+      #   the `sikstack` project in the operator's org ; unset or
+      #   blank = no control on either page, which is how a self-hosted install runs.
+      #   Server-only (not NEXT_PUBLIC_): only the web server posts with it.
+      # - the six numbers: blank or not a positive integer = the web app's default
+      #   (max chars 2000; 5 per address and 10 per account, each per 600 s window;
+      #   200 landing messages per day, site-wide).
+      # The web still reads the box's older names as a fallback when a new one is unset
+      # (src/lib/send-feedback/config.ts), but only the names passed here reach the
+      # container: the box's `.env` must carry the SIKSTACK_FEEDBACK_* names.
+      SIKSTACK_FEEDBACK_CAPTURE_KEY: ${SIKSTACK_FEEDBACK_CAPTURE_KEY:-}
+      SIKSTACK_FEEDBACK_MAX_CHARS: ${SIKSTACK_FEEDBACK_MAX_CHARS:-}
+      SIKSTACK_FEEDBACK_IP_LIMIT: ${SIKSTACK_FEEDBACK_IP_LIMIT:-}
+      SIKSTACK_FEEDBACK_IP_WINDOW_S: ${SIKSTACK_FEEDBACK_IP_WINDOW_S:-}
+      SIKSTACK_FEEDBACK_ACCOUNT_LIMIT: ${SIKSTACK_FEEDBACK_ACCOUNT_LIMIT:-}
+      SIKSTACK_FEEDBACK_ACCOUNT_WINDOW_S: ${SIKSTACK_FEEDBACK_ACCOUNT_WINDOW_S:-}
+      SIKSTACK_FEEDBACK_DAILY_CEILING: ${SIKSTACK_FEEDBACK_DAILY_CEILING:-}
+    # Documentary only (no publish) — the edge reaches it over the shared network.
+    expose:
+      - "3000"
+    # Do not start the web app until the api it proxies to is healthy.
+    depends_on:
+      api:
+        condition: service_healthy
+    # A new copy is gated on `apps` alone (the api), then joins the edge's network.
+    networks:
+      edge:
+        aliases:
+          - knowledge-web
+      apps: {}
+    labels:
+      org.sikstack.deploy.gate-networks: "apps"
+    # Next's standalone server closes on SIGTERM and finishes in-flight requests (the
+    # edge allows the web 60 s).
+    stop_grace_period: 70s
+    logging: *logging
+    # Container health for `docker compose ps` + the deploy health-gate. node 22
+    # has global fetch; start_period covers the standalone server's cold boot.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+  mcp:
+    # The MCP-over-HTTP server (P15): the Library's `search`, `fetch` and
+    # `list_library` tools at /mcp, Feedback's write-only capture tool at /feedback/mcp, plus
+    # GET /healthz. For the Library tools it is a THIN
+    # PROXY of the frozen /api/* — it reimplements no retrieval, forwards the
+    # caller's `Authorization: Bearer vk_…` upstream, and holds NO secrets (the only
+    # credential is that per-request inbound bearer). Built from its own
+    # self-contained image (mcp-server/Dockerfile — installs the knowledge_mcp
+    # package + its `knowledge-mcp` console script; NOT bind-mounted like the api).
+    # DUAL-REACHABLE: internally by its alias (knowledge-mcp:9000, no edge hop —
+    # an agent on the same network reaches it here) AND publicly at
+    # https://sikstack.com/mcp and /feedback/mcp (deploy/sikstack.conf).
+    build:
+      context: ./mcp-server
+    environment:
+      # Server-to-server base URL of the api container the MCP tools proxy — the
+      # exact alias-over-shared-network shape the web BFF uses above. NOT a
+      # secret; the tenant/project corpus scoping rides the forwarded inbound bearer.
+      KB_API_BASE_URL: http://knowledge-api:8000
+      # Run the Streamable-HTTP transport STATELESS on the box (P15.S3 decision).
+      # Both tools are pure per-call proxies (no session state to keep), and the
+      # PUBLIC path crosses Cloudflare's ~100s origin cap where a long-lived stateful
+      # SSE session stream is fragile — so stateless is correct, needs no session
+      # affinity, and is trivially scalable. The edge `location /mcp` stays SSE-safe
+      # regardless (proxy_buffering off + long timeouts) so a single tool call's
+      # streamed response is never buffered/cut. (S1 built this flag for exactly this.)
+      MCP_STATELESS_HTTP: "1"
+      # DNS-rebinding Host allowlist (P15.F1). FastMCP's localhost-only default
+      # returns `421 Invalid Host header` to every non-localhost caller — the
+      # public edge host AND the internal knowledge-mcp:9000 path. These widen it
+      # (protection stays on). MATCHING: a port-less host needs an EXACT entry, a
+      # host-with-port needs a `base:*` wildcard — so `sikstack.com` (edge) is exact,
+      # `knowledge-mcp` + `knowledge-mcp:*` cover the internal path; localhost
+      # stays a built-in config.py default (image healthcheck + smoke).
+      # CUTOVER: the edge serves sikstack.com before the deploy that ships this file,
+      # so its smoke runs there. `hi2vi.com` stays in both lists
+      # as the fallback smoke and MCP host: its vhost still proxies to this container
+      # while the redirect (loop 2) is pending, and serves alone again if loop 1 must be
+      # backed out after the deploy. Once deploy/hi2vi.conf (redirect-only) is live, the
+      # old host never reaches this container and both `hi2vi.com` entries can go.
+      MCP_ALLOWED_HOSTS: "sikstack.com,hi2vi.com,knowledge-mcp,knowledge-mcp:*"
+      MCP_ALLOWED_ORIGINS: "https://sikstack.com,https://hi2vi.com"
+    # Documentary only (no publish) — the edge + co-tenant agents reach it over the
+    # shared network by its alias (knowledge-mcp:9000), never a host port.
+    expose:
+      - "9000"
+    # Do not start the MCP server until the api it proxies to is healthy.
+    depends_on:
+      api:
+        condition: service_healthy
+    # A new copy is gated on `apps` alone (the api), then joins the edge's network.
+    networks:
+      edge:
+        aliases:
+          - knowledge-mcp
+      apps: {}
+    labels:
+      org.sikstack.deploy.gate-networks: "apps"
+    # A tool call's stream lasts at most Cloudflare's ~100 s origin cap.
+    stop_grace_period: 110s
+    logging: *logging
+    # Health is IMAGE-NATIVE (mcp-server/Dockerfile HEALTHCHECK: python urllib GET
+    # /healthz -> 200 — curl is absent in the slim image). The deploy health-gate
+    # (deploy/deploy.sh `gate_container`) reads the command via `docker inspect` and
+    # runs it in the new copy; no compose override needed. /healthz is UNAUTHENTICATED + internal
+    # only (the api owns the public `= /healthz`); public liveness is proven on /mcp.
+    restart: unless-stopped
+
+  knowledge-design:
+    # The design origin (P77): each published design build at the root of its own host
+    # on the user-pages domain, <name>.sikstack.page, entered by a member's one-minute
+    # ticket, the build's share link, or the viewer's frame session (s-<sid>.sikstack.page)
+    # (server/design_serve.py). Same image as the api, its code from the same bind
+    # mount; the builds volume read-only. One worker only: its spent-ticket ledger is
+    # in memory. Reached only through the edge: deploy/sikstack-page.conf
+    # (*.sikstack.page, KB_DESIGN_PAGES_ORIGIN) and deploy/sikstack-design.conf (the old
+    # d-<build>.sikstack.com hosts, KB_DESIGN_LEGACY_ORIGIN, which it answers only with a
+    # 301 to the build's friendly address). frame-ancestors names KB_PUBLIC_BASE_URL (the
+    # app) on every answer, and adds 'self' (the build's own host, for its review
+    # frame) only on an existing build's friendly name while KB_DESIGN_FRAME_DIR is
+    # set. Like the api it runs server/ from the bind mount, so deploy/deploy.sh rolls
+    # it (a new copy, gated, then the old one out) on every deploy. Its image is the
+    # api's plus the review frame's static export (Dockerfile target `design`, built
+    # from web/review in a node stage), at /opt/design-frame, outside the bind mount;
+    # KB_DESIGN_FRAME_DIR points the host at it, which serves it under /_review/ on
+    # every build's host.
+    build:
+      context: .
+      target: design
+    command: ["uvicorn", "server.design_serve:app", "--host", "0.0.0.0", "--port", "8000"]
+    volumes:
+      - .:/repo
+      - knowledge-design-builds:/data/design-builds:ro
+    environment:
+      KB_ROOT: /repo
+      TZ: Asia/Seoul
+      KB_PUBLIC_BASE_URL: https://sikstack.com
+      DATABASE_URL: postgresql+psycopg://kb:${POSTGRES_PASSWORD}@knowledge-postgres:5432/kb
+      KB_DESIGN_BUILDS_DIR: /data/design-builds
+      KB_DESIGN_PAGES_ORIGIN: ${KB_DESIGN_PAGES_ORIGIN:-}
+      KB_DESIGN_LEGACY_ORIGIN: ${KB_DESIGN_LEGACY_ORIGIN:-}
+      KB_DESIGN_SECRET: ${KB_DESIGN_SECRET:-}
+      KB_DESIGN_FRAME_DIR: /opt/design-frame
+    expose:
+      - "8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # A new copy is gated on `data` alone (postgres), then joins the edge's network.
+    networks:
+      edge:
+        aliases:
+          - knowledge-design
+      data: {}
+    labels:
+      org.sikstack.deploy.gate-networks: "data"
+    # The edge allows a design host 60 s.
+    stop_grace_period: 70s
+    logging: *logging
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0) if urllib.request.urlopen('http://127.0.0.1:8000/_healthz', timeout=3).status==200 else sys.exit(1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+  postgres:
+    # Durable control-plane datastore (accounts/tenancy/projects/credentials/
+    # sessions) for the P10 two-plane app. Reached by the api BY CONTAINER NAME
+    # (knowledge-postgres:5432) over the shared network, and on `data` by a new api or
+    # knowledge-design copy while it is gated — NO public host port. A postgres created
+    # before `data` was listed here is connected to it by deploy.sh, in place.
+    # Content plane is unaffected: it stays files + disposable kb.sqlite3.
+    image: postgres:17
+    container_name: knowledge-postgres  # fixed name — the api's DATABASE_URL targets it
+    # Never rolled and never restarted by a deploy (deploy.sh brings it up with
+    # --no-recreate): a config change here takes effect only when the operator
+    # recreates it (deploy/README.md).
+    logging: *logging
+    environment:
+      # user/db are non-secret literals; the PASSWORD is the SECRET, supplied by
+      # the box's gitignored `.env` (POSTGRES_PASSWORD=...). Never commit a value.
+      POSTGRES_DB: kb
+      POSTGRES_USER: kb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - edge
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  backup:
+    # The nightly backup (deploy/backup.sh, deploy/README.md): at 03:30 box time a
+    # pg_dump -Fc of the accounts plane plus one tarball of the library's content folders
+    # (docs/, tenants/ under the clone) and the two data volumes (Feedback attachments,
+    # design builds), into /opt/knowledge-backups on the box; the newest 7 of each are
+    # kept. The postgres image carries the matching pg_dump (17); the script comes from
+    # the bind mount like the api's code, so a deploy (which brings every service up)
+    # starts or updates it and the box needs no hand change. Taking a copy off the box is
+    # the operator's Mac (deploy/backup-pull.sh). Everything it reads is mounted read-only.
+    image: postgres:17
+    container_name: knowledge-backup
+    logging: *logging
+    entrypoint: ["bash", "/repo/deploy/backup.sh"]
+    command: ["loop"]
+    volumes:
+      - .:/repo:ro
+      - knowledge-feedback-attachments:/data/feedback-attachments:ro
+      - knowledge-design-builds:/data/design-builds:ro
+      - /opt/knowledge-backups:/backups
+    environment:
+      TZ: Asia/Seoul
+      BACKUP_AT: "03:30"
+      BACKUP_KEEP: "7"
+      PGHOST: knowledge-postgres
+      PGUSER: kb
+      PGDATABASE: kb
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - edge
+    restart: unless-stopped
+
+volumes:
+  # Durable Postgres data (accounts plane and Feedback's records). The content
+  # plane stays files + disposable SQLite.
+  pgdata:
+  # Feedback's uploaded attachments (the api mounts it at /data/feedback-attachments).
+  # Durable user data: back it up with pgdata.
+  knowledge-feedback-attachments:
+  # Design builds' files (the api writes, knowledge-design reads). Durable user data:
+  # back it up with pgdata.
+  knowledge-design-builds:
+
+networks:
+  # The external network the box's edge serves on, shared with the box's other projects.
+  # `external: true` = compose attaches to it, never creates/removes it. Its real name is
+  # the box's own: EDGE_NETWORK in `.env`. deploy/deploy.sh checks it before it changes anything.
+  edge:
+    external: true
+    name: ${EDGE_NETWORK:?add EDGE_NETWORK to .env, the name of the Docker network the edge serves on}
+  # This project's own networks (<project>_data, <project>_apps), where a new copy is
+  # gated before deploy/deploy.sh connects it to the edge's network: `data` carries
+  # postgres to the api and knowledge-design, `apps` the api to knowledge-web and mcp.
+  # Plain bridges (not `internal`), so a gated copy reaches the internet as it would on
+  # the shared network.
+  data: {}
+  apps: {}

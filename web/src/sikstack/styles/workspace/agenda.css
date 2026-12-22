@@ -1,0 +1,77 @@
+/* sikstack — the Workspace's Agenda sheet (design job 02, round 02-agenda-and-links). Holds the Agenda's parts: its three lists, the add form, the rows with their grip, check and Delete, the picked rows' bar and strip (`Agenda*.dc.html`, frame.md F301 to F303, F309).
+   The board's own rules (`AgendaList.dc.html`'s sheet), whole and as signed, with the grip's, the picked rows' and the
+   drag's rules the at-rest list does not use yet; the frame's and the system's classes are never redefined here
+   (src/sikstack/styles/README.md). Loaded once, through ../index.css. */
+@scope (.ui) to ([data-ui-legacy]) {
+
+/* the form in place keeps a line's measure; its actions end on the fields' right edge */
+.agenda-form { max-width: var(--measure); }
+/* a title and, beside it, the mark of a change that waits (frame.md F45); under a long title the mark takes its own line */
+.agenda-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-width: 0; }
+
+/* an agenda row (frame.md F302): the grip and the checkbox lead, the frame's Workspace row is its body, Delete ends it.
+   The body is a container of its own, so the frame's four layouts of id, title, status and end follow the body's width.
+   Under 30em of list width (a phone) the body takes the row's whole width and the controls share its last line: the
+   checkbox under the part's select-all box, the grip beside it, Delete (or Accept) at its end, so no empty column
+   runs down the row's side. */
+.agenda-row { grid-template-columns: var(--control-h) var(--control-h) minmax(0, 1fr) auto; grid-template-rows: auto auto; grid-template-areas: "body body body body" "check grip . del"; column-gap: var(--space-2); align-items: start; padding-block: 0; }
+.agenda-lead { grid-area: grip; }
+.agenda-body { grid-area: body; container-type: inline-size; min-width: 0; }
+.agenda-cells { display: grid; column-gap: var(--space-4); align-items: baseline; }
+.agenda-cells > .ws-state, .agenda-cells > .ws-end { align-self: center; }
+@container (min-width: 52em) { .agenda-cells > .ws-state, .agenda-cells > .ws-end { align-self: auto; } }
+@container (min-width: 30em) {
+  .agenda-row { grid-template-columns: var(--control-h) var(--control-h) minmax(0, 1fr) auto; grid-template-rows: auto; grid-template-areas: "grip check body del"; }
+}
+/* the grip: a 44 px button with two bars drawn in CSS ("=", the operator's word). Pointer and touch drag from it; the keyboard lifts with Space */
+.agenda-grip { grid-area: grip; display: inline-flex; align-items: center; justify-content: center; width: var(--control-h); height: var(--control-h); margin: 0; padding: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--ink-2); cursor: grab; touch-action: none; }
+.agenda-grip::before { content: ""; box-sizing: border-box; width: 14px; height: var(--space-2); border-block: 2px solid currentColor; }
+.agenda-grip:hover { background: var(--hover); color: var(--ink); }
+.agenda-grip[aria-pressed="true"] { color: var(--accent); cursor: grabbing; }
+/* a row without a grip keeps the grip's column, so the three parts share their edges */
+.agenda-nogrip { grid-area: grip; width: var(--control-h); height: var(--control-h); }
+.check.agenda-check { grid-area: check; justify-content: center; width: var(--control-h); height: var(--control-h); }
+/* Delete on the row: quiet, at the row's end on its first line */
+.agenda-del { grid-area: del; justify-self: end; display: inline-flex; align-items: center; height: var(--control-h); margin: 0; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-m); background: transparent; color: var(--ink-2); font: inherit; font-weight: 500; line-height: 1; cursor: pointer; }
+.agenda-del:hover { background: var(--hover); color: var(--ink); }
+/* a picked row: lifted over the others; while a pointer drags it, the others make room and the gap is where it lands */
+.agenda-row.is-selected { background: var(--accent-tint); }
+.agenda-row.is-lifted { position: relative; z-index: 2; background: var(--surface); box-shadow: var(--shadow); }
+.agenda-dragging { user-select: none; -webkit-user-select: none; }
+.agenda-dragging .agenda-row:not(.is-lifted) { transition: transform 150ms ease; }
+@media (prefers-reduced-motion: reduce) { .agenda-dragging .agenda-row:not(.is-lifted) { transition: none; } }
+
+/* a part's head: the select-all box sits over the rows' boxes; the title and its count, then the actions at the end.
+   With rows selected the same head carries the selection: the count says how many, the actions act on them */
+.panel-head.agenda-head { display: grid; grid-template-columns: var(--control-h) minmax(0, 1fr); grid-template-areas: "check main"; column-gap: var(--space-2); align-items: center; }
+.agenda-head > .agenda-head-pad { display: none; }
+@container agendapanel (min-width: 30em) {
+  .panel-head.agenda-head { grid-template-columns: var(--control-h) var(--control-h) minmax(0, 1fr); grid-template-areas: "grip check main"; }
+  .agenda-head > .agenda-head-pad { display: block; grid-area: grip; }
+}
+.agenda-part { container: agendapanel / inline-size; }
+.agenda-head-main { grid-area: main; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-width: 0; }
+.agenda-head-title { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 var(--space-4); min-width: 0; min-height: var(--control-h); }
+.agenda-head > .agenda-check { align-self: start; }
+.agenda-head-count { font-variant-numeric: tabular-nums; }
+.agenda-head-acts { margin-left: auto; }
+/* with rows picked (F309): where the head holds the title, the count, Clear and the actions on one line (52em of the part),
+   the actions take Add item's place on that line; narrower, the head keeps its lines as they are and the actions come in a
+   strip at the part's end that stays in view at the window's foot, so nothing above it moves under the finger */
+.agenda-head .agenda-wide { display: none; }
+.agenda-part > .agenda-bulk { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-4); border-top: 1px solid var(--line); border-radius: 0 0 calc(var(--radius-m) - 1px) calc(var(--radius-m) - 1px); background: var(--surface); }
+.agenda-bulk-count { flex: 1 1 auto; font-variant-numeric: tabular-nums; }
+.agenda-bulk-acts { flex: 1 1 100%; justify-content: flex-end; }
+@container agendapanel (min-width: 52em) {
+  .agenda-head .agenda-wide { display: flex; }
+  .agenda-head .agenda-add.is-picking, .agenda-part > .agenda-bulk { display: none; }
+}
+/* a row still loading keeps a row's height */
+.agenda-wait { align-items: center; min-height: calc(var(--control-h) + 1px); }
+.agenda-foot { padding-inline: var(--space-4); }
+/* the pager sizes itself by its own width: its host takes the foot's whole line */
+.agenda-foot > * { flex: 1 1 100%; min-width: 0; }
+
+/* a Proposed row's end cell: who proposed it, then the day */
+.agenda-by { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); min-width: 0; }
+}

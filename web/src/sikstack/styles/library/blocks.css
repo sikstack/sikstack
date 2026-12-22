@@ -1,0 +1,831 @@
+/* sikstack — the Library: the body's blocks (`Blocks.css`: figure, drawing, formula, inline math; then terms, the glossary, the quiz). Owner: P63-fk.S9, then P63-fk.S10; no other slice edits this file.
+   Pre-created by P63-fk.S1 and imported once by ../index.css (so no page or component imports a sheet of its own).
+   Scoped like the system's sheets (../README.md): unlayered, root rules as `:scope`; colours and gaps are the
+   tokens' roles; the frame's classes are ./frame.css's, never redefined here.
+
+   P63-fk.S9 transcribes the signed `Blocks.css` (job 03, Library round 02, `canvas/project/Blocks.css`) sections 1
+   to 5 and the term link's three rules of section 6 (the marker sits in the text this slice renders; its window,
+   the glossary and the quiz are S10's). Changes from the signed sheet:
+   - section 1: the tokens sit on `:scope` (the `.ui` root), not `:root`, and are restored at the old-page boundary
+     (./boundary.css). The `@font-face` is not here (a sheet holds one `@scope` block): IBM Plex Math is
+     self-hosted and declared in `src/app/reader-fonts.css` beside the reader's other faces.
+   P63-fk.S10 transcribes the rest of section 6 (the term's window), 7 (the glossary) and 8 (the quiz), with the
+   tokens `--blocks-n`, `--blocks-key` and `--blocks-win`. Changes from the signed sheet:
+   - section 6: `.blocks-col` is not built (the window is placed against the article, `.blocks-host`), nor the
+     canvas's `.sc-host` rules; the window's fade (`blocks-in`) is a transition from its `@starting-style`.
+   - section 8: a gap with the characters that touch its end (a comma, a Korean particle) sits in `.blocks-gap-w`,
+     which takes the field's rules as `.blocks-gap > .input` does.
+   Section B is the build's own: what the boards leave to the build (the article, a box's sentence beside it, a
+   kept run, a formula's aligned steps), where an address lands, and paper. The highlight's paint bridge left with
+   P63-fk.S11 (the signed paint is ./annotations.css's) and Listen's line with the Listen phase.
+   Then the reading design, in section B beside `.blocks-scroll`: a code block's title on its box, a wide table out
+   of the column, and a phone's boxes from edge to edge; and in section 4 a narrow svg figure centred in its box. */
+@scope (.ui) to ([data-ui-legacy]) {
+  /* 1 ── tokens and the math face ── */
+  :scope {
+    --font-math: "IBM Plex Math", "STIX Two Math", "Cambria Math", math;
+    --blocks-n: 2em; /* a quiz item's number column: the chapters list's */
+    --blocks-key: 2em; /* an option's ring, in ems of its own letter: 24 px at the chrome's 12, and it grows with the letter */
+    --blocks-sym: 4.5em; /* a legend's symbol column, one width for the chapter */
+    --blocks-win: 28em; /* a term's window */
+    --blocks-cap: 60ch; /* a caption's line */
+  }
+
+  /* 2 ── a block's frame: a figure, a drawing, a formula sit in the text as .read ── */
+  .blocks-fig,
+  .blocks-dg,
+  .blocks-fm {
+    gap: calc(var(--space-2) * var(--read-k));
+    margin: 0;
+  }
+  .blocks-fig .scroll-hint,
+  .blocks-dg .scroll-hint,
+  .blocks-fm .scroll-hint {
+    margin-top: 0;
+  }
+  .blocks-box {
+    border-radius: var(--radius-s);
+  }
+  .blocks-cap {
+    max-width: var(--blocks-cap);
+    color: var(--ink-2);
+    font: 400 var(--read-small) / 1.5 var(--font);
+    text-wrap: pretty;
+  }
+  .blocks-credit {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-2);
+    max-width: var(--blocks-cap);
+    color: var(--ink-2);
+    font: 400 var(--read-small) / 1.5 var(--font);
+  }
+  .blocks-credit > b {
+    font-weight: 600;
+  }
+  .blocks-figcap {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--space-1) * var(--read-k));
+  }
+
+  /* 3 ── figure: the image keeps its ratio; a wide one keeps the column's width and scrolls in its box ── */
+  .blocks-fig-media {
+    display: block;
+    width: 100%;
+    aspect-ratio: var(--fig-w) / var(--fig-h);
+    border-radius: var(--radius-s);
+    background: var(--bg);
+  }
+  .blocks-fig.is-wide .blocks-fig-media {
+    width: max(100%, calc(var(--read-measure) * var(--read-fs)));
+  }
+  /* the missing image's place: the image's ratio, and never shorter than its own words (the automatic minimum of a
+     box with a ratio), so a reader's larger text grows the place instead of being cut by it */
+  .blocks-fig-miss {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: var(--space-1);
+    min-height: auto;
+    padding: var(--space-4);
+    border: 1px solid var(--line);
+    font: 400 var(--read-small) / 1.5 var(--font);
+  }
+  .blocks-fig-miss > b {
+    color: var(--ink-2);
+    font-weight: 600;
+  }
+
+  /* 4 ── drawing: its title; the drawing itself is the reader's own, in its island ── */
+  .blocks-dg-title {
+    font: 600 var(--read-small) / 1.4 var(--font);
+    text-wrap: balance;
+  }
+  /* a drawing wider than the text column, and a timeline (`is-broad`, the renderer's call), leave the column: the
+     drawing's box takes the reader's width less its gutters, up to the broad column the layout is fitted to (1152 px,
+     `diagram-score.ts` BROAD_COLUMN), centred on the column, never narrower than it; its title and caption keep the
+     column. The app is the size container (`100cqw`). On a phone the box is
+     the column's own width, so nothing moves.
+     The figure itself is as wide as its drawing too (so a screenshot of `#id` holds the whole drawing): it takes the
+     broad width, centred by the same negative margin, and pads itself back by as much on each side, so its content,
+     the title and the caption, stays the column's width (the padding's percentages are the column's, as the width's);
+     the box then leaves that content by the same formula, its `100%` being the column again. */
+  .read[data-format] > .blocks-dg.is-broad {
+    box-sizing: border-box;
+    width: max(100%, min(1152px, 100cqw - 2 * var(--gutter-narrow)));
+    max-width: none;
+    margin-inline: calc(
+      (100% - max(100%, min(1152px, 100cqw - 2 * var(--gutter-narrow)))) / 2
+    );
+    padding-inline: calc(
+      (max(100%, min(1152px, 100cqw - 2 * var(--gutter-narrow))) - 100%) / 2
+    );
+  }
+  .read[data-format] > .blocks-dg.is-broad > .blocks-box {
+    width: max(100%, min(1152px, 100cqw - 2 * var(--gutter-narrow)));
+    max-width: none;
+    margin-inline: calc(
+      (100% - max(100%, min(1152px, 100cqw - 2 * var(--gutter-narrow)))) / 2
+    );
+  }
+  /* on paper the drawing keeps the column (reader.css's print rules fit it to the page) */
+  @media print {
+    .read[data-format] > .blocks-dg.is-broad {
+      padding-inline: 0;
+    }
+    .read[data-format] > .blocks-dg.is-broad,
+    .read[data-format] > .blocks-dg.is-broad > .blocks-box {
+      width: auto;
+      max-width: 100%;
+      margin-inline: 0;
+    }
+  }
+  /* the reading design (the operator's fix at its sign-off): a drawing narrower than its box sits in the box's
+     middle at its own size, never on its left edge; one wider than the box starts there and scrolls (`safe`). An svg
+     figure's drawing is the box's own item (its island adds no box); a flow's, a state's and a sequence's sit in
+     the old look's island, out of this sheet's reach, and are centred where `render.tsx` draws them. */
+  .blocks-fig > .blocks-box:has(> [data-island]) {
+    display: flex;
+    flex-direction: column;
+    align-items: safe center;
+  }
+
+  /* 5 ── formula: set apart between two hairlines, on the column's left edge; inline in a sentence ── */
+  .read math,
+  .blocks-term-box math {
+    font-family: var(--font-math);
+    white-space: nowrap;
+  }
+  .blocks-fm {
+    padding-block: calc(var(--space-4) * var(--read-k));
+    border-block: 1px solid var(--line);
+  }
+  .blocks-fm-eq {
+    padding-block: var(--space-2);
+  }
+  .blocks-fm-eq > math {
+    display: block;
+    width: max-content;
+    font-size: calc(var(--fs-title) * var(--read-k));
+    text-align: left;
+  }
+  .blocks-fm-read {
+    max-width: var(--blocks-cap);
+    font: 400 var(--read-small) / 1.5 var(--font);
+    text-wrap: pretty;
+  }
+  .blocks-fm-where {
+    color: var(--ink-2);
+    font: 400 var(--read-small) / 1.5 var(--font);
+  }
+  .blocks-legend {
+    display: grid;
+    grid-template-columns: var(--blocks-sym) minmax(0, 1fr);
+    align-items: baseline;
+    gap: calc(var(--space-1) * var(--read-k)) var(--space-4);
+    margin: 0;
+    font-size: var(--read-fs);
+    line-height: 1.5;
+  }
+  .blocks-legend > dt {
+    white-space: nowrap;
+  }
+  .blocks-legend > dd {
+    margin: 0;
+    font-size: var(--read-small);
+    overflow-wrap: break-word;
+    text-wrap: balance;
+  }
+
+  /* 6 ── term: a marked word, and the window it opens (floating from 40em of the app, a sheet under it) ── */
+  .blocks-term {
+    color: inherit;
+    text-decoration: underline dotted var(--ink-2);
+    text-decoration-thickness: max(1.5px, 0.08em);
+    text-underline-offset: 0.22em;
+    cursor: help;
+  }
+  .blocks-term:hover {
+    text-decoration-color: var(--accent);
+  }
+  .blocks-term[aria-expanded="true"] {
+    text-decoration: underline solid var(--accent);
+    text-decoration-thickness: 2px;
+  }
+  .blocks-term-float {
+    position: absolute;
+    z-index: 2;
+    width: min(var(--blocks-win), 100%);
+    font-size: var(--fs-text);
+  }
+  .blocks-term-sheet {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 5;
+    width: 100%;
+    max-width: 40em;
+    max-height: 60vh;
+    margin-inline: auto;
+    overflow-y: auto;
+    font-size: var(--fs-text);
+  }
+  .blocks-term-sheet.is-more {
+    max-height: 85vh;
+  }
+  .blocks-term-box {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius-m);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .blocks-term-box.is-sheet {
+    border-width: 1px 0 0;
+    border-radius: var(--radius-m) var(--radius-m) 0 0;
+  }
+  .blocks-term-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  }
+  /* the window is a small dialog: its title is at the head step, as a sheet's is */
+  .blocks-term-name {
+    min-width: 0;
+    font: 600 var(--fs-head) / var(--lh-head) var(--font);
+    overflow-wrap: break-word;
+  }
+  .blocks-term-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: 0 var(--space-4) var(--space-2);
+  }
+  .blocks-term-aka {
+    color: var(--ink-2);
+  }
+  .blocks-term-def {
+    font: 400 var(--read-fs) / 1.5 var(--font);
+  }
+  .blocks-term-long {
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+  }
+  .blocks-term-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 var(--space-4);
+    padding: 0 var(--space-4);
+  }
+  .blocks-term-foot .swap {
+    justify-items: start;
+  }
+  /* the floating window fades in (the signed `blocks-in`, 0.15 s from transparent), written as a transition from its
+     starting style: a sheet here is one `@scope` block of class rules, which a `@keyframes` block is not */
+  @media (prefers-reduced-motion: no-preference) {
+    .blocks-term-float > .blocks-term-box {
+      transition: opacity 0.15s ease;
+    }
+    @starting-style {
+      .blocks-term-float > .blocks-term-box {
+        opacity: 0;
+      }
+    }
+  }
+
+  /* 7 ── glossary: the chapter's terms, A to Z, after its quiz ── */
+  .blocks-gl-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .blocks-gl-entry {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--space-1) * var(--read-k));
+    padding-block: calc(var(--space-3) * var(--read-k));
+    border-top: 1px solid var(--line);
+  }
+  .blocks-gl-entry:first-child {
+    border-top: 0;
+  }
+  .blocks-gl-term {
+    font-weight: 600;
+  }
+  .blocks-gl-aka {
+    color: var(--ink-2);
+    font: 400 var(--read-small) / 1.5 var(--font);
+  }
+  /* the entry arrived at: only its ground bleeds, the text stays on the column's edge */
+  .blocks-gl-entry.is-arrived {
+    margin-inline: calc(-1 * var(--space-4));
+    padding-inline: var(--space-4);
+    border-top-color: transparent;
+    border-radius: var(--radius-m);
+    background: var(--bg);
+    box-shadow: inset 0 0 0 1px var(--edge);
+  }
+  .blocks-gl-entry.is-arrived + .blocks-gl-entry {
+    border-top-color: transparent;
+  }
+  .blocks-gl-entry > .back {
+    align-self: flex-start;
+    font-size: var(--fs-text);
+  }
+
+  /* 8 ── quiz: a head line, then one item a row; the number hangs, the action ends its row ── */
+  .blocks-quiz {
+    container: quiz / inline-size;
+    gap: 0;
+  }
+  /* a control inside the quiz is chrome: it keeps the chrome's size at every text size (frame.md F56) */
+  .blocks-quiz .btn,
+  .blocks-quiz .link-row {
+    font-size: var(--fs-text);
+  }
+  .blocks-quiz-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    align-content: center;
+    justify-content: space-between;
+    gap: 0 var(--space-4);
+    min-height: var(--control-h);
+    border-block: 1px solid var(--line);
+    font: 400 var(--read-small) / 1.5 var(--font);
+  }
+  .blocks-quiz-head > b {
+    font-weight: 600;
+  }
+  .blocks-quiz-head > span {
+    color: var(--ink-2);
+  }
+  .blocks-quiz-items {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .blocks-q {
+    display: grid;
+    grid-template-columns: var(--blocks-n) minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: var(--space-3);
+    padding-block: calc(var(--space-5) * var(--read-k));
+    border-bottom: 1px solid var(--line);
+  }
+  .blocks-q-n {
+    color: var(--ink-2);
+  }
+  .blocks-q-body {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--space-3) * var(--read-k));
+    min-width: 0;
+  }
+  .blocks-q-ask {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--space-1) * var(--read-k));
+  }
+  /* the item's place, for a screen reader; under 24em of the quiz it is the visible number */
+  .blocks-q-where {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .blocks-q-hint,
+  .blocks-q-where {
+    color: var(--ink-2);
+    font: 400 var(--read-small) / 1.5 var(--font);
+  }
+  .blocks-q-prompt {
+    line-height: 1.5;
+  }
+  .blocks-opts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: 0;
+    list-style: none;
+  }
+  /* an option: the whole row is the button; its verdict is a tag on its own edge, so nothing moves */
+  .blocks-opt {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    column-gap: var(--space-3);
+    width: 100%;
+    min-height: var(--control-h);
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--edge);
+    border-radius: var(--radius-m);
+    background: var(--surface);
+    color: var(--ink);
+    font: 400 var(--read-fs) / 1.5 var(--font);
+    text-align: left;
+    cursor: pointer;
+  }
+  .blocks-opt:hover {
+    background: color-mix(in srgb, var(--surface) 92%, var(--ink));
+  }
+  .blocks-opt[aria-disabled="true"],
+  .blocks-opt[aria-disabled="true"]:hover {
+    background: var(--surface);
+    cursor: default;
+  }
+  /* the ring's place is the option's first line, so the ring sits on that line's centre at every text size;
+     the ring is sized by its own letter, so a reader's larger text never outgrows it */
+  .blocks-opt-lead {
+    display: inline-flex;
+    align-items: center;
+    height: 1lh;
+  }
+  .blocks-opt-key {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--blocks-key);
+    height: var(--blocks-key);
+    border: 1.5px solid var(--ink-2);
+    border-radius: 50%;
+    font: 600 var(--fs-meta) / 1 var(--font);
+  }
+  .blocks-opt[data-state="right"],
+  .blocks-opt[data-state="answer"] {
+    border-color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--ink);
+  }
+  .blocks-opt[data-state="wrong"] {
+    border-color: var(--danger);
+    box-shadow: inset 0 0 0 1px var(--danger);
+  }
+  .blocks-opt[data-state="right"] .blocks-opt-key {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--surface);
+  }
+  .blocks-opt[data-state="wrong"] .blocks-opt-key {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: var(--on-accent);
+  }
+  .blocks-opt[data-state="answer"] .blocks-opt-key {
+    border-color: var(--ink);
+    color: var(--ink);
+  }
+  .blocks-opt-tag {
+    position: absolute;
+    top: 0;
+    right: var(--space-3);
+    padding: 0 var(--space-1);
+    background: var(--surface);
+    color: var(--ink);
+    font: 600 var(--fs-meta) / var(--lh-meta) var(--font);
+    white-space: nowrap;
+    transform: translateY(-50%);
+  }
+  .blocks-opt[data-state="wrong"] .blocks-opt-tag {
+    color: var(--danger);
+  }
+  /* a gap: the field sits in the sentence; every line of it holds a control */
+  .blocks-gap {
+    line-height: calc(var(--control-h) + var(--space-2));
+  }
+  .blocks-gap > .input,
+  .blocks-gap-w > .input {
+    display: inline-block;
+    width: min(7.5em, 100%);
+    font-size: max(16px, 1em);
+    line-height: var(--lh-text);
+    vertical-align: middle;
+  }
+  .blocks-gap > .input[data-state="right"],
+  .blocks-gap-w > .input[data-state="right"] {
+    border-color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--ink);
+  }
+  .blocks-gap > .input[data-state="wrong"],
+  .blocks-gap-w > .input[data-state="wrong"] {
+    text-decoration: line-through;
+  }
+  /* a graded answer longer than the field is cut on purpose; what was typed is in the line under the status */
+  .blocks-gap > .input[data-state="right"],
+  .blocks-gap > .input[data-state="wrong"],
+  .blocks-gap-w > .input[data-state="right"],
+  .blocks-gap-w > .input[data-state="wrong"] {
+    text-overflow: ellipsis;
+  }
+  .blocks-q-wrote {
+    color: var(--ink-2);
+    font: 400 var(--read-small) / 1.5 var(--font);
+  }
+  .blocks-q-wrote > b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  /* recall: the answer's card, closed with Show answer at its end */
+  .blocks-answer {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-m);
+    background: var(--bg);
+  }
+  .blocks-answer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    min-height: calc(var(--control-h) + 2 * var(--space-2));
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+    color: var(--ink-2);
+    font: 600 var(--read-small) / 1.5 var(--font);
+  }
+  .blocks-answer-text {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--space-2) * var(--read-k));
+    padding: 0 var(--space-4) var(--space-4);
+    line-height: 1.5;
+  }
+  .blocks-answer-text > p + p {
+    color: var(--ink-2);
+  }
+  /* the foot: what happened, on the centre line of its action (the frame's .end-status) */
+  .blocks-q-foot {
+    font: 400 var(--read-small) / 1.5 var(--font);
+  }
+  .blocks-q-foot > p {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 0 var(--space-2);
+    flex-basis: 12em;
+    padding-top: calc((var(--control-h) - 1lh) / 2);
+  }
+  .blocks-q-foot > p > b {
+    font-weight: 600;
+  }
+  .blocks-q-foot > p > span {
+    color: var(--ink-2);
+  }
+  .blocks-q-foot > p[data-verdict="wrong"] > b {
+    color: var(--danger);
+  }
+  .blocks-q-why {
+    line-height: 1.5;
+  }
+  @container quiz (max-width: 24em) {
+    .blocks-q {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .blocks-q-n {
+      display: none;
+    }
+    .blocks-q-where {
+      position: static;
+      width: auto;
+      height: auto;
+      margin: 0;
+      overflow: visible;
+      clip-path: none;
+      white-space: normal;
+    }
+  }
+
+  /* B ── the build's own (P63-fk.S9) ── */
+  /* the article (`ChapterBody`): the box the layers' floating parts are placed against, as the old article was */
+  .blocks-host {
+    position: relative;
+  }
+  /* where an address lands (job 07's frame F242: never under the bar): every place of the body an address names
+     carries an id (a heading, the quiz block and its items, a glossary entry, a paragraph, a figure, a table, a
+     code box, a term's use), and each takes the headings' margin (frame.css's `.read :where(h2)`) by this one rule */
+  .blocks-host [id] {
+    scroll-margin-top: calc(var(--reader-top-h) + var(--space-5));
+  }
+  /* a code block or a table: its box and the box's sentence, one block of the text, the sentence pulled up to the
+     box as in a run of the text (`.read`'s gap, frame.css's `.scroll-hint`) */
+  .blocks-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--space-4) * var(--read-k));
+    min-width: 0;
+  }
+  /* the reading design: a code block's title (the author's `title="…"`, the box's first child) is the box's own
+     top line, a file's name on its upper edge, not a line of the text above it */
+  .blocks-scroll > p:first-child {
+    margin-bottom: calc(-1 * var(--space-4) * var(--read-k));
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    border-radius: var(--radius-m) var(--radius-m) 0 0;
+    background: var(--bg);
+    color: var(--ink-2);
+    font: 500 var(--read-small) / 1.4 var(--font-mono);
+    overflow-wrap: anywhere;
+  }
+  .blocks-scroll > p:first-child + .read-code {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+  /* the reading design: a table wider than the text column leaves it, as a broad drawing does (section 4): its box
+     is as wide as the table, up to the reader's width less its gutters (1152 px at most), centred on the column,
+     and scrolls past that; a table the column holds stays in it */
+  .read[data-format] > .blocks-scroll > .table-scroll {
+    flex: none;
+    align-self: center;
+    width: max-content;
+    min-width: 100%;
+    max-width: min(1152px, 100cqw - 2 * var(--gutter-narrow));
+  }
+  /* the reading design: on a phone (frame.css's 30em) a table and a code block with its title run to the window's
+     two edges, their content still starting on the text's left edge, so what scrolls is cut by the window, not by
+     an edge no one sees. A flow or a state drawing takes 8 px of each gutter: its phone layout is fitted to a
+     358 px column (`diagram-score.ts` NARROW_COLUMN, a 390 px window's), and a 375 px window's column is 343. */
+  @container app (max-width: 30em) {
+    .read[data-format] > .blocks-scroll > .scroll-box,
+    .read[data-format] > .blocks-scroll > p:first-child {
+      align-self: stretch;
+      width: auto;
+      min-width: 0;
+      max-width: none;
+      margin-inline: calc(-1 * var(--gutter-narrow));
+      padding-inline: var(--gutter-narrow);
+    }
+    .read[data-format] > .blocks-scroll > .read-code,
+    .read[data-format] > .blocks-scroll > p:first-child {
+      border-inline: 0;
+      border-radius: 0;
+    }
+    .read[data-format] > .blocks-dg:is([data-kind="flow"], [data-kind="state"]) > .blocks-box,
+    .read[data-format] > .blocks-dg.is-broad:is([data-kind="flow"], [data-kind="state"]) > .blocks-box {
+      width: auto;
+      max-width: none;
+      margin-inline: calc(-1 * var(--space-2));
+    }
+  }
+  @media print {
+    .read[data-format] > .blocks-scroll > .table-scroll {
+      width: auto;
+      max-width: 100%;
+    }
+  }
+  /* a run kept whole (F22: a hyphenated word, a formula with its Korean particle), until it is wider than its line
+     (`MathLayer` measures it: `is-wide`) */
+  .blocks-keep {
+    white-space: nowrap;
+  }
+  .blocks-keep.is-wide {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* a recall's head in the narrowest window (P63-fk.S21): at 390 px with 200% text, Answer and Show answer do not
+     fit one line, so Show answer goes under Answer instead of pushing the page sideways (F22, the archived checklist:
+     at 320 and 390 with 200% text the page never scrolls sideways). Where they fit, as at every width a board
+     draws, nothing moves. */
+  .blocks-answer-head {
+    flex-wrap: wrap;
+  }
+  /* the reading aids (P63-fk.S10): a hidden window or way back stays hidden whatever its display; the holder is
+     shown once the layer has placed it; In the glossary sits at the foot's end even alone; a gap keeps what touches
+     its end on its line */
+  .blocks-term-box[hidden],
+  .blocks-gl-entry > .back[hidden] {
+    display: none;
+  }
+  .blocks-term-float[data-placed="0"],
+  .blocks-term-sheet[data-placed="0"] {
+    visibility: hidden;
+  }
+  .blocks-term-foot > [data-term-go] {
+    margin-inline-start: auto;
+  }
+  .blocks-gap-w {
+    white-space: nowrap;
+  }
+  /* a formula's aligned steps: each column set as Temml marks it (MathML centres a cell otherwise) */
+  .blocks-fm .tml-right {
+    text-align: right;
+  }
+  .blocks-fm .tml-left {
+    text-align: left;
+  }
+
+  /* paper: the old print sheet's rules reach the masthead, the colophon and the islands (they sit in the old root);
+     for the text, nothing of the screen's boxes: no box scrolls or clips, no sentence about scrolling, a link's
+     address in full (the renderer's `pp-href`), the light scheme (`PaperLight`); the highlights print unpainted
+     (./annotations.css) */
+  /* a drawing's full view (`DiagramExpand`): the control beside the title, kept to the title's line so
+     its showing after the measure moves nothing; the frame's dialog, as wide as the screen allows, its pane scrolling
+     both ways under a title row that stays */
+  .blocks-dg-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .blocks-dg-head > .blocks-dg-title {
+    min-width: 0;
+  }
+  .blocks-dg-open {
+    height: 2rem;
+    min-width: 0;
+    margin-block: -0.3rem;
+    padding: 0 var(--space-2);
+    gap: var(--space-1);
+    color: var(--ink-2);
+    font: 500 var(--read-small) / 1 var(--font);
+  }
+  .blocks-dg-open[hidden] {
+    display: none;
+  }
+  .blocks-dg-ico {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .dlg.blocks-dg-dlg {
+    width: calc(100vw - 2 * var(--space-4));
+    max-width: 90rem;
+    overflow: hidden;
+  }
+  .blocks-dg-dlg > .dlg-body {
+    max-height: calc(100dvh - 2 * var(--space-4) - 2px);
+    padding: var(--space-4);
+    gap: var(--space-3);
+  }
+  .blocks-dg-dlg-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .blocks-dg-dlg-title {
+    min-width: 0;
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .blocks-dg-pane {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  @media print {
+    .blocks-dg-open {
+      display: none;
+    }
+    .blocks-host .scroll-box {
+      overflow: visible;
+    }
+    .blocks-host .read-code {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .blocks-host .scroll-hint,
+    .blocks-host .pp-screen {
+      display: none;
+    }
+    .blocks-host .pp-href,
+    .blocks-host .pp-src__addr {
+      display: inline;
+      color: var(--ink-2);
+      overflow-wrap: anywhere;
+    }
+    .blocks-host .blocks-fig.is-wide .blocks-fig-media {
+      width: 100%;
+    }
+    /* the quiz prints as today (its old-look copy, print only, beside it); a term's window and the glossary's way
+       back never print */
+    .blocks-host .blocks-quiz,
+    .blocks-host [data-term-holder],
+    .blocks-host .blocks-gl-entry > .back {
+      display: none;
+    }
+  }
+}

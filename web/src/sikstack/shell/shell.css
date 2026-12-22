@@ -1,0 +1,74 @@
+/* The Shell's own rules beyond the signed bundle (src/sikstack/styles/bundle.css sections 4 and 5 draw it).
+   None of them is a look: they keep two things the product already did, inside the new frame.
+   Imported by components/app-shell/app-shell.tsx, outside Tailwind. No theme variable is named here.
+
+   1. An old page (`LegacyPage`, `[data-ui-legacy].kb-legacy-page`) fills the main column edge to edge
+      with its own `.kb-app-main` padding, as it did in the old frame, and drops `.kb-app`'s 100dvh height
+      (the Shell's bar is above it). These rules sit outside @scope: the old page is the scope's limit.
+      The box does not contain `position: fixed` parts: they are placed against the window, over the
+      Shell's bar and rail (`container-type` applies size and style containment only, which make no
+      containing block for them; checked in Chrome 157). So an old page with screen-fixed parts stays
+      out of the Shell until its own phase rebuilds it. (`/review` is outside the Shell for good: Review's
+      own focused frame, `ReviewFrame`, outside the `(app)` group.)
+   2. Print drops the chrome, as kb-print.css does for the old frame. */
+
+.kb-app.kb-legacy-page {
+  min-height: 0;
+  flex: 1 0 auto;
+}
+.ui .app-main:has(> .kb-legacy-page) {
+  padding: 0;
+}
+
+@scope (.ui) to ([data-ui-legacy]) {
+  @media print {
+    .app-frame > .top,
+    .app-frame > .rail,
+    .menu-scrim,
+    .toast-region {
+      display: none;
+    }
+  }
+}
+
+/* 3. The toast of a link that switched the active org on a page outside the Shell (a document or a chapter in the
+   reader: `OrgFollowLanding`'s own region, mounted at the app's root once a notice was taken): the Shell's own region
+   and toast, in a `.ui` root of their own, pinned to the window's foot. It holds no room and takes no clicks but the
+   toast's. Where the Shell's region is on the page, the toast is that region's, so this one is not drawn. */
+.org-follow-region {
+  position: fixed;
+  inset-inline: 16px;
+  bottom: 16px;
+  z-index: 60;
+  height: 0;
+  pointer-events: none;
+}
+.org-follow-region .toast {
+  pointer-events: auto;
+}
+:root:has(.app-main > .toast-region) .org-follow-region {
+  display: none;
+}
+@media print {
+  .org-follow-region {
+    display: none;
+  }
+}
+
+/* 4. The main column's toast in the flow: the bundle draws it out of flow over a region that takes no room, and
+   keeps 32 px above it (`--space-7` less `--space-4`), less than a toast of one line (44 px), so at the end of the
+   scroll a toast lay over the page's last lines. Here the region holding a toast is as tall as the toast and the
+   toast sits in it at the right, 8 px (`--space-2`, in place of those 32) under the page's last part: the page grows
+   while it shows by only what the foot's room lacks. The region still sticks 16 px above the window's foot, and
+   takes no room again once the toast leaves. */
+@scope (.ui) to ([data-ui-legacy]) {
+  .app-main > .toast-region:has(> .toast) {
+    display: flex;
+    justify-content: flex-end;
+    height: auto;
+    margin-top: var(--space-2);
+  }
+  .app-main > .toast-region > .toast {
+    position: relative;
+  }
+}

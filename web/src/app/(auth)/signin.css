@@ -1,0 +1,53 @@
+/*
+ * The sign-in screens' page classes (job 01 *Sign in*, round 03-instrument, `SignIn.dc.html`
+ * and `SignInForm.dc.html`), copied value for value. Scoped like the system's sheets
+ * (src/sikstack/styles/README.md): one `@scope (.ui) to ([data-ui-legacy])` block, imported by
+ * the `(auth)` layout, never through `globals.css`.
+ */
+@scope (.ui) to ([data-ui-legacy]) {
+  /* the form's column, anchored under the top bar */
+  .signin-col {
+    width: 100%;
+    max-width: 26em;
+    margin-inline: auto;
+  }
+  /* P78, F11: a column's title takes the focus by script when the column changes (an outcome, a page that
+     opens on one: Connect's expired code) so a screen reader reads it; it is no control, so no focus ring
+     is drawn on it. A keyboard's Tab never lands there (tabindex -1). */
+  .signin-col h1[tabindex="-1"]:focus-visible {
+    outline: none;
+  }
+  .signin-submit {
+    width: 100%;
+  }
+  .signin-alt {
+    min-width: var(--control-h);
+  }
+  /* the waitlist state's sentence carries the email used: an address with no break in it
+     wraps inside the panel instead of pushing the page wider */
+  .signin-wait-text {
+    overflow-wrap: anywhere;
+  }
+
+  /* the top bar is the Shell's with nobody signed in (frame.md F33): where the Shell's bar
+     breaks into two rows, this bar is the Shell's first row, nothing kept under it */
+  @container top (max-width: 26em) {
+    .signin-row {
+      min-height: 0;
+    }
+  }
+  /* no rail on this page: from 72em the wordmark keeps the Shell's place and its box hugs the word */
+  @container app (min-width: 72em) {
+    .signin-col {
+      padding-top: var(--space-7);
+    }
+    .top .signin-mark {
+      width: auto;
+      margin-left: var(--space-2);
+      padding-left: var(--space-4);
+    }
+    .top .signin-mark:hover {
+      border-radius: var(--radius-m);
+    }
+  }
+}

@@ -1,0 +1,37 @@
+<template>
+  <!-- Step 4: a cold read of the diff; findings become a fix slice. The counts are real. -->
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s05-face { font-size: 72px; line-height: 1.1; }
+    #s05-count { font-size: 34px; color: var(--dim); margin-top: 8px; }
+    #s05-count b { color: var(--accent); }
+  </style>
+  <div id="root" data-composition-id="s05" data-width="1080" data-height="1920">
+    <div class="kicker" id="s05-kicker"><span class="step">STEP 4</span>리뷰</div>
+    <div class="term" id="s05-term">
+      <div class="term-bar"><i></i><i></i><i></i><span>claude</span></div>
+      <div class="term-body">
+        <div class="ln" id="s05-l1"><span class="dot">⏺</span> code-reader(diff, cold read)</div>
+        <div class="ln dim" id="s05-l2">  ⎿ <span class="bad">2 findings</span></div>
+        <div class="ln" id="s05-l3"><span class="dot">⏺</span> fix slice 추가 → 다시 실행</div>
+        <div class="ln dim" id="s05-l4">  ⎿ <span class="ok">Done</span></div>
+        <div class="ln" id="s05-l5"><span class="dot">⏺</span> walkthrough 준비됨</div>
+      </div>
+    </div>
+    <div class="sticker" id="s05-sticker">
+      <div id="s05-face">🧐</div>
+      <div id="s05-count">리뷰 <b>224</b>번 · 수정 <b>532</b>번</div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+      [["#s05-l1", 0.1], ["#s05-l2", 0.7], ["#s05-l3", 1.4], ["#s05-l4", 2.1], ["#s05-l5", 2.6]].forEach(function (p) {
+        tl.fromTo(p[0], { opacity: 0 }, { opacity: 1, duration: 0.1 }, p[1]);
+      });
+      tl.fromTo("#s05-face", { rotation: 0 }, { rotation: 12, duration: 0.25, yoyo: true, repeat: 5, ease: "sine.inOut" }, 0.3);
+      tl.fromTo("#s05-count", { opacity: 0 }, { opacity: 1, duration: 0.2 }, 1.0);
+      window.__timelines["s05"] = tl;
+    })();
+  </script>
+</template>

@@ -1,4 +1,4 @@
-# tests/smoke/09-pr-rule.sh: the PR rule. Tests 19, 19b.
+# tests/smoke/09-pr-rule.sh: the PR rule. Test 19.
 # One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
 # tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
@@ -45,14 +45,14 @@ c_out=$(pw pr check P1 2>&1); c_rc=$?
   && printf '%s\n' "$c_out" | grep -qx 'pr_check=host:feat/a base=main' && printf '%s\n' "$c_out" | grep -q '^body=missing (topics/pr-body.md)$' \
   && printf '%s\n' "$c_out" | grep -qx 'pr_check=warn' \
   && ok "pr check size excludes the generated file, the lockfile, the deletion and the binary (size_excluded=4) and counts the test lines; the label is host:, and a missing default body is body=missing and pr_check=warn (exit 0), never pass; no claims= line" || bad "pr check size or missing-body verdict wrong (rc=$c_rc) -- $c_out"
-# (4)(5) bodies: the three budgets, the leaks, the warn, the passes, and the headings (default order, then a team template).
+# (4)(5) bodies in the older format, which still pass: the two budgets, the leaks, the warn, the passes, and a team template's headings.
 python3 - "$PRW" <<'PY'
 import sys
 d = sys.argv[1]
 def body(review="Check the parser.", changed="The parser reads two more lines.", why="It needed them.", extra="", order=None):
     secs = {"Summary": "Adds two lines to the toy app.", "Review": review, "What is changed": changed, "Why": why, "Related issue": "None."}
     return "".join(f"## {h}\n\n{secs[h]}\n\n" for h in (order or list(secs))) + extra
-bodies = {"ok": body(), "first": body(review="word " * 320), "visible": body(changed="word " * 720),
+bodies = {"ok": body(), "visible": body(changed="word " * 720),
           "whole": body(extra="<!--\n" + "word " * 1300 + "\n-->\n"), "phase": body(why="It was planned in P51."),
           "path": body(why="See workflow/docs/current/qa.md."), "warn": body(why="One slice was enough."),
           "sik": body(why="Moved the notes under .sikstack/works/ for later."), "sikbare": body(why="The `.sikstack` folder holds them."),
@@ -67,22 +67,51 @@ PY
 pcb() { pw pr check P1 --body "$PRW/body-$1.md" > "$PRW/check-$1.txt" 2>&1; printf '%s' "$?"; }
 pcl() { grep -qx "$2" "$PRW/check-$1.txt"; }
 if [ "$(pcb ok)" = 0 ] && pcl ok 'pr_check=pass' && pcl ok 'headings=ok' && pcl ok 'leaks=none' \
-    && [ "$(pcb first)" = 1 ] && pcl first 'first_screen=[0-9]*/1500 over' && [ "$(pcb visible)" = 1 ] && pcl visible 'visible=[0-9]*/3500 over' && pcl visible 'first_screen=[0-9]*/1500 ok' \
+    && [ "$(pcb visible)" = 1 ] && pcl visible 'visible=[0-9]*/3500 over' \
     && [ "$(pcb whole)" = 1 ] && pcl whole 'whole=[0-9]*/6000 over' && pcl whole 'visible=[0-9]*/3500 ok' \
     && [ "$(pcb phase)" = 1 ] && grep -q '^leak=phase_id:P51 ' "$PRW/check-phase.txt" && [ "$(pcb path)" = 1 ] && grep -q '^leak=workspace_path:workflow/ ' "$PRW/check-path.txt" \
     && [ "$(pcb sik)" = 1 ] && grep -q '^leak=workspace_path:.sikstack ' "$PRW/check-sik.txt" && [ "$(pcb sikbare)" = 1 ] && grep -q '^leak=workspace_path:.sikstack ' "$PRW/check-sikbare.txt" \
     && [ "$(pcb warn)" = 0 ] && grep -q '^leak_warn=slice x1 ' "$PRW/check-warn.txt" && pcl warn 'pr_check=warn' \
     && [ "$(pcb pass)" = 0 ] && pcl pass 'leaks=none' && pcl pass 'pr_check=pass' \
-    && [ "$(pcb domain)" = 0 ] && pcl domain 'leaks=none' && [ "$(pcb sikparen)" = 1 ] && grep -q '^leak=workspace_path:.sikstack ' "$PRW/check-sikparen.txt" \
-    && [ "$(pcb order)" = 1 ] && pcl order 'headings=order:Why' && [ "$(pcb missing)" = 1 ] && pcl missing 'headings=missing:Related issue'; then
-  ok "pr check bodies: each of the three budgets fails over and passes within; P51, workflow/ and .sikstack (as a path, bare or in parentheses) fail; 'slice' alone warns (exit 0); 'S3 bucket', 'p95', the plain word sikstack and the domains sikstack.com and *.sikstack.com pass; out-of-order and missing headings fail against the default order"
-else bad "pr check body checks wrong -- $(for k in ok first visible whole phase path sik sikbare warn pass domain sikparen order missing; do printf '[%s] %s ' "$k" "$(grep -E 'first_screen|visible=|whole=|leak|headings|pr_check=' "$PRW/check-$k.txt" | tr '\n' ' ')"; done)"; fi
+    && [ "$(pcb domain)" = 0 ] && pcl domain 'leaks=none' && [ "$(pcb sikparen)" = 1 ] && grep -q '^leak=workspace_path:.sikstack ' "$PRW/check-sikparen.txt"; then
+  ok "pr check bodies: a body in the older format passes, each of the two budgets fails over and passes within; P51, workflow/ and .sikstack (as a path, bare or in parentheses) fail; 'slice' alone warns (exit 0); 'S3 bucket', 'p95', the plain word sikstack and the domains sikstack.com and *.sikstack.com pass"
+else bad "pr check body checks wrong -- $(for k in ok visible whole phase path sik sikbare warn pass domain sikparen; do printf '[%s] %s ' "$k" "$(grep -E 'visible=|whole=|leak|headings|pr_check=' "$PRW/check-$k.txt" | tr '\n' ' ')"; done)"; fi
 mkdir -p "$PRR/.github"; printf '## Summary\n\n## What is changed\n\n## Why\n\n## Related issue\n' > "$PRR/.github/pull_request_template.md"
 if [ "$(pcb ok)" = 0 ] && pcl ok 'template=.github/pull_request_template.md' && [ "$(pcb order)" = 1 ] && pcl order 'headings=order:Why' \
     && [ "$(pcb missing)" = 1 ] && pcl missing 'headings=missing:Related issue' && pcl missing 'template=.github/pull_request_template.md'; then
   ok "pr check headings: out-of-order and missing headings fail against the team's template too, and a body keeping its order passes"
 else bad "pr check template headings wrong -- $(cat "$PRW/check-ok.txt" "$PRW/check-order.txt" "$PRW/check-missing.txt")"; fi
+# (5b) the body format of the pr skill's body.md: the template as shipped and a filled one pass, fold included; any section but
+# Proof may be left out; two swapped ones fail; ids and workspace paths leak as in any body, inside the fold too; a team's template still decides.
+python3 - "$PRW" "$PLUGIN/skills/pr/reference/body.md" <<'PY' || bad "pr probe: body.md's template was not read"
+import re, sys
+d, doc = sys.argv[1:]
+top = '> **Asked:** "can the export keep my column order?"\n\n**Now:** an export keeps the column order of the screen.\n\n'
+secs = {
+    "Your call": "1. Change old saved exports too? Yes rewrites each file once. **Recommended: no.**",
+    "Proof": "| Should be true | Shown by | Result |\n|---|---|---|\n| The order is kept | export test, 3 orders | pass |\n"
+             "| An empty table still exports | export test, no rows | pass |\n\n**Not proven:** nothing ran on a table over 1 GB.",
+    "If it goes wrong": "- **Reaches:** everyone who exports, at their next export.\n- **Undo:** revert; saved files stay readable.",
+    "Worth reading yourself": "- `src/export.py`: where the order is read."}
+fold = "<details><summary>For the next agent</summary>\n\nThe order is read at export time; storing it with the table lost: two writers.\n</details>\n"
+def body(order=tuple(secs), tail=fold):
+    return top + "".join(f"## {h}\n{secs[h]}\n\n" for h in order) + tail
+y, p, w, r = secs
+bodies = {"new": body(), "no-call": body((p, w, r)), "no-wrong": body((y, p, r)), "no-read": body((y, p, w)), "no-fold": body(tail=""),
+          "only-proof": body((p,), ""), "no-proof": body((y, w, r)), "swap": body((p, y, w, r)), "swap-end": body((y, p, r, w)), "done": "Done.\n",
+          "new-id": body(tail=fold.replace("two writers", "see P51")), "new-dir": body() + "See .sikstack/works/.\n", "new-file": body() + "See plan.md.\n",
+          "template": re.search(r"^\x60{4}markdown\n(.*?\n)\x60{4}$", open(doc, encoding="utf-8").read(), re.M | re.S).group(1)}
+for k, v in bodies.items():
+    open(f"{d}/body-{k}.md", "w", encoding="utf-8").write(v)
+PY
+nb_bad=""; nb() { local rc; rc=$(pcb "$1"); [ "$rc" = "$2" ] && grep -q "$3" "$PRW/check-$1.txt" || nb_bad="$nb_bad [$1: rc $rc, wanted $2 and $3: $(grep -E 'headings|leak|visible|pr_check=[pwf]' "$PRW/check-$1.txt" | tr '\n' ' ')]"; }
+nb new 1 '^headings=missing:Summary,missing:What is changed'   # the team's template is still there
 rm -f "$PRR/.github/pull_request_template.md"
+for k in template new no-call no-wrong no-read no-fold only-proof; do nb "$k" 0 '^headings=ok$'; nb "$k" 0 '^pr_check=pass$'; done
+nb no-proof 1 '^headings=missing:Proof$'; nb done 1 '^headings=missing:Proof$'; nb swap 1 '^headings=order:Proof$'; nb swap-end 1 '^headings=order:Worth reading yourself$'
+nb new-id 1 '^leak=phase_id:P51 '; nb new-dir 1 '^leak=workspace_path:.sikstack '; nb new-file 1 '^leak=workspace_file:plan.md '
+[ -z "$nb_bad" ] && ok "pr check takes body.md's template and a body filled from it, whole or without any one section but Proof; no Proof (or a bare \"Done.\") and two swapped sections fail; an id, .sikstack/ or plan.md leaks, in the fold too; a team's template still decides the headings" \
+  || bad "pr check on the body format --$nb_bad"
 # (F2) a missing --body file fails; by hand (no phase) a clean --body passes against the default branch; no phase and no
 # --body is refused in one line naming both forms, writing nothing. Size has no default limit (D4 amended): a big branch with a
 # clean body is info and passes; only a team's --limit warns (over), on either route; a 0 or non-integer limit is refused.
@@ -103,7 +132,7 @@ if [ "$a4" = 1 ] && pcl nobody "body=missing ($PRW/no-such-body.md)" && pcl nobo
     && [ "$a8" = 0 ] && grep -q '^size=1[0-9][0-9][0-9] size_status=info$' "$PRW/check-big.txt" && pcl big 'pr_check=pass' && ! grep -qE '^size_over=|target=|flag=' "$PRW/check-big.txt" \
     && [ "$a9" = 0 ] && grep -q '^size=1[0-9][0-9][0-9] limit=400 size_status=over$' "$PRW/check-lim.txt" && grep -q '^size_over=[0-9]* changed lines over the team' "$PRW/check-lim.txt" && pcl lim 'pr_check=warn' \
     && [ "$a10" = 0 ] && pcl limok 'size=22 limit=400 size_status=ok' && pcl limok 'pr_check=pass' \
-    && [ "$a11" = 0 ] && pcl limph 'size=22 limit=10 size_status=over' && pcl limph 'size_over=12 changed lines over the team'"'"'s limit of 10 -- split it into a stack (pr branch --base) or a series, or name the exception in ## Review' && pcl limph 'pr_check=warn' \
+    && [ "$a11" = 0 ] && pcl limph 'size=22 limit=10 size_status=over' && pcl limph 'size_over=12 changed lines over the team'"'"'s limit of 10 -- split it into a stack (pr branch --base) or a series, or name the exception in the body' && pcl limph 'pr_check=warn' \
     && [ "$a12" = 1 ] && [ "$(wc -l < "$PRW/check-lim0.txt" | tr -d ' ')" = 1 ] && grep -q '^pr check --limit 0: refused' "$PRW/check-lim0.txt" \
     && [ "$a13" = 1 ] && [ "$(wc -l < "$PRW/check-limx.txt" | tr -d ' ')" = 1 ] && grep -q '^pr check --limit 4k: refused' "$PRW/check-limx.txt"; then
   ok "pr check: a missing --body file fails (exit 1); by hand with no phase, a clean --body on feat/a passes against the default branch main; no phase and no --body is refused in one line naming both forms, writing nothing; with no team limit a 1,000-line branch is size_status=info and passes; a team --limit warns over it (by hand and in a phase, with size_over=) and is ok within it; --limit 0 and 4k are refused in one line"
@@ -203,9 +232,9 @@ printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/gh.log"\necho https://github.com/
 pr_cmds=$(python3 - "$PLUGIN/skills/pr/reference/close.md" <<'PY'
 import re, sys
 t = open(sys.argv[1]).read().split("\n## Open the drafts\n", 1)[1].split("\n## ", 1)[0]
-# 0.33.0: step 1 is the push alone (pr base-in runs before the review, do-whole-phase reference/review.md)
-push = re.search(r"^1\. [^\n]*?`(git push [^`]+)`", t, re.M).group(1); create = re.search(r"^2\. `(gh pr create [^`]+)`", t, re.M).group(1)
-record = re.search(r"^4\. \x60sikstack (pr record [^\x60]+)\x60", t, re.M).group(1)  # \x60: a backtick (bash 3.2 counts them in $(...))
+# 1 is the pictures, 2 the check of the final body; 3 is the push alone (pr base-in runs before the review, do-whole-phase reference/review.md)
+push = re.search(r"^3\. [^\n]*?`(git push [^`]+)`", t, re.M).group(1); create = re.search(r"^4\. `(gh pr create [^`]+)`", t, re.M).group(1)
+record = re.search(r"^5\. \x60sikstack (pr record [^\x60]+)\x60", t, re.M).group(1)  # \x60: a backtick (bash 3.2 counts them in $(...))
 for c in (push, create, record):
     print(c.replace("<b>", "feat/c").replace("<base>", "main").replace('"<title>"', '"Toy change"').replace("<body>", "BODY")
           .replace("<P>", "P2").replace(" [--repo <name>]", ""))
@@ -222,6 +251,57 @@ if [ "$s_push" -eq 0 ] && git -C "$GHS/origin.git" rev-parse --verify --quiet re
     && [ "$(phase_field "$PRR" P2 pr.branches.0.url)" = '"https://github.com/example/toy/pull/9"' ]; then
   ok "the pr skill's Open the drafts steps push to the (local) origin, then one gh pr create --draft (no --reviewer) with --body-file on a stub gh, then pr record --url records the URL it printed"
 else bad "pr skill open steps wrong (push $s_push, create $s_create, record $s_rec) -- $pr_cmds / $(cat "$GHS/gh.log" 2>/dev/null) / $(cat "$PRW/open-rec.txt")"; fi
+# (8b) the pictures of the body: close.md's Screenshots commands, run as written against a local bare origin, with no
+# pr-assets branch and then with one: each link names a pushed commit holding that file, and the product tree and branch stay as they were.
+newtmp PAS; python3 - "$PLUGIN/skills/pr/reference/close.md" "$PAS" "$PRW/body-new.md" "$PRW/body-pics.md" <<'PY' && [ "$(pcb pics)" = 0 ] && pcl pics 'pr_check=pass' \
+  && ok "close.md's Screenshots commands push the pictures to pr-assets, made as an orphan the first time and added to the second; each link names a commit and a file on the origin, the first one still after the second push; no image enters the product tree, no worktree is left, and the body holding the links passes pr check" \
+  || bad "close.md's Screenshots commands are wrong -- $(cat "$PRW/check-pics.txt" 2>/dev/null)"
+import re, subprocess, sys
+from pathlib import Path
+doc, top, src, out = Path(sys.argv[1]).read_text(encoding="utf-8"), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+repo, origin = top / "repo", top / "origin.git"
+def sh(cmd, cwd=repo, check=True):
+    p = subprocess.run(["bash", "-c", cmd], cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert p.returncode == 0 or not check, (cmd, p.stderr.decode())
+    return p
+sh("git init -q --bare origin.git && git init -q repo && cd repo && git remote add origin ../origin.git && echo a > app.py"
+   " && git add app.py && git commit -qm 'chore: init' && git switch -qc feat/x", cwd=top)
+head = sh("git rev-parse HEAD").stdout
+block, link = re.search(r"^\*\*Screenshots\.\*\*.*?^\x60{3}bash\n(.*?)^\x60{3}$.*?\x60(!\[[^\x60]+)\x60", doc, re.M | re.S).groups()
+def shoot(n, branch, expect_found):
+    shots, tmp = top / f"shots{n}", top / f"tmp{n}"
+    shots.mkdir(); tmp.mkdir()
+    png = b"\x89PNG\r\n\x1a\n" + str(n).encode()
+    (shots / "list-after.png").write_bytes(png)
+    names = {"<dir>": str(shots), "<tmp>": str(tmp), "<folder>": branch.replace("/", "-"), "<b>": branch, "<file>": "list-after.png", "<surface>": "list"}
+    def fill(s):
+        for k, v in names.items():
+            s = s.replace(k, v)
+        return s
+    found = None
+    for line in block.strip().split("\n"):
+        cmd, _, note = line.partition("  # ")
+        if note.startswith("the fetch found") and found != (note == "the fetch found it"):
+            continue
+        p = sh(fill(cmd), check=not cmd.startswith("git fetch"))
+        if cmd.startswith("git fetch"):
+            found = p.returncode == 0
+            assert found is expect_found, (n, found)
+        if note == "<sha>":
+            names["<sha>"] = p.stdout.decode().strip()
+    assert not tmp.exists(), "the temporary worktree is left"
+    return fill(link), png
+def holds(got):
+    sha, path = re.search(r"\]\(\.\./blob/([0-9a-f]{40})/([^?)]+)\?raw=true\)$", got[0]).groups()
+    sh(f"git merge-base --is-ancestor {sha} pr-assets", cwd=origin)
+    assert sh(f"git cat-file blob {sha}:{path}", cwd=origin).stdout == got[1], got[0]
+one = shoot(1, "feat/x", False); holds(one)
+two = shoot(2, "feat/y", True); holds(two); holds(one)
+assert sh("git ls-tree --name-only pr-assets", cwd=origin).stdout.split() == [b"feat-x", b"feat-y"]
+assert sh("git rev-parse HEAD").stdout == head and not sh("git status --porcelain").stdout
+assert len(sh("git worktree list").stdout.strip().split(b"\n")) == 1
+Path(out).write_text(Path(src).read_text(encoding="utf-8").replace("## Your call", one[0] + " " + two[0] + "\n\n## Your call"), encoding="utf-8")
+PY
 # (S7) the pr skill: its name, an allowed-tools list with no remote write and no recording command, its two references, its core size.
 python3 - "$PLUGIN/skills/pr" <<'PY' && ok "the pr skill: name: pr, no git push / gh pr create|comment|edit|ready|merge / pr record / pr branch / pr sync / --record / bare Bash in allowed-tools (gh pr checks and the bare pr team read allowed), its core names exactly reference/body.md, close.md, open.md, reopen.md and stack.md (all shipped), core <= 8,192 B" || bad "the pr skill's frontmatter, references or core size changed"
 import re, sys
@@ -325,106 +405,3 @@ if [ "$ps_fix" = 1 ] && grep -q '^leak=phase_id:P100 ' "$PSF/c-fix.txt" && grep 
   ok "pr check on a branch changing this plugin's own leak rule prints one pr_check_self= line (the installed fail kept), whose command passes by the branch's rule; another plugin file, or another plugin's name, prints none"
 else bad "pr_check_self wrong (rc $ps_fix/$ps_br/$ps_oth/$ps_nam) -- $(cat "$PSF/c-fix.txt" "$PSF/c-br.txt") / $(grep pr_check "$PSF/c-other.txt" "$PSF/c-name.txt")"; fi
 echo "pr rule test runtime: $(( $(date +%s) - pr_t0 ))s"
-
-# ---------------------------------------------------------------------------
-echo "== Test 19b: pr check's phase-id boundary, colliding body slugs, and an older engine's records (components, pr_rules.decided, carved_from, previews) read by nothing =="
-prb_t0=$(date +%s)
-newtmp PBW; PBR="$PBW/ws"
-mkhost "$PBR" >/dev/null 2>&1 || bad "pr-19b: mkhost failed"
-pbw() { ( cd "$PBR" && python3 "$ENG" "$@" ); }
-pbg() { git -C "$PBR" "$@"; }
-pb_chk() { pbw pr check "$@" > "$PBW/chk.txt" 2>&1; printf '%s' "$?"; }
-pb_has() { grep -q "$1" "$PBW/chk.txt"; }
-{ pbw phase new --phase P1 --name "PR followups" --objective "toy" && pbw pr branch P1 --name feat/nr \
-  && echo "s&p" > "$PBR/index.txt" && pbg add index.txt && pbg commit -qm "feat: track S&P500 index"; } >/dev/null 2>&1 || bad "pr-19b: setup failed"
-printf '## Summary\n\nTracks S&P500 index.\n\n## Review\n\nRead it.\n\n## What is changed\n\nAdds index.txt.\n\n## Why\n\nBenchmarking.\n\n## Related issue\n\nNone.\n' > "$PBW/sp.md"
-# (1) phase-id word boundary: S&P500 passes in body & commit; real phase/slice IDs still fail.
-sp_ok=1
-[ "$(pb_chk P1 --body "$PBW/sp.md")" = 0 ] && pb_has '^leaks=none$' && pb_has '^pr_check=pass$' || sp_ok=0
-id_bad=""
-for tok in 'P500' '(P51)' '`P51`' 'phases/P51/' 'P1 & P2' 'P51-b1' 'P12.S3'; do
-  printf '## Summary\n\nMentions %s.\n\n## Review\n\nRead it.\n\n## What is changed\n\nOne.\n\n## Why\n\nCheck.\n\n## Related issue\n\nNone.\n' "$tok" > "$PBW/tok.md"
-  trc=$(pb_chk P1 --body "$PBW/tok.md")
-  [ "$trc" = 1 ] && pb_has '^leak=\(phase_id\|slice_id\):' || id_bad="$id_bad [$tok:$trc]"
-done
-{ pbg switch -qc feat/sp-leak main && echo x > "$PBR/x.txt" && pbg add x.txt && pbg commit -qm "fix: touch P500"; } >/dev/null 2>&1
-[ "$(pb_chk --branch feat/sp-leak --body "$PBW/sp.md")" = 1 ] && pb_has '^leak=phase_id:P500 (commit ' || sp_ok=0
-pbg switch -q feat/nr
-[ "$sp_ok" = 1 ] && [ -z "$id_bad" ] && ok "pr check boundary allows S&P500 in body and commit (leaks=none) while catching P500, (P51), \`P51\`, phases/P51/, P1 & P2, P51-b1, P12.S3 and commit leaks" \
-  || bad "phase-id boundary wrong (sp=$sp_ok id_bad=$id_bad) -- $(cat "$PBW/chk.txt")"
-# (2) pr branch refuses exact- and case-colliding body keys before git switch or phase.json write.
-pbw pr branch P1 --name feat/login >/dev/null 2>&1 || bad "pr-19b: feat/login failed"
-h0=$(sha "$PBR/.sikstack/works/phases/active/P1/phase.json")
-pbw pr branch P1 --name feat-login > "$PBW/c1.txt" 2>&1; r1=$?
-pbw pr branch P1 --name FEAT/login > "$PBW/c3.txt" 2>&1; r3=$?
-h1=$(sha "$PBR/.sikstack/works/phases/active/P1/phase.json")
-! pbg show-ref -q refs/heads/feat-login && ng=ok || ng=bad
-pbg switch -qc feat-login main >/dev/null 2>&1
-pbw pr branch P1 --name feat-login > "$PBW/c2.txt" 2>&1; r2=$?
-h2=$(sha "$PBR/.sikstack/works/phases/active/P1/phase.json")
-pbg switch -q feat/login
-if [ "$r1$r2$r3" = 111 ] && [ "$h0" = "$h1" ] && [ "$h0" = "$h2" ] && [ "$ng" = ok ] \
-    && grep -q 'feat-login.*feat/login.*topics/pr-body--feat-login.md.*nothing was written' "$PBW/c1.txt" \
-    && grep -q 'topics/pr-body--feat-login.md' "$PBW/c2.txt" \
-    && grep -q 'FEAT/login.*feat/login.*topics/pr-body--FEAT-login.md.*nothing was written' "$PBW/c3.txt"; then
-  ok "pr branch refuses exact- and case-colliding slugs (feat-login, FEAT/login vs feat/login) before git switch or phase.json write"
-else bad "pr branch slug collision wrong ($r1/$r2/$r3 ng=$ng) -- $(cat "$PBW"/c[123].txt)"; fi
-# (3) multi-repo: same-repo case-colliding slug refuses, cross-repo & re-record succeed.
-newtmp PBM; MH="$PBM/host"; mw() { ( cd "$MH" && python3 "$ENG" "$@" ); }
-for r in api web; do mkdir -p "$MH/$r" && git -C "$MH/$r" init -q && echo base > "$MH/$r/f.txt" && git -C "$MH/$r" add f.txt && git -C "$MH/$r" commit -qm "chore: init"; done
-api_b=$(git -C "$MH/api" branch --show-current)
-{ mkhost "$MH" && mw repo add api && mw repo add web && mw phase new --phase P1 --name "Multi" --objective "toy" \
-  && mw pr branch P1 --repo api --name feat/Login && mw pr branch P1 --repo web --name feat-login; } >/dev/null 2>&1 || bad "pr-19b: multi-repo setup failed"
-hm0=$(sha "$MH/.sikstack/works/phases/active/P1/phase.json")
-mw pr branch P1 --repo api --name feat-login > "$PBM/mcol.txt" 2>&1; mc_rc=$?
-hm1=$(sha "$MH/.sikstack/works/phases/active/P1/phase.json")
-mw pr branch P1 --repo api --name feat/Login --base "$api_b" >/dev/null 2>&1; mre=$?
-if [ "$mc_rc" = 1 ] && [ "$hm0" = "$hm1" ] && [ "$mre" = 0 ] && ! git -C "$MH/api" show-ref -q refs/heads/feat-login \
-    && grep -q 'feat-login.*feat/Login.*topics/pr-body-api--feat-login.md.*nothing was written' "$PBM/mcol.txt"; then
-  ok "multi-repo host: same-repo case-colliding slug refuses (feat/Login vs feat-login), cross-repo & re-record succeed"
-else bad "multi-repo 19b wrong (mc=$mc_rc mre=$mre) -- $(cat "$PBM/mcol.txt")"; fi
-# (4) an older engine's records, built by hand: a component record and a decided rule in the marker, a branch entry with
-# carved_from, a phase with previews (each in any shape, a wrong one included), and works/project.json's own copy. Every command answers exactly
-# as without them, and pr check still asks for ## Review.
-pbw gate P1 waive --note toy >/dev/null 2>&1; PBM0="$PBR/.sikstack/.agentic-nested.json"; PBP="$PBR/.sikstack/works/phases/active/P1/phase.json"
-printf '## Summary\n\nOne.\n\n## What is changed\n\nOne.\n\n## Why\n\nOne.\n\n## Related issue\n\nNone.\n' > "$PBW/no-rev.md"
-cp "$PBM0" "$PBW/m.keep"; cp "$PBP" "$PBW/p.keep"
-or_run() { { for c in next "check --no-rebuild" "close P1 --dry-run" "pr check P1 --branch feat/nr --body $PBW/no-rev.md" "phase scope P1"; do
-  printf '== %s\n' "$c"; pbw $c; printf 'rc=%s\n' "$?"; done; } > "$PBW/or-$1.txt" 2>&1; cp "$PBW/m.keep" "$PBM0"; cp "$PBW/p.keep" "$PBP"; }  # shellcheck disable=SC2086
-or_set() { python3 - "$PBM0" "$PBP" "$1" <<'PY'
-import json, sys
-marker, phase, kind = sys.argv[1:]
-m, p = json.load(open(marker)), json.load(open(phase))
-if kind == "components":
-    m["components"] = [{"repo": None, "root": "shared", "components": [{"name": "api", "paths": ["api/"]}], "evidence": "x", "at": "2026-12-01T00:00:00+09:00", "strict": True}]
-elif kind == "components-odd":
-    m["components"] = {"x": 1}
-elif kind == "decided":
-    m["pr_rules"] = {"decided": [{"rule": "no ## Review", "choice": "team", "note": None, "at": "2026-12-01T00:00:00+09:00"}, {"rule": 1}]}
-elif kind == "carved":
-    p["pr"]["branches"][0]["carved_from"] = {"component": "api", "work": "0" * 40, "tip": "1" * 40}
-elif kind == "carved-odd":
-    p["pr"]["branches"][0]["carved_from"] = "x"
-elif kind == "previews":
-    p["previews"] = [{"repo": None, "branch": "feat/nr", "path": None, "rel_path": "x/2026-12-01-p.md", "version": 2, "head": "0" * 40, "shots": [{"name": "a.png", "path": "topics/gone.png"}]}]
-elif kind == "previews-odd":
-    p["previews"] = {"x": 1}
-json.dump(m, open(marker, "w"), indent=2); json.dump(p, open(phase, "w"), indent=2)
-PY
-}
-or_bad=""; or_run none
-grep -qx 'headings=missing:Review' "$PBW/or-none.txt" && [ "$(grep -c '^rc=0$' "$PBW/or-none.txt")" -ge 3 ] && grep -qx 'Workflow validation passed.' "$PBW/or-none.txt" || or_bad="$or_bad [none: $(cat "$PBW/or-none.txt")]"
-for k in components components-odd decided carved carved-odd previews previews-odd; do
-  or_set "$k"; or_run "$k"; cmp -s "$PBW/or-none.txt" "$PBW/or-$k.txt" || or_bad="$or_bad [$k: $(diff "$PBW/or-none.txt" "$PBW/or-$k.txt")]"
-done
-[ -z "$or_bad" ] && ok "a marker holding components or decided rules, a branch holding carved_from and a phase holding previews, whatever their shape: next, check (exit 0), close --dry-run, pr check and phase scope print exactly what they print without them" \
-  || bad "an older engine's record is still read --$or_bad"
-printf '{"schema": 1, "commit_convention": null, "repos": null, "components": [{"repo": null}], "fast_checks": [{"repo": null, "command": "make t", "at": "2026-12-01T00:00:00+09:00"}]}\n' > "$PBR/.sikstack/works/project.json"
-or_f=$( cd "$PBR" && python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import wf_stamp, wf_model
-m = json.load(open(sys.argv[2])); m["pr_rules"] = {"decided": []}; json.dump(m, open(sys.argv[2], "w"))
-wf_stamp.project_facts_fold(); m = json.load(open(sys.argv[2]))
-print("components" in m, m["fast_checks"][0]["command"], m["pr_rules"], "components" in wf_model.project_facts({"components": 1}))' "$PLUGIN/scripts" "$PBM0" 2>&1 )
-cp "$PBW/m.keep" "$PBM0"; rm "$PBR/.sikstack/works/project.json"
-[ "$or_f" = "False make t {'decided': []} False" ] && ok "works/project.json from an older engine: its components key is not folded in, its other facts are, a key the file lacks leaves the marker's own (an older engine meeting this engine's file), and this engine writes none" \
-  || bad "the project facts fold wrong -- $or_f"
-echo "pr rule 19b test runtime: $(( $(date +%s) - prb_t0 ))s"

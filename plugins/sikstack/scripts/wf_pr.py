@@ -53,7 +53,7 @@ PR_CI_STATES = ("green", "red", "pending", "none", "unknown")
 PR_WAIVED_KEYS = ("note", "at")
 # Size has no default limit (D4 as amended): pr check prints the changed-line count as information, and
 # only a team's own limit, read live from their rules and passed as `--limit <n>`, can make it warn.
-PR_BODY_BUDGETS = (("first_screen", 1500), ("visible", 3500), ("whole", 6000))
+PR_BODY_BUDGETS = (("visible", 3500), ("whole", 6000))
 PR_LOCKFILES = frozenset(("package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "uv.lock", "Pipfile.lock",
                           "Cargo.lock", "Gemfile.lock", "composer.lock", "go.sum"))
 # A team's PR template, first hit wins: GitHub reads the file name case-insensitively in .github/, docs/
@@ -61,7 +61,7 @@ PR_LOCKFILES = frozenset(("package-lock.json", "yarn.lock", "pnpm-lock.yaml", "p
 PR_TEMPLATE_DIRS = (".github", "docs", ".")
 PR_TEMPLATE_NAME = "pull_request_template.md"
 PR_TEMPLATE_MULTI_DIR = ".github/PULL_REQUEST_TEMPLATE"
-PR_DEFAULT_HEADINGS = ("Summary", "Review", "What is changed", "Why", "Related issue")  # D3 as amended
+PR_DEFAULT_HEADINGS = ("Your call", "Proof", "If it goes wrong", "Worth reading yourself")  # the pr skill's body.md
 # P52: the record's optional `ownership` list -- one entry per repo, whether its PRs are a solo owner's (the
 # close merges) or a team's (the close waits on their merge); written by `pr team --record`, read by pr_team_mode.
 PR_OWNERSHIP_KEYS = ("repo", "mode", "evidence", "at")

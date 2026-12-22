@@ -127,15 +127,9 @@ def _pr_reading_chars(lines: list) -> int:
 
 
 def pr_body_measure(text: str) -> dict:
-    """The body's three budgeted counts: `whole` (raw source chars), `visible` (reading chars outside
-    <details>) and `first_screen` (the visible reading chars before the first H2 after `## Review` -- the
-    series line, Summary and Review; with no `## Review`, through the first H2 section)."""
+    """The body's two budgeted counts: `whole` (raw source chars) and `visible` (reading chars outside <details>)."""
     lines = [ln for ln, _fenced, mermaid in _pr_fenced(_PR_COMMENT.sub("", text).split("\n")) if not mermaid]
-    heads = [i for i, (ln, fenced, _mm) in enumerate(_pr_fenced(lines)) if not fenced and _PR_H2.match(ln)]
-    review = next((i for i in heads if _pr_norm(_PR_H2.match(lines[i]).group(1)) == "review"), None)
-    after = [i for i in heads if i > (review if review is not None else (heads[0] if heads else len(lines)))]
-    cut = after[0] if after else len(lines)
-    return {"first_screen": _pr_reading_chars(lines[:cut]), "visible": _pr_reading_chars(lines), "whole": len(text)}
+    return {"visible": _pr_reading_chars(lines), "whole": len(text)}
 
 
 def pr_leaks(text: str, where: str) -> tuple:
@@ -290,6 +284,13 @@ def pr_heading_problems(body_heads: list, expected) -> list:
     return problems
 
 
+def pr_default_expected(body_heads: list) -> list:
+    """The headings of ours a body with no team template is held to: those it has (an empty section is left out), and
+    Proof, unless the body has the older format's `## Summary` (a PR opened in that format still passes)."""
+    have = {_pr_norm(h) for h in body_heads}
+    return [h for h in PR_DEFAULT_HEADINGS if _pr_norm(h) in have or (h == "Proof" and "summary" not in have)]
+
+
 def _pr_generated_paths(path: Path, tip: str, paths: list) -> set:
     """The paths `git check-attr linguist-generated` marks set or true, read at the branch tip's
     attributes (`--source`, git >= 2.40), else the working tree's."""
@@ -412,7 +413,7 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None) -> tuple:
         lines.append(f"size_binary={size['binary']}")
         if limit is not None and n > limit:
             lines.append(f"size_over={n - limit} changed lines over the team's limit of {limit} -- split it into a stack "
-                         "(pr branch --base) or a series, or name the exception in ## Review")
+                         "(pr branch --base) or a series, or name the exception in the body")
             mark("warn")
     # A release-version clash with the base (0.33.0) is information: `pr base-in` settles it, so it never warns.
     if size is not None and diff_full is not None:
@@ -482,16 +483,12 @@ def _pr_check_one(pdir, data: dict, entry: dict, body_arg, limit=None) -> tuple:
     # Headings
     if text is not None:
         body_heads = _pr_h2(text)
-        body_norm = [_pr_norm(h) for h in body_heads]
         rel, team = pr_team_template(path) if path is not None else (None, None)
-        problems = pr_heading_problems(body_heads, team if team is not None else PR_DEFAULT_HEADINGS)
+        problems = pr_heading_problems(body_heads, team if team is not None else pr_default_expected(body_heads))
         lines.append(f"headings={'ok' if not problems else ','.join(problems)}")
         lines.append(f"template={rel if team is not None else 'default'}" + (f" (ambiguous: {rel} holds several templates)" if rel and team is None else ""))
         if problems:
             mark("fail")
-        if "review" not in body_norm and team is not None:
-            lines.append("review_heading=missing -- ours fills the team template's gap: add ## Review after its first heading")
-            mark("warn")
     return lines, status["v"]
 
 

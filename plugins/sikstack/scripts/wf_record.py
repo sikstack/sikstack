@@ -12,12 +12,12 @@ The record. The review (or an in-phase read-code) writes it whole, at each tip; 
                  findings file, the earlier files' carried over:
                  - `why`: needed when rejected;
                  - upheld, its heading tagged exactly `minor`: no `outcome` needed;
-                 - upheld, any other tag or none: `outcome: fix`, `by` a done slice of this phase, never its
-                   decomposition; or, one the operator leaves, `outcome: decision` on a required gate (their words live
-                   on the gate) and `outcome: agenda` with `words: operator: "<their literal words>"` on a waived one;
-                   or `outcome: agenda` alone for a problem the base had, in lines the phase did not change;
+                 - upheld, any other tag or none: `outcome: fix`, `by` a done slice of this phase begun since the
+                   read, never its decomposition; or, one the operator leaves, `outcome: decision` on a required gate
+                   (their words live on the gate) and `outcome: agenda` with `words: operator: "<their literal words>"`
+                   on a waived one; or `outcome: agenda` alone for a problem the base had, in lines the phase did not
+                   change;
                  - `run`: the finding's kept reproduction (below).
-    code_reader  only when the read was skipped: {"skipped": "operator: \"<words>\""}
     kind         `read` for read-code's record; a review's has none
 
 A `run` is a command run from the phase folder, naming the probe `keep-read` copied to `topics/repro/<findings-file
@@ -31,8 +31,9 @@ loses its `run`, and its `why` names that slice. Nothing here reads `run` beyond
 replaces that read whole: its findings file, its `topics/repro/<stem>/` folder and its rulings.
 
 Accepted from older records, taught nowhere: a ruling's `lines` (changed|pre-existing), `class`, `model` and `change`, the
-outcomes `drop` and `out-of-model` where `agenda` alone holds, `by: <P>.REVIEW`, `code_reader.files` ([path or {path,
-repo, head, full}]), and the unread `surfaces`, `unchanged` and `claims`.
+outcomes `drop` and `out-of-model` where `agenda` alone holds, `by: <P>.REVIEW`, `code_reader` (`files`: [path or
+{path, repo, head, full}]; or `skipped`: `operator: "<words>"`, under which no findings file is read), and the unread
+`surfaces`, `unchanged` and `claims`.
 
 The findings files are every `topics/code-read*.md` of the phase and each ruling's `file` (`code_reader.files`, when
 given, instead). Each is classified against its own repo and the head it was read at: its `repo`, else the name in
@@ -54,9 +55,9 @@ The rules (each refusal is one line naming its rule and the offending item):
         nothing more, unless it is ruled `fix`. Any other upheld in lines the phase changed (the diff decides; the
         ruling's `lines` only when no evidence path parses or names a file a repo holds) takes the outcomes above, no
         other (for `pr record` and the guard a `decision` on any gate: a draft may open with a question left for the
-        operator). A `fix` is by a slice of this phase that is done and no decomposition; by the phase's REVIEW (an
-        older review's wording fix) only on a review's record, when a commit from the read to the record's head changed
-        the finding's file
+        operator). A `fix` is by a slice of this phase that is done, no decomposition and, unless its kind is `fix`,
+        begun at or after the commit the read saw; by the phase's REVIEW (an older review's wording fix) only on a
+        review's record, when a commit from the read to the record's head changed the finding's file
 """
 from __future__ import annotations
 
@@ -64,10 +65,11 @@ import json
 import os
 import re
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
-from wf_record_git import (classify, file_scope, findings_files, _head_matches, is_ancestor, own_diff_at, range_at,
-                           resolve_path, rev_parse)
+from wf_record_git import (classify, commit_time, file_scope, findings_files, _head_matches, is_ancestor, own_diff_at,
+                           range_at, resolve_path, rev_parse)
 
 
 RECORD_REL = "topics/review-record.json"
@@ -233,7 +235,7 @@ def findings_entries(rec, pdir) -> list:
 
 
 def phase_slices(pdir: Path) -> list:
-    """[{id, kind, status, order}] for the phase's slices (a fix ruling's `by`), by folder name."""
+    """[{id, kind, status, order, created_at, started_at}] for the phase's slices (a fix ruling's `by`), by folder name."""
     out = []
     sroot = Path(pdir) / "slices"
     for sdir in sorted(sroot.iterdir()) if sroot.is_dir() else []:
@@ -241,7 +243,7 @@ def phase_slices(pdir: Path) -> list:
             data = json.loads((sdir / "slice.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        out.append({k: data.get(k) for k in ("id", "kind", "status", "order")})
+        out.append({k: data.get(k) for k in ("id", "kind", "status", "order", "created_at", "started_at")})
     return out
 
 
@@ -398,8 +400,9 @@ def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate, draf
 
 
 def _fix_by(f, r, name, phase, slices, in_place, scope, tips) -> list:
-    """A fix ruling's `by`: a done slice of this phase, never its decomposition (it changes no product); its REVIEW (any
-    status: the pass drives it done) only as `_review_fix_why` allows."""
+    """A fix ruling's `by`: a done slice of this phase, never its decomposition (it changes no product), nor one whose
+    work began before the commit the read saw (it may be the cause; a `fix` slice is cut for a finding, so its time is
+    not read); its REVIEW (any status: the pass drives it done) only as `_review_fix_why` allows."""
     by = r.get("by")
     if not _str(by):
         return [f"R1: {name} is ruled fix with no by: name the slice of this phase that fixed it"]
@@ -413,7 +416,20 @@ def _fix_by(f, r, name, phase, slices, in_place, scope, tips) -> list:
         return [f"R1: {name} is ruled fix by {by}, a decomposition slice, which changes no product: name the done slice that fixed it"]
     if s.get("status") != "done":
         return [f"R1: {name} is ruled fix by {by}, which is {s.get('status')}, not done"]
+    if s.get("kind") != "fix":
+        saw = next((r["head"][:12] for r in scope if _began(s) < commit_time(r["cwd"], r["head"])), None)
+        if saw:
+            return [f"R1: {name} is ruled fix by {by}, which began before the commit this read saw ({saw}), so it cannot "
+                    f"have fixed what that read found: name the done slice that fixed it since"]
     return []
+
+
+def _began(s) -> float:
+    """When slice `s`'s work began, in epoch seconds (made done with no start: when it was made); 0 when neither reads."""
+    try:
+        return datetime.fromisoformat(str(s.get("started_at") or s.get("created_at")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
 
 
 def _review_fix_why(f, scope, tips):

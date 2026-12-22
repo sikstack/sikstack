@@ -3,7 +3,9 @@
 (skills/do-whole-phase/reference/review.md): the commands, read from those files, through the engine in a scratch repo
 made with `sikstack init` (nothing leaves this machine).
 
-- case round: the first read finds a major in code, a minor and a major in words only. The review cuts one fix slice
+- case round: the first read finds a major in code, a minor and a major in words only, the audit beside it another major
+  and a minor. Each is kept as the text says, from its own output folder: neither replaces the other. The record is
+  refused while an audit finding is unruled, with no blind read too. The review cuts one fix slice
   per major (`--cut-by`, its plan.md in the ## Promise form, its route pinned), none for the minor, changing no product
   file, and hands back; `next` names *After the hand-back*. The orchestrator records `changes_requested` and runs each
   slice (a stand-in executor): the files its plan names are clean before it starts, and its files_changed alone are
@@ -14,6 +16,7 @@ made with `sikstack init` (nothing leaves this machine).
   and passes after; the REVIEW then runs with no reader, writes the record at the tip, and it holds with the minor
   open. The accept stop; "fix them": one fix slice of the orchestrator's, the REVIEW with no reader, the accept asked
   again; the pass records.
+- case audit_alone: the operator skipped the blind read: the audit's file alone is read, its major unruled refused.
 - case failed: a failed fix slice's result.md moved aside, so the card dispatches it from its plan.md again, never
   `slice finish`.
 - case ladder: a notebook replacement's command; the re-plan commands (`phase rounds` prints `R1 -> DECOMP2 -> REVIEW`,
@@ -62,6 +65,9 @@ RECIPE = {
     "aside": ("rounds", "mv <its slice folder>/result.md <its slice folder>/result-failed-<n>.md"),
     "finish": ("rounds", "sikstack slice finish <id>"),
     # The re-read, the shrink, the accept question.
+    "both": ("skill", "sikstack-adapter route --code"),  # the reader's and the audit's model and effort
+    "keep": ("skill", "sikstack-adapter keep-read <file> <phase folder>"),
+    "audit_tag": ("skill", "-audit"),
     "scope": ("rounds", "sikstack phase scope <P> --base <h> --head <head>"),
     "read_name": ("skill", "<tmp>/code-read-<sha7>.md"),
     "record": ("skill", "check --no-rebuild --record <P>"),
@@ -84,7 +90,7 @@ RECIPE = {
 # no text keeps it.
 OLD = ("fix.patch", "cmp -s", "fixed_in_review", "commit-tree", "write-tree", "in place:", "Must fix", "Suggested",
        "suggestion", "closing run", "third patch")
-GONE = {"rounds": ("slice-executor", *OLD), "skill": ("slice-executor", "you dispatch", *OLD), "review": OLD,
+GONE = {"rounds": ("slice-executor", *OLD), "skill": ("you dispatch", *OLD), "review": OLD,
         "playbook": ("slice-executor", *OLD), "fix": OLD}
 FAILS = []
 ENV = {}
@@ -164,6 +170,21 @@ def edit(path: Path, old: str, new: str):
 def finding_file(pdir: Path, name: str, items):
     body = "".join(f"### {cid} · failure paths · {sev} · confirmed\n\n**Evidence.** `{ev}`\n\n" for cid, sev, ev in items)
     (pdir / "topics" / name).write_text(body, encoding="utf-8")
+
+
+def kept(repo: Path, pdir: Path, name: str, items):
+    """One child's findings file and probe, written in an output folder of its own and kept by the skill's command."""
+    tmp = Path(tempfile.mkdtemp(prefix="sikstack-read-"))
+    (tmp / "topics").mkdir()
+    finding_file(tmp, name, items)
+    (tmp / "topics" / name).rename(tmp / name)
+    (tmp / "topics").rmdir()
+    (tmp / "repro").mkdir()
+    (tmp / "repro/C01.py").write_text(f"print({name!r})\n", encoding="utf-8")
+    rc, out, _ = run(repo, "keep", {"<file>": str(tmp / name), "<phase folder>": str(pdir)})
+    probe = pdir / "topics/repro" / name[:-3] / "C01.py"
+    check(f"{name.replace(name[10:17], '<sha7>')}: kept with its probe, replacing nothing, its folder gone",
+          rc == 0 and "replaced=no" in out and not tmp.exists() and name in probe.read_text(encoding="utf-8"), out)
 
 
 def ruled(name: str, cid: str, **keys):
@@ -280,13 +301,22 @@ def case_round(base: Path):
                    ("app.py", "line8 = 8\n", "line8 = 8\n# the totals are pasred last\n")])
     # The review: a slice per blocker or major, none for the minor, no product file changed, its record not holding yet.
     first = fill("read_name", {"<tmp>/": "", "<sha7>": h[:7]})
-    finding_file(pdir, first, (("C01", "major", "app.py:2"), ("C02", "minor", "app.py:7"), ("C03", "major", "app.py:9")))
+    rc, out, routed = run(repo, "both")
+    check("the read and the audit take their model and effort from one route", rc == 0 and "model=" in routed and "effort=" in routed, out)
+    audit = first[:-3] + fill("audit_tag", {}) + ".md"
+    kept(repo, pdir, first, (("C01", "major", "app.py:2"), ("C02", "minor", "app.py:7"), ("C03", "major", "app.py:9")))
+    kept(repo, pdir, audit, (("C01", "major", "the real file's blank row prints 0"), ("C02", "minor", "`total` prints 3")))
+    check("the read's probe is still its own beside the audit's", first in (pdir / "topics/repro" / first[:-3] / "C01.py").read_text(encoding="utf-8"))
     own = {"P1.F1": ["app test.py", "app.py", "old.py"], "P1.F2": ["app.py"]}
     for sid, name in (("P1.F1", "parse fails open"), ("P1.F2", "the comment's typo")):
         sdir = cut(repo, pdir, sid, name, own[sid])
         check(f"{sid}: --cut-by records the review as slice.json's source",
               json.loads((sdir / "slice.json").read_text(encoding="utf-8")).get("source") == {"type": "review", "id": "P1.REVIEW"})
     rulings = [ruled(first, "C01", outcome="fix", by="P1.F1"), ruled(first, "C02"), ruled(first, "C03", outcome="fix", by="P1.F2")]
+    record(pdir, h, rulings)
+    ok, out = holds(repo)
+    check("the record is refused while the audit's findings are unruled", not ok and f"{audit}: C01, C02 unruled" in out, out)
+    rulings += [ruled(audit, "C01", outcome="fix", by="P1.F1"), ruled(audit, "C02")]  # one class with the reader's C01
     record(pdir, h, rulings)
     ok, out = holds(repo)
     check("the hand-back: HEAD and the tree are the read head's, the record waits on the two slices alone",
@@ -364,6 +394,20 @@ def case_round(base: Path):
     ask("asked again")
     rc, out = sik(repo, "review", "P1", "--verdict", "pass", "--reviewer", "sikstack:slice-executor", "--note", "toy")
     check("on the accept, review --verdict pass records", rc == 0 and "review: pass" in out, out)
+
+
+def case_audit_alone(base: Path):
+    """The operator skipped the blind read: the audit still runs, and its file alone is read."""
+    repo = base / "alone"
+    pdir, h = toy(repo, {"app.py": APP}, [("app.py", "line2 = 2\n", "line2 = parse(raw)\n")])
+    audit = fill("read_name", {"<tmp>/": "", "<sha7>": h[:7]})[:-3] + fill("audit_tag", {}) + ".md"
+    kept(repo, pdir, audit, (("C01", "major", "the real file's blank row prints 0"),))
+    record(pdir, h, [])
+    ok, out = holds(repo)
+    check("with no blind read the record is refused while the audit's major is unruled", not ok and f"{audit}: C01 unruled" in out, out)
+    record(pdir, h, [ruled(audit, "C01")])
+    ok, out = holds(repo)
+    check("... and while it is upheld with no fix", not ok and "R1: C01" in out and "upheld with no outcome" in out, out)
 
 
 def case_failed(base: Path):
@@ -445,10 +489,19 @@ def main() -> int:
     texts = {k: " ".join(p.read_text(encoding="utf-8").split()) for k, p in TEXTS.items()}
     for key, (src, cmd) in RECIPE.items():
         check(f"{TEXTS[src].name} names the recipe's {key} `{cmd}`", f"`{cmd}`" in texts[src] or cmd.startswith("**") and cmd in texts[src])
+    # The review dispatches one executor, the audit, and never a fix: the type stands in the audit's step alone.
+    named = [ln for ln in TEXTS["skill"].read_text(encoding="utf-8").splitlines() if "slice-executor" in ln]
+    check("SKILL.md names the executor type once, for the audit by its brief", len(named) == 1 and named[0].count("slice-executor") == 1
+          and "**The audit against the intent**" in named[0] and "reference/audit.md" in named[0]
+          and "never open the diff" in named[0], named)
+    head = "| Should be true | Shown by | Result |"
+    check("the audit's runs have the columns of the body's Proof, so its rows go in as they are",
+          all(f.is_file() and head in f.read_text(encoding="utf-8")
+              for f in (PLUGIN / "skills/review-phase/reference/audit.md", PLUGIN / "skills/pr/reference/body.md")))
     for src, words in GONE.items():
         left = [w for w in words if w in texts[src]]
         check(f"{TEXTS[src].relative_to(PLUGIN / 'skills')} keeps nothing of an older flow", not left, left)
-    return sandbox((case_round, case_failed, case_ladder), "review-fix-split-test-")
+    return sandbox((case_round, case_audit_alone, case_failed, case_ladder), "review-fix-split-test-")
 
 
 def sandbox(cases, prefix) -> int:

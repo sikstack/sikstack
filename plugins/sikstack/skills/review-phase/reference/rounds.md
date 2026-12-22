@@ -2,14 +2,14 @@
 
 Read by the review executor (`review-phase`) and the orchestrator (`do-whole-phase`'s `reference/review.md`). Every `git` command runs in the changed repo, never a multi-repo host's folder.
 
-A phase gets **one blind read, one round of fixes and one re-read of those fixes**. What changes after that is checked by its own run, never by another read.
+A phase gets **one blind read and one audit, one round of fixes, and one re-read of those fixes**. What changes after that is checked by its own run, never by another read or audit.
 
 ## What opens it
 
 The review rules every finding of the read and the audit (`review-phase`, *Severity*). Then:
 
-- **A blocker or a major, upheld,** opens the round, unasked. The round takes all of them at once, one fix slice per problem class, a class of words only too.
-- **A minor** gets no fix slice, in the round or beside it. It goes on the accept question with its fix in one line.
+- **A blocker or a major, upheld,** or a minor the review raised, opens the round, unasked. The round takes all of them at once, one fix slice per problem class, a class of words only too.
+- **Any other minor** gets no fix slice, in the round or beside it. It goes on the accept question with its fix in one line.
 - **No blocker or major:** no round; the review passes.
 
 ## The fixes
@@ -22,7 +22,7 @@ The review rules every finding of the read and the audit (`review-phase`, *Sever
 2. On its return commit only its `files_changed`: `git add -- <the new ones>`, `git commit -- <its files>`, `sikstack slice finish <id>`. Every other dirty path stays as it is, staged or not, and your report names it; a tracked one makes `pr base-in` refuse: STOP and ask.
 3. A failed return leaves its edits too, its `result.md` moved aside: `mv <its slice folder>/result.md <its slice folder>/result-failed-<n>.md` (`<n>` the next free).
 
-**The re-read** is the `REVIEW` once more. Its reader reads only the fixes, `base` `<h>` and `head` the last fix commit (not a base-in merge); where `sikstack phase scope <P> --base <h> --head <head>` prints `diff=words`, the light check stands in for it: `pr check`, and your own read of each changed sentence. It reruns the kept `run` of what was fixed and the audit rows the fixes touch, rules what is new, and writes the record at the tip. With no product file changed there is nothing to re-read: each fix's own run is the check.
+**The re-read** is the `REVIEW` once more. Its reader reads only the fixes, `base` `<h>` and `head` the last fix commit (not a base-in merge); where `sikstack phase scope <P> --base <h> --head <head>` prints `diff=words`, the light check stands in for it: `pr check`, and your own read of each changed sentence. It reruns the kept `run` of what was fixed and the audit rows the fixes touch (a changed screen's picture too; a row that now fails joins the audit's kept file as its next `Cnn`), rules what is new, and writes the record at the tip. With no product file changed there is nothing to re-read: each fix's own run is the check.
 
 **The full suite** is the orchestrator's, once, at the round's final tip: a test red there and green at `<h>` is a major found after the re-read.
 
@@ -42,6 +42,6 @@ The review rules every finding of the read and the audit (`review-phase`, *Sever
 
 It rides the accept stop the operator already gets: the gate's walkthrough on a required gate; on a waived one the report stop, always before `review --verdict pass`: `sikstack slice status <P>.REVIEW pending --stop-kind decision --on-words "fix them: one fix and its check, ask again; accept: the minors filed, the pass, close"` (with no minor open: `accept: the pass, close`). It lists each open minor with its fix in one line and asks: fix them now, or file them.
 
-- **"Fix them":** `sikstack review <P> --verdict changes_requested --note "operator-reported: <what>"`, one fix slice for the minors they named, the orchestrator's (`slice new` with no `--cut-by`), run as *After the hand-back* says, the `REVIEW` with no reader, and the accept is asked again.
+- **"Fix them":** `sikstack review <P> --verdict changes_requested --note "operator-reported: <what>"`, one fix slice for the minors they named, each then ruled `fix` by it, the orchestrator's (`slice new` with no `--cut-by`), run as *After the hand-back* says, the `REVIEW` with no reader, and the accept is asked again.
 - **An accept with no word on them** files them together, as one agenda item; then the pass is recorded.
 - **A blocker or a major they report** is fixed the same way, with the re-read if the phase has not spent it.

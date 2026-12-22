@@ -12,6 +12,31 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.82.0 — 2026-12-23
+
+A phase review fixes what matters once, uses the product before it asks you, and opens a pull request you can read in a
+minute.
+
+- **One round of fixes, for blockers and majors.** A minor finding no longer gets a fix of its own. The fixes are read
+  once more; a serious problem still there after that makes the phase promise less, or plan that part again, in place of
+  another patch and another read.
+- **An audit against what you asked.** Beside the blind read of the code, one agent holds your request and never sees the
+  change. It uses the product on real data and asks: does this solve what was asked, does the main path work, what would
+  you notice first? What it finds joins the same round, before a pull request opens. It adds one agent run to each review.
+- **The accept question lists the open minors,** each with its fix in one line. Answer "fix them" for one fix, after which
+  you are asked again; an accept that says nothing about them files them together as one agenda item.
+- **The pull request body holds what you decide and what was proven:** Asked and Now, Your call, Proof (each row a run that
+  was made, then what is not proven), If it goes wrong, Worth reading yourself, and a folded part for the next agent.
+  Before and after screenshots are in the body, no longer in the first comment. `pr check` asks for Proof and checks the
+  order of the rest; its `first_screen=` and `review_heading=` lines are gone. A team's own template still decides its
+  headings.
+- **Any slice that did the fix counts as the fix,** when it is done and began after the finding was read. A finding whose
+  heading cannot be read, which was passed over before, is held as a major.
+- **A reader's temp folder is deleted** once its findings and probes are in the phase.
+
+Nothing to do on an update: a review record an older review wrote still holds, and an open pull request in the old body
+format still passes `pr check`.
+
 ## 0.81.0 — 2026-12-22
 
 sikstack's whole source is developed in the open again, at `sikstack/sikstack`, where installs already read the plugin.

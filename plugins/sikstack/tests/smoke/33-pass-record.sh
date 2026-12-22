@@ -152,6 +152,24 @@ sev "$RU" ' · failure paths · major · confirmed'; rslice "$RU" P1.S1 implemen
 r "$RU" slice new --phase P1 --slice P1.F3 --name F3 --kind fix >/dev/null; r "$RU" slice status P1.F3 dropped --note toy >/dev/null
 bfix() { srec "$RU" "$(sup ", \"outcome\": \"fix\"$1")"; }
 bfix ', "by": "P1.S1"'; printf '%s\n' "$o" | grep -qx 'record: holds for P1 (R0-R1)' || p_bad="$p_bad [B a done implementation slice: $o]"
+# ... whose work began at or after the commit the read saw: one begun before it (the slice that caused the finding, for one)
+# is no fix. A `fix` slice's times are not read, so an older record's holds.
+rslice "$RU" P1.F4 fix '# plan\n\nx\n' '# result\n\ndone\n'; RUD=$(git -C "$RU" show -s --format=%cI HEAD)
+while IFS='|' read -r sid made began want; do
+  python3 - "$RU/.sikstack/works/phases/active/P1/slices/$sid/slice.json" "$RUD" "$made" "$began" <<'EOF_PY'
+import datetime, json, sys
+path, head, made, began = sys.argv[1:]
+at = lambda h: (datetime.datetime.fromisoformat(head) + datetime.timedelta(hours=int(h))).isoformat() if h.lstrip("-").isdigit() else h or None
+d = json.load(open(path)); d.update(created_at=at(made), started_at=at(began)); json.dump(d, open(path, "w"))
+EOF_PY
+  bfix ", \"by\": \"$sid\""; printf '%s\n' "$o" | grep -qF "$want" || p_bad="$p_bad [B $sid made '$made' begun '$began': $o]"
+done <<'EOF_WHEN'
+P1.S1|-2|-1|R1: C01 (topics/code-read.md) is ruled fix by P1.S1, which began before
+P1.S1|-2||R1: C01 (topics/code-read.md) is ruled fix by P1.S1, which began before
+P1.S1|x|y|R1: C01 (topics/code-read.md) is ruled fix by P1.S1, which began before
+P1.S1|-2|0|record: holds for P1 (R0-R1)
+P1.F4|-2|-1|record: holds for P1 (R0-R1)
+EOF_WHEN
 while IFS='|' read -r by why; do bfix "$by"; printf '%s\n' "$o" | grep -qF "R1: C01 (topics/code-read.md) is ruled fix $why" || p_bad="$p_bad [B $by: $o]"
 done <<'EOF_BY'
 , "by": "P1.F2"|by P1.F2, which is todo, not done

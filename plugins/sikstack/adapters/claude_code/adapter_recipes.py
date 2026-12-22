@@ -7,9 +7,10 @@ no workspace and no engine: adapter.py runs them before the engine import.
   unnested. A read at a stem already kept replaces it whole: the old probes folder moves into a new folder inside
   `<tmp>`, so no probe of the earlier read is left. A missing or empty file is a failed read: exit 1, nothing written.
   Then `<tmp>` is deleted, only when it is a `sikstack-read-*` folder directly under the temp root (symlinks resolved)
-  and nothing in it is a last copy: it replaced no earlier read and holds no second findings file. One that is, or
-  holds, a git worktree is left to `git worktree remove`, so no registration is left without its folder; every
-  folder left is named with why. Run by read-code and review-phase; tests/repro_copy_test.py (smoke Test 56).
+  and all it holds was copied: any file or link beside `<file>` and `repro/`, at any depth, keeps the whole folder (an
+  empty subfolder does not). One that took an earlier read's place is left too, and one that is, or holds, a git
+  worktree is left to `git worktree remove`, so no registration is left without its folder; every folder left is named
+  with why. Run by read-code and review-phase; tests/repro_copy_test.py (smoke Test 56).
 - `contract-patch --repo <repo> --slice-dir <slice folder> <path>...`: a slice's uncommitted edits to the named paths
   (repo-relative; a folder names the files under it), saved as `contract.patch` in the slice folder (taken: the next
   free `contract-<n>.patch`), then those paths alone restored to HEAD. The change is what `git status` reports for
@@ -35,8 +36,8 @@ KEEP_READ_HELP = ("Keep a code reader's output in the phase, no workspace needed
                   "<phase folder>/topics/<name>.md and the repro/ folder beside it to topics/repro/<stem>/, unnested; a "
                   "read at a stem already kept replaces its probes whole (the old folder moves into <file>'s own "
                   "folder). Then <file>'s folder is deleted when it is a sikstack-read-* folder directly under the temp "
-                  "root holding nothing else to keep and no git worktree; else it stays, named with why. A missing or "
-                  "empty <file> is a failed read: exit 1, nothing written or deleted")
+                  "root, replaced no earlier read and holds no other file and no git worktree; else it stays, whole, named "
+                  "with why. A missing or empty <file> is a failed read: exit 1, nothing written or deleted")
 CONTRACT_PATCH_HELP = ("Save what git status reports for the named paths (repo-relative, new files included; both "
                        "sides of an exact staged move, else refused) as contract.patch in its slice folder (taken: "
                        "contract-<n>.patch), checked to rebuild them from HEAD, then restore those paths alone to HEAD, "
@@ -49,18 +50,26 @@ def keep_read_add_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("phase", help="the phase folder (holds topics/)")
 
 
-def _left_why(folder: Path, src: Path, phase: Path, replaced: bool):
+def _left_why(folder: Path, src: Path, replaced: bool):
     """Why keep-read leaves the reader's `folder` (resolved) on disk, or None: it may be deleted."""
     if not folder.name.startswith("sikstack-read-") or str(folder.parent) not in {
             os.path.realpath(root) for root in (tempfile.gettempdir(), "/tmp")}:
         return "no sikstack-read-* folder directly under the temp root"
-    if replaced or any(folder.glob("replaced-*")):
-        return "it took the earlier read this one replaced"
-    if any(f != src for f in folder.glob("code-read*.md")) or folder in phase.parents:
-        return "it holds another findings file or the phase itself"
-    if any(f.is_file() for f in folder.rglob(".git")):
-        return "a git worktree: remove it with git -C <repo> worktree remove --force <folder>"
-    return None
+    why = ["it took the earlier read this one replaced"] if replaced else []
+    trees = {str(f) for f in folder.rglob(".git") if f.is_file()}
+    other = []  # what was not copied: every file and link but src, repro/ and a worktree's .git; an unreadable folder too
+    for at, dirs, files in os.walk(folder, onerror=lambda e: other.append(e.filename)):
+        if at == str(folder):
+            dirs[:] = [d for d in dirs if d != "repro"]
+        paths = [os.path.join(at, n) for n in files + dirs]
+        other += [p for p in paths if (os.path.islink(p) or not os.path.isdir(p)) and p != str(src) and p not in trees]
+    if other:
+        names = sorted(os.path.relpath(p, folder) for p in other)
+        more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+        why.append(f"it holds what was not kept: {', '.join(names[:3])}{more}")
+    if trees:
+        why.append("a git worktree: remove it with git -C <repo> worktree remove --force <folder>")
+    return "; ".join(why) or None
 
 
 def cmd_keep_read(args) -> int:
@@ -89,7 +98,7 @@ def cmd_keep_read(args) -> int:
         dest.parent.mkdir(exist_ok=True)
         shutil.copytree(probes, dest, symlinks=True)
         n = sum(1 for f in dest.rglob("*") if f.is_file())
-    left = _left_why(src.parent, src, phase, replaced or had_probes)
+    left = _left_why(src.parent, src, replaced or had_probes)
     if left is None:
         try:
             shutil.rmtree(src.parent)

@@ -15,6 +15,7 @@ made with `sikstack init` (nothing leaves this machine).
   after a main change inside the phase hunk's context lines;
 - R1 after such a hold: a findings file naming no head is placed at the record's head, so a clean merge adding lines
   above the phase's hunk leaves an upheld finding at the phase's line in changed lines (ruled agenda: refused);
+- an audit's findings are read whatever `code_reader` says, and one with no path:line is the base's only when ruled so;
 - a head that is not a hex sha is never handed to git.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 56, or alone:
@@ -198,6 +199,24 @@ def case_out_of_model(base):
     check("R1: the same out-of-model ruling on a pre-existing line holds", rc == 0 and "record: holds for P1 (R0-R1)" in out, out)
 
 
+def case_audit(base):
+    p = Phase(base)
+    name = f"code-read-{git(p.repo, 'rev-parse', 'HEAD')[:7]}-audit.md"
+    p.findings(name, ("C01", "python3 app.py"))
+    p.findings("code-read.md")
+    for cr in ({"skipped": 'operator: "skip the read"'}, {"files": ["topics/code-read.md"]}):
+        p.record([])
+        p.edit(p.pdir / "topics/review-record.json", code_reader=cr)
+        rc, out = p.holds()
+        check(f"R1: code_reader {list(cr)[0]} never hides the audit's unruled major", rc == 1 and f"{name}: C01 unruled" in out, out)
+    p.record([up("C01", name, "agenda")])
+    rc, out = p.holds()
+    p.record([up("C01", name, "agenda", lines="pre-existing", why="the base prints it too")])
+    rc2, out2 = p.holds()
+    check("R1: a base problem with no path:line is refused naming `lines: pre-existing`, and holds with it",
+          rc == 1 and "lines: pre-existing" in out and rc2 == 0, f"{out} // {out2}")
+
+
 def case_older(base):
     """The records a review of an older plugin writes, each finding with its outcome, hold and pass. On a waived gate,
     two reads named with their repo, head and `full`: a major and a minor by a done fix slice, a wording fix `by` the
@@ -350,7 +369,7 @@ def main() -> int:
         ENV.update(GIT_CONFIG_GLOBAL=str(home / "gitconfig"), GIT_CONFIG_NOSYSTEM="1", SIKSTACK_NO_OFFER="1",
                    CLAUDE_CONFIG_DIR=str(home / "claude"), **NOBC)
         for name, fn in (("older", case_older),) if "--older" in sys.argv else (
-                         ("older", case_older), ("gone", case_gone), ("out-of-model", case_out_of_model), ("clean-merge", case_clean_merge), ("whitespace", case_whitespace),
+                         ("older", case_older), ("gone", case_gone), ("out-of-model", case_out_of_model), ("audit", case_audit), ("clean-merge", case_clean_merge), ("whitespace", case_whitespace),
                          ("evil-merge", case_evil_merge), ("context-merge", case_context_merge),
                          ("headless", case_headless_after_merge), ("hex-only", case_hex_only)):
             try:

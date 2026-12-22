@@ -8,15 +8,17 @@ and prints the refusals this returns.
 The record. The review (or an in-phase read-code) writes it whole, at each tip; nobody edits it between:
 
     heads        {repo: sha}: the product tip the review covered (`host` for a single-repo install)
-    rulings      [{file, id, ruling: upheld|rejected, why, outcome, by, words, run}], one per finding of every
-                 findings file, the earlier files' carried over:
+    rulings      [{file, id, ruling: upheld|rejected, why, outcome, by, words, lines, run}], one per finding of
+                 every findings file, the earlier files' carried over:
                  - `why`: needed when rejected;
                  - upheld, its heading tagged exactly `minor`: no `outcome` needed;
-                 - upheld, any other tag or none: `outcome: fix`, `by` a done slice of this phase begun since the
-                   read, never its decomposition; or, one the operator leaves, `outcome: decision` on a required gate
-                   (their words live on the gate) and `outcome: agenda` with `words: operator: "<their literal words>"`
-                   on a waived one; or `outcome: agenda` alone for a problem the base had, in lines the phase did not
-                   change;
+                 - upheld, any other tag or none: `outcome: fix`, `by` a done slice of this phase, never its
+                   decomposition, and, unless that slice's kind is `fix`, begun since the commit the read saw; or, one
+                   the operator leaves, `outcome: decision` on a required gate (their words live on the gate) and
+                   `outcome: agenda` with `words: operator: "<their literal words>"` on a waived one; or `outcome:
+                   agenda` alone for a problem the base had, in lines the phase did not change. Evidence with no
+                   `path:line` a repo holds cannot show that: such a ruling adds `lines: pre-existing`, its `why`
+                   naming the run on the base, and without it is held as in changed lines;
                  - `run`: the finding's kept reproduction (below).
     kind         `read` for read-code's record; a review's has none
 
@@ -30,19 +32,19 @@ instruction gap with no code path) has no `run`, and its `why` says so; a ruling
 loses its `run`, and its `why` names that slice. Nothing here reads `run` beyond its type. A read at a head already read
 replaces that read whole: its findings file, its `topics/repro/<stem>/` folder and its rulings.
 
-Accepted from older records, taught nowhere: a ruling's `lines` (changed|pre-existing), `class`, `model` and `change`, the
-outcomes `drop` and `out-of-model` where `agenda` alone holds, `by: <P>.REVIEW`, `code_reader` (`files`: [path or
-{path, repo, head, full}]; or `skipped`: `operator: "<words>"`, under which no findings file is read), and the unread
-`surfaces`, `unchanged` and `claims`.
+Accepted from older records, taught nowhere: a ruling's `lines: changed`, `class`, `model` and `change`, the outcomes
+`drop` and `out-of-model` where `agenda` alone holds, `by: <P>.REVIEW`, `code_reader` (`files`: [path or {path, repo,
+head, full}]; or `skipped`: `operator: "<words>"`), and the unread `surfaces`, `unchanged` and `claims`.
 
-The findings files are every `topics/code-read*.md` of the phase and each ruling's `file` (`code_reader.files`, when
-given, instead). Each is classified against its own repo and the head it was read at: its `repo`, else the name in
-`code-read-<repo>.md`, else the one repo the phase changed; its `head`, else the sha in its file name
-(`code-read-<sha7>.md`, held exactly as a `head`), else the record's head for that repo. At an older head the diff runs
-from the base rule's base at that head (merge-base of the tip's base and that head), so a read taken before a rebase
-or a merge of main sees only the phase's own lines. A file R1 cannot place (a repo with no range here, a head that is
-no commit there, or one outside the phase's range) is refused; so is an upheld finding whose path is a file of more
-than one repo when its file names no repo.
+The findings files are every `topics/code-read*.md` of the phase and each ruling's `file`; under a `code_reader`, only
+the files it lists (none when skipped) and every audit's, `topics/code-read-*-audit.md`. Each is classified against
+its own repo and the head it was read at: its `repo`, else the name in `code-read-<repo>.md`, else the one repo the
+phase changed; its `head`, else the sha in its file name (`code-read-<sha7>.md`, held exactly as a `head`), else the
+record's head for that repo. At an older head the diff runs from the base rule's base at that head (merge-base of the
+tip's base and that head), so a read taken before a rebase or a merge of main sees only the phase's own lines. A file
+R1 cannot place (a repo with no range here, a head that is no commit there, or one outside the phase's range) is
+refused; so is an upheld finding the diff must decide, when its path is a file of more than one repo and its file
+names no repo.
 
 The rules (each refusal is one line naming its rule and the offending item):
 
@@ -74,6 +76,7 @@ from wf_record_git import (classify, commit_time, file_scope, findings_files, _h
 
 RECORD_REL = "topics/review-record.json"
 FINDINGS_GLOB = "code-read*.md"  # a phase's findings files when the record names no code_reader
+AUDIT_GLOB = "code-read-*-audit.md"  # the audits' among them: read whatever code_reader says
 KINDS = ("review", "read")
 MINOR = "minor"  # the one tag, exact, that needs no fix; anything else is held as a major is
 RULINGS = ("upheld", "rejected")
@@ -220,15 +223,14 @@ def parse_findings(text: str) -> list:
 
 def findings_entries(rec, pdir) -> list:
     """The findings files R1 reads, as [{path, repo, head}]: code_reader's list when the record has one (none when
-    skipped); else every `topics/code-read*.md` of the phase, then each ruling's `file` not among them."""
-    if "code_reader" in rec:
-        return findings_files(rec["code_reader"])
+    skipped), then every audit's in `topics/`; else every `topics/code-read*.md`, then each ruling's `file`."""
+    older = "code_reader" in rec
+    listed = findings_files(rec["code_reader"]) if older else []
     topics = Path(pdir) / "topics"
-    paths = [f"topics/{p.name}" for p in sorted(topics.glob(FINDINGS_GLOB)) if p.is_file()] if topics.is_dir() else []
-    for r in rec.get("rulings") or []:
-        if r["file"] not in paths:
-            paths.append(r["file"])
-    return [{"path": p, "repo": None, "head": None} for p in paths]
+    found = sorted(topics.glob(AUDIT_GLOB if older else FINDINGS_GLOB)) if topics.is_dir() else []
+    paths = [f"topics/{p.name}" for p in found if p.is_file()] + ([] if older else [r["file"] for r in rec.get("rulings") or []])
+    known = {e["path"] for e in listed}
+    return listed + [{"path": p, "repo": None, "head": None} for p in dict.fromkeys(paths) if p not in known]
 
 
 # ------------------------------------------------------------------------------------------------- slice files
@@ -319,14 +321,14 @@ def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved, draft) -> lis
     tips = {r["name"]: moved.get(r["name"], r["head"]) for r in ranges}  # the record's head per repo, once R0 holds
     headless = {}
     if cr.get("files") == []:
-        out.append('R1: code_reader lists no findings file: the blind read writes one, or code_reader is {"skipped": "operator: \\"<words>\\""}')
+        out.append(f"R1: code_reader lists no findings file: leave code_reader out, and every topics/{FINDINGS_GLOB} is read")
     for entry in files:
         rel = entry["path"]
         fpath = Path(rel) if os.path.isabs(rel) else Path(pdir) / rel
         try:
             text = fpath.read_text(encoding="utf-8")
         except OSError:
-            out.append(f'R1: findings file {rel} is missing: the code reader writes it, or code_reader is {{"skipped": "operator: \\"<words>\\""}}')
+            out.append(f"R1: findings file {rel} is missing: the code reader or the audit writes it, and the record names it as written")
             continue
         scope, named, why = file_scope(entry, ranges)
         if not named and len(scope) == 1:
@@ -379,16 +381,17 @@ def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate, draf
     if not placed or filed or (outcome == "decision" and (required_gate or draft)):
         return []  # the lines decide nothing here
     lines, where = classify(f, ranges)
-    said = r.get("lines")
+    said, fix = r.get("lines"), "fix it in this round (outcome fix, by a done slice of this phase)"
     if lines == "ambiguous":
         return [f"R1: {name} is upheld and ruled {outcome}, but {where} and {rel} names no repo: write it as "
                 f'{{"path": "{rel}", "repo": "<the repo it read>", "head": "<the commit it read>"}}, so the diff decides its lines']
     if lines is None:
         lines = said or "changed"
         where = f"{where}; the ruling's lines: {said or 'none, so changed'}"
+        if said is None:
+            fix += ", or, for a problem the base had, say so (outcome agenda, lines: pre-existing, why naming the run on the base)"
     if lines != "changed":
         return []
-    fix = "fix it in this round (outcome fix, by a done slice of this phase)"
     filing = ', or file it on the agenda with the operator\'s words (outcome agenda, words: operator: "<their literal words>")'
     if outcome == "decision":
         return [f"R1: {name} is upheld in lines the phase changed, {where}, and ruled decision, but the gate is not required: {fix}{filing}"]

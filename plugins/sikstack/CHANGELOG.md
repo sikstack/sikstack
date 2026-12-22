@@ -30,8 +30,9 @@ minute.
   Before and after screenshots are in the body, no longer in the first comment. `pr check` asks for Proof and checks the
   order of the rest; its `first_screen=` and `review_heading=` lines are gone. A team's own template still decides its
   headings.
-- **Any slice that did the fix counts as the fix,** when it is done and began after the finding was read. A finding whose
-  heading cannot be read, which was passed over before, is held as a major.
+- **Any slice that did the fix counts as the fix,** once it is done. One that was not cut as a fix must also have begun
+  after the commit the finding was read at; a fix slice's time is not checked. A finding whose heading cannot be read,
+  which was passed over before, is held as a major.
 - **A reader's temp folder is deleted** once its findings and probes are in the phase.
 
 Nothing to do on an update: a review record an older review wrote still holds, and an open pull request in the old body

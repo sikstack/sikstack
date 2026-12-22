@@ -12,6 +12,26 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.79.0 — 2026-12-22
+
+A design's next version can be reviewed by what changed alone, and keeps its round without naming it again.
+
+- **`design-publish` on a revision needs no `--page`.** A build that revises another and names no page keeps that
+  build's round (its pages, order and states), plus the pages it adds and any `--changed-page` outside it; before, it
+  lost the round and listed every page of the build. One `note:` line says which round it kept, and the slice's
+  `design-publishes.json` records those pages. sikstack keeps the round, so a server older than this release still
+  lists every page. From a new slice, the changed pages find the sibling slice's build to revise, as `--page` does.
+- **A revision that names no change says so.** With neither `--changed-page` nor `--changed-state`, one `note:` line
+  says that only added pages and states are marked changed. Those flags on a publish that revises no build get one too:
+  a first version marks nothing. A page flagged with no state changed whole, also when it gains a state.
+- **A page is changed when it is new or flagged, not when it enters the round.** sikstack compares a version with
+  everything the earlier build drew. Before, a page the earlier round had left out was marked changed as soon as a
+  later round listed it.
+- **The review frame shows what changed alone.** From version 2, `Changed` and `All` sit in the bar and the pages
+  sheet, each with its count. `Changed` is on when the frame opens: the steps go through the changed states from page
+  to page, and the menus list only those. The build's page on sikstack has the same two.
+- **`design-cowork`'s revise pass** publishes with `--changed-page` / `--changed-state` alone.
+
 ## 0.78.1 — 2026-12-22
 
 The smoke suite's own edges; no engine, hook or skill change.

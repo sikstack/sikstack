@@ -192,7 +192,7 @@ dp_held=$(curl -s "$DPS/_fake/file?path=works/phases/active/P1/slices/P1.S1/desi
   && printf '%s\n' "$dp_o34" | grep -q "^design-publish: refused -- --revises bzzzzzzzzzzzzzzzzzzzzzzzzz is no build of this project .*(nothing was published)\$" \
   && printf '%s\n' "$dp_o34b" | grep -q "^design-publish: refused -- --revises 'nope' is not a build id" \
   && printf '%s\n' "$dp_o35" | sed -n 2p | grep -q "^revises=$dp_id31 slice=P1.S1 publishes=4 " \
-  && [ "$dp_rec" = "P1.S1 $dp_id30<None>/d/ $dp_id31<$dp_id30> $dp_id32<None> $dp_id35<$dp_id31>" ] && [ "$dp_held" = 4 ] \
+  && [ "$dp_rec" = "P1.S1 $dp_id30<None>/d/ $dp_id31<$dp_id30>/d/ $dp_id32<None> $dp_id35<$dp_id31>/d/" ] && [ "$dp_held" = 4 ] \
   && [ "$dp_ws31" -gt "$dp_ws30" ] && [ "$dp_ws34" = "$dp_ws33" ] && [ "$dp_ws36" -gt "$dp_ws34" ] \
   && ok "design-publish --slice records each publish (build, url, revises, pages) in the slice's design-publishes.json, crossing the cloud boundary (sikstack holds the record), and the next publish from it sends revises=<its last build> (a brief slice id too); --revises none sends none, --revises <build> sends it with no slice and no workspace request; a --revises the project lacks or not a build id is refused with no upload; with the slice's last build deleted the next publish revises the one before it" \
   || bad "the publish's revises are wrong -- rc=$dp_rc30/$dp_rc31/$dp_rc32/$dp_rc33/$dp_rc34/$dp_rc35 revs=[$(dp_revs)] rec=[$dp_rec] held=$dp_held ws=$dp_ws30/$dp_ws31/$dp_ws33/$dp_ws34/$dp_ws36/$(ws_requests "$DPL") [$dp_o30] [$dp_o31] [$dp_o33] [$dp_o34] [$dp_o35]"
@@ -444,6 +444,20 @@ dv_ls=$(dv "$DVH" design-builds); dv_lrc=$?
 dv_ws2a=$(ws_requests "$DVL")
 dv_o4=$(dv "$DVH" design-publish --folder web/design --page /options/ --page '/f/[id]' --changed-page /options/ --changed-page '/f/[id]' --changed-state a); dv_rc4=$?
 dv_r4=$(dv_round -1)
+# a revision with no --page keeps the round of the build it revises (sikstack's answer), and says so; one that names no
+# change says what the reviewer will not see marked
+dv_o5=$(dv "$DVH" design-publish --folder web/design --revises "$dv_id3" --changed-page /f/1/); dv_rc5=$?; dv_r5=$(dv_round -1)
+dv_id5=$(printf '%s\n' "$dv_o5" | sed -n 's/^published=\([^ ]*\) .*/\1/p')
+dv_o6=$(dv "$DVH" design-publish --folder web/design --revises "$dv_id5"); dv_rc6=$?
+[ "$dv_rc5$dv_rc6" = 00 ] && [ "$dv_r5" = '{"changes": {"pages": ["/f/1/"], "states": {}}}' ] \
+  && printf '%s\n' "$dv_o5" | grep -q "^note: no --page: this version keeps the round of $dv_id3 (2 pages)\$" \
+  && ! printf '%s\n' "$dv_o5$dv_o2" | grep -q "^note: no --changed-page" \
+  && ! printf '%s\n' "$dv_o5$dv_o2$dv_o1" | grep -q "^note: a first version" \
+  && printf '%s\n' "$dv_o4" | grep -q "^note: a first version marks nothing as changed: this publish revises no build" \
+  && printf '%s\n' "$dv_o6" | grep -q "^note: no --page: this version keeps the round of $dv_id5 (2 pages)\$" \
+  && printf '%s\n' "$dv_o6" | grep -q "^note: no --changed-page or --changed-state: this version marks as changed only the pages and states it adds" \
+  && ok "a revision with no --page keeps its parent's round plus its changed pages and says so in one note; one naming no change gets one note, a flagged revision none, and flags on a first version one that they mark nothing" \
+  || bad "round inheritance or its notes are wrong -- rc=$dv_rc5$dv_rc6 r5=[$dv_r5] o5=[$dv_o5] o6=[$dv_o6]"
 [ "$dv_rc1$dv_rc2$dv_rc3$dv_rc4$dv_lrc" = 00000 ] && [ "$(printf '%s\n' "$dv_o1" | grep -c '')" = 1 ] \
   && [ "$dv_ws1" -gt "$dv_ws0" ] && [ "$dv_wc1" = "$dv_wc0" ] && [ "$dv_hd1" = "$dv_hd0" ] && [ "$dv_ws2a" = "$dv_ws1" ] \
   && [ "$(sha_stdin < "$DVH/web/design/out/manifest.json")" = "$dv_m0" ] \
@@ -510,14 +524,16 @@ dv_ws2=$(ws_requests "$DVL")
 dv_c1=$(dv "$DVH" design-publish --folder web/design --title "Main Round" --page /d/); dv_crc1=$?
 dv_cid1=$(printf '%s\n' "$dv_c1" | sed -n 's/^published=\([^ ]*\) .*/\1/p')
 dv_ws3=$(ws_requests "$DVL")
-dv_c2=$(dv "$DVH" design-publish --folder web/design --page /d/); dv_crc2=$?
+# no --page: the record keeps the inherited round's pages, which the cross-slice fallback below matches on
+dv_c2=$(dv "$DVH" design-publish --folder web/design --changed-page /d/ --changed-state full); dv_crc2=$?
 dv_cid2=$(printf '%s\n' "$dv_c2" | sed -n 's/^published=\([^ ]*\) .*/\1/p')
 dv_held1=$(curl -s "$DVS/_fake/file?path=works/phases/active/P1/slices/P1.S1/design-publishes.json" | python3 -c 'import base64,json,sys; print(len(json.loads(base64.b64decode(json.load(sys.stdin)["content"]))["publishes"]))' 2>/dev/null)
 # 1 active co-work slice in P2's worktree stream (P1.S1 on default stream excluded by stream_phases)
 dv_wt1=$(dv "$DVT" design-publish --folder web/design --title "WT Round" --page /d/); dv_wtrc=$?
 dv_held2=$(curl -s "$DVS/_fake/file?path=works/phases/active/P2/slices/P2.S1/design-publishes.json" | python3 -c 'import base64,json,sys; print(len(json.loads(base64.b64decode(json.load(sys.stdin)["content"]))["publishes"]))' 2>/dev/null)
 # Cross-slice fallback: P1.S2 overlaps /d/ -> revises P1.S1's newest build; P1.S3 --revises none -> none; P1.S4 /f/1/ -> none
-dv_x1=$(dv "$DVH" design-publish --folder web/design --slice P1.S2 --page /d/); dv_xrc1=$?
+# (P1.S2 names no --page, as a revise pass does: its changed page finds the sibling)
+dv_x1=$(dv "$DVH" design-publish --folder web/design --slice P1.S2 --changed-page /d/); dv_xrc1=$?
 dv_x2=$(dv "$DVH" design-publish --folder web/design --slice P1.S3 --page /d/ --revises none); dv_xrc2=$?
 dv_x3=$(dv "$DVH" design-publish --folder web/design --slice P1.S4 --page /f/1/); dv_xrc3=$?
 # >1 active co-work slices in same stream -> disambiguation note, 0 workspace commits

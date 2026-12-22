@@ -55,9 +55,9 @@ apply   a separate slice moves the signed files into production
      topic; on revise passes, omit `--title` to inherit it (or pass `--title` to rename). Pass one `--page` per page
      in play in `brief.md`, in the brief's review order, each value quoted (a bracketed route is a shell glob), and the
      manifest's `options.entry` when the round made the options page; after a `--page`, a `--state '<key>'` per state
-     the round made or changed there. On revise passes, keep the full `--page` / `--state` round scope and add
-     `--changed-page` / `--changed-state` for what changed in this pass. It prints `url=`, the build's list page. In
-     local mode (not `store=cloud`), commit the slice's `design-publishes.json` by path after `design-publish`.
+     the round made or changed there. On revise passes, omit `--page` / `--state` (the version keeps the round) and
+     name every page and state this pass changed: `--changed-page` / `--changed-state`. It prints `url=`, the build's
+     list page. In local mode (not `store=cloud`), commit the slice's `design-publishes.json` by path after `design-publish`.
      Titles, changes, versions, no link yet, the local fallback and sharing: `reference/publish.md`.
   4. **Stop** `pending --stop-kind wave`. The report leads with `url=`, then the pages and states, the screenshots,
      what the drafter left open.

@@ -551,7 +551,7 @@ def design_publish(args: argparse.Namespace, *, prepare_only: bool = False) -> N
     prepared = getattr(args, "_design_prepared", None)
     if prepared is not None:
         delattr(args, "_design_prepared")
-        prep_repos, round_pages, asked, stale, packed, body = prepared
+        prep_repos, round_pages, match_pages, asked, stale, packed, body = prepared
         if not Path(args.folder).expanduser().is_absolute() and prep_repos != nested_repos():
             prepared = None
     if prepared is None:
@@ -576,6 +576,8 @@ def design_publish(args: argparse.Namespace, *, prepare_only: bool = False) -> N
         round_pages = _round_pages(manifest, [v for k, v in seq if k == "page"], prog, nothing)
         round_states = _round_states(manifest, seq, round_pages, prog, nothing)
         round_changes = _round_changes(manifest, seq, round_pages, prog, nothing)
+        # What a sibling slice's round is matched on: the round, or on a revise pass that names none, what it changed.
+        match_pages = round_pages or (round_changes or {}).get("pages") or []
         stale = _stale_line(manifest, folder, prog, nothing)
         size, files = _measure(out, prog)
         if files > CAP_FILES:
@@ -610,7 +612,7 @@ def design_publish(args: argparse.Namespace, *, prepare_only: bool = False) -> N
             tmp.seek(0)
             body = tmp.read()
         if prepare_only:
-            args._design_prepared = (prep_repos, round_pages, asked, stale, packed, body)
+            args._design_prepared = (prep_repos, round_pages, match_pages, asked, stale, packed, body)
             return
     sdir = require_slice(args.slice) if getattr(args, "slice", None) else None
     link = _design_link(prog, nothing)
@@ -620,7 +622,7 @@ def design_publish(args: argparse.Namespace, *, prepare_only: bool = False) -> N
     held = _design_call(link, prog, nothing, "GET").get("builds")
     held = {b.get("id") for b in held if isinstance(b, dict)} if isinstance(held, list) else set()
     record = _publishes(sdir, args.slice) if sdir is not None else None
-    revises, gone = _revises(asked, record, held, prog, nothing, sdir=sdir, round_pages=round_pages)
+    revises, gone = _revises(asked, record, held, prog, nothing, sdir=sdir, round_pages=match_pages)
     suffix = f"?revises={revises}" if revises else ""
     # The connect (with the TLS handshake) waits up to 10 s. Once connected, the upload waits up to
     # wf_net.CLOUD_UPLOAD_IDLE (90 s) with no byte moving, from sending the body through to the answer. A connection
@@ -635,9 +637,12 @@ def design_publish(args: argparse.Namespace, *, prepare_only: bool = False) -> N
           f"commit={str(build.get('commit') or 'none')[:12]} branch={build.get('branch') or 'none'} "
           f"size={build.get('size')} files={build.get('files')} compressed={packed} "
           f"host={answer.get('url') or build.get('url')}")
+    # The round as sikstack stored it: a revision that names no --page keeps its parent's (an older server answers none).
+    stored = answer.get("round")
+    shown_pages = stored if isinstance(stored, list) and all(isinstance(e, str) for e in stored) else round_pages
     if record is not None:
         record["publishes"].append({"build": build.get("id"), "url": _open_url(build, answer), "published_at": now_iso(),
-                                    "revises": revises, "pages": round_pages})
+                                    "revises": revises, "pages": shown_pages})
         path = sdir / PUBLISHES_FILE
         write_json(path, record)
         print(f"revises={revises or 'none'} slice={args.slice} publishes={len(record['publishes'])} record={shown(path)}")
@@ -645,6 +650,15 @@ def design_publish(args: argparse.Namespace, *, prepare_only: bool = False) -> N
         print(f"revises={revises}")
     if gone:
         print(f"note: {gone}")
+    if shown_pages and not round_pages:
+        print(f"note: no --page: this version keeps the round of {revises} ({len(shown_pages)} page"
+              f"{'' if len(shown_pages) == 1 else 's'})")
+    flagged = any(kind in ("changed_page", "changed_state") for kind, _ in getattr(args, "round", None) or [])
+    if flagged and not revises:
+        print("note: a first version marks nothing as changed: this publish revises no build (--revises <build> names one)")
+    if revises and not flagged:
+        print("note: no --changed-page or --changed-state: this version marks as changed only the pages and states it "
+              "adds, so say in the report what else changed, and name it with those flags on the next publish")
     ambiguous = getattr(args, "_ambiguous_slices", None)
     if ambiguous:
         print(f"note: multiple active co-work slices ({', '.join(ambiguous)}): pass --slice <id> to record and chain this publish")
@@ -666,8 +680,8 @@ def _publishes(sdir: Path, slice_id: str) -> dict:
 
 
 def _sibling_revises(sdir: Path | None, held: set, round_pages: list | None) -> tuple:
-    """When the current slice has no held publishes and `--page` is non-empty, scan sibling slices under `sdir.parent`
-    for held publishes whose recorded `pages` overlap `round_pages`; return `(newest_build, note)` or `(None, None)`."""
+    """When the current slice has no held publishes and the publish names pages (`--page`, else `--changed-page`), scan
+    sibling slices under `sdir.parent` for held publishes whose recorded `pages` overlap `round_pages`; return `(newest_build, note)` or `(None, None)`."""
     if sdir is None or not round_pages or not sdir.parent.is_dir():
         return None, None
     want = set(round_pages)
@@ -701,7 +715,7 @@ def _revises(asked, record, held: set, prog: str, nothing: str, sdir: Path | Non
              round_pages: list | None = None) -> tuple:
     """(the build this publish revises, or None; a note line, or None). --revises none: none. --revises <build>:
     that build, refused before the upload when the project does not hold it. Else, with --slice, the slice's last
-    recorded publish the project still holds; if none, a sibling slice's newest held publish with overlapping `--page`
+    recorded publish the project still holds; if none, a sibling slice's newest held publish with overlapping pages
     (with a note naming `--revises none`); else a first version (noting when this slice's earlier builds are all gone)."""
     if asked == "none":
         return None, None

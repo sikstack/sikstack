@@ -296,9 +296,16 @@ def routes(store, key: str, log_path: str, TIME_SCALE: float):
                              "published_at": f"2026-11-23T00:00:{len(store.builds):02d}Z",
                              "published_from": entry["checkout"], "revises": revises or None,
                              "title": title, "changes": changes, "share": {"on": False}}
+                    # a revision that names no page keeps its parent's round, then its changed pages (inherit_round)
+                    kept_round = list(round_pages_list or [])
+                    if not kept_round and parent is not None and store.design_rounds.get(revises):
+                        flagged = [*((raw_changes or {}).get("pages") or []), *((raw_changes or {}).get("states") or {})]
+                        kept_round = list(dict.fromkeys([*store.design_rounds[revises], *flagged]))
+                    store.design_rounds[bid] = kept_round
                     store.builds.insert(0, build)
                     out_build = {**build, "version": _chain_version(store.builds, bid)}
-                    status, payload = 201, {"build": out_build, "viewer": build["viewer"], "url": build["url"]}
+                    status, payload = 201, {"build": out_build, "viewer": build["viewer"], "url": build["url"],
+                                            "round": kept_round}
             elif len(parts) == 5 and method == "DELETE":
                 deleted = next((b for b in store.builds if b["id"] == parts[4]), None)
                 kept = [b for b in store.builds if b["id"] != parts[4]]

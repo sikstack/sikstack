@@ -232,8 +232,9 @@ def add_design_parsers(sub) -> None:
                    "order given (a route's pages at its place, in manifest order; a repeat keeps its first place), the "
                    "options entry last, and the build's viewer and its share list (/_pages) show only those pages in "
                    "that order, the options only when named; a round may name only the "
-                   "options page. A value no page has is refused before anything is sent. No --page: no round, every "
-                   "page and the options listed")
+                   "options page. A value no page has is refused before anything is sent. No --page: a first version "
+                   "lists every page and the options; a revision keeps the round of the build it revises, plus any "
+                   "--changed-page outside it")
     p.add_argument("--state", action="append", dest="round", type=lambda v: ("state", v), metavar="KEY",
                    help="a state the round made or changed (repeatable), of the --page given most recently before it: "
                    "a key of that page's manifest states (a route's pages: a key each of them has); give it after its "
@@ -243,7 +244,7 @@ def add_design_parsers(sub) -> None:
     p.add_argument("--changed-page", action="append", dest="round", type=lambda v: ("changed_page", v),
                    metavar="ENTRY_OR_ROUTE",
                    help="a page changed in this revision (repeatable; manifest entry, route, or options.entry), packed "
-                   "into manifest.round.changes.pages; keep --page / --state for the full round scope")
+                   "into manifest.round.changes.pages; the reviewer sees the changed ones first and may see them alone")
     p.add_argument("--changed-state", action="append", dest="round", type=lambda v: ("changed_state", v),
                    metavar="KEY",
                    help="a state changed in this revision (repeatable), attached to the most recently preceding "

@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
 """Antigravity PreToolUse guard hook wrapping sikstack's guard.py and guard_hold.py.
 
-Enforces the same invariants as Claude Code's guard:
-- Global: no `git push --force`, no `rm -rf` outside temp folders / Antigravity session scratchpad,
-  and the pass-record hold (`guard_hold.decide_hold`).
-- Subagent executor-class (`slice-executor`, `code-reader`, `design-drafter`, `design-critic`):
-  no commits, pushes, merges, worktree mutations, `gh pr` writes, or state-mutating `sikstack` commands.
-- Blind reader (`code-reader`): no reads into `.sikstack/` via file tools or shell commands.
+Holds guard.py's rules (its docstring lists them) on `run_command`, the session scratchpad counted as a temp folder. A
+line of advice is dropped: Antigravity's PreToolUse has no channel for one, and an `allow` would approve the call.
 
 Subagent identity is resolved from explicit hook fields when present, else by correlating
 `conversationId != rootConversationId` against the parent conversation's `transcript_full.jsonl`
@@ -29,11 +25,7 @@ if str(HOOK_DIR) not in sys.path:
 
 import guard  # noqa: E402
 from guard_hold import decide_hold  # noqa: E402
-from guard_shell import BLIND, EXECUTOR_CLASS  # noqa: E402
-
-READ_TOOLS = ("read_file", "view_file", "grep_search", "find_by_name", "list_dir")
-PATH_ARG_KEYS = ("Path", "AbsolutePath", "DirectoryPath", "SearchPath", "SearchDirectory", "file_path", "path")
-STATE_PATH_RE = re.compile(r"(?:^|/)\.sikstack(?:/|$)")
+from guard_shell import EXECUTOR_CLASS  # noqa: E402
 
 
 def _cache_file() -> Path:
@@ -191,17 +183,6 @@ def _detect_agent(hook: dict):
     return None
 
 
-def _check_blind_args(agent: str, args: dict):
-    for key in PATH_ARG_KEYS:
-        val = args.get(key)
-        if isinstance(val, str) and STATE_PATH_RE.search(val):
-            return (
-                "deny",
-                f"sikstack guard: {agent} is blind to .sikstack/ records -- read only the diff and repo files",
-            )
-    return None
-
-
 def main() -> int:
     try:
         hook = json.loads(sys.stdin.read() or "null")
@@ -228,10 +209,7 @@ def main() -> int:
             env["ANTIGRAVITY_ARTIFACT_DIR"] = artifact_dir
 
         verdict = None
-        if tool in READ_TOOLS:
-            if agent in BLIND:
-                verdict = _check_blind_args(agent, args)
-        elif tool == "run_command":
+        if tool == "run_command":
             command = args.get("CommandLine")
             if isinstance(command, str):
                 verdict = guard.decide(command, cwd, env)
@@ -245,7 +223,7 @@ def main() -> int:
                         os.path.realpath(session_dir),
                     ) or verdict
 
-        if verdict is None:
+        if verdict is None or verdict[0] == "advice":
             print("{}")
             return 0
         decision, reason = verdict

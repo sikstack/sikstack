@@ -1,8 +1,9 @@
-"""The guard's reading of a command, below guard.py: the shell's words, segments and bodies, the paths a force
-delete names and the temp folders, the repository a git call names, and the verdict helpers the rules
-(guard.py's decide_agent and decide_blind) apply. Stdlib only."""
+"""The guard's one reading of a command, below guard.py and guard_hold.py: `_calls` gives each simple command a Bash call
+runs, as the shell reads it; then the paths a force delete names, the temp folders, the repository a git call names, and
+the executor rules' verdicts. Stdlib only."""
 from __future__ import annotations
 
+import collections
 import os
 import re
 import shlex
@@ -12,35 +13,56 @@ import tempfile
 
 PLAYWRIGHT_INSTALLS = ("npm install -g @playwright/cli@0.1.25", "npm i -g @playwright/cli@0.1.25")
 FORCE_FLAGS = ("--force", "--force-with-lease", "--force-if-includes")
+OPERATOR = re.compile(r"\|\||&&|\|&|;;&?|;&|[;|&\n()]")
 SEPARATORS = re.compile(r"\|\||&&|[;|&\n()`]|\$\(")
-WRAPPERS = ("sudo", "command", "exec", "nohup", "time", "xargs")
-# The agents that never change workflow state or history (their cards say so; this holds it): the slice executor, the
-# blind code reader and the design pair; the main session has no agent_type.
+# The commands that run the command after them, and the names the rules judge, with the two that only print: after a
+# wrapper, what stands between is its options and their values (_unwrapped), so no option of any wrapper is listed.
+WRAPPERS = ("sudo", "command", "exec", "nohup", "time", "xargs", "env", "nice", "timeout", "stdbuf", "caffeinate")
+JUDGED = re.compile(r"(?:.*/)?(?:git|gh|rm|sikstack|eval|echo|printf|python[0-9.]*|(?:ba|z|da|k)?sh)", re.S)
+# The shell's groups, each with the word that closes it, and the words a command may follow.
+GROUPS = {"{": "}", "function": "}", "if": "fi", "while": "done", "until": "done", "for": "done", "select": "done", "case": "esac"}
+KEYWORDS = (*GROUPS, *GROUPS.values(), "!", "then", "do", "else", "elif")
+ASSIGNMENT = re.compile(r"([A-Za-z_]\w*)=(.*)", re.S)
+# The agents the executor rules hold: the slice executor, the blind code reader and the design pair; the main session has
+# no agent_type.
 EXECUTOR_CLASS = ("slice-executor", "code-reader", "design-drafter", "design-critic")
-BLIND = ("code-reader",)  # reads one change cold: never the workspace's records
-STATE_GIT = ("commit", "push", "stash", "merge", "rebase", "cherry-pick", "revert", "am", "pull")
-STASH_READS = ("list", "show")
-WORKTREE_WRITES = ("add", "remove", "move")
 GH_PR_WRITES = ("create", "new", "merge", "ready", "edit", "comment", "close", "reopen", "review")
 WHOLE_TREE = (".", "./", ":/", ":/*", "*", ":(top)", ":(top).")
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
-READERS = ("cat", "sed", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg", "awk", "nl", "bat", "ls",
-           "find", "tree", "wc", "xxd", "od", "strings")
-PATTERN_FIRST = ("grep", "egrep", "fgrep", "rg", "sed", "awk")  # their first operand is a pattern or script
 HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"]?)([A-Za-z_][\w.-]*)\2")
+REDIRECT = re.compile(r"&>>?|<<<|<<-?|<>|>>|>\||[<>]&?")
+ANSI_QUOTED = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
+CUT = "\0"  # stands for a redirect's operator: the word after it is its target, no argument
+SUB = "$(SUB)"  # stands for a substitution's output, which the guard does not know, and any other value it cannot read
+TURN = "$(TURN)"  # stands for the value a `for` loop's name has in this turn (_turns)
 GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")
-# Engine commands that record or move state, denied whole; the rest are named per verb in _state_command.
-STATE_COMMANDS = ("review", "gate", "close", "mark-committed", "task", "design-sign", "design-publish", "design-feedback",
-                  "design-delete", "link", "sign-in", "unlink", "sync")
-STATE_VERBS = {"slice": ("start", "finish", "status"), "phase": ("new", "status", "reopen", "archive", "rotate"),
-               "pr": ("branch", "base-in", "record", "sync", "land"),
-               "worktree": ("start", "add-repo", "merge-finish", "teardown"), "repo": ("add", "remove")}
-READ_AGENDA = ("agenda-show",)
+# What a refusal protects: the contract's invariants, and valid workflow state.
+WORD = "invariant 1: nothing is pushed, published or merged without the operator's word"
+SIGN_OFF = "invariant 2: a sign-off is the operator's literal words"
+OWN_WORK = "invariant 3: work you did not make is never discarded or overwritten"
+STATE = "valid workflow state: what is running, done and passed is the orchestrator's record"
+# The engine commands no executor runs, each with what its refusal protects (_engine_command names them).
+ENGINE_COMMANDS = {
+    "review": SIGN_OFF, "gate open": SIGN_OFF, "gate clear": SIGN_OFF, "gate waive": SIGN_OFF, "design-sign": SIGN_OFF,
+    "agenda-accept": SIGN_OFF, "agenda-feedback file": SIGN_OFF, "agenda-feedback dismiss": SIGN_OFF,
+    "pr team --record": SIGN_OFF, "repo convention --confirm": SIGN_OFF, "repo check --fast": SIGN_OFF,
+    "close": WORD, "pr land": WORD, "design-publish": WORD, "design-delete": WORD, "link": WORD, "unlink": WORD, "sign-in": WORD,
+    **{name: STATE for name in (
+        "mark-committed", "task", "design-feedback", "slice start", "slice finish", "slice status", "phase new", "phase status",
+        "phase reopen", "phase archive", "phase rotate", "worktree start", "worktree add-repo", "worktree merge-finish",
+        "worktree teardown", "repo add", "repo remove")}}
 # The temp folders, and their macOS real paths written out: a path the session gives on a Mac (/private/tmp/...) is
 # judged the same on a host where /tmp is not a symlink.
 TEMP_ROOTS = ("/tmp", "/var/tmp", "/var/folders", "/private/tmp", "/private/var/tmp", "/private/var/folders")
 TRANSCRIPT_PREFIXES = ("-private-tmp-", "-tmp-", "-private-var-folders-", "-var-folders-")
-UNREADABLE = object()
+# One simple command: its words, the folder it runs in (None: unknown), the variables known by then, those git and the
+# engine see in its environment (set inline or exported), and whether xargs feeds it more words.
+Call = collections.namedtuple("Call", "tokens cwd env given xargs")
+# What a command may change for the ones after it: the folder, pushd's stack, and the names a Call carries.
+State = collections.namedtuple("State", "cwd dirs env given")
+# A group still open: its kind, a `for`'s name and words, the State it began with, those its finished ways through left,
+# and the list it stands in.
+Group = collections.namedtuple("Group", "kind turns start ends line pipe piped")
 
 
 def _base(word: str) -> str:
@@ -49,34 +71,16 @@ def _base(word: str) -> str:
 
 def _split(part: str) -> list:
     try:
-        return shlex.split(part, comments=True)
+        return shlex.split(part)
     except ValueError:
         return part.split()
 
 
-def _segments(command: str, env: bool = False) -> list:
-    """Each simple command of a shell line, as tokens (quotes respected where shlex can read them); with `env`, as
-    (assignments, tokens), the leading NAME=value words kept apart."""
-    out = []
-    for part in SEPARATORS.split(command):
-        part = part.strip()
-        if not part:
-            continue
-        tokens, assigned = _split(part), {}
-        while tokens and (tokens[0] in WRAPPERS or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[0]) or tokens[0] == "env"):
-            if "=" in tokens[0] and tokens[0] not in WRAPPERS:
-                name, _, value = tokens[0].partition("=")
-                assigned[name] = value
-            tokens = tokens[1:]
-        if tokens:
-            out.append((assigned, tokens) if env else tokens)
-    return out
-
-
-def _shell_parts(command: str):
-    """(segments, substitutions): the simple commands of a shell line, split on ; & | newline ( ) outside quotes, and
-    the text of every $(...) and backtick substitution, which runs even inside double quotes."""
-    segs, subs, cur, q, i, n = [], [], [], None, 0, len(command)
+def _shell_parts(command: str) -> list:
+    """[(segment, its substitutions, the operator after it)]: the simple commands of a shell line, split on ; & | newline
+    ( ) outside quotes (a segment may be blank), each with the text of its $(...) and backticks, which run even inside
+    double quotes. A redirect's operator becomes the word CUT, a substitution SUB (or, for a `mktemp`, the path it makes)."""
+    parts, subs, cur, q, i, n = [], [], [], None, 0, len(command)
     while i < n:
         c = command[i]
         if q == "'":
@@ -85,23 +89,24 @@ def _shell_parts(command: str):
             i += 1
             continue
         if c == "\\" and i + 1 < n:
-            cur.append(command[i:i + 2])
+            if command[i + 1] != "\n":  # a continued line is one line
+                cur.append(command[i:i + 2])
             i += 2
             continue
-        if c == "$" and command[i + 1:i + 2] == "(":
-            depth, j = 1, i + 2
-            while j < n and depth:
-                depth += {"(": 1, ")": -1}.get(command[j], 0)
-                j += 1
-            subs.append(command[i + 2:j - 1])
-            cur.append("$(SUB)")
-            i = j
-            continue
-        if c == "`":
-            j = command.find("`", i + 1)
-            j = n if j < 0 else j
-            subs.append(command[i + 1:j])
-            cur.append("$(SUB)")
+        if c == "`" or c == "$" and command[i + 1:i + 2] == "(":
+            j = i + 1
+            if c == "`":
+                j = command.find("`", j)
+                j = n if j < 0 else j
+                subs.append(command[i + 1:j])
+            else:
+                depth, j = 1, j + 1
+                while j < n and depth:
+                    depth += {"(": 1, ")": -1}.get(command[j], 0)
+                    j += 1
+                j -= 1
+                subs.append(command[i + 2:j])
+            cur.append(_mktemp(subs[-1]) or SUB)
             i = j + 1
             continue
         if q == '"':
@@ -113,38 +118,193 @@ def _shell_parts(command: str):
             j = command.find("\n", i)
             i = n if j < 0 else j
             continue
+        quoted = ANSI_QUOTED.match(command, i)
+        if quoted:
+            cur.append(shlex.quote(quoted.group(1)))
+            i = quoted.end()
+            continue
+        redirect = REDIRECT.match(command, i)
+        if redirect:
+            k = len(cur)
+            while k and cur[k - 1].isdigit():
+                k -= 1
+            if k == 0 or cur[k - 1][-1:].isspace():  # the file descriptor before it
+                del cur[k:]
+            cur.append(f" {CUT} ")
+            i = redirect.end()
+            continue
         if c in "'\"":
             q = c
         elif c in ";&|\n()":
-            segs.append("".join(cur))
-            cur = []
-            i += 1
+            parts.append(("".join(cur), subs, OPERATOR.match(command, i).group()))
+            cur, subs = [], []
+            i += len(parts[-1][2])
             continue
         cur.append(c)
         i += 1
-    segs.append("".join(cur))
-    return [s for s in segs if s.strip()], subs
+    return parts + [("".join(cur), subs, "")]
 
 
-def _tokens(segment: str):
-    """(tokens, fed_by_xargs): the words of one simple command, its leading wrappers and assignments dropped."""
-    tokens, xargs = _split(segment), False
-    while tokens and (tokens[0] in WRAPPERS or tokens[0] == "env" or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[0])):
-        xargs = xargs or tokens[0] == "xargs"
-        tokens = tokens[1:]
-    return tokens, xargs
+def _words(segment: str) -> list:
+    """A segment's words, without its redirects."""
+    out, words = [], iter(_split(segment))
+    for word in words:
+        if word == CUT:
+            next(words, None)
+        else:
+            out.append(word)
+    return out
 
 
-def _git_push_args(tokens: list):
-    """The arguments after `push` when the tokens are a `git ... push` call, else None."""
-    if not tokens or tokens[0].rsplit("/", 1)[-1] != "git":
+def _mktemp(command: str):
+    """The word that stands for what a `mktemp ...` substitution makes: under `-p`/`--tmpdir=`, at its template, else in the
+    temp folder. None for any other command, or a form not read here."""
+    if not command.lstrip().startswith("mktemp"):
         return None
-    i = 1
-    while i < len(tokens) and tokens[i].startswith("-"):
-        i += 2 if tokens[i] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace") else 1
-    if i < len(tokens) and tokens[i] == "push":
-        return tokens[i + 1:]
-    return None
+    parts = [p for p in _shell_parts(command) if p[0].strip()]
+    words = _words(parts[0][0]) if len(parts) == 1 else []
+    folder, template, rest = None, None, iter(words[1:])
+    for w in rest:
+        if w == "-p":
+            folder = next(rest, None)
+        elif w.startswith("--tmpdir="):
+            folder = w[len("--tmpdir="):]
+        elif w == "--tmpdir" or re.fullmatch(r"-[dqu]*t[dqu]*", w):
+            folder = folder or "/tmp"
+        elif not w.startswith("-"):
+            template = w
+        elif w != "--directory" and not re.fullmatch(r"-[dqu]+", w):
+            return None
+    made = (f"{folder}/{template or 'tmp.mktemp'}" if folder else template) or "/tmp/tmp.mktemp"
+    return made if words[:1] == ["mktemp"] and re.fullmatch(r"[\w./:${}~+@%,-]+", made) else None
+
+
+def _unwrapped(words: list) -> tuple:
+    """(the command, the wrappers before it, its inline NAME=value words). Behind a wrapper, an option, a word that starts
+    with a digit or a `$` and the word after an option (unless it is one of JUDGED) are the wrapper's."""
+    wrappers, inline, value = [], [], False
+    for i, word in enumerate(words):
+        if ASSIGNMENT.fullmatch(word):
+            inline.append(word)
+        elif word in WRAPPERS:
+            wrappers.append(word)
+            value = False
+        elif not wrappers or not (word[:1] in "-$" or word[:1].isdigit() or value and not JUDGED.fullmatch(word)):
+            return words[i:], wrappers, inline
+        else:
+            value = word.startswith("-")
+    return [], wrappers, inline
+
+
+def _either(states: list) -> State:
+    """What is known after a group with these ways through it: only what they agree on."""
+    first = states[0]
+    env, given = ({k: v if all(getattr(s, part).get(k) == v for s in states) else SUB for s in states
+                   for k, v in getattr(s, part).items()} for part in ("env", "given"))
+    return State(first.cwd if all(s.cwd == first.cwd for s in states) else None,
+                 first.dirs if all(s.dirs == first.dirs for s in states) else (), env, given)
+
+
+def _turns(env: dict, groups: list) -> list:
+    """The names a command inside these groups sees, once for each turn of the `for` loops around it."""
+    envs = [env]
+    for name, words in (g.turns for g in groups if g.turns and env.get(g.turns[0]) == TURN):
+        if len(envs) * len(words) <= 64:  # past that, the name stays unknown
+            envs = [{**e, name: SUB if w is None else w} for e in envs for w in words] or envs
+    return envs
+
+
+def _moved(tokens: list, now: State) -> State:
+    """The State after a `cd`, `pushd` or `popd`; a folder that cannot be read is None."""
+    to = next((t for t in tokens[1:] if t == "-" or not t.startswith("-")), None)
+    if tokens[0] == "popd" or tokens[0] == "pushd" and (to is None or to.startswith("+")):
+        last = now.dirs[-1] if tokens == ["popd"] and now.dirs else None
+        return now._replace(cwd=last, dirs=now.dirs[:-1] if last else ())
+    to = _known("~" if to is None else to, now.env)
+    known = to is not None and to != "-" and (now.cwd is not None or os.path.isabs(to))
+    return now._replace(cwd=os.path.normpath(os.path.join(now.cwd or "/", to)) if known else None,
+                        dirs=(*now.dirs, now.cwd) if tokens[0] == "pushd" else now.dirs)
+
+
+def _calls(command: str, cwd, env: dict, given=None, depth: int = 0, whole: bool = True):
+    """Each Call that `command` runs, in order: the parts of a chain or a pipe, a substitution before the command it sits
+    in, and the text a shell's `-c` or `eval` runs. Quoted text is one word and a heredoc body is data unless a shell
+    reads it. `whole`: the bodies are still in `command`.
+
+    `cd`, `pushd`, `popd` and NAME=value count for what comes after them, as far as the shell keeps them: not past the
+    `( ... )`, the side of a pipe or the `&` list they ran in, nor out of a function's body; past an `if`, a loop or a
+    `case`, only where every way through it agrees."""
+    if depth > 4:
+        return
+    now = State(cwd, (), dict(env), dict(given or {}))
+    groups, line, pipe, piped, before = [], now, now, False, ""  # line, pipe: the State its `&` list, its pipe began with
+    for segment, subs, end in _shell_parts(_bodies_out(command) if whole else command):
+        words, header = _words(segment), False
+        if not words and end == "\n" and before in ("|", "|&", "&&", "||"):  # the list goes on in the next line
+            continue
+        while words and words[0] in KEYWORDS and not header:
+            word, top = words.pop(0), groups[-1] if groups else None
+            if word in GROUPS:
+                header = word in ("for", "select", "case")
+                turns = (words[0], [_known(w, now.env) for w in words[2:]]) if word in ("for", "select") and words else None
+                groups.append(Group("function" if word == "{" and before == ")" else word, turns, now, [now], line, pipe, piped))
+                if turns:
+                    now = now._replace(env={**now.env, words[0]: TURN})
+                line, pipe, piped = now, now, False
+            elif top and word == GROUPS.get(top.kind):
+                if top.kind != "{":
+                    now = top.start if top.kind == "function" else _either([*top.ends, now])
+                line, pipe, piped = groups.pop()[4:]
+            elif top and top.kind == "if" and word in ("elif", "else"):
+                top.ends[:] = top.ends[word == "else":] + [now]  # with an else, no way through skips every branch
+                now = line = pipe = top.start
+        for inner in subs:
+            yield from _calls(inner, now.cwd, now.env, now.given, depth + 1, whole=False)
+        tokens, wrappers, inline = _unwrapped([] if header else words)
+        exports = bool(tokens) and tokens[0] in ("export", "local", "readonly")
+        if exports:
+            inline, tokens = inline + tokens[1:], []
+        known, seen = dict(now.env), dict(now.given)
+        for name, value in (m.groups() for m in map(ASSIGNMENT.fullmatch, inline) if m):
+            value = _known(value, known)
+            known[name] = SUB if value is None else value
+            if tokens or exports:
+                seen[name] = known[name]
+        if not tokens:
+            now = now._replace(env=known, given=seen)
+        elif tokens[0] in ("cd", "pushd", "popd"):
+            now = _moved(tokens, now) if set(wrappers) <= {"command", "time"} else now
+        else:
+            shell = next((k for k, t in enumerate(tokens) if _base(t) in SHELLS), len(tokens))
+            text = next((tokens[k + 1] for k in range(shell + 1, len(tokens) - 1) if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", tokens[k])),
+                        " ".join(tokens[1:]) if tokens[0] == "eval" else None)
+            if text is not None:
+                yield from _calls(text, now.cwd, known, seen, depth + 1)
+            for each in _turns(now.env, groups):
+                yield Call(tokens, now.cwd, each, seen, "xargs" in wrappers)
+        before = end
+        if end in ("|", "|&"):  # each side of a pipe is a shell of its own, but for the last one in zsh
+            now, piped = pipe, True
+            continue
+        if end == "(":
+            groups.append(Group("(", None, now, [], line, pipe, piped))
+            line, pipe, piped = now, now, False
+            continue
+        inside = [g.kind for g in groups]
+        if end == ")" and "(" in inside and inside[-1] != "case":  # in a case, it ends a pattern
+            while groups[-1].kind != "(":
+                groups.pop()
+            now, _, line, pipe, piped = groups.pop()[2:]
+            continue
+        if end == "&":  # bash puts the whole list in the background, zsh its last pipe
+            now = _either([line, pipe])
+        elif piped:
+            now = _either([pipe, now])
+        before = ";" if end == ")" else end
+        if end.startswith(";") and end != ";" and inside[-1:] == ["case"]:
+            groups[-1].ends.append(now)
+            now = groups[-1].start
+        pipe, piped, line = now, False, line if end in ("&&", "||") else now
 
 
 def _force_push(args: list) -> bool:
@@ -182,33 +342,34 @@ def _rm_rf_targets(tokens: list):
 
 
 def _known(word: str, env: dict):
-    """The word with ~ and the variables the guard can know replaced, or UNREADABLE. A default, `${NAME:-word}`
-    (`${NAME-word}`), reads as _expand reads it: NAME's known value, or the word when that value is empty (with the
-    colon); a NAME the guard does not know is UNREADABLE, never the word (the shell may hold it). Any `$` left over
-    (`${#NAME}`, `${NAME/a/b}`, `$1`) is UNREADABLE too, never a relative path."""
-    if "$(SUB)" in word:
-        return UNREADABLE
+    """The word with ~ and the variables in `env` replaced, or None when one stays unknown. A default, `${NAME:-word}`
+    (`${NAME-word}`), is NAME's known value, or the word when that value is empty (with the colon); a NAME the guard does
+    not know is unknown, never the word (the shell may hold it), and so is one whose value holds whitespace (bash
+    splits it into several words, zsh does not) or a backslash (`$'a\\nb'` is kept as typed). Any `$` left over
+    (`${#NAME}`, `$1`, a substitution) is unknown too, never a relative path."""
     if word == "~" or word.startswith("~/"):
         word = env["HOME"] + word[1:]
     elif word.startswith("~"):
-        return UNREADABLE
+        return None
 
-    def default(m):
-        if m.group(1) not in env:
-            raise KeyError(m.group(1))
-        return m.group(3) if m.group(2) and env[m.group(1)] == "" else env[m.group(1)]
-
-    def sub(m):
-        name = m.group(1) or m.group(2)
-        if name not in env:
+    def value(m):
+        name, colon, default = m.group(1) or m.group(4) or m.group(5), m.group(2), m.group(3)
+        if re.search(r"[\s\\]", env[name]):
             raise KeyError(name)
-        return env[name]
+        return default if default is not None and colon and env[name] == "" else env[name]
     try:
-        word = re.sub(r"\$\{([A-Za-z_]\w*)(:?)-([^}$`'\"]*)\}", default, word)
-        word = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)", sub, word)
+        word = re.sub(r"\$\{([A-Za-z_]\w*)(:?)-([^}$`'\"]*)\}|\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)", value, word)
     except KeyError:
-        return UNREADABLE
-    return UNREADABLE if "$" in word else word
+        return None
+    return None if "$" in word else word
+
+
+def _path(word, cwd, env: dict):
+    """`word` as an absolute, resolved path from `cwd`, or None when either is unknown."""
+    word = _known(word, env) if isinstance(word, str) else None
+    if word is None or (cwd is None and not os.path.isabs(word)):
+        return None
+    return os.path.realpath(os.path.join(cwd or "/", word))
 
 
 def _temp_roots(env: dict) -> list:
@@ -229,7 +390,7 @@ def _strictly_inside(path: str, root: str) -> bool:
 def _deletable(target: str, cwd, env: dict) -> bool:
     """True when the recursive delete of this target stays inside a temp folder or a temp session's transcripts."""
     word = _known(target, env)
-    if word is UNREADABLE or word == "":
+    if not word:
         return False
     if any(ch in word for ch in "*?["):  # a glob: its fixed directory must already be inside a temp folder
         prefix = re.split(r"[*?\[]", word, maxsplit=1)[0]
@@ -272,85 +433,6 @@ def _agent(hook: dict):
     return name if name in EXECUTOR_CLASS else None
 
 
-def _expand(raw: str, names: dict):
-    """`raw` with the call's own variables (`names`: $NAME, ${NAME}) put in, then the environment's; None when one
-    stays unknown. A default, `${NAME:-word}` (`${NAME-word}`), reads as _known reads it: NAME's value (the call's own,
-    else the hook's environment), or the word when that value is empty (with the colon); a NAME neither holds is
-    unknown, never the word, since the shell may hold it (CLAUDE_ENV_FILE reaches the shell, not the hook)."""
-    unknown = []
-
-    def default(m):
-        name, colon, word = m.group(1), m.group(2), m.group(3)
-        value = names[name] if name in names else os.environ.get(name)
-        if value is None:
-            unknown.append(name)
-            return ""
-        return word if colon and value == "" else value
-    raw = re.sub(r"\$\{([A-Za-z_]\w*)(:?)-([^}$`'\"]*)\}", default, raw)
-
-    def put(m):
-        name = m.group(1) or m.group(2)
-        if name not in names:
-            return m.group(0)
-        if names[name] is None:
-            unknown.append(name)
-            return ""
-        return names[name]
-    raw = re.sub(r"\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)", put, raw)
-    if unknown:
-        return None
-    raw = os.path.expanduser(os.path.expandvars(raw))
-    return None if "$" in raw else raw
-
-
-def _path(raw, cwd, names=None):
-    """`raw` as an absolute, resolved path from `cwd`, or None when it holds a variable that cannot be expanded (or is
-    relative to an unknown cwd)."""
-    raw = _expand(raw, names or {}) if isinstance(raw, str) else None
-    if raw is None or (cwd is None and not raw.startswith("/")):
-        return None
-    return os.path.realpath(os.path.join(cwd or "/", raw))
-
-
-MKTEMP_SET = re.compile(r"(?:^|(?<=[\s;&|(]))(?:export\s+|local\s+|readonly\s+)?([A-Za-z_]\w*)=([\"']?)\$\(\s*mktemp\b([^)]*)\)\2")
-LITERAL_SET = re.compile(r"(?:^|(?<=[\s;&|(]))(?:export\s+)?([A-Za-z_]\w*)=(\"[^\"$`]*\"|'[^']*'|[^\s;&|$`'\"()<>]+)(?=[\s;&|)]|$)")
-
-
-def _mktemp(args: str):
-    """Where `mktemp <args>` makes its file or folder: under `-p`/`--tmpdir`, at a template holding a `/`, else under
-    the temp root (a stand-in name: only the parent matters to _scratch). None when that is unknown."""
-    try:
-        tokens = shlex.split(args)
-    except ValueError:
-        return None
-    base, template, i = None, None, 0
-    while i < len(tokens):
-        t = tokens[i]
-        if t in ("-p", "--tmpdir") and i + 1 < len(tokens):
-            base, i = tokens[i + 1], i + 2
-            continue
-        if t.startswith("--tmpdir="):
-            base = t.split("=", 1)[1]
-        elif not t.startswith("-"):
-            template = t
-        i += 1
-    if base is None and template and "/" in template:
-        return _expand(template, {})
-    base = _expand(base, {}) if base is not None else tempfile.gettempdir()
-    return None if base is None else os.path.join(base, template or "tmp.mktemp")
-
-
-def _assignments(command: str) -> dict:
-    """The variables a call sets for itself: NAME=$(mktemp ...) as where mktemp puts it, NAME=<literal> as the literal
-    (a later assignment wins)."""
-    names = {}
-    found = [(m.start(), m.group(1), _mktemp(m.group(3))) for m in MKTEMP_SET.finditer(command)]
-    found += [(m.start(), m.group(1), m.group(2).strip("\"'")) for m in LITERAL_SET.finditer(command)]
-    for _, name, value in sorted(found, key=lambda f: f[0]):
-        names[name] = value
-    return names
-
-
 def _bodies_out(command: str) -> str:
     """`command` without the bodies of its heredocs (data, not commands), except one fed to a shell, which runs it."""
     lines, out, i = command.split("\n"), [], 0
@@ -360,9 +442,10 @@ def _bodies_out(command: str) -> str:
         i += 1
         for m in HEREDOC.finditer(line):
             words = _split(SEPARATORS.split(line[:m.start()])[-1].strip())
-            while words and (words[0] in WRAPPERS or words[0] == "env" or re.match(r"^[A-Za-z_]\w*=", words[0])):
+            while words and words[0] in KEYWORDS:
                 words = words[1:]
-            keep = bool(words) and words[0].rsplit("/", 1)[-1] in SHELLS
+            words = _unwrapped(words)[0]
+            keep = bool(words) and _base(words[0]) in SHELLS
             tabs, end = m.group(1) == "-", m.group(3)
             while i < len(lines):
                 body = lines[i]
@@ -380,42 +463,30 @@ def _inside(path: str, folder: str) -> bool:
 
 def _scratch(path, session: str) -> bool:
     """True for fixture work: a folder under a temp root and outside the session's own directory."""
-    if path is None or _inside(path, session):
-        return False
-    roots = {os.path.realpath(r) for r in (tempfile.gettempdir(),) + TEMP_ROOTS}
-    return any(_inside(path, r) for r in roots)
+    return path is not None and not _inside(path, session) and any(
+        _inside(path, os.path.realpath(r)) for r in (tempfile.gettempdir(),) + TEMP_ROOTS)
 
 
-def _git_parts(tokens: list, cwd, env: dict, names: dict):
-    """_git_call's reading plus the folder a relative path operand is read from: the directory the call runs in
-    (`-C`, else the cwd), None when it names a work tree or git dir (where git reads such a path from is not judged);
-    and the locations it is judged at: those, the directory it runs in when it names a work tree but no git dir (git
-    finds the repository from there), and GIT_COMMON_DIR."""
-    if not tokens or tokens[0].rsplit("/", 1)[-1] != "git":
+def _git_parts(call):
+    """(subcommand, its arguments, the folder it runs in, where it is judged) of a `git ...` call, else None. It runs in its
+    `-C` or the cwd; it is judged at the git dir and work tree it names (--git-dir, --work-tree, GIT_DIR,
+    GIT_WORK_TREE), at the folder it runs in when it names no git dir, and at GIT_COMMON_DIR. None: a folder unknown."""
+    tokens, where, i = call.tokens, call.cwd, 1
+    if _base(tokens[0]) != "git":
         return None
-    i, where = 1, cwd
-    named = {"--git-dir": env.get("GIT_DIR"), "--work-tree": env.get("GIT_WORK_TREE")}
+    named = {"--git-dir": call.given.get("GIT_DIR"), "--work-tree": call.given.get("GIT_WORK_TREE")}
     while i < len(tokens) and tokens[i].startswith("-"):
-        t = tokens[i]
-        key, eq, value = t.partition("=")
-        if t == "-C" and i + 1 < len(tokens):
-            where = _path(tokens[i + 1], where, names)
+        key, eq, value = tokens[i].partition("=")
+        value = value if eq else (tokens[i + 1] if i + 1 < len(tokens) else None)
+        if tokens[i] == "-C":
+            where = _path(value, where, call.env)
         elif key in named:
-            named[key] = value if eq else (tokens[i + 1] if i + 1 < len(tokens) else None)
-        i += 2 if t in GIT_VALUE_OPTS else 1
-    given = [v for v in named.values() if v is not None]
-    locations = [_path(v, where, names) for v in given] if given else [where]
-    judged = locations + ([where] if given and named["--git-dir"] is None else [])
-    judged += [_path(env["GIT_COMMON_DIR"], where, names)] if env.get("GIT_COMMON_DIR") is not None else []
-    return (tokens[i] if i < len(tokens) else None), tokens[i + 1:], locations, (None if given else where), judged
-
-
-def _git_call(tokens: list, cwd, env: dict, names: dict):
-    """(subcommand, its arguments, the repository's locations) when the tokens are a `git ...` call, else None. The
-    locations are the work tree and git dir it names (`--work-tree`, `--git-dir`, GIT_WORK_TREE, GIT_DIR), else the
-    directory it runs in (`-C`, else the cwd); None for one that cannot be known."""
-    parts = _git_parts(tokens, cwd, env, names)
-    return None if parts is None else parts[:3]
+            named[key] = value
+        i += 2 if tokens[i] in GIT_VALUE_OPTS else 1
+    judged = [_path(v, where, call.env) for v in (*named.values(), call.given.get("GIT_COMMON_DIR")) if v is not None]
+    if named["--git-dir"] is None:
+        judged.insert(1 if named["--work-tree"] is not None else 0, where and os.path.realpath(where))
+    return (tokens[i] if i < len(tokens) else None), tokens[i + 1:], where, judged
 
 
 def _gitfile(path: str):
@@ -481,24 +552,7 @@ def _judged_at(at, session: str):
     return at
 
 
-WORKTREE_SCRATCH_FLAGS = {"add": ("--detach", "-q", "--quiet", "--checkout", "--no-checkout"), "remove": ("--force", "-f")}
-
-
-def _scratch_worktree(args: list, base, names: dict, session: str) -> bool:
-    """True for a throwaway checkout in a temp folder: `worktree add --detach <path> [<commit-ish>]` (besides --detach,
-    only -q/--quiet/--checkout/--no-checkout) or `worktree remove [--force|-f] <path>`, its path a _scratch folder
-    (read from `base`, a variable from the call's own `names`; one that cannot be read is not)."""
-    verb, rest = (args[0], args[1:]) if args else (None, [])
-    allowed = WORKTREE_SCRATCH_FLAGS.get(verb)
-    if allowed is None or any(a.startswith("-") and a not in allowed for a in rest):
-        return False
-    operands = [a for a in rest if not a.startswith("-")]
-    if verb == "add" and ("--detach" not in rest or len(operands) not in (1, 2)) or verb == "remove" and len(operands) != 1:
-        return False
-    return _scratch(_path(operands[0], base, names), session)
-
-
-def _added_worktree(sub, args: list, base, names: dict):
+def _added_worktree(sub, args: list, base, env: dict):
     """The folder a `git worktree add` makes (read from `base`), or None."""
     if sub != "worktree" or args[:1] != ["add"]:
         return None
@@ -507,7 +561,7 @@ def _added_worktree(sub, args: list, base, names: dict):
         if skip or a in ("-b", "-B", "--reason"):
             skip = not skip
         elif not a.startswith("-"):
-            return _path(a, base, names)
+            return _path(a, base, env)
     return None
 
 
@@ -562,108 +616,82 @@ def _remote_url(location, name: str):
     return None
 
 
-def _temp_remote(args: list, location, names: dict, session: str) -> bool:
-    """True when a push from fixture work goes to a temp path: the repository it names, or its remote's URL (a remote
-    that cannot be read yet, in a fixture not made yet, counts as the fixture's own)."""
-    target, skip = None, False
-    for a in args:
-        if skip:
-            skip = False
-        elif a.startswith("--repo="):
-            target = a.split("=", 1)[1]
-            break
-        elif a in ("-o", "--push-option", "--receive-pack", "--exec", "--repo"):
-            skip = True
+def _temp_remote(args: list, at, call, session: str, scratch: bool) -> bool:
+    """True when a push from the repository at `at` goes to a temp path: the repository it names, or its remote's URL. A
+    remote that cannot be read counts as a temp one only for fixture work (`scratch`: a fixture not made yet)."""
+    target, words = None, iter(args)
+    for a in words:
+        if a.startswith("--repo="):
+            target = a[len("--repo="):]
+        elif a == "--repo":
+            target = next(words, None)
+        elif a in ("-o", "--push-option", "--receive-pack", "--exec"):
+            next(words, None)
         elif not a.startswith("-"):
             target = a
             break
-    if target is None or not re.search(r"[/:~$.]", target):
-        target = _remote_url(location, target or "origin")
+    target = _known(target or "origin", call.env)
+    if target is not None and not re.search(r"[/:.]", target):
+        target = _remote_url(at, target)
         if target is None:
-            return True
-    if re.match(r"^[A-Za-z][\w+.-]*://", target):
-        if not target.startswith("file://"):
-            return False
-        target = target[len("file://"):]
-    elif re.match(r"^[^/\s:]+:", target):  # scp form: host:path
+            return scratch
+    if target is None or re.match(r"^(?!file://)[A-Za-z][\w+.-]*://|^[^/\s:]+:(?!//)", target):  # a URL, or host:path
         return False
-    return _scratch(_path(target, location, names), session)
-
-
-def _in_state(path) -> bool:
-    return path is not None and ".sikstack" in path.split("/")
-
-
-def _blind_read(tokens: list, where, names: dict) -> bool:
-    """A Bash read (READERS) of a path under `.sikstack/` (a grep's or sed's pattern is not a path)."""
-    if tokens[0].rsplit("/", 1)[-1] not in READERS:
-        return False
-    operands = [a.lstrip("<") for a in tokens[1:] if not a.startswith("-")]
-    by_option = any(a in ("-e", "-f", "--regexp", "--expression", "--file") or a.startswith(("--regexp=", "--expression="))
-                    for a in tokens[1:])
-    if tokens[0].rsplit("/", 1)[-1] in PATTERN_FIRST and not by_option:
-        operands = operands[1:]
-    for raw in operands or ["."]:
-        if re.search(r"(?:^|/)\.sikstack(?:/|$)", raw) or _in_state(_path(raw, where, names)):
-            return True
-    return False
+    return _scratch(_path(target[len("file://"):] if target.startswith("file://") else target, at, call.env), session)
 
 
 def _engine_args(tokens: list):
     """The arguments after the engine's name when the tokens run it (`sikstack ...`, or python on workflow.py)."""
-    if tokens and tokens[0].rsplit("/", 1)[-1] == "sikstack":
+    if tokens and _base(tokens[0]) == "sikstack":
         return tokens[1:]
-    if len(tokens) > 1 and re.fullmatch(r"python[0-9.]*", tokens[0].rsplit("/", 1)[-1]) and tokens[1].endswith("workflow.py"):
+    if len(tokens) > 1 and re.fullmatch(r"python[0-9.]*", _base(tokens[0])) and tokens[1].endswith("workflow.py"):
         return tokens[2:]
     return None
 
 
-def _state_command(args: list):
-    """The engine command `args` runs (`slice finish`, ...) when it records or moves state, else None."""
-    if not args or "-h" in args or "--help" in args:
+def _engine_command(args: list):
+    """The name in ENGINE_COMMANDS of the engine command `args` runs, else None."""
+    words = [a for a in args if not a.startswith("-")]
+    flags = {a.split("=", 1)[0] for a in args if a.startswith("--")}
+    names = words[:1] + [" ".join(words[:2])] + [f"gate {w}" for w in words[1:] if words[0] == "gate"]
+    names += [f"{' '.join(words[:2])} {flag}" for flag in sorted(flags)]
+    return next((name for name in names if name in ENGINE_COMMANDS), None)
+
+
+def _refuse(text: str, protects: str) -> tuple:
+    return "deny", f"sikstack guard: {text} ({protects})"
+
+
+def _git_verdict(agent: str, call, session: str, added: dict):
+    """The refusal of an executor's git call, or None. A push goes only to a remote in a temp folder. In a repository that is
+    not fixture work (_judged_at: a linked worktree in a temp folder counts as its repository, as does one an earlier
+    call of the same command adds, kept in `added`), the shared stash, a forced branch delete, a forced worktree remove
+    outside a temp folder and a whole-tree discard are refused; everything else passes."""
+    git = _git_parts(call)
+    if git is None:
         return None
-    cmd, rest = args[0], args[1:]
-    verb = next((a for a in rest if not a.startswith("-")), None)
-    flags = {a.split("=", 1)[0] for a in rest if a.startswith("--")}
-    if cmd in STATE_COMMANDS:
-        return cmd
-    if verb in STATE_VERBS.get(cmd, ()):
-        return f"{cmd} {verb}"
-    if cmd == "pr" and verb == "team" and "--record" in flags:
-        return "pr team --record"
-    if cmd == "repo" and verb == "convention" and "--confirm" in flags:
-        return "repo convention --confirm"
-    if cmd == "repo" and verb == "check" and "--fast" in flags:
-        return "repo check --fast"  # records the operator's fast command in the marker, like its siblings
-    if cmd.startswith("agenda-") and cmd not in READ_AGENDA and not (cmd == "agenda-feedback" and verb == "list"):
-        return cmd
-    return None
-
-
-def _blind_reason(agent: str):
-    return "deny", (f"sikstack guard: {agent} is blind by design and never reads the workspace's records "
-                    "(.sikstack/): read the diff and the repo's files at head")
-
-
-def _git_verdict(agent: str, sub, args: list, locations: list, names: dict, session: str, base=None):
-    """("deny", reason) when a git call changes history or discards work in the session's repos (`locations` read by
-    _judged_at: a linked worktree in a temp folder counts as its repository), or pushes from fixture work to a remote
-    that is not a temp path; else None. A throwaway checkout in a temp folder (_scratch_worktree; `base`: where its
-    relative path is read from) passes."""
-    if all(_scratch(_judged_at(at, session), session) for at in locations):
-        if sub == "push" and not _temp_remote(args, locations[0], names, session):
-            return "deny", (f"sikstack guard: {agent} pushes only to a remote in a temp folder (fixture work): any other "
-                            "push is the operator's word -- say what is ready in your verdict")
+    sub, args, where, judged = git
+    judged = [next((repo for folder, repo in added.items() if at is not None and _inside(at, folder)), at) for at in judged]
+    real = [at for at in judged if not _scratch(_judged_at(at, session), session)]
+    folder = _added_worktree(sub, args, where, call.env)
+    if folder is not None:  # not on disk yet when the guard reads this command: judged as the repository it joins
+        added[folder] = (real or judged)[0]
+    if sub == "push" and not all(_temp_remote(args, at, call, session, not real) for at in judged):
+        return _refuse(f"{agent} pushes only to a remote in a temp folder: any other push is the orchestrator's, on the "
+                       "operator's word -- say what is ready in your verdict", WORD)
+    if not real:
         return None
-    if sub == "worktree" and _scratch_worktree(args, base, names, session):
-        return None
-    if sub in STATE_GIT and not (sub == "stash" and args[:1] and args[0] in STASH_READS) \
-            or sub == "worktree" and args[:1] and args[0] in WORKTREE_WRITES \
-            or sub == "branch" and _force_delete(args):
-        return "deny", (f"sikstack guard: {agent} never runs git {sub}: commits, pushes, merges, branches, worktrees "
-                        "and stashes are the orchestrator's -- leave the tree as it is and say what is ready in your "
-                        "verdict")
+    if sub == "stash" and args[:1] not in (["list"], ["show"], ["create"]):
+        return _refuse(f"{agent} never runs git stash here: the stash is one stack, shared with the operator and every worktree "
+                       "-- leave the tree as it is and say what is ready in your verdict", OWN_WORK)
+    if sub == "branch" and _force_delete(args):
+        return _refuse(f"{agent} never force-deletes a branch: it drops commits no other branch holds -- git branch -d deletes "
+                       "a merged one; name any other for the orchestrator in your verdict", OWN_WORK)
+    if sub == "worktree" and args[:1] == ["remove"] and {"-f", "--force"} & set(args) and not all(
+            _scratch(_path(a, where, call.env), session) for a in args[1:] if not a.startswith("-")):
+        return _refuse(f"{agent} force-removes only a worktree in a temp folder, its path readable here: --force deletes "
+                       "uncommitted work -- run it without --force, or name it for the orchestrator", OWN_WORK)
     if _discard(sub, args):
-        return "deny", (f"sikstack guard: {agent} never runs a whole-tree git {sub}: it discards work that may not be "
-                        "yours -- revert only the files you changed, by name (git checkout -- <file>)")
+        return _refuse(f"{agent} never runs a whole-tree git {sub}: it discards work that may not be yours -- revert only the "
+                       "files you changed, by name (git checkout -- <file>)", OWN_WORK)
     return None

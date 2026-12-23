@@ -5,7 +5,8 @@ Pure: nothing here writes anything. It reads the record, a phase's findings file
 import it; each caller builds the scope (`ranges`) itself, both from the one base rule (`wf_record_git.resolve_base`),
 and prints the refusals this returns.
 
-The record. The review (or an in-phase read-code) writes it whole, at each tip; nobody edits it between:
+The record. A review (the phase's last, or one in front of a PR sent before it) writes it whole, at each tip; nobody
+edits it between:
 
     heads        {repo: sha}: the product tip the review covered (`host` for a single-repo install)
     rulings      [{file, id, ruling: upheld|rejected, why, outcome, by, words, lines, run}], one per finding of
@@ -20,7 +21,7 @@ The record. The review (or an in-phase read-code) writes it whole, at each tip; 
                    `path:line` a repo holds cannot show that: such a ruling adds `lines: pre-existing`, its `why`
                    naming the run on the base, and without it is held as in changed lines;
                  - `run`: the finding's kept reproduction (below).
-    kind         `read` for read-code's record; a review's has none
+    kind         none; an older release's bare read wrote `read`, which `check` still reads and nothing passes on
 
 A `run` is a command run from the phase folder, naming the probe `keep-read` copied to `topics/repro/<findings-file
 stem>/`, with `{<repo>}` (a `heads` key, `{host}` on a single-repo install) where that repo's checkout path goes, so it
@@ -44,11 +45,12 @@ record's head for that repo. At an older head the diff runs from the base rule's
 tip's base and that head), so a read taken before a rebase or a merge of main sees only the phase's own lines. A file
 R1 cannot place (a repo with no range here, a head that is no commit there, or one outside the phase's range) is
 refused; so is an upheld finding the diff must decide, when its path is a file of more than one repo and its file
-names no repo.
+names no repo. For `pr record` and the guard, which judge the one repo a branch sends, a file or a finding of another
+repo of the host is passed over.
 
 The rules (each refusal is one line naming its rule and the offending item):
 
-    R0  the record exists, is kind review (any kind for `pr record` and the guard), and in every repo the phase
+    R0  the record exists, is a review's (never kind `read`), and in every repo the phase
         changed its head is the tip, or an ancestor of the tip where the phase's own diff is the tip's (wf_record_own: a
         clean merge of main or a base-in's renumbered release keeps it; a phase commit, a merge commit's own edit or a
         main change inside a non-release hunk's context lines does not); `pr record` and the guard judge a tip that
@@ -58,8 +60,13 @@ The rules (each refusal is one line naming its rule and the offending item):
         ruling's `lines` only when no evidence path parses or names a file a repo holds) takes the outcomes above, no
         other (for `pr record` and the guard a `decision` on any gate: a draft may open with a question left for the
         operator). A `fix` is by a slice of this phase that is done, no decomposition and, unless its kind is `fix`,
-        begun at or after the commit the read saw; by the phase's REVIEW (an older review's wording fix) only on a
-        review's record, when a commit from the read to the record's head changed the finding's file
+        begun at or after the commit the read saw; by the phase's REVIEW (an older review's wording fix) only when a
+        commit from the read to the record's head changed the finding's file
+    R2  (`pr record` and the guard: what lets a branch leave this machine) the phase is at its last review, `<P>.REVIEW`
+        begun and every other slice done or dropped; or another review slice is done and its `outcome` is the operator's
+        accept of exactly the record's heads, `accepted <repo>@<sha>[, <repo>@<sha>]: operator: "<their words>"`: once a
+        later review's record is written, each repo in it waits for that accept, one accepted before too. A
+        time is never read: a commit made while the accept waited is in no accepted head
 """
 from __future__ import annotations
 
@@ -70,8 +77,8 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from wf_record_git import (classify, commit_time, file_scope, findings_files, _head_matches, is_ancestor, own_diff_at,
-                           range_at, resolve_path, rev_parse)
+from wf_record_git import (classify, commit_time, file_scope, findings_files, _head_matches, HEX_RE, is_ancestor,
+                           own_diff_at, range_at, resolve_path, rev_parse)
 
 
 RECORD_REL = "topics/review-record.json"
@@ -86,6 +93,8 @@ TOP_KEYS = ("kind", "heads", "code_reader", "rulings", "surfaces", "unchanged", 
 RULING_KEYS = ("file", "id", "ruling", "why", "lines", "outcome", "by", "words", "change", "run", "class", "model")  # change: unread
 FILE_KEYS = ("path", "repo", "head", "full")
 OPERATOR_WORDS_RE = re.compile(r'operator:\s*".*\S.*"', re.S)
+ACCEPTED_RE = re.compile(r"accepted ([^\s@,]+@[0-9a-f]{7,64}(?:, [^\s@,]+@[0-9a-f]{7,64})*): (operator:.*)", re.S)
+LAST_REVIEW = ("in_progress", "in_review", "pending", "done")  # `<P>.REVIEW` once begun: a stop on it is not its end
 SHA_RE = re.compile(r"[0-9a-f]{7,64}")
 
 FINDING_HEAD_RE = re.compile(r"^###[ \t]+(C\d+)\b(.*)$", re.M)
@@ -237,7 +246,7 @@ def findings_entries(rec, pdir) -> list:
 
 
 def phase_slices(pdir: Path) -> list:
-    """[{id, kind, status, order, created_at, started_at}] for the phase's slices (a fix ruling's `by`), by folder name."""
+    """[{id, kind, status, order, created_at, started_at, outcome}] of the phase's slices, by folder name."""
     out = []
     sroot = Path(pdir) / "slices"
     for sdir in sorted(sroot.iterdir()) if sroot.is_dir() else []:
@@ -245,7 +254,7 @@ def phase_slices(pdir: Path) -> list:
             data = json.loads((sdir / "slice.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        out.append({k: data.get(k) for k in ("id", "kind", "status", "order", "created_at", "started_at")})
+        out.append({k: data.get(k) for k in ("id", "kind", "status", "order", "created_at", "started_at", "outcome")})
     return out
 
 
@@ -262,22 +271,52 @@ def rework_line(pdir: Path) -> str:
 # ------------------------------------------------------------------------------------------------------ the rules
 
 
-def check(rec, *, phase: str, pdir: Path, ranges: list, slices: list, required_gate: bool, any_kind: bool = False) -> list:
-    """R0's and R1's refusals for `rec` (None: no record) on this phase, one line each; empty: the record holds.
+def check(rec, *, phase: str, pdir: Path, ranges: list, slices: list, required_gate: bool, draft: bool = False,
+          repos=None) -> list:
+    """The refusals of `rec` (None: no record) on this phase, one line each; empty: the record holds.
 
-    `ranges`: scope_ranges() of the repos the phase changed. `slices`: phase_slices(). `any_kind` (`pr record` and the
-    guard: what a draft needs): R0 takes a read's record and judges a stack's lower branch at the head it was read
-    with (_read_with), and R1 takes a `decision` on a waived gate too; the pass takes only the review's record at the tip."""
+    `ranges`: scope_ranges() of the repos the phase changed. `slices`: phase_slices(). `draft` (`pr record` and the
+    guard: what a push and a draft need): `ranges` holds the one repo they send, R0 judges a stack's lower branch at the
+    head it was read with (_read_with), R1 takes a `decision` on a waived gate too and, by `repos` ({name: (its folder in
+    the host, its checkout)}, every repo of the host), passes over what is another repo's, and R2 is asked."""
     if rec is None:
         return [f"R0: no {RECORD_REL}: the review writes it (kind: review, heads at the tip, every finding ruled)"]
     problems = shape_problems(rec)
     if problems:
         return [f"R0: {RECORD_REL} is malformed: {p}" for p in problems]
-    if any_kind:
+    if draft:
         ranges = [_read_with(rec["heads"].get(r["name"]), r) for r in ranges]
-    out, moved = _r0(rec, ranges, any_kind)
-    return out + _r1(rec, phase=phase, pdir=pdir, ranges=ranges, slices=slices, required_gate=required_gate, moved=moved,
-                     draft=any_kind)
+    out, moved = _r0(rec, ranges)
+    names = {r["name"] for r in ranges}
+    others = [{"name": name, "cwd": at, "prefix": folder and folder + "/", "files": [], "head": "HEAD"}
+              for name, (folder, at) in (repos or {}).items() if draft and name not in names]
+    out += _r1(rec, phase=phase, pdir=pdir, ranges=ranges, slices=slices, required_gate=required_gate, moved=moved, draft=draft,
+               others=others)
+    return out + _r2(rec["heads"], phase, slices) if draft else out
+
+
+def _r2(heads: dict, phase: str, slices: list) -> list:
+    """R2 for a record's `heads`: the phase's last review, or the operator's accept of those commits."""
+    last = next((s for s in slices if s["id"] == f"{phase}.REVIEW"), None)
+    others = [s for s in slices if s is not last]
+    if last and last["status"] in LAST_REVIEW and all(s["status"] in ("done", "dropped") for s in others):
+        return []
+    if any(s["kind"] == "review" and s["status"] == "done" and _accepts(s["outcome"], heads) for s in others):
+        return []
+    commits = ", ".join(f"{name}@{sha[:12]}" for name, sha in heads.items())
+    return [f"R2: {phase} is not at its last review, and no done review slice's outcome holds the operator's accept of these "
+            f"commits: accepted {commits}: operator: \"<their literal words>\""]
+
+
+def _accepts(outcome, heads: dict) -> bool:
+    """True when a review slice's `outcome` is the operator's words on exactly the commits `heads` names."""
+    m = ACCEPTED_RE.fullmatch(outcome.strip()) if isinstance(outcome, str) else None
+    if m is None or not operator_words(m.group(2)):
+        return False
+    items = [item.split("@") for item in m.group(1).split(", ")]
+    named = dict(items)
+    return len(items) == len(heads) and named.keys() == heads.keys() and all(
+        _head_matches(named[k], sha) or _head_matches(sha, named[k]) for k, sha in heads.items())
 
 
 def _read_with(got, r: dict) -> dict:
@@ -289,12 +328,12 @@ def _read_with(got, r: dict) -> dict:
     return range_at(r, head)[0] or r
 
 
-def _r0(rec, ranges, any_kind) -> tuple:
+def _r0(rec, ranges) -> tuple:
     """(R0's refusals, {repo: the recorded head}) -- the second for each repo whose head is not the tip but holds the
     same own diff (R1 places a findings file naming no head there, never at the tip)."""
     out, moved = [], {}
-    if not any_kind and rec.get("kind", "review") != "review":
-        out.append(f"R0: {RECORD_REL} is kind {rec.get('kind')}: the pass needs the review's record (kind: review)")
+    if rec.get("kind", "review") != "review":
+        out.append(f"R0: {RECORD_REL} is kind {rec['kind']}, a bare read's: run a review slice (review-phase), which writes its own")
     heads = rec.get("heads") or {}
     for r in ranges:
         got = heads.get(r["name"])
@@ -310,14 +349,36 @@ def _r0(rec, ranges, any_kind) -> tuple:
     return out, moved
 
 
-def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved, draft) -> list:
+def _reads_other(entry: dict, ranges: list, others: list) -> bool:
+    """True when a findings file read one of `others`, not the one repo of `ranges`: by the repo it names (its `repo`, else
+    the longest name its file name begins with), else by the one that holds the commit it names."""
+    tail = re.sub(r"^code-read-?|\.md$", "", Path(entry["path"]).name)
+    known = [r["name"] for r in (*ranges, *others)]
+    repo = entry["repo"] or max((n for n in known if f"{tail}-".startswith(f"{n}-")), key=len, default=None)
+    if repo is None:
+        head = entry["head"] or next((t.lower() for t in tail.split("-") if HEX_RE.fullmatch(t.lower())), None)
+        repo = next((r["name"] for r in (*ranges, *others) if head and rev_parse(head, r["cwd"])), None)
+    return repo in known and repo != ranges[0]["name"]
+
+
+def _is_others(f: dict, other: bool, ranges: list, others: list) -> bool:
+    """True when finding `f` is of one of `others`, not the one repo of `ranges`: its path is not spelled as that repo's and,
+    for a file that read another (`other`), another holds it or neither does; for any other file, another alone does."""
+    path = f["path"] or ""
+    here, there = (path and resolve_path(path, repos) for repos in (ranges, others))
+    if here and ranges[0]["prefix"] and path.startswith(ranges[0]["prefix"]):
+        return False
+    return bool(there or not here) if other else bool(there and not here)
+
+
+def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved, draft, others) -> list:
     out = []
     cr = rec.get("code_reader") or {}
     rulings = rec.get("rulings") or []
     by_key = {}
     for r in rulings:
         by_key.setdefault((r["file"], r["id"]), r)
-    known, files = set(), findings_entries(rec, pdir)
+    known, paths, files = set(), [], findings_entries(rec, pdir)
     tips = {r["name"]: moved.get(r["name"], r["head"]) for r in ranges}  # the record's head per repo, once R0 holds
     headless = {}
     if cr.get("files") == []:
@@ -325,11 +386,23 @@ def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved, draft) -> lis
     for entry in files:
         rel = entry["path"]
         fpath = Path(rel) if os.path.isabs(rel) else Path(pdir) / rel
+        other = bool(others) and _reads_other(entry, ranges, others)
         try:
             text = fpath.read_text(encoding="utf-8")
         except OSError:
+            if other:
+                continue
             out.append(f"R1: findings file {rel} is missing: the code reader or the audit writes it, and the record names it as written")
             continue
+        findings = parse_findings(text)
+        known.update((rel, f["id"]) for f in findings)
+        if others:
+            findings = [f for f in findings if not _is_others(f, other, ranges, others)]
+        if other and not findings:
+            continue
+        if other:  # an audit names one repo and may find in each: what it found here is read at the record's head
+            entry = {"path": rel, "repo": ranges[0]["name"], "head": tips[ranges[0]["name"]]}
+        paths.append(rel)
         scope, named, why = file_scope(entry, ranges)
         if not named and len(scope) == 1:
             headless.setdefault(scope[0]["name"], []).append(rel)
@@ -339,33 +412,29 @@ def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved, draft) -> lis
         if why:
             out.append(f"R1: findings file {rel} cannot be placed: {why}: name the repo it read (repo) and the commit "
                        f"it read (head), a commit of the phase's range, so the diff decides its lines")
-        findings = parse_findings(text)
         unruled = [f["id"] for f in findings if (rel, f["id"]) not in by_key]
         if unruled:
             out.append(f"R1: {rel}: {', '.join(unruled)} unruled: rule every finding (upheld or rejected with why)")
         for f in findings:
-            known.add((rel, f["id"]))
             r = by_key.get((rel, f["id"]))
             if r is not None:
                 out += _r1_finding(f, r, rel, phase=phase, ranges=scope, placed=not why, slices=slices,
-                                   required_gate=required_gate, draft=draft, in_place=rec.get("kind", "review") == "review", tips=tips)
+                                   required_gate=required_gate, draft=draft, tips=tips)
     for repo, rels in headless.items():
         if len(rels) > 1:
             out.append(f"R1: {', '.join(rels)} are findings files of {repo} that name no head: write each as "
                        f'{{"path": ..., "repo": "{repo}", "head": "<the commit it read>"}}, so each finding is classified '
                        f"against the lines that read saw")
-    paths = [e["path"] for e in files]
     for r in rulings:
         if (r["file"], r["id"]) not in known and r["file"] in paths and Path(pdir, r["file"]).is_file():
             out.append(f"R1: the ruling for {r['id']} names no finding in {r['file']}")
     return out
 
 
-def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate, draft, in_place, tips) -> list:
+def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate, draft, tips) -> list:
     """R1 for one ruled finding. A finding of a file that is not `placed` (refused once, by _r1) gets only its outcome
-    and `by` checks: no line rule runs on a file the diff cannot place. `in_place`: a review's record, where an older
-    review may name itself; `tips`: the record's head per repo, where that fix must show; `draft`: an open `decision`
-    holds on a waived gate too."""
+    and `by` checks: no line rule runs on a file the diff cannot place. `tips`: the record's head per repo, where an older
+    review's own fix must show; `draft`: an open `decision` holds on a waived gate too."""
     outcome = r.get("outcome")
     if r["ruling"] == "rejected" or (f["severity"] == MINOR and outcome != "fix"):
         return []
@@ -374,7 +443,7 @@ def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate, draf
         return [f"R1: {name} is upheld with no outcome, its heading tagged {f['severity'] or 'nothing readable'}: fix, agenda "
                 f"or decision (only one tagged {MINOR} needs none)"]
     if outcome == "fix":
-        return _fix_by(f, r, name, phase, slices, in_place, ranges if placed else [], tips)
+        return _fix_by(f, r, name, phase, slices, ranges if placed else [], tips)
     # The operator filed it (shape_problems held the words' form), on a waived gate only: a required gate keeps its one
     # store of the operator's word, the gate's acceptance.words, so a ruling's words never stand in for them there.
     filed = outcome == "agenda" and "words" in r and not required_gate
@@ -402,7 +471,7 @@ def _r1_finding(f, r, rel, *, phase, ranges, placed, slices, required_gate, draf
     return [f"R1: {name} is upheld in lines the phase changed, {where}{note}, and ruled {outcome}{words}: {fix}{alt}"]
 
 
-def _fix_by(f, r, name, phase, slices, in_place, scope, tips) -> list:
+def _fix_by(f, r, name, phase, slices, scope, tips) -> list:
     """A fix ruling's `by`: a done slice of this phase, never its decomposition (it changes no product), nor one whose
     work began before the commit the read saw (it may be the cause; a `fix` slice is cut for a finding, so its time is
     not read); its REVIEW (any status: the pass drives it done) only as `_review_fix_why` allows."""
@@ -413,7 +482,7 @@ def _fix_by(f, r, name, phase, slices, in_place, scope, tips) -> list:
     if s is None:
         return [f"R1: {name} is ruled fix by {by}, which is no slice of {phase}"]
     if s.get("kind") == "review":
-        why = _review_fix_why(f, scope, tips) if in_place else "a read's record (kind read) has no review"
+        why = _review_fix_why(f, scope, tips)
         return [f"R1: {name} is ruled fix by {by}, but {why}: name the done slice that fixed it"] if why else []
     if s.get("kind") == "decomposition":
         return [f"R1: {name} is ruled fix by {by}, a decomposition slice, which changes no product: name the done slice that fixed it"]

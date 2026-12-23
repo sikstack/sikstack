@@ -1,6 +1,6 @@
 # The round
 
-Read by the review executor (`review-phase`) and the orchestrator (`do-whole-phase`'s `reference/review.md`). Every `git` command runs in the changed repo, never a multi-repo host's folder.
+Every `git` command runs in the changed repo, never a multi-repo host's folder.
 
 A phase gets **one blind read and one audit, one round of fixes, and one re-read of those fixes**. What changes after that is checked by its own run, never by another read or audit.
 
@@ -40,7 +40,7 @@ The review rules every finding of the read and the audit (`review-phase`, *Sever
 
 ## The accept question
 
-It rides the accept stop the operator already gets: the gate's walkthrough on a required gate; on a waived one the report stop, always before `review --verdict pass`: `sikstack slice status <P>.REVIEW pending --stop-kind decision --on-words "fix them: one fix and its check, ask again; accept: the minors filed, the pass, close"` (with no minor open: `accept: the pass, close`). It lists each open minor with its fix in one line and asks: fix them now, or file them.
+With no gate declared nothing is asked: the report lists the minors, filed. Else it rides the accept stop: the gate's walkthrough on a required gate; on a waived one the report stop, always before `review --verdict pass`: `sikstack slice status <P>.REVIEW pending --stop-kind decision --on-words "fix them: one fix and its check, ask again; accept: the minors filed, the pass, close"` (with no minor open: `accept: the pass, close`). It lists each open minor with its fix in one line and asks: fix them now, or file them.
 
 - **"Fix them":** `sikstack review <P> --verdict changes_requested --note "operator-reported: <what>"`, one fix slice for the minors they named, each then ruled `fix` by it, the orchestrator's (`slice new` with no `--cut-by`), run as *After the hand-back* says, the `REVIEW` with no reader, and the accept is asked again.
 - **An accept with no word on them** files them together, as one agenda item; then the pass is recorded.

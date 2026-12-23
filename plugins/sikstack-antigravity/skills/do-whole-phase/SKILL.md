@@ -22,6 +22,12 @@ While an executor runs you may prepare the **next** slice only, read-only, and d
 
 A decomposition: `reference/decomposition.md`, and `reference/ground.md` when a contract is new or fails. The review: `reference/review.md`. Scratch made by anyone (an install, a clone, a probe, a draft): `reference/scratch.md`. `next` printing `merge_ready=`: `parallel-phase`'s *Integrate*.
 
+## A phase with no product file
+
+Research, a plan, replies, ops: the intent changes no product file, and `phase scope <P>` ends at `product_files=0`, none uncommitted. The loop and the worktree stay (a host branch, no `--repo`). What exists for code is skipped: gate, PR branch, base-in, fast check, code reader, review record, PR body, draft, accept stop. The `REVIEW` audits the output; on a pass, *Record it* (`reference/review.md`), then `close <P>`; your report gives the output.
+
+**The exception, a write outside this machine** (a comment, a reply, a deploy), needs the operator's words. A slice only drafts it; you declare `gate <P> require` with DECOMP's finish, or once one is planned. On the review's pass, `gate <P> open` with a walkthrough of each exact text or command and where it goes, and STOP. On their words, `gate <P> clear`, make each write yourself (one that fails: STOP), then `close <P>`, which records the pass.
+
 ## Modes
 
 - **`auto`, the default:** plan inline and `Write` the full `plan.md`, a DECOMP's too; no plan mode, no approval pause. A slice that spends money (vendor models, paid APIs, per-use cloud; never this workspace's dispatches) still plans at the gate unless the operator said `auto` explicitly.

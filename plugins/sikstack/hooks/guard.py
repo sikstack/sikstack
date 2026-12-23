@@ -17,12 +17,16 @@ work in a temp folder, the shared stash, a forced branch delete, a whole-tree di
 outside a temp folder. A `-h`/`--help` call passes.
 
 A command is read once, as the shell reads it (guard_shell.py's _calls): quoted text and heredoc bodies are data; a chain,
-a pipe, `$(...)`, `bash -c`, `eval`, `cd` and the call's own variables (a `mktemp` one too) are followed.
+a pipe, `$(...)`, `bash -c`, `eval`, a keyword (`then`, `do`, `!`, `{`), a wrapper with its options (WRAPPERS: `sudo -n`,
+`xargs -0`, `timeout 60`), a `for` loop's words and the call's own variables (a `mktemp` one too) are followed. A `cd`
+counts as far as the shell keeps it; where the folder cannot be known, a relative delete is refused and the hold judges a
+push in the session's folder.
 
 Advice (decide_enter_worktree) is a line the agent reads beside the tool's result; it approves nothing.
 
-A backstop against honest mistakes, not a sandbox: a variable from an earlier call, `env -u`, a shell keyword before the
-command (`then rm ...`) and `python3 -I` on workflow.py are not followed.
+A backstop against honest mistakes, not a sandbox. Not followed: a variable from an earlier call, `env -u`, `python3 -I` on
+workflow.py, a program outside WRAPPERS that runs its arguments (`find -exec`) or a script file. A `cd` is taken to have
+run and worked (`a || cd b`, `cd b || c`), and a loop's body to start each turn in the folder of its first.
 
 Reads the hook's JSON on stdin; prints at most one JSON object. Never fails: a bad input passes through."""
 from __future__ import annotations

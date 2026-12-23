@@ -144,8 +144,16 @@ denied = lambda v: v is not None and v[0] == "deny"
 FORMS = {"plain": "{}", "chain": "true && {}; ls", "pipe": "{} 2>&1 | tail -2", "subshell": "(cd . && {})", "substitution": "x=$({})",
          "quoted substitution": 'echo "$({})"', "backticks": "echo `{}`", "bash -c": "bash -c '{}'", "bash -lc in a chain": "ls; timeout 9 bash -lc 'cd . && {}'",
          "a shell's heredoc": "bash <<'EOF'\n{}\nEOF", "after an ANSI-C quote": "echo $'it\\'s'; {}", "after a heredoc": "cat > f <<'EOF'\ntext\nEOF\n{}", "continued": "true && \\\n  {}",
-         "assignment": "A=1 {}", "eval": "eval {}", "xargs sh": "ls | xargs -I% sh -c 'cd .; {}'"}
-TEXT = {"single quotes": "grep -n '{}' f", "double quotes": 'git log --grep "x; {} | y"', "heredoc": "cat > n.md <<'EOF'\n{}\nEOF", "comment": "ls # {}"}
+         "assignment": "A=1 {}", "eval": "eval {}", "xargs sh": "ls | xargs -I% sh -c 'cd .; {}'",
+         "a wrapper's options": "sudo -n env -u X nice -n 10 timeout -k 5 60 {}", "xargs -0": "ls | xargs -0 {}", "stdbuf": "caffeinate -i stdbuf -oL time -p {}",
+         "if": "if ! {}; then ls; fi", "then": "if ls; then {}; fi", "else in a loop": "for i in 1 2; do if ls; then ls; else {}; fi; done", "braces": "{ {}; } | cat",
+         "a heredoc behind a keyword": "if timeout 9 bash <<'EOF'\n{}\nEOF\nthen ls; fi"}
+# a cd the shell has dropped, or may have, by then: what follows is judged in the session's folder, or in an unknown one
+GONE = ["(cd /tmp && ls); ", "pushd /tmp; ls; popd; ", "cd /tmp | cat; ", "{ cd /tmp && ls; } | cat; ", "cd /tmp && ls & ", "f() { cd /tmp; }; ", "if ls; then cd /tmp; fi; ",
+        "if ls; then cd /tmp; else ", "case x in a) cd /tmp;; *) ", "ls | while read d\ndo\ncd /tmp\ndone\n", "sudo cd /tmp; "]
+STAYS = ["cd /tmp; ", "(cd /tmp; (cd /; ls); ls | cat; ", "{ cd /tmp; }; ", "cd /tmp; pushd /; popd; ", "cd /tmp && ls |\n cat; ", "cd /tmp; if ls; then ls; fi; ", "if cd /tmp; then "]
+TEXT = {"single quotes": "grep -n '{}' f", "double quotes": 'git log --grep "x; {} | y"', "heredoc": "cat > n.md <<'EOF'\n{}\nEOF", "comment": "ls # {}",
+        "a keyword in quotes": "git commit -m 'timeout 60 {}; then {}'", "words": "echo then {}"}
 KEPT = {"git push origin x": "invariant 1", "gh pr comment 5 --body x": "invariant 1", "gh pr create --draft": "invariant 1", "sikstack pr land u": "invariant 1",
         "sikstack close P1": "invariant 1", "sikstack gate P1 clear --words ok": "invariant 2", "sikstack review P1 --verdict pass": "invariant 2",
         "git stash": "invariant 3", "git reset --hard": "invariant 3", "git clean -fd": "invariant 3", "git branch -D x": "invariant 3",
@@ -162,14 +170,23 @@ for rules, judge in ((KEPT, lambda c, at=repo: decide_agent("slice-executor", c,
         if cmd.startswith("git"):  # from a temp folder, by -C
             v = judge(cmd.replace("git", f"git -C {repo}", 1), tmp)
             bad += [] if denied(v) else [f"[deny by -C? {cmd}]"]
+        if cmd.startswith(("git", "rm")) and "--force o" not in cmd and "+" not in cmd:
+            bad += [f"[deny after a cd that is gone? {cd}{cmd}]" for cd in GONE if not denied(judge(cd + cmd))]
+            bad += [f"[pass after a cd that stays? {cd}{cmd} -> {v}]" for cd in STAYS if "push" not in cmd for v in [judge(cd + cmd)] if v is not None]
+for c in ("for d in a build; do rm -rf /tmp/$d; done", 'S=/tmp/s; for d in a b; do for e in 1 2; do rm -rf "$S/$d/$e"; done; done', "for d in /tmp/a /tmp/b/*; do rm -rf $d; done"):
+    bad += [f"[a loop's words in temp? {c} -> {v}]" for v in [decide(c, "/Users/tester/repo")] if v is not None]
+for c in ("for d in /tmp/a build; do rm -rf $d; done", "for d in /tmp/a; do d=$(ls); rm -rf $d; done", "d=/tmp/a; for d in $(ls); do rm -rf $d; done", "D=/tmp/a; if ls; then D=build; fi; rm -rf $D"):
+    bad += [] if denied(decide(c, "/Users/tester/repo")) else [f"[a name that may be outside? {c}]"]
 # the hold
 ws = f"{tmp}/ws"
 git = lambda *a: subprocess.run(["git", "-C", ws, "-c", "user.email=t@example.invalid", "-c", "user.name=t", *a], capture_output=True, check=True)
 os.makedirs(f"{ws}/.sikstack/works/phases/active/P1")
 git("init", "-q"); git("commit", "-q", "--allow-empty", "-m", "x"); git("branch", "feat/other"); git("switch", "-q", "-c", "feat/h")
+created = subprocess.run(["git", "-C", ws, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+open(f"{ws}/app.txt", "w").close(); git("add", "app.txt"); git("commit", "-q", "-m", "work")
 U = "https://github.com/acme/toy/pull"
 with open(f"{ws}/.sikstack/works/phases/active/P1/phase.json", "w") as fh:
-    json.dump({"id": "P1", "pass_record": True, "pr": {"branches": [{"branch": "feat/h", "url": f"{U}/7"}]}}, fh)
+    json.dump({"id": "P1", "pass_record": True, "host_anchors": {"created": created}, "pr": {"branches": [{"branch": "feat/h", "url": f"{U}/7"}]}}, fh)
 NAMES = ["7", "'#7'", "007", f"{U}/7", f"{U}/7/", f"{U}/7/files", "https://github.com/ACME/Toy/pull/7", "http://github.com/acme/toy/pull/7#x", "feat/h", "acme:feat/h",
          "-R acme/toy 7", "--squash 7", "8 7", "", "--squash --subject 8", '"$PR"', "$(gh pr view --json url -q .url)"]
 waits = [f"gh pr merge {n}" for n in NAMES] + [f"gh pr ready {n}" for n in NAMES if "--" not in n] + [
@@ -189,13 +206,17 @@ free = [f"gh pr ready {U.replace('toy', 'other')}/3 2>&1 | tail -2", "gh pr merg
         "gh pr merge feat/other", "gh pr merge 77", "gh pr merge 8 --body \"$(cat notes.md)\"", "gh pr merge 8 --body 'after 7, see feat/h'",
         "gh pr ready 7 --undo", "gh pr merge 7 --disable-auto=true", "gh pr merge 7 --help", "gh pr view 7", "grep -n 'gh pr merge 7' f", "echo 'x; gh pr merge 7'"]
 bad += [f"[free? {c} -> {v}]" for c in free for v in [decide_hold(c, ws)] if v is not None]
+# a push or a draft after a cd the shell dropped, or from a folder the guard cannot read, is judged in the session's folder
+for cd in ("", "(cd /tmp && ls); ", "pushd /tmp; popd; ", 'cd "$NOWHERE_SET"; ', "if ls; then cd /tmp; fi; "):
+    bad += [f"[held push or draft? {cd}{c}]" for c in ("git push origin feat/h", "git push", "gh pr create --draft") if not denied(decide_hold(cd + c, ws))]
+bad += [f"[free push? {c} -> {v}]" for c in ("cd /tmp; git push origin feat/h", 'cd "$NOWHERE_SET"; git push origin feat/other') for v in [decide_hold(c, ws)] if v is not None]
 git("switch", "-q", "feat/other")
 bad += [f"[no selector, another branch? {v}]" for v in [decide_hold("gh pr merge --squash", ws)] if v is not None]
 bad += [f"[switched to it? {c}]" for c in ("git switch feat/h && gh pr merge --squash", "gh pr checkout 7; gh pr ready") if not denied(decide_hold(c, ws))]
 print(" ".join(bad[:12]) + (f" (+{len(bad) - 12} more)" if len(bad) > 12 else ""))
 PY
 ) || gf_out="crashed: $gf_out"
-[ -z "$gf_out" ] && ok "one reading: every kept refusal holds in its plain form and in a chain, a pipe, a subshell, a substitution, backticks, bash -c, eval, a shell's heredoc, a continued line and by -C, each naming its invariant or valid workflow state, and passes as quoted text, a heredoc body or a comment; Ready and merge wait only for a call that names the held PR (URL in any spelling, number, branch) or may mean it (no selector from its branch, a word unread), whatever else is on the line; another PR's pass, piped, chained or beside a redirect" \
+[ -z "$gf_out" ] && ok "one reading: every kept refusal holds in its plain form and in a chain, a pipe, a subshell, a substitution, backticks, bash -c, eval, a shell's heredoc, a continued line, a wrapper's options, a shell keyword and by -C, and after a cd the shell has dropped, each naming its invariant or valid workflow state, and passes as quoted text, a heredoc body or a comment; a cd that still counts and a loop's words are read; a push or a draft from an unreadable folder is judged in the session's; Ready and merge wait only for a call that names the held PR (URL in any spelling, number, branch) or may mean it (no selector from its branch, a word unread), whatever else is on the line; another PR's pass, piped, chained or beside a redirect" \
   || bad "the guard's one reading --$gf_out"
 
 # ---------------------------------------------------------------------------

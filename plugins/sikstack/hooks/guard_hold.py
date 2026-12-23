@@ -6,7 +6,8 @@ PR opens only as a draft and is not made Ready or merged.
 Its work is a recorded PR branch or a branch of its worktree set, by name, and any push from that set whose commit holds
 the phase's own (_entries). In a plain checkout the operator's branches and the phase's are not told apart, so an
 unrecorded branch there gets one line of advice. The workspace is the nearest `.sikstack/` above the folder the call runs
-in, else the session's; a phase with a worktree on this disk is read there.
+in, else the session's, and a push or a draft from a folder the guard cannot read is judged in the session's; a phase with
+a worktree on this disk is read there.
 
 It fails open: an unreadable workspace, a missing module, a legacy phase (no stamp) and, for a push or a draft, a phase
 with no product file pass. Its limits: a held PR that `pr record` has not recorded is known by its branch alone, so a
@@ -292,7 +293,8 @@ def _push_hits(e: dict, targets, current, here: bool) -> list:
 
 
 def _hold_push(args: list, location, session):
-    if location is None or not os.path.isdir(location):
+    location = session if location is None else location
+    if not os.path.isdir(location):
         return None
     targets = _push_targets(args, location)
     phases = _held_phases(_workspace(location) or _workspace(session)) if targets else []
@@ -424,6 +426,7 @@ def _hold_gh(call, session, moved: bool):
     opens = verb in ("create", "new")
     if not opens and verb not in ("ready", "merge"):
         return None
+    location = session if location is None and opens else location
     if not opens and _gh_gives(tokens, verb_at, "--undo" if verb == "ready" else "--disable-auto"):
         return None
     inside = location is not None and os.path.isdir(location)

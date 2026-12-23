@@ -13,8 +13,15 @@ import tempfile
 
 PLAYWRIGHT_INSTALLS = ("npm install -g @playwright/cli@0.1.25", "npm i -g @playwright/cli@0.1.25")
 FORCE_FLAGS = ("--force", "--force-with-lease", "--force-if-includes")
+OPERATOR = re.compile(r"\|\||&&|\|&|;;&?|;&|[;|&\n()]")
 SEPARATORS = re.compile(r"\|\||&&|[;|&\n()`]|\$\(")
-WRAPPERS = ("sudo", "command", "exec", "nohup", "time", "xargs", "env")
+# The commands that run the command after them, and the names the rules judge: after a wrapper, what stands between is its
+# options and their values (_unwrapped), so no option of any wrapper is listed.
+WRAPPERS = ("sudo", "command", "exec", "nohup", "time", "xargs", "env", "nice", "timeout", "stdbuf", "caffeinate")
+JUDGED = re.compile(r"(?:.*/)?(?:git|gh|rm|sikstack|eval|python[0-9.]*|(?:ba|z|da|k)?sh)", re.S)
+# The shell's groups, each with the word that closes it, and the words a command may follow.
+GROUPS = {"{": "}", "function": "}", "if": "fi", "while": "done", "until": "done", "for": "done", "select": "done", "case": "esac"}
+KEYWORDS = (*GROUPS, *GROUPS.values(), "!", "then", "do", "else", "elif")
 ASSIGNMENT = re.compile(r"([A-Za-z_]\w*)=(.*)", re.S)
 # The agents the executor rules hold: the slice executor, the blind code reader and the design pair; the main session has
 # no agent_type.
@@ -26,7 +33,8 @@ HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"]?)([A-Za-z_][\w.-]*)\2")
 REDIRECT = re.compile(r"&>>?|<<<|<<-?|<>|>>|>\||[<>]&?")
 ANSI_QUOTED = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
 CUT = "\0"  # stands for a redirect's operator: the word after it is its target, no argument
-SUB = "$(SUB)"  # stands for a substitution's output, which the guard does not know
+SUB = "$(SUB)"  # stands for a substitution's output, which the guard does not know, and any other value it cannot read
+TURN = "$(TURN)"  # stands for the value a `for` loop's name has in this turn (_turns)
 GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")
 # What a refusal protects: the contract's invariants, and valid workflow state.
 WORD = "invariant 1: nothing is pushed, published or merged without the operator's word"
@@ -50,6 +58,11 @@ TRANSCRIPT_PREFIXES = ("-private-tmp-", "-tmp-", "-private-var-folders-", "-var-
 # One simple command: its words, the folder it runs in (None: unknown), the variables known by then, those git and the
 # engine see in its environment (set inline or exported), and whether xargs feeds it more words.
 Call = collections.namedtuple("Call", "tokens cwd env given xargs")
+# What a command may change for the ones after it: the folder, pushd's stack, and the names a Call carries.
+State = collections.namedtuple("State", "cwd dirs env given")
+# A group still open: its kind, a `for`'s name and words, the State it began with, those its finished ways through left,
+# and the list it stands in.
+Group = collections.namedtuple("Group", "kind turns start ends line pipe piped")
 
 
 def _base(word: str) -> str:
@@ -64,9 +77,9 @@ def _split(part: str) -> list:
 
 
 def _shell_parts(command: str) -> list:
-    """[(segment, its substitutions)]: the simple commands of a shell line, split on ; & | newline ( ) outside quotes, each
-    with the text of its $(...) and backticks, which run even inside double quotes. A redirect's operator becomes the
-    word CUT, a substitution SUB (or, for a `mktemp`, the path it makes)."""
+    """[(segment, its substitutions, the operator after it)]: the simple commands of a shell line, split on ; & | newline
+    ( ) outside quotes (a segment may be blank), each with the text of its $(...) and backticks, which run even inside
+    double quotes. A redirect's operator becomes the word CUT, a substitution SUB (or, for a `mktemp`, the path it makes)."""
     parts, subs, cur, q, i, n = [], [], [], None, 0, len(command)
     while i < n:
         c = command[i]
@@ -123,14 +136,13 @@ def _shell_parts(command: str) -> list:
         if c in "'\"":
             q = c
         elif c in ";&|\n()":
-            parts.append(("".join(cur), subs))
+            parts.append(("".join(cur), subs, OPERATOR.match(command, i).group()))
             cur, subs = [], []
-            i += 1
+            i += len(parts[-1][2])
             continue
         cur.append(c)
         i += 1
-    parts.append(("".join(cur), subs))
-    return [(text, inner) for text, inner in parts if text.strip()]
+    return parts + [("".join(cur), subs, "")]
 
 
 def _words(segment: str) -> list:
@@ -149,7 +161,7 @@ def _mktemp(command: str):
     temp folder. None for any other command, or a form not read here."""
     if not command.lstrip().startswith("mktemp"):
         return None
-    parts = _shell_parts(command)
+    parts = [p for p in _shell_parts(command) if p[0].strip()]
     words = _words(parts[0][0]) if len(parts) == 1 else []
     folder, template, rest = None, None, iter(words[1:])
     for w in rest:
@@ -167,47 +179,132 @@ def _mktemp(command: str):
     return made if words[:1] == ["mktemp"] and re.fullmatch(r"[\w./:${}~+@%,-]+", made) else None
 
 
+def _unwrapped(words: list) -> tuple:
+    """(the command, the wrappers before it, its inline NAME=value words). Behind a wrapper, an option, a word that starts
+    with a digit or a `$` and the word after an option (unless it is one the rules judge) are the wrapper's."""
+    wrappers, inline, value = [], [], False
+    for i, word in enumerate(words):
+        if ASSIGNMENT.fullmatch(word):
+            inline.append(word)
+        elif word in WRAPPERS:
+            wrappers.append(word)
+            value = False
+        elif not wrappers or not (word[:1] in "-$" or word[:1].isdigit() or value and not JUDGED.fullmatch(word)):
+            return words[i:], wrappers, inline
+        else:
+            value = word.startswith("-")
+    return [], wrappers, inline
+
+
+def _either(states: list) -> State:
+    """What is known after a group with these ways through it: only what they agree on."""
+    first = states[0]
+    env, given = ({k: v if all(getattr(s, part).get(k) == v for s in states) else SUB for s in states
+                   for k, v in getattr(s, part).items()} for part in ("env", "given"))
+    return State(first.cwd if all(s.cwd == first.cwd for s in states) else None,
+                 first.dirs if all(s.dirs == first.dirs for s in states) else (), env, given)
+
+
+def _turns(env: dict, groups: list) -> list:
+    """The names a command inside these groups sees, once for each turn of the `for` loops around it."""
+    envs = [env]
+    for name, words in (g.turns for g in groups if g.turns and env.get(g.turns[0]) == TURN):
+        if len(envs) * len(words) <= 64:  # past that, the name stays unknown
+            envs = [{**e, name: SUB if w is None else w} for e in envs for w in words] or envs
+    return envs
+
+
+def _moved(tokens: list, now: State) -> State:
+    """The State after a `cd`, `pushd` or `popd`; a folder that cannot be read is None."""
+    to = next((t for t in tokens[1:] if t == "-" or not t.startswith("-")), None)
+    if tokens[0] == "popd" or tokens[0] == "pushd" and (to is None or to.startswith("+")):
+        last = now.dirs[-1] if tokens == ["popd"] and now.dirs else None
+        return now._replace(cwd=last, dirs=now.dirs[:-1] if last else ())
+    to = _known("~" if to is None else to, now.env)
+    known = to is not None and to != "-" and (now.cwd is not None or os.path.isabs(to))
+    return now._replace(cwd=os.path.normpath(os.path.join(now.cwd or "/", to)) if known else None,
+                        dirs=(*now.dirs, now.cwd) if tokens[0] == "pushd" else now.dirs)
+
+
 def _calls(command: str, cwd, env: dict, given=None, depth: int = 0, whole: bool = True):
     """Each Call that `command` runs, in order: the parts of a chain or a pipe, a substitution before the command it sits
     in, and the text a shell's `-c` or `eval` runs. Quoted text is one word and a heredoc body is data unless a shell
-    reads it. `cd` and NAME=value count for what comes after them. `whole`: the bodies are still in `command`."""
+    reads it. `whole`: the bodies are still in `command`.
+
+    `cd`, `pushd`, `popd` and NAME=value count for what comes after them, as far as the shell keeps them: not past the
+    `( ... )`, the side of a pipe or the `&` list they ran in, nor out of a function's body; past an `if`, a loop or a
+    `case`, only where every way through it agrees."""
     if depth > 4:
         return
-    env, given = dict(env), dict(given or {})
-    for segment, subs in _shell_parts(_bodies_out(command) if whole else command):
+    now = State(cwd, (), dict(env), dict(given or {}))
+    groups, line, pipe, piped, before = [], now, now, False, ""  # line, pipe: the State its `&` list, its pipe began with
+    for segment, subs, end in _shell_parts(_bodies_out(command) if whole else command):
+        words, header = _words(segment), False
+        if not words and end == "\n" and before in ("|", "|&", "&&", "||"):  # the list goes on in the next line
+            continue
+        while words and words[0] in KEYWORDS and not header:
+            word, top = words.pop(0), groups[-1] if groups else None
+            if word in GROUPS:
+                header = word in ("for", "select", "case")
+                turns = (words[0], [_known(w, now.env) for w in words[2:]]) if word in ("for", "select") and words else None
+                groups.append(Group("function" if word == "{" and before == ")" else word, turns, now, [now], line, pipe, piped))
+                if turns:
+                    now = now._replace(env={**now.env, words[0]: TURN})
+                line, pipe, piped = now, now, False
+            elif top and word == GROUPS.get(top.kind):
+                if top.kind != "{":
+                    now = top.start if top.kind == "function" else _either([*top.ends, now])
+                line, pipe, piped = groups.pop()[4:]
+            elif top and top.kind == "if" and word in ("elif", "else"):
+                top.ends[:] = top.ends[word == "else":] + [now]  # with an else, no way through skips every branch
+                now = line = pipe = top.start
         for inner in subs:
-            yield from _calls(inner, cwd, env, given, depth + 1, whole=False)
-        tokens, xargs, inline = _words(segment), False, []
-        while tokens and (tokens[0] in WRAPPERS or ASSIGNMENT.fullmatch(tokens[0])):
-            inline += [] if tokens[0] in WRAPPERS else [tokens[0]]
-            xargs = xargs or tokens[0] == "xargs"
-            tokens = tokens[1:]
+            yield from _calls(inner, now.cwd, now.env, now.given, depth + 1, whole=False)
+        tokens, wrappers, inline = _unwrapped([] if header else words)
         exports = bool(tokens) and tokens[0] in ("export", "local", "readonly")
         if exports:
             inline, tokens = inline + tokens[1:], []
-        known, seen = (dict(env), dict(given)) if tokens else (env, given)  # an inline one is that command's alone
+        known, seen = dict(now.env), dict(now.given)
         for name, value in (m.groups() for m in map(ASSIGNMENT.fullmatch, inline) if m):
             value = _known(value, known)
-            known.pop(name, None)
-            if value is not None:
-                known[name] = value
+            known[name] = SUB if value is None else value
             if tokens or exports:
-                seen[name] = SUB if value is None else value
+                seen[name] = known[name]
         if not tokens:
+            now = now._replace(env=known, given=seen)
+        elif tokens[0] in ("cd", "pushd", "popd"):
+            now = _moved(tokens, now) if set(wrappers) <= {"command", "time"} else now
+        else:
+            shell = next((k for k, t in enumerate(tokens) if _base(t) in SHELLS), len(tokens))
+            text = next((tokens[k + 1] for k in range(shell + 1, len(tokens) - 1) if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", tokens[k])),
+                        " ".join(tokens[1:]) if tokens[0] == "eval" else None)
+            if text is not None:
+                yield from _calls(text, now.cwd, known, seen, depth + 1)
+            for each in _turns(now.env, groups):
+                yield Call(tokens, now.cwd, each, seen, "xargs" in wrappers)
+        before = end
+        if end in ("|", "|&"):  # each side of a pipe is a shell of its own, but for the last one in zsh
+            now, piped = pipe, True
             continue
-        if tokens[0] in ("cd", "pushd"):
-            to = _known(next((t for t in tokens[1:] if t == "-" or not t.startswith("-")), "~"), env)
-            if to is None or to == "-" or cwd is None and not os.path.isabs(to):
-                cwd = None
-            else:
-                cwd = os.path.normpath(os.path.join(cwd or "/", to))
+        if end == "(":
+            groups.append(Group("(", None, now, [], line, pipe, piped))
+            line, pipe, piped = now, now, False
             continue
-        shell = next((k for k, t in enumerate(tokens) if _base(t) in SHELLS), len(tokens))
-        text = next((tokens[k + 1] for k in range(shell + 1, len(tokens) - 1) if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", tokens[k])),
-                    " ".join(tokens[1:]) if tokens[0] == "eval" else None)
-        if text is not None:
-            yield from _calls(text, cwd, known, seen, depth + 1)
-        yield Call(tokens, cwd, env, seen, xargs)
+        inside = [g.kind for g in groups]
+        if end == ")" and "(" in inside and inside[-1] != "case":  # in a case, it ends a pattern
+            while groups[-1].kind != "(":
+                groups.pop()
+            now, _, line, pipe, piped = groups.pop()[2:]
+            continue
+        if end == "&":  # bash puts the whole list in the background, zsh its last pipe
+            now = _either([line, pipe])
+        elif piped:
+            now = _either([pipe, now])
+        before = ";" if end == ")" else end
+        if end.startswith(";") and end != ";" and inside[-1:] == ["case"]:
+            groups[-1].ends.append(now)
+            now = groups[-1].start
+        pipe, piped, line = now, False, line if end in ("&&", "||") else now
 
 
 def _force_push(args: list) -> bool:
@@ -342,8 +439,9 @@ def _bodies_out(command: str) -> str:
         i += 1
         for m in HEREDOC.finditer(line):
             words = _split(SEPARATORS.split(line[:m.start()])[-1].strip())
-            while words and (words[0] in WRAPPERS or ASSIGNMENT.fullmatch(words[0])):
+            while words and words[0] in KEYWORDS:
                 words = words[1:]
+            words = _unwrapped(words)[0]
             keep = bool(words) and _base(words[0]) in SHELLS
             tabs, end = m.group(1) == "-", m.group(3)
             while i < len(lines):

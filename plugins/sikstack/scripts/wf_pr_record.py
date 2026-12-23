@@ -352,7 +352,7 @@ def cmd_pr_record(args: argparse.Namespace) -> None:
     if unpassed:
         # A PR recorded before the pass (the last review's draft, or one sent before it) needs what its push needed:
         # a review's record at the tip and, before the last review, the operator's accept of it (R0, R1, R2).
-        refusals = pass_record_refusals(args.phase, data, "pr")
+        refusals = pass_record_refusals(args.phase, data, "pr", entry.get("repo") or "host")
         if refusals:
             raise SystemExit(f"pr record {args.phase} --url: refused -- {_pr_label(entry)} is recorded before {args.phase}'s review "
                              f"passed, and no review lets its tip go ({wf_record.RECORD_REL}): the last review writes its record at "
@@ -418,12 +418,14 @@ def _phase_scope_product_files(phase_id: str):
 PASS_RECORD_LEGACY = "pass_record: legacy phase -- pass recorded without the record"
 
 
-def _pass_record_ranges(phase_id: str, data: dict):
-    """(ranges, None) for the repos `phase scope <P>` lists committed product files in (wf_record_git.scope_ranges:
-    name, cwd, base, head, files repo-relative, deleted, prefix, added), or (None, why)."""
+def _pass_record_ranges(phase_id: str, data: dict, repo=None):
+    """(ranges, None) for the repos `phase scope <P>` lists committed product files in, or for `repo` alone (`host`: the
+    host's own) (wf_record_git.scope_ranges: name, cwd, base, head, files repo-relative, deleted, prefix, added), or
+    (None, why)."""
     import contextlib
     import io
-    ns = argparse.Namespace(phase=phase_id, base=None, head=None, json=True, repo=None, pathspec=False)
+    ns = argparse.Namespace(phase=phase_id, base=None, head=None, json=True, pathspec=False,
+                            repo=None if repo in (None, "host") else [repo])
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
@@ -456,17 +458,18 @@ def _pass_record_ranges(phase_id: str, data: dict):
             entries.append(entry("host", HOST_ROOT, dict(out, files=own), ""))
     elif out.get("files") and out.get("base") and out.get("head"):
         entries.append(entry("host", HOST_ROOT if NESTED is not None else ROOT, out, ""))
-    return wf_record_git.scope_ranges(entries), None
+    return wf_record_git.scope_ranges([e for e in entries if repo in (None, e["name"])]), None
 
 
-def pass_record_refusals(phase_id: str, data: dict, mode: str = "pass"):
+def pass_record_refusals(phase_id: str, data: dict, mode: str = "pass", repo=None):
     """None when the record does not apply (a legacy phase, or no product file in phase scope); else
     wf_record.check's refusal lines (empty: it holds). `mode` pass: R0 and R1 (review --verdict pass, gate open, the
-    close's pass step); `pr`: what a draft needs, R2 too (pr record before the pass)."""
+    close's pass step), on every repo of the phase; `pr`: what a draft of `repo`'s branch needs, on that repo alone, R2
+    too (pr record before the pass)."""
     if not data.get("pass_record"):
         return None
     pdir = require_phase(phase_id)
-    ranges, why = _pass_record_ranges(phase_id, data)
+    ranges, why = _pass_record_ranges(phase_id, data, repo)
     if ranges is None:
         return [f"R0: {why}"]
     if not ranges:
@@ -475,7 +478,9 @@ def pass_record_refusals(phase_id: str, data: dict, mode: str = "pass"):
     if bad:
         return [f"R0: {wf_record.RECORD_REL} {bad}"]
     acceptance = phase_acceptance(data)
-    return wf_record.check(rec, phase=phase_id, pdir=pdir, ranges=ranges, slices=wf_record.phase_slices(pdir),
+    repos = {"host": ("", HOST_ROOT or ROOT), **{r["name"]: (r["path"], _phase_repo_store(r, data)[0] or HOST_ROOT / r["path"])
+                                                 for r in nested_repos()}}
+    return wf_record.check(rec, phase=phase_id, pdir=pdir, ranges=ranges, repos=repos, slices=wf_record.phase_slices(pdir),
                            required_gate=bool(acceptance and acceptance.get("required") is True), draft=(mode == "pr"))
 
 

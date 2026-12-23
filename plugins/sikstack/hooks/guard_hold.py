@@ -10,16 +10,17 @@ branch the guard cannot read is the one checked out, and a push or a draft there
 commits or moves a branch (CHANGES) is refused: it passes in a call of its own. In a plain checkout the operator's
 branches and the phase's are not told apart, so an unrecorded branch there gets one line of advice. The workspace is the
 nearest `.sikstack/` above the folder the call runs in, else the session's, and a push or a draft from a folder the
-guard cannot read is judged in the session's; a phase with a worktree on this disk is read there.
+guard cannot read is judged in the session's; a phase with a worktree on this disk is read there. Only the repo a call
+sends or names is judged: another repo's commits, or its PR of the same number, hold nothing.
 
 It fails open: an unreadable workspace, a missing module, a legacy phase (no stamp) and, for a push or a draft, a phase
 with no product file pass. Its limits: a held PR that `pr record` has not recorded is known by its branch alone, so a
-Ready or merge naming it by URL or number passes; from any other checkout or clone the phase's commit passes under
-another name, onto the base branch (a local merge of its branch pushed from there too) and after a command that switched
-to its branch, made it or committed to it first; so does, from anywhere, a push after a commit made by a script, an
-alias or a git command CHANGES does not name, one whose unreadable branch is not the one checked out, one to a target
-only git's configuration names, one from a folder the same command makes, and one under another name, after a commit in
-the same command, from a folder the guard cannot read."""
+Ready or merge naming it by URL or number passes, as does one naming its repo by an old name; from any other checkout or
+clone the phase's commit passes under another name, onto the base branch (a local merge of its branch pushed from there
+too) and after a command that switched to its branch, made it or committed to it first; so does, from anywhere, a push
+after a commit made by a script, an alias or a git command CHANGES does not name, one whose unreadable branch is not the
+one checked out, one to a target only git's configuration names, one from a folder the same command makes, and one under
+another name, after a commit in the same command, from a folder the guard cannot read."""
 from __future__ import annotations
 
 import collections
@@ -164,51 +165,45 @@ def _same_repo(at, location) -> bool:
 
 
 def _read_refusals(held, at, tip: str, named: bool = True):
-    """wf_record's refusals for the phase with the repo at `at` read at `tip`, the others at their HEAD: the ranges `phase
-    scope` reads (base = the engine's base rule, wf_record_git.resolve_base, from the phase's anchor; files = the product
-    files base..head). None when the record does not apply: no product file or, for a commit not `named` by a branch of
-    the phase, none of the phase's own commits in it."""
+    """wf_record's refusals for the one repo a push or a draft sends, the one checked out at `at`, read at `tip`: the range
+    `phase scope` reads (base = the engine's base rule, wf_record_git.resolve_base, from the phase's anchor; files = the
+    product files base..tip). None when the record does not apply: no product file in it or, for a commit not `named` by
+    a branch of the phase, none of the phase's own commits."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
     import wf_record  # noqa: E402 - the validator; a missing module fails open (the caller's except)
     import wf_record_git  # noqa: E402
     from pathlib import Path
-    data, host, repos = held.data, held.host, held.repos
-    ws_rel = os.path.relpath(os.path.realpath(held.ws), host)
-    spaces = [("host", host, data.get("host_anchors"), "",
-               [".", f":(exclude){ws_rel}"] + [f":(exclude){rel}" for rel, _ in repos.values()])]
+    data, repos = held.data, {"host": ("", held.host), **held.repos}  # {name: (its folder in the host, its checkout)}
+    name, folder = next(((n, rel) for n, (rel, path) in repos.items() if path == at), (None, ""))
     anchors = data.get("repo_anchors") if isinstance(data.get("repo_anchors"), dict) else {}
-    spaces += [(name, path, anchors.get(name), rel + "/", ["."]) for name, (rel, path) in repos.items()]
-    defaults = {r.get("name"): r.get("default_branch") for r in _registry(held.ws)}
-    entries = []
-    for name, cwd, anchor, prefix, spec in spaces:
-        if not isinstance(anchor, dict) or "created" not in anchor or not os.path.isdir(cwd) or _toplevel(cwd) != os.path.realpath(cwd):
-            continue
+    anchor = data.get("host_anchors") if name == "host" else anchors.get(name)
+    if not isinstance(anchor, dict) or "created" not in anchor or _toplevel(at) != at:
+        return None
+    default = next((r.get("default_branch") for r in _registry(held.ws) if r.get("name") == name), None)
+    spec = ["."] if name != "host" else [".", *(f":(exclude){rel}" for rel in (
+        os.path.relpath(os.path.realpath(held.ws), at), *(rel for rel, _path in held.repos.values())))]
 
-        def base_at(commit):
-            return wf_record_git.resolve_base(cwd, anchor.get("created"), defaults.get(name) if name != "host" else None,
-                                              head=commit)["base"] if commit else None
+    def base_at(commit):
+        return wf_record_git.resolve_base(at, anchor.get("created"), default, head=commit)["base"] if commit else None
 
-        own, pushed = _git_out(["rev-parse", "--verify", "-q", "HEAD^{commit}"], cwd), os.path.realpath(cwd) == at
-        head = tip if pushed else own
-        if pushed and not named and head != own:
-            shared, start = _git_out(["merge-base", own, head], cwd) if own else None, base_at(own)
-            if not shared or not start or wf_record_git.is_ancestor(cwd, shared, start):
-                return None
-        base = base_at(head)
-        listed = _git_out(["diff", "--name-only", "--relative", "--no-color", base, head, "--", *spec], cwd) if base else None
-        files = [f for f in (listed or "").splitlines() if f.strip()]
-        if files:
-            entries.append({"name": name, "cwd": cwd, "base": base, "head": head, "files": files, "prefix": prefix})
-        elif pushed and not named:
+    own = _git_out(["rev-parse", "--verify", "-q", "HEAD^{commit}"], at)
+    if not named and tip != own:
+        shared, start = _git_out(["merge-base", own, tip], at) if own else None, base_at(own)
+        if not shared or not start or wf_record_git.is_ancestor(at, shared, start):
             return None
-    if not entries:
+    base = base_at(tip)
+    listed = _git_out(["diff", "--name-only", "--relative", "--no-color", base, tip, "--", *spec], at) if base else None
+    files = [f for f in (listed or "").splitlines() if f.strip()]
+    if not files:
         return None
     rec, bad = wf_record.load(Path(held.pdir) / wf_record.RECORD_REL)
     if bad:
         return [f"R0: {wf_record.RECORD_REL} {bad}"]
     acceptance = data.get("acceptance")
-    return wf_record.check(rec, phase=held.pid, pdir=Path(held.pdir), ranges=wf_record_git.scope_ranges(entries),
-                           slices=wf_record.phase_slices(Path(held.pdir)), draft=True,
+    ranges = wf_record_git.scope_ranges([{"name": name, "cwd": at, "base": base, "head": tip, "files": files,
+                                          "prefix": folder and folder + "/"}])
+    return wf_record.check(rec, phase=held.pid, pdir=Path(held.pdir), ranges=ranges, repos=repos, draft=True,
+                           slices=wf_record.phase_slices(Path(held.pdir)),
                            required_gate=isinstance(acceptance, dict) and acceptance.get("required") is True)
 
 
@@ -425,35 +420,68 @@ def _gh_heads(tokens: list, verb_at: int):
     return heads, certain
 
 
-# gh pr ready's and merge's flags that take no value: the word after any other option may be that option's value
+# gh pr ready's and merge's flags that take no value: the word after an option in neither list may be its value
 GH_BOOL = ("--admin", "--auto", "--delete-branch", "-d", "--disable-auto", "--merge", "-m", "--rebase", "-r", "--squash",
            "-s", "--undo")
+# Those that take the next word as their value, the short ones at the end of a cluster too
+GH_TAKES = re.compile(r"-[defmrsw]*[AbFRt]|--(?:author-email|body|body-file|match-head-commit|repo|subject)")
+REPO_FLAG = re.compile(r"\0(?:-[defmrsw]*R[=\0]?|--repo[=\0])([^\0]*)")  # and its value, in the words joined by NUL
 PULL_URL = re.compile(r"\S*?([^/\s=]+/[^/\s]+)/pull/0*(\d+)(?:\D\S*)?")
 
 
-def _names_pr(word: str, entry: dict) -> bool:
-    """True when a word of the call is the recorded PR's branch (`<owner>:<branch>` too), its number, or a URL of it."""
-    if word.split(":", 1)[-1] == entry["branch"]:
-        return True
-    held = PULL_URL.fullmatch(entry["url"].lower()) if isinstance(entry.get("url"), str) else None
-    said = PULL_URL.fullmatch(word.lower())
-    if held is None:
+def _repo_names(text) -> set:
+    """The owner/name of each repo URL or -R value in `text`."""
+    return set(re.findall(r"(?:^|[\s/:])([^\s/:]+/[^\s/:]+?)(?:\.git)?/?(?=\s|$)", (text or "").lower()))
+
+
+def _gh_words(call, verb_at: int) -> tuple:
+    """(the words after the verb, the repos -R or else GH_REPO names) of a `gh pr` call: one the guard cannot read is None,
+    an option's value ""."""
+    takes = [bool(GH_TAKES.fullmatch(t)) for t in call.tokens]
+    words = ["" if takes[i - 1] and not takes[i - 2] else _known(t, call.env) for i, t in enumerate(call.tokens)][verb_at + 1:]
+    said = [_known(r, call.env) for r in REPO_FLAG.findall("\0".join(call.tokens)) if r]
+    default = call.given.get("GH_REPO", os.environ.get("GH_REPO"))
+    return words, said or ([None if "$" in default else default] if default else [])
+
+
+def _elsewhere(entry: dict, said: list, location, opens: bool = False) -> bool:
+    """True when a `gh pr` call is about another repo than `entry`'s: the one -R names (`said`; the recorded PR's URL says
+    which is `entry`'s) or, with none and for a call that `opens` a PR (its branch is read there), the one checked out at
+    `location`, when it is no worktree or clone of `entry`'s (their remotes tell)."""
+    pull = PULL_URL.fullmatch(str(entry.get("url")).lower())
+    held, named = {pull.group(1)} if pull else set(), _repo_names("\n".join(r or "" for r in said))
+    if said and not opens:
+        return bool(held and named) and None not in said and not held & named
+    if not location or not _toplevel(location) or _same_repo(entry["at"], location):
         return False
-    return said.groups() == held.groups() if said else word.lstrip("#").lstrip("0") == held.group(2)
+    ours, theirs = (_repo_names(_git_out(["config", "--get-regexp", r"^remote\..*\.(url|pushurl|gh-resolved)$"], p))
+                    for p in (entry["at"], location))
+    return None not in said and not (held | ours) & (named | theirs)
+
+
+def _names_pr(word: str, entry: dict, elsewhere: bool) -> bool:
+    """True when a word of the call is a URL of the recorded PR or, unless the call is about another repo, its branch
+    (`<owner>:<branch>` too) or its number."""
+    held, said = (PULL_URL.fullmatch(str(url).lower()) for url in (entry.get("url"), word))
+    if said:
+        return held is not None and said.groups() == held.groups()
+    return not elsewhere and (word.split(":", 1)[-1] == entry["branch"]
+                              or held is not None and word.lstrip("#").lstrip("0") == held.group(2))
 
 
 def _may_be_held(call, verb_at: int, entry: dict, location, moved: bool) -> bool:
     """True when a `gh pr ready` / `merge` call names the recorded PR with any of its words; or names no PR for certain and
     could mean this one: a word unread here, more words from xargs, or gh's default, the branch checked out (one the
     same command switches to, or a folder not on disk yet, is unknown)."""
-    words = [_known(t, call.env) for t in call.tokens[verb_at + 1:]]
-    if any(w is not None and _names_pr(w, entry) for w in words):
+    words, said = _gh_words(call, verb_at)
+    elsewhere = _elsewhere(entry, said, location)
+    if any(w and _names_pr(w, entry, elsewhere) for w in words):
         return True
     for before, word in zip(["", *words], words):  # a readable operand: not an option, nor maybe an option's value
         if word and not word.startswith("-") and before is not None and (
                 not before.startswith("-") or "=" in before or before in GH_BOOL):
             return False
-    return call.xargs or None in words or moved or location is None or _branch_at(location) == entry["branch"]
+    return call.xargs or None in words or not elsewhere and (moved or location is None or _branch_at(location) == entry["branch"])
 
 
 def _hold_gh(call, session, moved: bool, changed: list):
@@ -486,6 +514,7 @@ def _hold_gh(call, session, moved: bool, changed: list):
         return None
     top = _toplevel(location) if inside else None
     heads, certain = _gh_heads(tokens, verb_at)
+    said = _gh_words(call, verb_at)[1]
     heads = [_known(h, call.env) for h in heads]
     out = _branch_at(location) if inside else None
     current = None if certain and None not in heads else out
@@ -496,7 +525,7 @@ def _hold_gh(call, session, moved: bool, changed: list):
         for e in held.entries:
             branch, at = e.get("branch"), e["at"]
             named = bool(branch) and (branch in names or branch == current and _same_repo(at, location))
-            if not named and not (e["place"] and current is not None and at == top):
+            if not named and not (e["place"] and current is not None and at == top) or _elsewhere(e, said, inside and location, True):
                 continue
             branch = branch if named else current
             repo_at = at if at is not None and os.path.isdir(at) else (location if inside else None)

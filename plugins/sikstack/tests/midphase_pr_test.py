@@ -18,6 +18,9 @@ scratch repos with a local bare origin (nothing leaves this machine):
   substitution or an unknown name is the one checked out; after a call in the same command that makes a commit or a branch
   the push is refused and says to run it in a call of its own, where a reviewed tip passes; onto the base branch it waits
   for the pass; from a checkout that is not the phase's all of it passes;
+- one-repo: on a host with two repos, one accept names both; a commit in one, and a read of it, holds nothing of the
+  other: its push, its draft, `pr record`, and a base-in then its push, the guard and `pr record` alike; its own next
+  commit, a finding of its own unruled or not fixed, and the pass, which judges every repo, are still refused;
 - right-pushes: every state in which the skills push or open a phase's branch passes: the would-pass draft, an open
   refused once and resumed, a fix round's update, a base-in after the review, a team repo after the accept, a repo with
   no drafts after the pass, a stack bottom-up, a reopened phase's fix round, the landing's push, the `pr-assets`
@@ -82,7 +85,7 @@ def execution_of(ws, pid="P1"):
 
 def commit_state(ws):
     git(Path(ws) / ".sikstack", "add", "-A")
-    git(Path(ws) / ".sikstack", "commit", "-qm", "chore: state")
+    git(Path(ws) / ".sikstack", "commit", "-q", "--allow-empty", "-m", "chore: state")
 
 
 def change(repo, text, name="app.txt"):
@@ -353,6 +356,89 @@ def case_what_it_sends(base):
     expect("and a branch made in the call still waits for a call of its own", tree, "deny", made, ALONE)
 
 
+def two_repos(base):
+    """A host whose started P1 has a commit on feat/x in `api` and in `api-web` (one name begins the other), each with a
+    local bare origin, both read at their tips and accepted; (the host, those tips)."""
+    host, tips = base / "host", {}
+    host.mkdir(parents=True)
+    git(host, "init", "-q", "-b", "main")
+    (host / ".git/info/exclude").write_text("/api/\n/api-web/\n", encoding="utf-8")
+    git(host, "commit", "-q", "--allow-empty", "-m", "host")
+    for name in ("api", "api-web"):
+        git(base, "init", "-q", "--bare", "-b", "main", f"{name}.git")
+        git(host, "clone", "-q", str(base / f"{name}.git"), name)
+        git(host / name, "checkout", "-q", "-B", "main")
+        change(host / name, "base")
+        change(host / name, "other", "other.txt")
+        git(host / name, "push", "-q", "-u", "origin", "main")
+    must(host, "init")
+    for args in (("repo", "add", "api"), ("repo", "add", "api-web"), ("phase", "new", "--phase", "P1", "--name", "toy", "--objective", "toy"),
+                 ("gate", "P1", "waive", "--note", "toy"), ("slice", "start", "P1.DECOMP"), ("slice", "finish", "P1.DECOMP", "--outcome", "cut"),
+                 ("slice", "new", "--phase", "P1", "--slice", "M1", "--name", "early", "--kind", "review", "--order", "15"),
+                 ("slice", "new", "--phase", "P1", "--slice", "S2", "--name", "two", "--kind", "implementation", "--order", "20")):
+        must(host, *args)
+    for name in ("api", "api-web"):
+        must(host, "pr", "branch", "P1", "--repo", name, "--name", "feat/x")
+        tips[name] = change(host / name, f"{name} one")
+    must(host, "slice", "start", "P1.M1")
+    rule(host, tips)
+    must(host, "slice", "finish", "P1.M1", "--outcome", "accepted " + ", ".join(f"{n}@{t}" for n, t in tips.items()) + ': operator: "yes"')
+    return host, tips
+
+
+def rule(ws, heads, *rulings):
+    topics = pdir_of(ws) / "topics"
+    topics.mkdir(parents=True, exist_ok=True)
+    (topics / "review-record.json").write_text(json.dumps({"heads": heads, "rulings": list(rulings)}) + "\n", encoding="utf-8")
+
+
+def sends(host, name, want, what, says=""):
+    """The push and the draft of `name`'s branch from its checkout, and its `pr record`, all answer `want`."""
+    commit_state(host)
+    got = {c: guard(host / name, c) for c in SENDS}
+    rc, out = sik(host, "pr", "record", "P1", "--repo", name, "--url", f"https://example.invalid/acme/{name}/pull/7")
+    git(host / ".sikstack", "reset", "-q", "--hard")
+    got["pr record"] = ("pass" if rc == 0 else "deny", out)
+    check(what, all(v[0] == want and says in v[1] for v in got.values()), json.dumps(got, indent=1))
+
+
+def case_one_repo(base):
+    host, tips = two_repos(base)
+    for name in tips:
+        sends(host, name, "pass", f"both repos read and accepted: {name} goes")
+    web = change(host / "api-web", "web two")
+    sends(host, "api-web", "deny", "a commit in api-web waits for its own review", "R0: heads.api-web")
+    sends(host, "api", "pass", "and api, unchanged, still goes")
+    expect("named from the host's folder too", host, "pass", ("git -C api push origin feat/x", "cd api && gh pr create --draft --head feat/x"))
+    expect("and chained after a commit in api-web", host / "api", "pass", ("git -C ../api-web commit -qam x && git push origin feat/x",))
+    topics, found = pdir_of(host) / "topics", "### C01 · failure paths · major · confirmed\n\n**Evidence.** `{}`\n"
+
+    def finding(name, at, want, what, says="", *rulings):
+        (topics / name).write_text(found.format(at), encoding="utf-8")
+        rule(host, tips, *(dict({"file": f"topics/{name}", "id": "C01", "ruling": "upheld"}, **r) for r in rulings))
+        sends(host, "api", want, what, says)
+        (topics / name).unlink()
+
+    not_done = {"outcome": "fix", "by": "P1.S2"}
+    finding(f"code-read-api-web-{web[:7]}.md", "app.txt:3", "pass", "a read of api-web not ruled yet holds nothing of api")
+    finding(f"code-read-{web[:7]}.md", "app.txt:3", "pass", "nor one that names it by its commit alone")
+    finding(f"code-read-api-web-{web[:7]}.md", "app.txt:3", "pass", "nor its fix not done", "", not_done)
+    finding("code-read.md", "api-web/app.txt:3", "pass", "nor a finding of it in a file that names no repo")
+    finding(f"code-read-api-{tips['api'][:7]}.md", "app.txt:2", "deny", "a read of api not ruled yet does", "C01 unruled")
+    finding(f"code-read-api-{tips['api'][:7]}.md", "app.txt:2", "deny", "and its fix not done", "not done", not_done)
+    finding(f"code-read-api-web-{web[:7]}-audit.md", "api/app.txt:2", "deny", "and a finding of api in an audit that names api-web", "C01 unruled")
+    finding(f"code-read-{'0' * 7}.md", "app.txt:2", "deny", "and a file whose commit no repo holds", "cannot be placed")
+    rule(host, tips)
+    rc, out = sik(host, "check", "--no-rebuild", "--record", "P1")
+    check("the pass's own read still judges every repo", rc == 1 and "R0: heads.api-web" in out and "heads.api " not in out, out)
+    git(host / "api", "push", "-q", "-u", "origin", "feat/x")
+    move_main(host / "api")
+    must(host, "pr", "base-in", "P1", "--repo", "api")
+    sends(host, "api", "pass", "a clean base-in on api goes too")
+    change(host / "api", "api two")
+    sends(host, "api", "deny", "api's own next commit waits for its own review", "R0: heads.api ")
+
+
 def assets(repo, base):
     """close.md's pr-assets steps in a temporary worktree, up to the push."""
     tmp = base / "assets"
@@ -422,7 +508,7 @@ def case_right_pushes(base):
 
 
 CASES = (("mid-phase", case_mid_phase), ("as-written", case_as_written), ("one-accept", case_one_accept), ("side-doors", case_side_doors),
-         ("what-it-sends", case_what_it_sends),
+         ("what-it-sends", case_what_it_sends), ("one-repo", case_one_repo),
          ("right-pushes", case_right_pushes))
 
 if __name__ == "__main__":

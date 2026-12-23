@@ -45,7 +45,8 @@ record's head for that repo. At an older head the diff runs from the base rule's
 tip's base and that head), so a read taken before a rebase or a merge of main sees only the phase's own lines. A file
 R1 cannot place (a repo with no range here, a head that is no commit there, or one outside the phase's range) is
 refused; so is an upheld finding the diff must decide, when its path is a file of more than one repo and its file
-names no repo.
+names no repo. For `pr record` and the guard, which judge the one repo a branch sends, a file or a finding of another
+repo of the host is passed over.
 
 The rules (each refusal is one line naming its rule and the offending item):
 
@@ -75,8 +76,8 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from wf_record_git import (classify, commit_time, file_scope, findings_files, _head_matches, is_ancestor, own_diff_at,
-                           range_at, resolve_path, rev_parse)
+from wf_record_git import (classify, commit_time, file_scope, findings_files, _head_matches, HEX_RE, is_ancestor,
+                           own_diff_at, range_at, resolve_path, rev_parse)
 
 
 RECORD_REL = "topics/review-record.json"
@@ -269,12 +270,14 @@ def rework_line(pdir: Path) -> str:
 # ------------------------------------------------------------------------------------------------------ the rules
 
 
-def check(rec, *, phase: str, pdir: Path, ranges: list, slices: list, required_gate: bool, draft: bool = False) -> list:
+def check(rec, *, phase: str, pdir: Path, ranges: list, slices: list, required_gate: bool, draft: bool = False,
+          repos=None) -> list:
     """The refusals of `rec` (None: no record) on this phase, one line each; empty: the record holds.
 
     `ranges`: scope_ranges() of the repos the phase changed. `slices`: phase_slices(). `draft` (`pr record` and the
-    guard: what a push and a draft need): R0 judges a stack's lower branch at the head it was read with (_read_with), R1
-    takes a `decision` on a waived gate too, and R2 is asked."""
+    guard: what a push and a draft need): `ranges` holds the one repo they send, R0 judges a stack's lower branch at the
+    head it was read with (_read_with), R1 takes a `decision` on a waived gate too and, by `repos` ({name: (its folder in
+    the host, its checkout)}, every repo of the host), passes over what is another repo's, and R2 is asked."""
     if rec is None:
         return [f"R0: no {RECORD_REL}: the review writes it (kind: review, heads at the tip, every finding ruled)"]
     problems = shape_problems(rec)
@@ -283,7 +286,11 @@ def check(rec, *, phase: str, pdir: Path, ranges: list, slices: list, required_g
     if draft:
         ranges = [_read_with(rec["heads"].get(r["name"]), r) for r in ranges]
     out, moved = _r0(rec, ranges)
-    out += _r1(rec, phase=phase, pdir=pdir, ranges=ranges, slices=slices, required_gate=required_gate, moved=moved, draft=draft)
+    names = {r["name"] for r in ranges}
+    others = [{"name": name, "cwd": at, "prefix": folder and folder + "/", "files": [], "head": "HEAD"}
+              for name, (folder, at) in (repos or {}).items() if draft and name not in names]
+    out += _r1(rec, phase=phase, pdir=pdir, ranges=ranges, slices=slices, required_gate=required_gate, moved=moved, draft=draft,
+               others=others)
     return out + _r2(rec["heads"], phase, slices) if draft else out
 
 
@@ -341,14 +348,36 @@ def _r0(rec, ranges) -> tuple:
     return out, moved
 
 
-def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved, draft) -> list:
+def _reads_other(entry: dict, ranges: list, others: list) -> bool:
+    """True when a findings file read one of `others`, not the one repo of `ranges`: by the repo it names (its `repo`, else
+    the longest name its file name begins with), else by the one that holds the commit it names."""
+    tail = re.sub(r"^code-read-?|\.md$", "", Path(entry["path"]).name)
+    known = [r["name"] for r in (*ranges, *others)]
+    repo = entry["repo"] or max((n for n in known if f"{tail}-".startswith(f"{n}-")), key=len, default=None)
+    if repo is None:
+        head = entry["head"] or next((t.lower() for t in tail.split("-") if HEX_RE.fullmatch(t.lower())), None)
+        repo = next((r["name"] for r in (*ranges, *others) if head and rev_parse(head, r["cwd"])), None)
+    return repo in known and repo != ranges[0]["name"]
+
+
+def _is_others(f: dict, other: bool, ranges: list, others: list) -> bool:
+    """True when finding `f` is of one of `others`, not the one repo of `ranges`: its path is not spelled as that repo's and,
+    for a file that read another (`other`), another holds it or neither does; for any other file, another alone does."""
+    path = f["path"] or ""
+    here, there = (path and resolve_path(path, repos) for repos in (ranges, others))
+    if here and ranges[0]["prefix"] and path.startswith(ranges[0]["prefix"]):
+        return False
+    return bool(there or not here) if other else bool(there and not here)
+
+
+def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved, draft, others) -> list:
     out = []
     cr = rec.get("code_reader") or {}
     rulings = rec.get("rulings") or []
     by_key = {}
     for r in rulings:
         by_key.setdefault((r["file"], r["id"]), r)
-    known, files = set(), findings_entries(rec, pdir)
+    known, paths, files = set(), [], findings_entries(rec, pdir)
     tips = {r["name"]: moved.get(r["name"], r["head"]) for r in ranges}  # the record's head per repo, once R0 holds
     headless = {}
     if cr.get("files") == []:
@@ -356,11 +385,23 @@ def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved, draft) -> lis
     for entry in files:
         rel = entry["path"]
         fpath = Path(rel) if os.path.isabs(rel) else Path(pdir) / rel
+        other = bool(others) and _reads_other(entry, ranges, others)
         try:
             text = fpath.read_text(encoding="utf-8")
         except OSError:
+            if other:
+                continue
             out.append(f"R1: findings file {rel} is missing: the code reader or the audit writes it, and the record names it as written")
             continue
+        findings = parse_findings(text)
+        known.update((rel, f["id"]) for f in findings)
+        if others:
+            findings = [f for f in findings if not _is_others(f, other, ranges, others)]
+        if other and not findings:
+            continue
+        if other:  # an audit names one repo and may find in each: what it found here is read at the record's head
+            entry = {"path": rel, "repo": ranges[0]["name"], "head": tips[ranges[0]["name"]]}
+        paths.append(rel)
         scope, named, why = file_scope(entry, ranges)
         if not named and len(scope) == 1:
             headless.setdefault(scope[0]["name"], []).append(rel)
@@ -370,12 +411,10 @@ def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved, draft) -> lis
         if why:
             out.append(f"R1: findings file {rel} cannot be placed: {why}: name the repo it read (repo) and the commit "
                        f"it read (head), a commit of the phase's range, so the diff decides its lines")
-        findings = parse_findings(text)
         unruled = [f["id"] for f in findings if (rel, f["id"]) not in by_key]
         if unruled:
             out.append(f"R1: {rel}: {', '.join(unruled)} unruled: rule every finding (upheld or rejected with why)")
         for f in findings:
-            known.add((rel, f["id"]))
             r = by_key.get((rel, f["id"]))
             if r is not None:
                 out += _r1_finding(f, r, rel, phase=phase, ranges=scope, placed=not why, slices=slices,
@@ -385,7 +424,6 @@ def _r1(rec, *, phase, pdir, ranges, slices, required_gate, moved, draft) -> lis
             out.append(f"R1: {', '.join(rels)} are findings files of {repo} that name no head: write each as "
                        f'{{"path": ..., "repo": "{repo}", "head": "<the commit it read>"}}, so each finding is classified '
                        f"against the lines that read saw")
-    paths = [e["path"] for e in files]
     for r in rulings:
         if (r["file"], r["id"]) not in known and r["file"] in paths and Path(pdir, r["file"]).is_file():
             out.append(f"R1: the ruling for {r['id']} names no finding in {r['file']}")

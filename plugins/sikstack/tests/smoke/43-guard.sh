@@ -187,12 +187,19 @@ open(f"{ws}/app.txt", "w").close(); git("add", "app.txt"); git("commit", "-q", "
 U = "https://github.com/acme/toy/pull"
 with open(f"{ws}/.sikstack/works/phases/active/P1/phase.json", "w") as fh:
     json.dump({"id": "P1", "pass_record": True, "host_anchors": {"created": created}, "pr": {"branches": [{"branch": "feat/h", "url": f"{U}/7"}]}}, fh)
+for name, remote in (("other", None), ("clone", "git@github.com:acme/toy.git")):  # another repo on a branch of the same name; a clone
+    subprocess.run(["git", "init", "-q", "-b", "feat/h", f"{tmp}/{name}"], check=True)
+    remote and subprocess.run(["git", "-C", f"{tmp}/{name}", "remote", "add", "origin", remote], check=True)
 NAMES = ["7", "'#7'", "007", f"{U}/7", f"{U}/7/", f"{U}/7/files", "https://github.com/ACME/Toy/pull/7", "http://github.com/acme/toy/pull/7#x", "feat/h", "acme:feat/h",
          "-R acme/toy 7", "--squash 7", "8 7", "", "--squash --subject 8", '"$PR"', "$(gh pr view --json url -q .url)"]
 waits = [f"gh pr merge {n}" for n in NAMES] + [f"gh pr ready {n}" for n in NAMES if "--" not in n] + [
     "gh pr merge 7 --subject --disable-auto", "gh pr merge 7 --disable-auto=false", "gh pr ready 7 --undo=false", "gh -R acme/toy pr merge 7",
     "cd /tmp && gh pr merge 7", "PR=7; gh pr merge $PR", "echo 7 | xargs gh pr merge", f"cd {tmp}/not-yet && gh pr merge",
-    f"gh pr merge {U}/8 && gh pr merge 7"]
+    f"gh pr merge {U}/8 && gh pr merge 7"] + [
+    # the held repo, by -R, GH_REPO or a clone's remote, or a repo not known; a word unread may be the PR's URL
+    "gh pr merge 7 -R git@github.com:acme/toy.git", "gh pr merge 7 -sR ACME/toy", "gh pr merge 7 --repo=github.com/acme/toy", "gh pr merge 7 -Racme/toy", 'gh pr merge 7 -R "$REPO"',
+    f"gh pr merge {U}/7 -R acme/other", 'gh pr merge "$PR" -R acme/other', "gh pr merge 7 -t -R -b acme/other", 'gh pr merge 7 -R ""', "gh pr merge -t -b 7",
+    f"cd {tmp}/clone && gh pr merge 7", f"cd {tmp}/other && GH_REPO=acme/toy gh pr merge 7", f"cd {tmp}/other; export GH_REPO=$X; gh pr merge 7", f"cd {tmp}/other && gh pr merge 7 -R acme/toy"]
 for c in waits:
     for name, form in FORMS.items():
         text = form.replace("{}", c)
@@ -203,6 +210,8 @@ for c in waits:
             bad.append(f"[held? {name}: {c} -> {v}]")
 free = [f"gh pr ready {U.replace('toy', 'other')}/3 2>&1 | tail -2", "gh pr merge 8 -R acme/other --merge", f"gh pr merge {U.replace('toy', 'other')}/7 --squash",
         f"gh pr ready {U}/8; gh pr ready {U}/9", f"cd /tmp && gh pr merge {U}/8 --squash > f", "PR=8; gh pr merge $PR --squash", "gh pr merge --squash 8 | cat",
+        "gh pr merge 7 -R acme/other --merge", "gh -R acme/other pr merge 7", "gh pr merge 7 -sRacme/toy-2", "gh pr ready feat/h --repo=https://github.com/acme/other.git", "GH_REPO=acme/other gh pr merge 7",
+        f"cd {tmp}/other && gh pr merge 7 --squash", f"cd {tmp}/other && gh pr merge feat/h", f"cd {tmp}/other && gh pr merge", "gh pr merge 9 --subject x --body 7", "gh pr merge -db feat/h 9",
         "gh pr merge feat/other", "gh pr merge 77", "gh pr merge 8 --body \"$(cat notes.md)\"", "gh pr merge 8 --body 'after 7, see feat/h'",
         "gh pr ready 7 --undo", "gh pr merge 7 --disable-auto=true", "gh pr merge 7 --help", "gh pr view 7", "grep -n 'gh pr merge 7' f", "echo 'x; gh pr merge 7'"]
 bad += [f"[free? {c} -> {v}]" for c in free for v in [decide_hold(c, ws)] if v is not None]
@@ -216,7 +225,7 @@ bad += [f"[switched to it? {c}]" for c in ("git switch feat/h && gh pr merge --s
 print(" ".join(bad[:12]) + (f" (+{len(bad) - 12} more)" if len(bad) > 12 else ""))
 PY
 ) || gf_out="crashed: $gf_out"
-[ -z "$gf_out" ] && ok "one reading: every kept refusal holds in its plain form and in a chain, a pipe, a subshell, a substitution, backticks, bash -c, eval, a shell's heredoc, a continued line, a wrapper's options, a shell keyword and by -C, and after a cd the shell has dropped, each naming its invariant or valid workflow state, and passes as quoted text, a heredoc body or a comment; a cd that still counts and a loop's words are read; a push or a draft from an unreadable folder is judged in the session's; Ready and merge wait only for a call that names the held PR (URL in any spelling, number, branch) or may mean it (no selector from its branch, a word unread), whatever else is on the line; another PR's pass, piped, chained or beside a redirect" \
+[ -z "$gf_out" ] && ok "one reading: every kept refusal holds in its plain form and in a chain, a pipe, a subshell, a substitution, backticks, bash -c, eval, a shell's heredoc, a continued line, a wrapper's options, a shell keyword and by -C, and after a cd the shell has dropped, each naming its invariant or valid workflow state, and passes as quoted text, a heredoc body or a comment; a cd that still counts and a loop's words are read; a push or a draft from an unreadable folder is judged in the session's; Ready and merge wait only for a call that names the held PR (URL in any spelling; number or branch, in its repo) or may mean it (no selector from its branch, a word unread), whatever else is on the line; another PR's pass, piped, chained or beside a redirect" \
   || bad "the guard's one reading --$gf_out"
 
 # ---------------------------------------------------------------------------

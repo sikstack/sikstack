@@ -14,8 +14,8 @@ with `sikstack init` (nothing leaves this machine).
 - a `words` value not in the form `operator: "<words>"` fails `check` with one line naming the ruling;
 - a required gate's `decision` opens the gate, clears with words and closes past step=gate, as before;
 - a fix slice made inside the review (`slice new --kind fix` while REVIEW is in progress, finished from todo, the
-  reader's re-read placed at the fix commit) makes the record hold; the guard lets an executor run `slice new` and
-  `git diff` and denies it `slice finish` and `git commit`;
+  reader's re-read placed at the fix commit) makes the record hold; the guard lets an executor run `slice new`,
+  `git diff` and `git commit` and denies it `slice finish`;
 - the pass's lines agree with `phase archive <P>`, and name it only when nothing is left to close: with a recorded PR
   branch not merged, or product files and no branch, they name the close and no archive command.
 
@@ -311,7 +311,7 @@ def case_fix_in_review(base):
         rc, out = p.holds()
         check("... and holds ruled agenda with the operator's words", rc == 0, out)
     for cmd, want in (("sikstack slice new --phase P1 --slice P1.F2 --name x --kind fix --depends-on none", "pass"),
-                      (f"git -C {p.repo} diff --binary HEAD", "pass"), ("sikstack slice finish P1.F2", "deny"), ("git commit -qam fix", "deny")):
+                      (f"git -C {p.repo} diff --binary HEAD", "pass"), ("sikstack slice finish P1.F2", "deny"), ("git commit -qam fix", "pass")):
         got = guard(p.repo, cmd, agent="sikstack:slice-executor")
         check(f"guard, slice-executor: {cmd.split(' --')[0].replace(str(p.repo), '<repo>')} -> {want}", got == want, got)
 

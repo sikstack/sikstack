@@ -1,17 +1,20 @@
 """The guard's pass-record hold (P125), below guard.py: a held phase's PR branch is not pushed or opened before
 scripts/wf_record.py finds its read, it opens only as a draft before the pass, and its PR is not made Ready or merged
-before the pass (which waits for the operator's word). It fails open."""
+before the pass (which waits for the operator's word). A phase is held while `phase new` stamped it `pass_record`, it has
+a recorded PR branch and its review has not passed. The workspace is the nearest `.sikstack/` above the folder the call
+runs in, else the session's. It fails open: an unreadable workspace, a missing module, a legacy phase (no stamp), a
+branch no phase recorded and, for a push or a draft, a phase with no product file pass. Its limit: a held PR that `pr
+record` has not recorded is known by its branch alone, so a Ready or merge naming it by URL or number passes."""
 from __future__ import annotations
 
 import fnmatch
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 
-from guard_shell import _assignments, _base, _bodies_out, _git_call, _git_push_args, _path, _segments
+from guard_shell import _base, _calls, _git_parts, _known, _refuse, WORD
 
 
 # ------------------------------------------------------------------------------------- the pass-record hold (P125)
@@ -211,10 +214,10 @@ def _push_targets(args: list, location):
 def _hold_reason(pid: str, label: str, tip: str, refusals: list, verb: str) -> tuple:
     more = f" (+{len(refusals) - 1} more)" if len(refusals) > 1 else ""
     first = " ".join(str(refusals[0]).split())
-    return "deny", (f"sikstack guard: {label} is {pid}'s recorded PR branch and {pid}'s review has not passed: no "
-                    f"fresh-eyes read covers its tip {tip[:7]} ({RECORD_REL}: {first}{more}). Run read-code on the "
-                    f"branch, fix what it upholds and rule every finding (kind: read, heads at the tip), or let the "
-                    f"review write its record (kind: review), then {verb}. {OUTSIDE}")
+    return _refuse(f"{label} is {pid}'s recorded PR branch and {pid}'s review has not passed: no fresh-eyes read covers its "
+                   f"tip {tip[:7]} ({RECORD_REL}: {first}{more}). Run read-code on the branch, fix what it upholds and rule "
+                   f"every finding (kind: read, heads at the tip), or let the review write its record (kind: review), then "
+                   f"{verb}. {OUTSIDE}", WORD)
 
 
 def _push_hits(e: dict, targets) -> list:
@@ -271,8 +274,9 @@ def _asks_help(tokens: list) -> bool:
 
 
 def _gh_verb(tokens: list):
-    """(verb, its index) of a `gh pr <verb>` call: the first non-option after `pr`, past -R/--repo's value."""
-    i = tokens.index("pr") + 1
+    """(verb, its index) of a `gh pr <verb>` call (`gh -R <repo> pr` too): the first non-option after `pr`, past
+    -R/--repo's value; (None, None) for any other."""
+    i = tokens.index("pr") + 1 if _base(tokens[0]) == "gh" and "pr" in tokens[1:4] else len(tokens)
     while i < len(tokens):
         a = tokens[i]
         if a in ("-R", "--repo"):
@@ -323,123 +327,42 @@ def _gh_heads(tokens: list, verb_at: int):
     return heads, certain
 
 
-# gh pr merge's flags that take no value (`gh pr merge -h`): the only words besides the URL a close line may carry
+# gh pr ready's and merge's flags that take no value: the word after any other option may be that option's value
 GH_BOOL = ("--admin", "--auto", "--delete-branch", "-d", "--disable-auto", "--merge", "-m", "--rebase", "-r", "--squash",
-           "-s")
+           "-s", "--undo")
+PULL_URL = re.compile(r"\S*?([^/\s=]+/[^/\s]+)/pull/0*(\d+)(?:\D\S*)?")
 
 
-def _url(u: str) -> str:
-    return u[:-1] if u.endswith("/") else u
+def _names_pr(word: str, entry: dict) -> bool:
+    """True when a word of the call is the recorded PR's branch (`<owner>:<branch>` too), its number, or a URL of it."""
+    if word.split(":", 1)[-1] == entry["branch"]:
+        return True
+    held = PULL_URL.fullmatch(entry["url"].lower()) if isinstance(entry.get("url"), str) else None
+    said = PULL_URL.fullmatch(word.lower())
+    if held is None:
+        return False
+    return said.groups() == held.groups() if said else word.lstrip("#").lstrip("0") == held.group(2)
 
 
-def _close_line(command: str):
-    """(verb, url) when the whole Bash command is exactly a line `close` prints: `gh pr ready <url>`, or `gh pr merge
-    <url>` with boolean flags only (GH_BOOL, bare or `=true`); else None. shlex reads it with the shell's operators split
-    out (`;`, `|`, `&`, `(`, `)`, `<`, `>`), so an operator, a newline, a quote error or any other word (a value, `-R`,
-    `--`, `cd`, an assignment, a `$(...)`) makes it no close line, and the hold judges it as any other call."""
-    if "\n" in command.strip() or "\r" in command:
-        return None
-    try:
-        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lex.whitespace_split, lex.commenters = True, ""
-        tokens = list(lex)
-    except ValueError:
-        return None
-    if len(tokens) < 4 or tokens[:2] != ["gh", "pr"] or tokens[2] not in ("ready", "merge"):
-        return None
-    urls = [t for t in tokens[3:] if not t.startswith("-")]
-    flags = [t.partition("=") for t in tokens[3:] if t.startswith("-")]
-    if len(urls) != 1 or (tokens[2] == "ready" and flags):
-        return None
-    if any(name not in GH_BOOL or (eq and value != "true") for name, eq, value in flags):
-        return None
-    return tokens[2], urls[0]
+def _may_be_held(call, verb_at: int, entry: dict, location, moved: bool) -> bool:
+    """True when a `gh pr ready` / `merge` call names the recorded PR with any of its words; or names no PR for certain and
+    could mean this one: a word unread here, more words from xargs, or gh's default, the branch checked out (one the
+    same command switches to, or a folder not on disk yet, is unknown)."""
+    words = [_known(t, call.env) for t in call.tokens[verb_at + 1:]]
+    if any(w is not None and _names_pr(w, entry) for w in words):
+        return True
+    for before, word in zip(["", *words], words):  # a readable operand: not an option, nor maybe an option's value
+        if word and not word.startswith("-") and before is not None and (
+                not before.startswith("-") or "=" in before or before in GH_BOOL):
+            return False
+    return call.xargs or None in words or moved or location is None or _branch_at(location) == entry["branch"]
 
 
-def _closable(ws: str, held: list) -> set:
-    """The recorded PR URLs (trailing slash dropped) of the workspace's active phases that passed or are not stamped,
-    minus every held phase's: what `close` names in its ready and land steps."""
-    active = os.path.join(ws, "works", "phases", "active")
-    out = set()
-    for name in os.listdir(active):
-        data = _read_json(os.path.join(active, name, "phase.json"))
-        if data is None:
-            continue
-        review = data.get("review")
-        if data.get("pass_record") and not (isinstance(review, dict) and review.get("status") == "pass"):
-            continue
-        pr = data.get("pr")
-        branches = pr.get("branches") if isinstance(pr, dict) else None
-        out |= {_url(e["url"]) for e in (branches if isinstance(branches, list) else [])
-                if isinstance(e, dict) and isinstance(e.get("url"), str) and e["url"]}
-    return out - {_url(e["url"]) for *_, entries in held for e in entries if isinstance(e.get("url"), str)}
-
-
-OPERATOR_WORDS = {"|": "a pipe (`|`)", "||": "a `||` chain", "&&": "a `&&` chain", ";": "a `;` chain", "&": "a `&`",
-                  "(": "a subshell", ")": "a subshell", "<": "a redirect", ">": "a redirect"}
-
-
-def _not_bare(command: str, verb: str) -> str:
-    """What keeps a `gh pr <verb> <url>` command from being a close line (_close_line), in a few words: the first
-    shell operator, newline or quote error, else a word before `gh`, else an option a close line does not take."""
-    if "\n" in command.strip() or "\r" in command:
-        return "a newline"
-    try:
-        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lex.whitespace_split, lex.commenters = True, ""
-        tokens = list(lex)
-    except ValueError:
-        return "a quote error"
-    for t in tokens:
-        if t and all(c in "();<>|&" for c in t):
-            return OPERATOR_WORDS.get(t, OPERATOR_WORDS.get(t[0], f"`{t}`"))
-    if tokens[:2] != ["gh", "pr"]:
-        return f"`{tokens[0]}` before `gh pr {verb}`" if tokens else "no command"
-    for t in tokens[3:]:
-        name, eq, value = t.partition("=")
-        if t.startswith("-") and (verb == "ready" or name not in GH_BOOL or (eq and value != "true")):
-            return f"the option `{t}`"
-    return "a word besides its URL"
-
-
-def _own_url(tokens: list, verb_at: int, closable: set):
-    """The passed phase's PR URL (in `closable`) a `gh pr ready` / `merge` call names as its PR, or None: an operand,
-    never the value of an option that takes one (`--subject <text>`)."""
-    value = False
-    for t in tokens[verb_at + 1:]:
-        if value:
-            value = False
-        elif t.startswith("-"):
-            value = "=" not in t and t not in GH_BOOL + ("--", "--undo")
-        elif _url(t) in closable:
-            return _url(t)
-    return None
-
-
-def _ready_reason(verb: str, held: list, own=None, command: str = "") -> tuple:
-    """The deny of a `gh pr ready` / `merge` while a phase is held. A command naming a passed phase's own PR URL (`own`)
-    that is no close line leads with that cause: only the bare command passes for that PR."""
-    prs = "; ".join(f"{pid}'s {e['url'] if isinstance(e.get('url'), str) and e['url'] else 'branch'} ({e['branch']})"
-                    for pid, _pdir, _data, entries in held for e in entries)
-    closes = ", ".join(f"close {pid}" for pid, *_ in held)
-    if own is not None:
-        flag = " with its method flag" if verb == "merge" else ""
-        return "deny", (f"sikstack guard: only the bare command passes for {own}, a passed phase's PR: run exactly "
-                        f"`gh pr {verb} {own}`{flag} as the whole command; this one has {_not_bare(command, verb)}. "
-                        f"Every other gh pr ready and merge waits for the pass of {prs}. {OUTSIDE}")
-    return "deny", (f"sikstack guard: gh pr {verb} waits while a phase's review has not passed: {prs} waits for its "
-                    f"pass, and every gh pr ready and merge in this workspace waits with it, whatever PR it names -- "
-                    f"run the review, then {closes} lands it (a draft is made Ready there). A passed phase's own close "
-                    f"line still passes: exactly `gh pr ready <url>` or `gh pr merge <url>` with its method flag, as the "
-                    f"whole command (no redirect, pipe, cd, -R or other option). For an unrelated PR: {OUTSIDE}")
-
-
-def _hold_gh(tokens: list, location, session=None, close_line=None, command: str = ""):
-    """`gh pr ready` / `gh pr merge`: any call while the workspace holds a phase, whatever it selects (only `--undo` /
-    `--disable-auto` given as flags, bare or `=true`, pass, and a whole command that is a close line, _close_line, of a
-    passed or unstamped phase's recorded PR URL, _closable). `gh pr create` (or its alias `new`) of a held branch (its
-    -H/--head, else the current branch) that is no draft, whatever a read says, or with no read of its tip. The
-    workspace is the nearest above the command's folder, else the session's (`cd /tmp && ...`)."""
+def _hold_gh(call, session, moved: bool):
+    """`gh pr ready` / `gh pr merge` of a held PR (_may_be_held), but for `--undo` / `--disable-auto` given as flags, bare or
+    `=true`. `gh pr create` (or its alias `new`) of a held branch (its -H/--head, else the current branch) that is no
+    draft, whatever a read says, or with no read of its tip. `moved`: the same command switched branches before it."""
+    tokens, location = call.tokens, call.cwd
     verb, verb_at = _gh_verb(tokens)
     opens = verb in ("create", "new")
     if not opens and verb not in ("ready", "merge"):
@@ -447,17 +370,19 @@ def _hold_gh(tokens: list, location, session=None, close_line=None, command: str
     if not opens and _gh_gives(tokens, verb_at, "--undo" if verb == "ready" else "--disable-auto"):
         return None
     inside = location is not None and os.path.isdir(location)
-    ws = _workspace(location) if inside else None
-    if ws is None and session is not None and os.path.isdir(session):
-        ws = _workspace(session)
+    ws = (_workspace(location) if inside else None) or _workspace(session)
     held = _held_phases(ws) if ws else []
+    if not opens:
+        for pid, _pdir, _data, entries in held:
+            for e in entries:
+                if _may_be_held(call, verb_at, e, location if inside else None, moved):
+                    pr = e.get("url") or "not recorded yet: sikstack pr record"
+                    return _refuse(f"gh pr {verb} here is, or may be, {pid}'s PR ({pr}, branch {e['branch']}), and {pid}'s "
+                                   f"review has not passed: run the review; on the operator's accept close {pid} makes it "
+                                   f"Ready and lands it. For another PR, name it by its URL, written out. {OUTSIDE}", WORD)
+        return None
     if not held:
         return None
-    if not opens:
-        closable = _closable(ws, held)
-        if close_line is not None and close_line[0] == verb and _url(close_line[1]) in closable:
-            return None
-        return _ready_reason(verb, held, _own_url(tokens, verb_at, closable), command)
     host, repos = _host_and_repos(ws)
     top = _toplevel(location) if inside else None
     heads, certain = _gh_heads(tokens, verb_at)
@@ -470,10 +395,9 @@ def _hold_gh(tokens: list, location, session=None, close_line=None, command: str
             if not (branch in named or (branch == current and _same(at, top))):
                 continue
             if not draft:
-                return "deny", (f"sikstack guard: {branch} is {pid}'s recorded PR branch and {pid}'s review has not passed: "
-                                f"until then its PR opens only as a draft, that flag first (gh pr create --draft --base "
-                                f"{e.get('base')} --head {branch} ...); close {pid} makes it Ready on the operator's "
-                                f"accept. {OUTSIDE}")
+                return _refuse(f"{branch} is {pid}'s recorded PR branch and {pid}'s review has not passed: until then its PR "
+                               f"opens only as a draft, that flag first (gh pr create --draft --base {e.get('base')} --head "
+                               f"{branch} ...); close {pid} makes it Ready on the operator's accept. {OUTSIDE}", WORD)
             repo_at = at if at is not None and os.path.isdir(at) else (location if inside else None)
             if repo_at is None:
                 continue
@@ -486,33 +410,19 @@ def _hold_gh(tokens: list, location, session=None, close_line=None, command: str
 
 
 def decide_hold(command: str, cwd):
-    """("deny", reason) when the command pushes or opens a held phase's PR branch with no read of its tip, opens it as
-    more than a draft, or makes a PR Ready or merges it before the pass (every session); else None. Never raises: any
-    failure passes."""
+    """The refusal of a command that pushes or opens a held phase's PR branch with no read of its tip, opens it as more than a
+    draft, or makes that PR Ready or merges it before the pass (every session); else None. Never raises: any failure
+    passes."""
+    moved = False
     try:
-        if not re.search(r"\b(push|gh)\b", command):
-            return None
-        close_line = _close_line(command)  # the whole command as given, before any part of it is cut out
-        whole, command = command, _bodies_out(command)
-        names, where, exported = _assignments(command), cwd, {}
-        for assigned, tokens in _segments(command, env=True):
-            if tokens[0] in ("cd", "pushd"):
-                where = _path(tokens[1] if len(tokens) > 1 else "~", where, names)
+        for call in _calls(command, cwd, {"HOME": os.path.expanduser("~"), **os.environ}):
+            if _asks_help(call.tokens):
                 continue
-            if tokens[0] == "export":
-                exported.update(t.split("=", 1) for t in tokens[1:] if "=" in t)
-                continue
-            if _asks_help(tokens):
-                continue
-            verdict = None
-            push = _git_push_args(tokens)
-            if push is not None:
-                git = _git_call(tokens, where, {**exported, **assigned}, names)
-                verdict = _hold_push(push, git[2][0] if git and git[2] else where)
-            elif _base(tokens[0]) == "gh" and "pr" in tokens[1:4]:  # `gh pr ...`, `gh -R <repo> pr ...`
-                verdict = _hold_gh(tokens, where, cwd, close_line, whole)
+            git = _git_parts(call)
+            verdict = _hold_push(git[1], git[3][0]) if git and git[0] == "push" else _hold_gh(call, cwd, moved)
             if verdict is not None:
                 return verdict
+            moved = moved or _base(call.tokens[0]) in ("git", "gh") and bool({"switch", "checkout"} & set(call.tokens))
     except Exception:  # noqa: BLE001 - the hold fails open
         return None
     return None

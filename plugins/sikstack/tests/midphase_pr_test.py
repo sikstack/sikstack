@@ -21,6 +21,9 @@ scratch repos with a local bare origin (nothing leaves this machine):
 - one-repo: on a host with two repos, one accept names both; a commit in one, and a read of it, holds nothing of the
   other: its push, its draft, `pr record`, and a base-in then its push, the guard and `pr record` alike; its own next
   commit, a finding of its own unruled or not fixed, and the pass, which judges every repo, are still refused;
+- unread-folder: on that host, from a folder the guard cannot read, a push or a draft that names the phase's branch is
+  held while either repo's tip waits, after a commit in the same command and onto the base; any other name passes, and a
+  push that names none;
 - right-pushes: every state in which the skills push or open a phase's branch passes: the would-pass draft, an open
   refused once and resumed, a fix round's update, a base-in after the review, a team repo after the accept, a repo with
   no drafts after the pass, a stack bottom-up, a reopened phase's fix round, the landing's push, the `pr-assets`
@@ -439,6 +442,26 @@ def case_one_repo(base):
     sends(host, "api", "deny", "api's own next commit waits for its own review", "R0: heads.api ")
 
 
+def case_unread_folder(base):
+    host, _tips = two_repos(base)
+    commit_state(host)
+    cd = 'cd "$NOWHERE_SET"; '
+    named = tuple(cd + c for c in (*SENDS, "gh pr create --base main --head feat/x", "git push origin HEAD:feat/x", "git push origin feat/x:other"))
+    expect("both tips accepted: a push and a draft go", host, "pass", (named[0], named[1], named[3]))
+    expect("not after a commit in the same command", host, "deny", (cd + "git commit -qam x; git push origin feat/x",), "in a call of its own")
+    expect("nor onto the base branch", host, "deny", (cd + "git push origin feat/x:main",), "that is the merge")
+    change(host / "api-web", "web two")
+    commit_state(host)
+    loops = tuple(f"for r in api api-web; do {c}; done" for c in (
+        "cd $r && git push origin feat/x; cd ..", '(cd "$r" && git push -u origin feat/x)', f"cd $r; {SENDS[1]}"))
+    expect("a tip not reviewed in one of them: the name holds the push and the draft", host, "deny", named + loops)
+    other = tuple(cd + c for c in ("git push origin other", "git push origin main", "git push origin HEAD:pr-assets", "gh pr create --head other", "git push",
+                                   'git push origin "$NO_NAME"', "git commit -qam x; git push origin pr-assets"))
+    expect("a name the phase does not hold passes, and so does a call that names none", host, "pass", other)
+    git(host, "checkout", "-q", "-b", "feat/x")
+    expect("and both do while the session's own folder has a branch of the held name", host, "pass", other)
+
+
 def assets(repo, base):
     """close.md's pr-assets steps in a temporary worktree, up to the push."""
     tmp = base / "assets"
@@ -508,7 +531,7 @@ def case_right_pushes(base):
 
 
 CASES = (("mid-phase", case_mid_phase), ("as-written", case_as_written), ("one-accept", case_one_accept), ("side-doors", case_side_doors),
-         ("what-it-sends", case_what_it_sends), ("one-repo", case_one_repo),
+         ("what-it-sends", case_what_it_sends), ("one-repo", case_one_repo), ("unread-folder", case_unread_folder),
          ("right-pushes", case_right_pushes))
 
 if __name__ == "__main__":

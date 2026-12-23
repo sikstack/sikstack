@@ -64,7 +64,8 @@ The rules (each refusal is one line naming its rule and the offending item):
         commit from the read to the record's head changed the finding's file
     R2  (`pr record` and the guard: what lets a branch leave this machine) the phase is at its last review, `<P>.REVIEW`
         begun and every other slice done or dropped; or another review slice is done and its `outcome` is the operator's
-        accept of exactly the record's heads, `accepted <repo>@<sha>[, <repo>@<sha>]: operator: "<their words>"`. A
+        accept of exactly the record's heads, `accepted <repo>@<sha>[, <repo>@<sha>]: operator: "<their words>"`: once a
+        later review's record is written, each repo in it waits for that accept, one accepted before too. A
         time is never read: a commit made while the accept waited is in no accepted head
 """
 from __future__ import annotations

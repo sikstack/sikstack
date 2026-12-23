@@ -19,8 +19,8 @@ outside a temp folder. A `-h`/`--help` call passes.
 A command is read once, as the shell reads it (guard_shell.py's _calls): quoted text and heredoc bodies are data; a chain,
 a pipe, `$(...)`, `bash -c`, `eval`, a keyword (`then`, `do`, `!`, `{`), a wrapper with its options (WRAPPERS: `sudo -n`,
 `xargs -0`, `timeout 60`), a `for` loop's words and the call's own variables (a `mktemp` one too) are followed. A `cd`
-counts as far as the shell keeps it; where the folder cannot be known, a relative delete is refused and the hold judges a
-push in the session's folder.
+counts as far as the shell keeps it; where the folder cannot be known (a `cd` to a loop's word too), a relative delete is
+refused and the hold judges a push by the branch it names, else in the session's folder.
 
 Advice (decide_enter_worktree) is a line the agent reads beside the tool's result; it approves nothing.
 

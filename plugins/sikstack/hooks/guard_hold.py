@@ -9,9 +9,11 @@ out), a push onto its base or the repo's default branch waits for the pass, what
 branch the guard cannot read is the one checked out, and a push or a draft there after a call in the same command that
 commits or moves a branch (CHANGES) is refused: it passes in a call of its own. In a plain checkout the operator's
 branches and the phase's are not told apart, so an unrecorded branch there gets one line of advice. The workspace is the
-nearest `.sikstack/` above the folder the call runs in, else the session's, and a push or a draft from a folder the
-guard cannot read is judged in the session's; a phase with a worktree on this disk is read there. Only the repo a call
-sends or names is judged: another repo's commits, or its PR of the same number, hold nothing.
+nearest `.sikstack/` above the folder the call runs in, else the session's; a phase with a worktree on this disk is read
+there. Only the repo a call sends or names is judged: another repo's commits and findings, or its PR of the same number,
+hold nothing, but once a later review's record is written each repo in it waits for the accept of that review. From a
+folder the guard cannot read, a push or a draft is judged by the branch it names, in every repo where the phase has one
+of that name.
 
 It fails open: an unreadable workspace, a missing module, a legacy phase (no stamp) and, for a push or a draft, a phase
 with no product file pass. Its limits: a held PR that `pr record` has not recorded is known by its branch alone, so a
@@ -19,8 +21,10 @@ Ready or merge naming it by URL or number passes, as does one naming its repo by
 clone the phase's commit passes under another name, onto the base branch (a local merge of its branch pushed from there
 too) and after a command that switched to its branch, made it or committed to it first; so does, from anywhere, a push
 after a commit made by a script, an alias or a git command CHANGES does not name, one whose unreadable branch is not the
-one checked out, one to a target only git's configuration names, one from a folder the same command makes, and one under
-another name, after a commit in the same command, from a folder the guard cannot read."""
+one checked out, one to a target only git's configuration names, one from a folder the same command makes, and, from a
+folder the guard cannot read, one under another name after a commit in the same command, or a push or a draft that names
+no branch the guard can read: it is judged in the session's folder, which on a host with several repos may be another
+repo."""
 from __future__ import annotations
 
 import collections
@@ -333,11 +337,13 @@ def _hold_push(args: list, location, session, changed: list):
     top, current, seen, advice = _toplevel(location), _branch_at(location), {}, None
     for held in phases:
         for e in held.entries:
+            unread = not known and not _same_repo(e["at"], location)  # it may be this checkout: a branch the call names tells
             here = bool(e["place"]) and e["at"] == top
-            own = here or current is not None and current == e.get("branch")  # the phase's checkout, or its branch in a plain one
-            hits = _push_hits(e, targets, current, here or own and changed)
-            for branch, src, named in hits if hits and _same_repo(e["at"], location) else []:
-                tip = _git_out(["rev-parse", "--verify", "-q", f"{src}^{{commit}}"], location)
+            own = here or unread or current is not None and current == e.get("branch")  # its checkout, or its branch in a plain one
+            hits = _push_hits(e, _push_targets(args, os.devnull), None, False) if unread else \
+                _push_hits(e, targets, current, here or own and changed)
+            for branch, src, named in hits if hits and (unread or _same_repo(e["at"], location)) else []:
+                tip = _git_out(["rev-parse", "--verify", "-q", f"{src}^{{commit}}"], e["at"] if unread else location)
                 key = (held.pid, e["at"], tip, named)
                 if tip and key not in seen:
                     seen[key] = _read_refusals(held, e["at"], tip, named)
@@ -447,7 +453,7 @@ def _gh_words(call, verb_at: int) -> tuple:
 def _elsewhere(entry: dict, said: list, location, opens: bool = False) -> bool:
     """True when a `gh pr` call is about another repo than `entry`'s: the one -R names (`said`; the recorded PR's URL says
     which is `entry`'s) or, with none and for a call that `opens` a PR (its branch is read there), the one checked out at
-    `location`, when it is no worktree or clone of `entry`'s (their remotes tell)."""
+    `location` (None, a folder not read: never), when it is no worktree or clone of `entry`'s (their remotes tell)."""
     pull = PULL_URL.fullmatch(str(entry.get("url")).lower())
     held, named = {pull.group(1)} if pull else set(), _repo_names("\n".join(r or "" for r in said))
     if said and not opens:
@@ -525,7 +531,7 @@ def _hold_gh(call, session, moved: bool, changed: list):
         for e in held.entries:
             branch, at = e.get("branch"), e["at"]
             named = bool(branch) and (branch in names or branch == current and _same_repo(at, location))
-            if not named and not (e["place"] and current is not None and at == top) or _elsewhere(e, said, inside and location, True):
+            if not named and not (e["place"] and current is not None and at == top) or _elsewhere(e, said, call.cwd, True):
                 continue
             branch = branch if named else current
             repo_at = at if at is not None and os.path.isdir(at) else (location if inside else None)

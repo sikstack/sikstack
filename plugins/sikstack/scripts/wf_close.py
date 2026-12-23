@@ -17,7 +17,7 @@ from wf_select import git_current_branch, phase_acceptance
 from wf_section import rebuild_index_and_state
 from wf_validate import validate
 from wf_phases import require_phase
-from wf_review import _left_to_close_holds, review_phase
+from wf_review import _left_to_close_holds, no_product_file, review_phase
 from wf_card import _parallel_branch_merged
 from wf_cold import archived_phase_files as cold_archived_phase_files, linked as cold_linked
 
@@ -287,8 +287,8 @@ def cmd_close(args: argparse.Namespace) -> int:
     `step=<name> state=done|due|skipped|stop` line each, then `stop=<name> do=<what>` or `close=done`; a real
     `close=done` (not --dry-run) follows one `rework=` line (wf_record.rework_line), then one `feedback=on|send|off` line
     (close_feedback_line). Refused (exit 1, nothing
-    written): a required gate not cleared with the operator's words, or a waived or legacy gate's phase whose review
-    has not passed. --dry-run reads and prints, and writes nothing (the engine's own steps print due)."""
+    written): a required gate not cleared with the operator's words, an undeclared one unless the phase changed no product
+    file, or any other phase whose review has not passed. --dry-run reads and prints, and writes nothing (the engine's own steps print due)."""
     P, dry = args.phase, args.dry_run
     pdir = require_phase(P)
     path = pdir / "phase.json"
@@ -322,14 +322,17 @@ def cmd_close(args: argparse.Namespace) -> int:
     acceptance = phase_acceptance(data)
     passed = (data.get("review") or {}).get("status") == "pass" and data.get("status") == "done"
     words = ((acceptance or {}).get("words") or "").strip()
-    if acceptance is not None and acceptance.get("required") is None:
-        raise SystemExit(f"close {P}: refused -- the acceptance gate is undeclared ({WORKFLOW_CMD} gate {P} require | waive --note \"why\") -- nothing was written")
+    undeclared = acceptance is not None and acceptance.get("required") is None
+    if undeclared and not passed:  # a pass recorded over an undeclared gate read no product file then (wf_review)
+        free, why = no_product_file(P, data)
+        if not free:
+            raise SystemExit(f"close {P}: refused -- the acceptance gate is undeclared ({WORKFLOW_CMD} gate {P} require | waive --note \"why\"; {why}) -- nothing was written")
     required = bool(acceptance and acceptance.get("required") is True)
     if required and not (acceptance.get("cleared_at") and (words or passed)):
         raise SystemExit(f"close {P}: refused -- the acceptance gate is required and not cleared with the operator's words; once they "
                          f"accept: {WORKFLOW_CMD} gate {P} clear --words \"<their literal words>\" -- nothing was written")
     if not required and not passed:
-        raise SystemExit(f"close {P}: refused -- with the gate {'waived' if acceptance else 'absent (a legacy phase)'} the close needs the "
+        raise SystemExit(f"close {P}: refused -- with the gate {'undeclared' if undeclared else 'waived' if acceptance else 'absent (a legacy phase)'} the close needs the "
                          f"review's pass first: {WORKFLOW_CMD} review {P} --verdict pass -- nothing was written")
     states = []
 
@@ -356,7 +359,7 @@ def cmd_close(args: argparse.Namespace) -> int:
     try:
         done("gate", "done" if required else "skipped",
              (f"cleared with the words {words!r}" if words else "cleared before v102, with no words recorded") if required
-             else ("waived" if acceptance else "no gate (legacy)"))
+             else ("none declared: no product file" if undeclared else "waived" if acceptance else "no gate (legacy)"))
         entries = entries_of(data)
         if not entries and passed and any(k == "pr" for k, _ in _left_to_close_holds(P, data)):
             stop("reread", _unrecorded_pr_stop(P, rerun))

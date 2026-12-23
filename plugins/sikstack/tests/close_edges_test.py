@@ -14,7 +14,10 @@
 - cleanup-ff: `close.md` (*Clean up before the commit*) fast-forwards a clean default checkout before `git branch -d`;
   `close` fast-forwards a clean default checkout on `<default>` to `origin/<default>` (`--ff-only`) after solo landing /
   teardown (so `git branch -d` succeeds), leaves `--dry-run` untouched, and skips with a note when dirty or on another
-  branch.
+  branch;
+- no-product: a phase that changed no product file passes over an undeclared gate and closes to `close=done`, on this
+  checkout and in a worktree, a repo outside its set not read; a product file, committed or not, a recorded PR branch,
+  or a scope that was not read (each named) keeps the refusal, nothing written; a declared gate binds as ever.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 109, or alone:
 
@@ -335,13 +338,14 @@ def case_unopened(base: Path) -> None:
           "the same line once the base moved", rc0 == rc1 == 0 and stop_line(out0) == stop_line(out1) == exact
           and "step=pass state=due" in out1.splitlines(), f"{out0}\n--\n{out1}")
     push, create = "git push -u origin feat/x", 'gh pr create --draft --base main --head feat/x --title "One" --body-file b.md'
-    held = [_guard(repo, c) for c in (push, create, create.replace("--draft ", ""), f"gh pr ready {URL}1")]
+    held = [_guard(repo, c) for c in (push, create, create.replace("--draft ", ""))]
     git(repo, *push.split()[1:])
     _set_view(env, isDraft=True)
     rc2, out2 = run(repo, env, "pr", "record", "P1", "--branch", "feat/x", "--url", f"{URL}1")
+    held.append(_guard(repo, f"gh pr ready {URL}1"))  # recorded, not passed yet
     stops = _to_done(repo, env)
     check("unopened (an older engine's previews in the phase, the base moved): the printed push and draft pass the guard, a "
-          "plain create and Ready do not; recorded, close records the pass, stops at Ready, lands and reads close=done",
+          "plain create does not, nor Ready once it is recorded; close records the pass, stops at Ready, lands and reads close=done",
           held == ["pass", "pass", "deny", "deny"] and rc2 == 0 and stops[0].startswith(f"stop=ready do=gh pr ready {URL}1")
           and stops[-1] == "close=done" and main_version(repo) == "0.44.0", f"{held} {out2} {stops}")
 
@@ -473,11 +477,137 @@ def case_cleanup_ff(base: Path) -> None:
           and git(repo_e, "rev-parse", "main") == main_e0, out_e)
 
 
+def _research(root: Path, app: bool = False) -> Path:
+    """A host with a workspace and the phase P1, all committed, and P1's phase.json: a product repo with one file, or
+    (`app`) a multi-repo host, which tracks nothing, with that file in its registered repo app."""
+    repo = root / "app" if app else root
+    repo.mkdir(parents=True)
+    git(repo, "init", "-q", "-b", "main")
+    write(repo, "a.txt", "v1\n")
+    commit(repo, "chore: start")
+    if app:
+        git(root, "init", "-q", "-b", "main")
+        git(root, "commit", "-q", "--allow-empty", "-m", "chore: start the host")
+    assert sik(root, "init")[0] == 0
+    assert not app or (sik(root, "repo", "add", "app")[0] == 0 and sik(root, "init")[0] == 0)  # init excludes app/
+    assert sik(root, "phase", "new", "--phase", "P1", "--name", "Research", "--objective", "answer")[0] == 0
+    commit(root / ".sikstack", "chore: p1")
+    return root / ".sikstack/works/phases/active/P1/phase.json"
+
+
+def _steps(out: str) -> dict:
+    return dict(ln[5:].split(" state=", 1) for ln in out.splitlines() if ln.startswith("step="))
+
+
+def case_no_product(base: Path) -> None:
+    line = "acceptance: phase P1 changed no product file and declared no gate -- pass recorded without one"
+    closing = "close P1: refused -- with the gate undeclared the close needs the review's pass first"
+
+    # On this checkout: the pass, the close's one commit, close=done.
+    repo = base / "here"
+    _research(repo)
+    sik(repo, "slice", "finish", "P1.DECOMP", "--outcome", "cut")
+    early = sik(repo, "close", "P1")
+    rc, out = sik(repo, "review", "P1", "--verdict", "pass")
+    first = sik(repo, "close", "P1")[1]
+    commit(repo / ".sikstack", "chore: close")
+    last = sik(repo, "close", "P1")[1]
+    check("no-product: on this checkout an undeclared gate lets the pass through with one line, and the close stops only for "
+          "its one commit before close=done",
+          early[0] == 1 and early[1].startswith(closing) and rc == 0 and out.splitlines()[0] == line
+          and stop_line(first).startswith("stop=commit ") and last.splitlines()[-1] == "close=done"
+          and _steps(last)["gate"] == "skipped -- none declared: no product file", "\n--\n".join((early[1], out, first, last)))
+
+    # In a worktree of a multi-repo host: a repo outside the set is another stream's, dirty or not.
+    repo = base / "multi"
+    _research(repo, app=True)
+    started = sik(repo, "worktree", "start", "P1", "--host-branch", "notes/answer")
+    write(repo, "app/a.txt", "another stream's edit\n")
+    from_main = sik(repo, "review", "P1", "--verdict", "pass")
+    wt = next((repo / ".claude/worktrees").glob("P1-*"))
+    sik(wt, "slice", "finish", "P1.DECOMP", "--outcome", "cut")
+    rc, out = sik(wt, "review", "P1", "--verdict", "pass")
+    in_wt = sik(wt, "close", "P1")[1]
+    merged = sik(repo, "close", "P1")[1]
+    if git(repo / ".sikstack", "status", "--porcelain"):
+        commit(repo / ".sikstack", "chore: close")
+    last = sik(repo, "close", "P1")[1]
+    check("no-product: a worktree phase passes in its worktree only, a dirty repo outside its set not read, and closes there "
+          "and in the main checkout to close=done",
+          started[0] == 0 and from_main[0] == 1 and "not in this checkout" in from_main[1]
+          and rc == 0 and out.splitlines()[0] == line and stop_line(in_wt).startswith("stop=merge ")
+          and _steps(merged)["merge"].startswith("done") and _steps(merged)["teardown"].startswith("done")
+          and last.splitlines()[-1] == "close=done" and not wt.exists(),
+          "\n--\n".join((started[1], from_main[1], out, in_wt, merged, last)))
+
+    # Kept refusals: a product file, and every scope that was not read. Each names its reason and writes nothing.
+    def edit(pj: Path, change) -> None:
+        d = json.loads(pj.read_text(encoding="utf-8"))
+        change(d)
+        pj.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")
+
+    def committed(root, pj):
+        write(root, "new.txt", "x\n")
+        commit(root, "feat: x")
+
+    def in_app(root, pj):
+        write(root, "app/new.txt", "x\n")
+        commit(root / "app", "feat: x")
+
+    bad = "0" * 39 + "1"
+    single = {
+        "a committed file": (committed, "1 changed product file(s) in the host"),
+        "an untracked file": (lambda r, pj: write(r, "new.txt", "x\n"), "1 uncommitted product file(s) in the host"),
+        "a recorded PR branch": (lambda r, pj: sik(r, "pr", "branch", "P1", "--name", "feat/x"), "it records the PR branch host:feat/x"),
+        "no anchor": (lambda r, pj: edit(pj, lambda d: d.pop("host_anchors")), "phase scope finds no base for the host"),
+        "an anchor that is no commit": (lambda r, pj: edit(pj, lambda d: d["host_anchors"].update(created=bad)),
+                                        "phase scope finds no base for the host"),
+        "a git read that fails": (lambda r, pj: (r / ".git/index").write_bytes(b"broken"), "git could not read the host: "),
+    }
+    multi = {
+        "a commit in a repo": (in_app, "1 changed product file(s) in app"),
+        "a repo with no anchor": (lambda r, pj: edit(pj, lambda d: d["repo_anchors"].pop("app")), "phase scope finds no base for app"),
+        "a repo that is gone": (lambda r, pj: (r / "app").rename(r.parent / "gone"), "phase scope could not read app: app/ is missing"),
+        "a repo on another branch": (lambda r, pj: git(r / "app", "switch", "-qc", "feat/other"), "app is not on main, the branch the phase recorded"),
+    }
+    wrong = []
+    for n, (name, (act, why)) in enumerate([*single.items(), *multi.items()]):
+        root = base / f"kept-{n}"
+        pj = _research(root, app=name in multi)
+        act(root, pj)
+        was = pj.read_bytes()
+        rc, out = sik(root, "review", "P1", "--verdict", "pass")
+        crc, cout = sik(root, "close", "P1")
+        if not (rc == 1 and why in out and "sikstack gate P1 require" in out and crc == 1 and "the acceptance gate is undeclared" in cout
+                and why in cout and pj.read_bytes() == was):
+            wrong.append(f"{name}: {out} // {cout}")
+    check("no-product: a product file, committed or not, a recorded PR branch, a missing or dead anchor, a repo gone, on "
+          "another branch or that git cannot read each keep the undeclared gate's refusal at the pass and the close, named, "
+          "nothing written", not wrong, "\n--\n".join(wrong))
+
+    # An outside write's gate: declared, it binds though the phase holds no product file.
+    repo = base / "gated"
+    _research(repo)
+    sik(repo, "slice", "finish", "P1.DECOMP", "--outcome", "cut")
+    assert sik(repo, "gate", "P1", "require")[0] == 0
+    r1 = sik(repo, "review", "P1", "--verdict", "pass")
+    o = sik(repo, "gate", "P1", "open", "--walkthrough", "send to the thread: hello")
+    r2 = sik(repo, "review", "P1", "--verdict", "pass")
+    c0 = sik(repo, "close", "P1")
+    sik(repo, "gate", "P1", "clear", "--words", "send it")
+    c1 = sik(repo, "close", "P1")
+    check("no-product: a required gate refuses the pass and the close until it is opened and cleared with the operator's words",
+          r1[0] == 1 and o[0] == 0 and r2[0] == 1 and c0[0] == 1 and "not cleared with the operator's words" in c0[1]
+          and c1[0] == 0 and _steps(c1[1])["pass"].startswith("done") and stop_line(c1[1]).startswith("stop=commit "),
+          "\n--\n".join((r1[1], o[1], r2[1], c0[1], c1[1])))
+
+
 CASES = (
     ("pending-ci", case_pending_ci),
     ("land-stops", case_land_stops),
     ("unopened", case_unopened),
     ("cleanup-ff", case_cleanup_ff),
+    ("no-product", case_no_product),
 )
 
 if __name__ == "__main__":

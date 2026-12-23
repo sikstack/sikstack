@@ -7,13 +7,13 @@ user-invocable: false
 
 # parallel-phase
 
-**Every phase runs on its own branch in its own git worktree by default**, driven from the session that started it, while the default stream keeps `main` free for another phase. Start it without asking. It stays on the current checkout only on the operator's word for that phase (`here`, `on this checkout`, `no worktree`), or when it was already started there.
+**Every phase runs on its own branch in its own git worktree by default.** Start it without asking. It stays on the current checkout only on the operator's word for that phase (`here`, `on this checkout`, `no worktree`), or when it was already started there.
 
 ## Start
 
 While the phase is `planned`, before its first `slice start`, from the default stream (one already stamped with `worktree start` is entered at step 3):
 
-1. **Name the branches** (nested; a multi-repo host, one per repo): `intent.md`'s `Branches:` line; with none, propose names from `repo convention [--repo <name>]`, no phase or slice IDs, and take them as recommended. `git fetch` first when the custom says fresh main: the engine never fetches.
+1. **Name the branches** (nested; a multi-repo host, one per repo): `intent.md`'s `Branches:` line; with none, name them yourself by `repo convention [--repo <name>]`, no phase or slice IDs, never asking. `git fetch` first when the custom says fresh main: the engine never fetches.
 2. **`sikstack worktree start <P>`**; nested adds `--host-branch <name>`, and a multi-repo host also `--repo <name>=<branch>` for each repo the phase changes; a branch with a recorded `base:` starts there by `--host-base <base>` or `--repo-base <name>=<base>`. A repo needed later is added from inside the set with `worktree add-repo`, never a second `worktree start`.
 3. **`EnterWorktree`** with the printed path (nested: the host worktree), re-run `next` there, and run the whole loop in that session.
 

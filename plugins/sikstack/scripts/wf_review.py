@@ -1,13 +1,17 @@
 """Phase status, the review (`review_phase`), the acceptance gate and `cmd_gate`."""
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
 import json
 
-from wf_store import NESTED, WORKFLOW_CMD
-from wf_model import nested_repos, now_iso, PHASE_STATUSES, read_json, REVIEW_VERDICTS
+from wf_store import HOST_ROOT, NESTED, ROOT, WORKFLOW_CMD
+from wf_model import _one_line, nested_repos, now_iso, PHASE_STATUSES, read_json, REVIEW_VERDICTS
 from wf_stamp import write_json
 from wf_ids import append_event, head_commit, phase_execution, slice_dirs
-from wf_select import new_acceptance, phase_acceptance
+from wf_gitio import _git, _rev_parse
+from wf_select import git_current_branch, new_acceptance, phase_acceptance
 from wf_section import rebuild_index_and_state
 from wf_phases import require_phase, _set_phase_status, _set_slice_status, _with_host_anchors
 
@@ -16,7 +20,10 @@ from wf_phases import require_phase, _set_phase_status, _set_slice_status, _with
 # each name here before any command runs.
 SEAMS = {
     "wf_repo_base": (
-        '_freeze_host_review_base', '_freeze_repo_anchors',
+        '_freeze_host_review_base', '_freeze_repo_anchors', 'NOT_IN_SET', '_phase_repo_path', '_repo_current_branch',
+    ),
+    "wf_scope": (
+        'phase_scope',
     ),
     "wf_pr_record": (
         '_pr_draft_advice', 'require_pass_record', '_phase_scope_product_files',
@@ -46,8 +53,53 @@ def set_phase_status(args: argparse.Namespace) -> None:
     print(f"phase {args.phase}: {old} -> {args.status}")
 
 
+def no_product_file(phase_id: str, data: dict) -> tuple:
+    """`(True, None)` when phase `phase_id` changed no product file, committed or not, in any repo it works in; else
+    `(False, why)`: a file, a recorded PR branch, or a read that did not succeed. `phase scope` gives each repo's base and
+    pathspec; it reads a git failure as an empty list, so the two git reads run again here with their exit codes."""
+    block = phase_pr(data)
+    if "pr" in data and (block is None or block["branches"]):
+        return False, f"it records the PR branch {_pr_label(block['branches'][0])}" if block else "its pr block is malformed"
+    execution = phase_execution(data)
+    if execution and git_current_branch() != execution.get("branch"):
+        return False, f"it runs on {execution.get('branch')}, not in this checkout"
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            phase_scope(argparse.Namespace(phase=phase_id, base=None, head=None, json=True, repo=None, pathspec=False))
+        scope = json.loads(buf.getvalue())
+    except (SystemExit, Exception) as exc:  # noqa: BLE001 - a scope that cannot be read is an answer here: not known empty
+        return False, f"phase scope could not be read: {_one_line(str(exc))}"
+    host = data.get("host_anchors") if isinstance(data.get("host_anchors"), dict) else {}
+    reads = [("this repo", ROOT, None, scope) if NESTED is None else ("the host", HOST_ROOT, host.get("created"), scope)]
+    anchors = data.get("repo_anchors") if isinstance(data.get("repo_anchors"), dict) else {}
+    for repo in nested_repos():
+        name = repo["name"]
+        path, why = _phase_repo_path(repo, data)
+        if path is None and why.startswith(NOT_IN_SET):
+            continue  # another stream's: this phase's worktree set does not hold it
+        if path is None:
+            return False, f"phase scope could not read {name}: {why}"
+        anchor = anchors.get(name) if isinstance(anchors.get(name), dict) else {}
+        if anchor.get("branch") and _repo_current_branch(path) != anchor["branch"]:
+            return False, f"{name} is not on {anchor['branch']}, the branch the phase recorded"
+        reads.append((name, path, anchor.get("created"), next((r for r in scope.get("repos") or [] if r["name"] == name), {})))
+    for name, cwd, created, part in reads:
+        if not part.get("base") or (created and not _rev_parse(created, cwd=cwd)):
+            return False, f"phase scope finds no base for {name}"
+        for cmd in (["diff", "--name-only", part["base"], "HEAD"], ["status", "--porcelain", "--untracked-files=all"]):
+            got = _git([*cmd, "--", *part["pathspec"]], cwd=cwd, check=False)
+            if got.returncode != 0:
+                return False, f"git could not read {name}: {_one_line(got.stderr)}"
+            if got.stdout.strip():
+                kind = "changed" if cmd[0] == "diff" else "uncommitted"
+                return False, f"{len(got.stdout.splitlines())} {kind} product file(s) in {name}"
+    return True, None
+
+
 def _require_acceptance_cleared(phase_id: str, data: dict) -> None:
-    """Refuse a passing review while the operator acceptance gate is undeclared or uncleared.
+    """Refuse a passing review while the operator acceptance gate is uncleared, or undeclared on a phase that is not
+    known to have changed no product file (`no_product_file`).
 
     Called before `review_phase` writes anything. Only `pass` is ever refused: an operator's
     failure report must stay recordable as `changes_requested` (or `blocked`).
@@ -61,13 +113,17 @@ def _require_acceptance_cleared(phase_id: str, data: dict) -> None:
         return
     required = acceptance.get("required")
     if required is None:
+        free, why = no_product_file(phase_id, data)
+        if free:
+            print(f"acceptance: phase {phase_id} changed no product file and declared no gate -- pass recorded without one")
+            return
         raise SystemExit(
-            f"phase {phase_id} has not declared whether the operator must accept it; a pass cannot be recorded yet:\n"
-            f"  {WORKFLOW_CMD} gate {phase_id} require                     (operator-visible: the operator walks the running product)\n"
+            f"phase {phase_id} has not declared whether the operator must accept it; a pass cannot be recorded yet ({why}):\n"
+            f"  {WORKFLOW_CMD} gate {phase_id} require                     (operator-visible: the operator walks what it made)\n"
             f"  {WORKFLOW_CMD} gate {phase_id} waive --note \"why\"          (nothing the operator can see)")
     if required is True and not acceptance.get("cleared_at"):
         raise SystemExit(
-            f"phase {phase_id} requires operator acceptance and the gate is not cleared; show the operator the running product first:\n"
+            f"phase {phase_id} requires operator acceptance and the gate is not cleared; show the operator what it made first:\n"
             f"  {WORKFLOW_CMD} gate {phase_id} open --walkthrough \"...\"    (orchestrator, after the review executor's validation and judgment)\n"
             f"  {WORKFLOW_CMD} gate {phase_id} clear --words \"<the operator's words>\"   (after the operator walks it)")
 
@@ -271,7 +327,7 @@ def cmd_gate(args: argparse.Namespace) -> None:
                 f"phase {args.phase} has not declared that the operator must accept it; declare it first:\n"
                 f"  {WORKFLOW_CMD} gate {args.phase} require")
         if not (args.walkthrough or "").strip():
-            raise SystemExit(f"gate {args.phase} open requires --walkthrough \"the concrete script: URLs to open, actions to try, in the operator runtime\"")
+            raise SystemExit(f"gate {args.phase} open requires --walkthrough \"the concrete script: what to open or read, what to try; for a write outside this machine, its exact text or command and where it goes\"")
         require_pass_record(args.phase, data, f"gate {args.phase} open")  # P125: the operator walks only what the record holds
         acceptance["walkthrough"] = args.walkthrough
         acceptance["requested_at"] = now_iso()
@@ -300,7 +356,7 @@ def cmd_gate(args: argparse.Namespace) -> None:
     rebuild_index_and_state()
     if action == "open":
         print(f"phase {args.phase}: acceptance gate OPEN -- phase is pending [~]; do not start, finish, or advance past it")
-        print("WALKTHROUGH (the operator runs this against the running product):")
+        print("WALKTHROUGH (the operator walks this):")
         print(args.walkthrough)
         print(f"Then clear it with the operator's literal words: {WORKFLOW_CMD} gate {args.phase} clear --words \"...\" [--note \"what they reported\"]")
     elif action == "clear":

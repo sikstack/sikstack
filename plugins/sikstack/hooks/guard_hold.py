@@ -4,15 +4,22 @@ to R2: a review's record at that tip and, before the phase's last review, the op
 PR opens only as a draft and is not made Ready or merged.
 
 Its work is a recorded PR branch or a branch of its worktree set, by name, and any push from that set whose commit holds
-the phase's own (_entries). In a plain checkout the operator's branches and the phase's are not told apart, so an
-unrecorded branch there gets one line of advice. The workspace is the nearest `.sikstack/` above the folder the call runs
-in, else the session's, and a push or a draft from a folder the guard cannot read is judged in the session's; a phase with
-a worktree on this disk is read there.
+the phase's own (_entries). From the phase's checkout (its worktree set, or a plain one with its recorded branch checked
+out), a push onto its base or the repo's default branch waits for the pass, whatever a review says: that is the merge. A
+branch the guard cannot read is the one checked out, and a push or a draft there after a call in the same command that
+commits or moves a branch (CHANGES) is refused: it passes in a call of its own. In a plain checkout the operator's
+branches and the phase's are not told apart, so an unrecorded branch there gets one line of advice. The workspace is the
+nearest `.sikstack/` above the folder the call runs in, else the session's, and a push or a draft from a folder the
+guard cannot read is judged in the session's; a phase with a worktree on this disk is read there.
 
 It fails open: an unreadable workspace, a missing module, a legacy phase (no stamp) and, for a push or a draft, a phase
 with no product file pass. Its limits: a held PR that `pr record` has not recorded is known by its branch alone, so a
-Ready or merge naming it by URL or number passes; the phase's commit pushed under another name from a temporary worktree
-or another clone passes, and so does a branch written as a substitution or an unknown variable."""
+Ready or merge naming it by URL or number passes; from any other checkout or clone the phase's commit passes under
+another name, onto the base branch (a local merge of its branch pushed from there too) and after a command that switched
+to its branch, made it or committed to it first; so does, from anywhere, a push after a commit made by a script, an
+alias or a git command CHANGES does not name, one whose unreadable branch is not the one checked out, one to a target
+only git's configuration names, one from a folder the same command makes, and one under another name, after a commit in
+the same command, from a folder the guard cannot read."""
 from __future__ import annotations
 
 import collections
@@ -23,7 +30,7 @@ import re
 import subprocess
 import sys
 
-from guard_shell import _base, _calls, _git_parts, _known, _refuse, WORD
+from guard_shell import _base, _calls, _engine_args, _git_parts, _known, _refuse, WORD
 
 
 # ------------------------------------------------------------------------------------- the pass-record hold (P125)
@@ -32,6 +39,9 @@ RECORD_REL = "topics/review-record.json"  # scripts/wf_record.py's RECORD_REL, n
 # git push's options that take their value as the next token (`git push -h`); of its short options only -o takes one
 PUSH_VALUE_OPTS = ("--push-option", "--receive-pack", "--exec", "--repo", "--recurse-submodules")
 ALL_BRANCHES = object()
+# The calls that make a commit or move a branch: what a push after them in the same command sends cannot be read yet
+CHANGES = re.compile(r"(?:git (?:commit|merge|rebase|cherry-pick|revert|am|pull|reset|switch|checkout|update-ref"
+                     r"|branch(?= (?:[^-]|-[fmMcC]\b)))|gh pr checkout|sikstack pr (?:base-in|branch))(?: |$)")
 PHASES = os.path.join("works", "phases", "active")
 STARTED = ("in_progress", "in_review", "pending", "blocked")
 # A phase the hold covers: where its records are, its host and repos ({name: (host-relative path, real path)}), its _entries
@@ -204,9 +214,9 @@ def _read_refusals(held, at, tip: str, named: bool = True):
 
 def _push_targets(args: list, location):
     """[(branch, source)] a `git push` with these arguments updates (ALL_BRANCHES for --all/--branches/--mirror; [] for a
-    delete, a dry run or tags alone). No refspec: the current branch. `@` is HEAD; a glob refspec (`*`) onto branches
-    stays a (pattern, pattern) pair for _hold_push to match; a short cluster's -o takes the rest of it, or the next
-    token, as its value."""
+    delete, a dry run or tags alone). No refspec: the current branch. `@` is HEAD, and so is a word the guard cannot
+    read (a `$` left in it): the commit, or the branch, checked out. A glob refspec (`*`) onto branches stays a (pattern,
+    pattern) pair for _push_hits to match; a short cluster's -o takes the rest of it, or the next token, as its value."""
     positional, longs, shorts, skip, ended = [], set(), "", False, False
     for a in args:
         if skip:
@@ -235,7 +245,7 @@ def _push_targets(args: list, location):
         return [(current, "HEAD")] if current else []
     out = []
     for spec in refspecs:
-        src, _, dst = spec.lstrip("+").partition(":")
+        src, _, dst = re.sub(r"\$\{[^}]*\}", "$", spec).lstrip("+").partition(":")
         dst = dst or src
         if not src:  # `:<branch>` deletes it
             continue
@@ -243,24 +253,29 @@ def _push_targets(args: list, location):
             if not (dst.startswith("refs/") and not dst.startswith("refs/heads/")):
                 out.append((dst, src))
             continue
-        src = "HEAD" if src == "@" else src
-        if dst in ("HEAD", "@"):
-            dst = _branch_at(location) or ""
         if dst.startswith("refs/heads/"):
             dst = dst[len("refs/heads/"):]
         elif dst.startswith("refs/"):
             continue
-        if dst:
-            out.append((dst, src))
+        if dst in ("HEAD", "@") or "$" in dst:
+            dst = _branch_at(location) or "HEAD"
+        out.append((dst, "HEAD" if src == "@" or "$" in src else src))
     return out
 
 
-def _judge(held, entry: dict, what: str, tip, refusals, verb: str):
+def _judge(held, entry: dict, what: str, tip, refusals, verb: str, early: bool, onto: bool = False):
     """The verdict on `what` (a push or a draft of commit `tip`) for wf_record's `refusals`: None when it may go, advice in
-    a plain checkout, else the refusal, its one line saying what lets it go."""
+    a plain checkout, else the refusal, its one line saying what lets it go. `early`: the same command commits or moves a
+    branch first. `onto`: it goes to the base branch, which is the merge."""
+    pid = held.pid
+    if onto and entry["place"] != "plain":
+        return _refuse(f"{what} puts {pid}'s work on its base branch: that is the merge, and {pid}'s review has not passed; "
+                       f"on the operator's accept close {pid} lands it. {OUTSIDE}", WORD)
+    if early and entry["place"] != "plain":
+        return _refuse(f"{what} may send {pid}'s work, whose review has not passed, and its commit cannot be read before this "
+                       f"command runs: make the commit or the branch first, then {verb} in a call of its own. {OUTSIDE}", WORD)
     if not refusals:
         return None
-    pid = held.pid
     if entry["place"] == "plain":
         return "advice", (f"sikstack guard: {what} carries {pid}'s work on a branch {pid} has not recorded, so nothing holds it. A "
                           f"PR sent before {pid}'s last review waits for a review of its own and the operator's accept: record "
@@ -271,6 +286,25 @@ def _judge(held, entry: dict, what: str, tip, refusals, verb: str):
                    f"({RECORD_REL}: {first}{more}). The last review lets it go once its record holds at the tip; before that, "
                    f"run a review slice on it (do-whole-phase's reference/review.md, A PR before the last review) and finish it "
                    f"with the operator's accept of that tip, then {verb}. {OUTSIDE}", WORD)
+
+
+def _changed(call, git) -> list:
+    """[the folder] of a call that makes a commit or moves a branch (CHANGES), else []. None: a folder not known, or not on
+    disk yet; the engine's own acts on a repo it finds, so its folder is not known either."""
+    engine, (verb, at) = _engine_args(call.tokens), _gh_verb(call.tokens)
+    words = ["git", git[0] or "", *git[1]] if git else ["gh", "pr", *call.tokens[at:]] if verb else ["sikstack", *(engine or [])]
+    where = git[3][0] if git else None if engine else call.cwd
+    return [where if where and os.path.isdir(where) else None] if CHANGES.match(" ".join(words)) else []
+
+
+def _bases(held, e: dict) -> list:
+    """The branches a push of `e`'s work onto is its merge: its recorded base and the repo's default branch, but for a branch
+    of the phase itself (a stack's lower one)."""
+    import wf_record_git  # noqa: E402 - _read_refusals put scripts/ on the path
+    configured = next((r.get("default_branch") for r in _registry(held.ws) if e.get("repo") and r.get("name") == e["repo"]), None)
+    ours = [o.get("branch") for o in held.entries if o.get("repo") == e.get("repo")]
+    found = (re.sub(r"^origin/", "", str(e.get("base"))), wf_record_git.repo_default_branch(e["at"], configured))
+    return [b for b in found if b not in ours]
 
 
 def _push_hits(e: dict, targets, current, here: bool) -> list:
@@ -292,24 +326,30 @@ def _push_hits(e: dict, targets, current, here: bool) -> list:
     return out
 
 
-def _hold_push(args: list, location, session):
-    location = session if location is None else location
+def _hold_push(args: list, location, session, changed: list):
+    known, location = location is not None, session if location is None else location
     if not os.path.isdir(location):
         return None
     targets = _push_targets(args, location)
     phases = _held_phases(_workspace(location) or _workspace(session)) if targets else []
     if not phases:
         return None
+    changed = any(_same_repo(at, location) for at in changed)
     top, current, seen, advice = _toplevel(location), _branch_at(location), {}, None
     for held in phases:
         for e in held.entries:
-            hits = _push_hits(e, targets, current, bool(e["place"]) and e["at"] == top)
+            here = bool(e["place"]) and e["at"] == top
+            own = here or current is not None and current == e.get("branch")  # the phase's checkout, or its branch in a plain one
+            hits = _push_hits(e, targets, current, here or own and changed)
             for branch, src, named in hits if hits and _same_repo(e["at"], location) else []:
                 tip = _git_out(["rev-parse", "--verify", "-q", f"{src}^{{commit}}"], location)
-                key = (held.pid, e["at"], tip)
+                key = (held.pid, e["at"], tip, named)
                 if tip and key not in seen:
                     seen[key] = _read_refusals(held, e["at"], tip, named)
-                verdict = _judge(held, e, f"git push of {branch}", tip, seen.get(key), "push it")
+                refusals = seen.get(key)
+                onto = own and refusals is not None and branch in _bases(held, e)
+                verdict = _judge(held, e, f"git push of {src} to {branch}" if onto else f"git push of {branch}", tip, refusals,
+                                 "push it", own and changed and (known or named), onto)
                 if verdict is not None and verdict[0] == "deny":
                     return verdict
                 advice = advice or verdict
@@ -416,11 +456,12 @@ def _may_be_held(call, verb_at: int, entry: dict, location, moved: bool) -> bool
     return call.xargs or None in words or moved or location is None or _branch_at(location) == entry["branch"]
 
 
-def _hold_gh(call, session, moved: bool):
+def _hold_gh(call, session, moved: bool, changed: list):
     """`gh pr ready` / `gh pr merge` of a held PR (_may_be_held), but for `--undo` / `--disable-auto` given as flags, bare or
     `=true`. `gh pr create` (or its alias `new`) of a held branch (its -H/--head, else the current branch) that is no
     draft, whatever a review says, or whose tip wf_record does not let go; one of the phase's own checkout counts whatever
-    its branch. `moved`: the same command switched branches before it."""
+    its branch, and a head the guard cannot read is the branch checked out. `moved`: the same command switched branches
+    before it; `changed`: the folders of its calls that commit or move a branch (_changed)."""
     tokens, location = call.tokens, call.cwd
     verb, verb_at = _gh_verb(tokens)
     opens = verb in ("create", "new")
@@ -445,8 +486,11 @@ def _hold_gh(call, session, moved: bool):
         return None
     top = _toplevel(location) if inside else None
     heads, certain = _gh_heads(tokens, verb_at)
-    current = None if certain or not inside else _branch_at(location)
-    names = [h.split(":", 1)[-1] for h in heads]
+    heads = [_known(h, call.env) for h in heads]
+    out = _branch_at(location) if inside else None
+    current = None if certain and None not in heads else out
+    names = [h.split(":", 1)[-1] for h in heads if h is not None]
+    changed = inside and any(_same_repo(at, location) for at in changed)
     draft, advice = _gh_gives(tokens, verb_at, "--draft", "-d"), None
     for held in phases:
         for e in held.entries:
@@ -464,7 +508,8 @@ def _hold_gh(call, session, moved: bool):
                 return _refuse(f"{branch} is {held.pid}'s PR branch and {held.pid}'s review has not passed: until then its PR "
                                f"opens only as a draft, that flag first (gh pr create --draft --base {base} --head {branch} ...); "
                                f"close {held.pid} makes it Ready on the operator's accept. {OUTSIDE}", WORD)
-            verdict = _judge(held, e, f"gh pr {verb} of {branch}", tip, refusals, "open it")
+            verdict = _judge(held, e, f"gh pr {verb} of {branch}", tip, refusals, "open it",
+                             changed and (branch == out or bool(e["place"]) and at == top))
             if verdict is not None and verdict[0] == "deny":
                 return verdict
             advice = advice or verdict
@@ -475,18 +520,19 @@ def decide_hold(command: str, cwd):
     """The refusal of a command that pushes or opens a held phase's work before wf_record lets its tip go, opens its PR as
     more than a draft, or makes that PR Ready or merges it before the pass (every session); else the first line of advice,
     or None. Never raises: any failure passes."""
-    moved, advice = False, None
+    moved, changed, advice = False, [], None
     try:
         for call in _calls(command, cwd, {"HOME": os.path.expanduser("~"), **os.environ}):
             if _asks_help(call.tokens):
                 continue
             git = _git_parts(call)
-            verdict = _hold_push([_known(a, call.env) or a for a in git[1]], git[3][0], cwd) \
-                if git and git[0] == "push" else _hold_gh(call, cwd, moved)
+            verdict = _hold_push([_known(a, call.env) or a for a in git[1]], git[3][0], cwd, changed) \
+                if git and git[0] == "push" else _hold_gh(call, cwd, moved, changed)
             if verdict is not None and verdict[0] == "deny":
                 return verdict
             advice = advice or verdict
             moved = moved or _base(call.tokens[0]) in ("git", "gh") and bool({"switch", "checkout"} & set(call.tokens))
+            changed += _changed(call, git)
     except Exception:  # noqa: BLE001 - the hold fails open
         return None
     return advice

@@ -14,6 +14,10 @@ scratch repos with a local bare origin (nothing leaves this machine):
   are refused, a branch without its work passes; its branch is refused from the main checkout and from a temporary
   worktree too, each judged by the phase's own live records; in a plain checkout an unrecorded branch gets one line of
   advice;
+- what-it-sends: from the phase's checkout, the commit judged is the one the push really sends: a branch written as a
+  substitution or an unknown name is the one checked out; after a call in the same command that makes a commit or a branch
+  the push is refused and says to run it in a call of its own, where a reviewed tip passes; onto the base branch it waits
+  for the pass; from a checkout that is not the phase's all of it passes;
 - right-pushes: every state in which the skills push or open a phase's branch passes: the would-pass draft, an open
   refused once and resumed, a fix round's update, a base-in after the review, a team repo after the accept, a repo with
   no drafts after the pass, a stack bottom-up, a reopened phase's fix round, the landing's push, the `pr-assets`
@@ -281,9 +285,72 @@ def case_side_doors(base):
     must(tree, "slice", "status", "P3.DECOMP", "done")
     must(tree, "slice", "start", "P3.REVIEW")
     record(tree, tip, "P3")
-    expect("once its last review holds, they pass from its worktree", tree, "pass", doors)
+    onto_main = "git push origin HEAD:main"
+    expect("once its last review holds, they pass from its worktree", tree, "pass", [d for d in doors if d != onto_main])
+    expect("but for the push onto its base: that is the merge, and waits for the pass", tree, "deny", (onto_main,), "that is the merge")
     expect("from the main checkout, which reads the phase's own live records", repo, "pass", ("git push origin feat/w",))
     expect("and from the temporary worktree", tree, "pass", named)
+
+
+# a branch the guard cannot read, in every spelling of the skills' own push and draft
+UNREAD = ('git push -u origin "$(git branch --show-current)"', "git push -u origin $(git rev-parse --abbrev-ref HEAD)",
+          "git push -u origin `git branch --show-current`", 'B=$(git branch --show-current); git push -u origin "$B"',
+          'git push -u origin "${UNSET_HERE:-x}"', 'git push origin "HEAD:$(git branch --show-current)"',
+          'git push origin "HEAD:refs/heads/$UNSET_HERE"', 'gh pr create --draft --head "$(git branch --show-current)"',
+          'B=$(git branch --show-current); gh pr create --draft --base main -H "$B"')
+ALONE = "in a call of its own"
+
+
+def case_what_it_sends(base):
+    repo = phase(base / "plain", gate=("require",))
+    after = ["git commit -am x && git push", "git add -A; git commit -qm x; git push origin feat/x", "git merge origin/main && git push",
+             "git commit -am x && git push origin HEAD:feat/x", "git pull --rebase; git push --all origin", "git commit -am x\ngit push 2>&1 | tail -2",
+             "bash -c 'git commit -am x && git push'", "sikstack pr base-in P1 && git push origin feat/x",
+             "git commit -am x && gh pr create --draft --head feat/x"]
+    made = ("git switch -c other && git push -u origin other", "git branch other; git push origin other",
+            "git checkout -b other && git push", "git branch other && git push origin other:else")
+    expect("no record: an unreadable branch is the one checked out, refused", repo, "deny", UNREAD, "P1's work")
+    git(repo, "checkout", "-q", "main")
+    expect("the same from a checkout with none of the phase's work passes", repo, "pass", UNREAD)
+    honest = ("git switch feat/unrelated && git push", "git commit -am x && git push", "git pull && git push origin main",
+              "git switch -c mine && git push -u origin mine", "git commit -am x && git push origin feat/unrelated",
+              "git switch feat/unrelated && gh pr create --draft", "git commit -am x && gh pr merge 8 --squash")
+    expect("the operator's other branches pass beside it, chained too", repo, "pass", honest)
+    git(repo, "checkout", "-q", "feat/x")
+    last_review(repo, change(repo, "two"))
+    expect("its record holds: an unreadable branch passes", repo, "pass", UNREAD)
+    expect("a commit or a merge before the push in one call is refused, and says what to do", repo, "deny", after, ALONE)
+    expect("so is a branch the same call makes", repo, "deny", made, ALONE)
+    expect("the reading commands before it change nothing", repo, "pass",
+           ("git add -A; git status; git log -1; git fetch origin; git branch --show-current; git merge-base main HEAD; git push",
+            "git branch -d gone; git push origin feat/x", "git -C .sikstack commit -qam x && git push", "git push && gh pr create --draft --head feat/x"))
+    expect("onto the base the record is not enough: that push is the merge", repo, "deny",
+           ("git push origin HEAD:main", "git push origin feat/x:main", "git push origin feat/x:refs/heads/main"), "that is the merge")
+    must(repo, "gate", "P1", "open", "--walkthrough", "walk")
+    must(repo, "gate", "P1", "clear", "--words", "accept")
+    expect("nor is a cleared gate", repo, "deny", ("git push origin HEAD:main",), "that is the merge")
+    must(repo, "review", "P1", "--verdict", "pass")
+    expect("after the pass all of it goes", repo, "pass", (*after, *made, "git push origin HEAD:main"))
+
+    repo = phase(base / "tree", branch=None)
+    must(repo, "phase", "new", "--phase", "P3", "--name", "tree", "--objective", "toy")
+    commit_state(repo)
+    must(repo, "worktree", "start", "P3", "--host-branch", "feat/w")
+    tree = Path(execution_of(repo, "P3")["host_worktree"])
+    expect("a worktree phase with none of its work yet: an unreadable branch passes", tree, "pass", UNREAD)
+    tip = change(tree, "three")
+    expect("with it, refused", tree, "deny", UNREAD, "P3's work")
+    expect("a branch the same call makes is refused, and says what to do", tree, "deny", made, ALONE)
+    expect("a branch without the phase's work passes", tree, "pass", ("git push origin feat/unrelated", "git push origin main"))
+    must(tree, "slice", "status", "P3.DECOMP", "done")
+    must(tree, "slice", "start", "P3.REVIEW")
+    record(tree, tip, "P3")
+    shots = 'git -C "$TMP_HERE" commit -m x; git -C "$TMP_HERE" push origin pr-assets'
+    expect("its screenshots from there, their folder unread, in a repo the session's folder is not in", tree, "pass", (shots,))
+    git(tree, "branch", "pr-assets", "main")
+    expect("and in the session's own", tree, "pass", (shots,))
+    expect("its record holds: the unreadable branch passes", tree, "pass", UNREAD)
+    expect("and a branch made in the call still waits for a call of its own", tree, "deny", made, ALONE)
 
 
 def assets(repo, base):
@@ -300,7 +367,9 @@ def case_right_pushes(base):
     repo = phase(base / "right", gate=("require",))
     last_review(repo, change(repo, "two"))
     expect("the would-pass draft: push and draft", repo, "pass", SENDS)
-    expect("its screenshots, from a temporary worktree", repo, "pass", (f"git -C {assets(repo, base)} push origin pr-assets",))
+    shots = f"git -C {assets(repo, base)} push origin pr-assets"
+    expect("its screenshots, from a temporary worktree, chained after their commit and with its folder unread too", repo, "pass",
+           (shots, f"git -C {base / 'assets'} commit -m x; {shots}", 'git -C "$TMP_HERE" commit -m x; git -C "$TMP_HERE" push origin pr-assets'))
     must(repo, "slice", "status", "P1.REVIEW", "pending", "--stop-kind", "operator-action", "--on-words", "signed in: the open goes on")
     expect("an open refused once, resumed while its stop still stands", repo, "pass", SENDS)
     must(repo, "slice", "status", "P1.REVIEW", "in_progress")
@@ -348,9 +417,12 @@ def case_right_pushes(base):
     expect("a stack, bottom-up, on the record of its top", repo, "pass",
            ("git push -u origin feat/lo", "gh pr create --draft --base main --head feat/lo", "git push -u origin feat/up",
             "gh pr create --draft --base feat/lo --head feat/up"))
+    expect("its upper branch onto main waits for the pass", repo, "deny", ("git push origin feat/up:main", "git push origin HEAD:main"),
+           "that is the merge")
 
 
 CASES = (("mid-phase", case_mid_phase), ("as-written", case_as_written), ("one-accept", case_one_accept), ("side-doors", case_side_doors),
+         ("what-it-sends", case_what_it_sends),
          ("right-pushes", case_right_pushes))
 
 if __name__ == "__main__":

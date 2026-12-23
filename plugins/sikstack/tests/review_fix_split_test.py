@@ -1,41 +1,31 @@
 #!/usr/bin/env python3
-"""A review round's fixes (skills/review-phase/reference/rounds.md, *A round's fixes* and *The accept question*) and
-the orchestrator's ladder (skills/do-whole-phase/reference/review.md): the commands, read from those files and run as
-written, through the engine in a scratch repo made with `sikstack init` (nothing leaves this machine).
+"""One round, run as written (skills/review-phase/reference/rounds.md) and the orchestrator's ladder
+(skills/do-whole-phase/reference/review.md): the commands, read from those files, through the engine in a scratch repo
+made with `sikstack init` (nothing leaves this machine).
 
-- case split: a phase changes two lines of app.py and adds a comment with a typo; the review's first read upholds a
-  finding on each. Per code class the review cuts the fix slice (`--cut-by`, so its slice.json names the review),
-  writes its plan.md (`## Promise` and its `run:`) and pins `sikstack-adapter route`, changing no product file. The
-  typo is fixed in place, prechecked by the chained `git commit-tree` + `phase scope` (`diff=words`, twice on the same
-  tree, HEAD unmoved); a second would-be wording fix in the same file that changes one token prints `diff=code`, goes
-  back to the first one's tree (the typo fix kept) and is cut as a code class. The review hands back with nothing
-  committed and every fix slice todo; `next` names rounds.md's *After the hand-back*. The orchestrator records
-  `changes_requested`, commits the wording fix first (`diff=words` on it), then per fix slice (a stand-in executor)
-  runs step 2: the files its plan names are clean before it starts, and its files_changed alone are committed (a new
-  name holding a space, a staged deletion). Every other dirty path is after each commit as it was before it, staged
-  state and contents, and in no commit: the operator's (staged, untracked, in an untracked folder, added or edited
-  while a slice runs) and a slice's strays (into the operator's file, unstaged, staged, new, a staged rename). A slice
-  dispatched twice commits what both spans changed; a file a stray left dirty stops a later slice whose plan names it.
-  The closing run's read is named by the committed tip's sha (never the working tree): it refuses an agenda ruling
-  with no words on a fix's own line; the in-place ruling (by P1.REVIEW) and the fix slices' hold `check --record` and
-  the pass.
+- case round: the first read finds a major in code, a minor and a major in words only, the audit beside it another major
+  and a minor. Each is kept as the text says, from its own output folder: neither replaces the other. The record is
+  refused while an audit finding is unruled, with no blind read too. The review cuts one fix slice
+  per major (`--cut-by`, its plan.md in the ## Promise form, its route pinned), none for the minor, changing no product
+  file, and hands back; `next` names *After the hand-back*. The orchestrator records `changes_requested` and runs each
+  slice (a stand-in executor): the files its plan names are clean before it starts, and its files_changed alone are
+  committed (a new name holding a space, a staged deletion). Every other dirty path is after each commit as it was
+  before it, staged state and contents, and in no commit: the operator's and a slice's strays; a file a stray left
+  dirty stops a later slice whose plan names it. The record, left at the read's head, is refused (R0) until the re-read
+  writes it at the tip. The re-read's major, outside the fixes' lines, is cut as a shrink whose probe fails before it
+  and passes after; the REVIEW then runs with no reader, writes the record at the tip, and it holds with the minor
+  open. The accept stop; "fix them": one fix slice of the orchestrator's, the REVIEW with no reader, the accept asked
+  again; the pass records.
+- case audit_alone: the operator skipped the blind read: the audit's file alone is read, its major unruled refused.
 - case failed: a failed fix slice's result.md moved aside, so the card dispatches it from its plan.md again, never
   `slice finish`.
-- case accept: the accept question's "fix them" on a words-only finding: the precheck on HEAD alone, one commit,
-  `diff=words` on it, no new slice folder, and the record at the new tip holding `check --no-rebuild --record`; then a
-  notebook replacement's `sikstack section ... --replace` command, run as written, replaces the section.
-- case undo: the orchestrator's in-place commit (a words fix in app.py, a code edit in util.py) prints `diff=code`:
-  the soft reset, the unstage and `git checkout -- <its files>` leave the tree at the read head, a path the operator
-  had staged still staged; the rulings by P1.REVIEW are refused, rewritten to the cut fix slice they are refused while
-  it is todo and while it is committed but not finished; the slice redoes both fixes from the `fixed in place:` lines
-  its plan.md carries, and once it is done and committed the words fix is at the tip and the record holds.
-- case ladder: the re-plan commands (`phase rounds` prints `R1 -> DECOMP2 -> REVIEW`, no WAITING ON OPERATOR, check
-  passes); the cannot-meet-its-intent stop (WAITING ON OPERATOR, stop_kind=decision, the four ways out in on_words,
-  the phase still in_progress, the stop command committing nothing and moving no branch); a severe base problem
-  filed on the linked agenda while the phase is in_progress (agenda-show lists it).
+- case ladder: a notebook replacement's command; the re-plan commands (`phase rounds` prints `R1 -> DECOMP2 -> REVIEW`,
+  no WAITING ON OPERATOR, check passes); the cannot-meet-its-intent stop (WAITING ON OPERATOR, stop_kind=decision, the
+  four ways out in on_words, the phase still in_progress, the stop command committing nothing and moving no branch); a
+  severe base problem filed on the linked agenda while the phase is in_progress (agenda-show lists it).
 
-Every command and name the test uses is in its file, backticked, as RECIPE writes it, and no text keeps what only the
-review's own dispatch or a put-back needed (GONE), so the text and the run cannot drift. Each check prints PASS or
+Every command and name the test uses is in its file, backticked, as RECIPE writes it, and no text keeps what only an
+older flow needed (GONE), so the text and the run cannot drift. Each check prints PASS or
 FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 90, or alone:
 
     python3 plugins/sikstack/tests/review_fix_split_test.py [<plugin folder>]
@@ -63,35 +53,29 @@ WAYS = ("re-plan from this branch: <what it does>; restart from the base on a fr
         "<what it does>; narrow the intent: <what it does>; drop the phase: <what it does>; recommended: <one>")
 # Each command as its file writes it (backticked there): (file, text).
 RECIPE = {
-    # The review: a code class cut and planned, a wording fix made in place and prechecked.
-    "tree": ("rounds", "git write-tree"),
+    # The review: a class cut and planned.
     "new": ("rounds", 'sikstack slice new --phase <P> --slice <P>.F<n> --name "<class>" --kind fix --risk <risk> --cut-by <P>.REVIEW'),
     "route": ("rounds", "sikstack-adapter route <P>.F<n>"),
-    "stage": ("rounds", "git add -- <its files>"),
-    "c1": ("rounds", "git commit-tree <tb> -p HEAD -m code"),
-    "c2": ("rounds", "git commit-tree <tw> -p <C1> -m words"),
-    "scope": ("rounds", "sikstack phase scope <P> --base <C1> --head <C2>"),
-    "words_back": ("rounds", "git checkout <tb> -- <its files>"),
-    # After the hand-back, the orchestrator's: the words first, then each fix slice.
-    "commit": ("rounds", "git commit -- <its files>"),
-    "rescope": ("rounds", "sikstack phase scope <P> --base HEAD^ --head HEAD"),
-    "undo": ("rounds", "git reset -q --soft HEAD^"),
-    "undo_index": ("rounds", "git reset -q -- <its files>"),
-    "restore": ("rounds", "git checkout -- <its files>"),
-    "new_left": ("rounds", 'sikstack slice new --phase <P> --slice <P>.F<n> --name "<class>" --kind fix --risk <risk>'),
-    "clean_word": ("rounds", "git status --porcelain -- <file>"),
-    "clean_extra": ("fix", "git status --porcelain -- <file>"),
+    # After the hand-back, the orchestrator's: each fix slice.
+    "after": ("rounds", "**After the hand-back**"),
     "clean": ("rounds", "git status --porcelain -- <the files its plan names>"),
+    "clean_extra": ("fix", "git status --porcelain -- <file>"),
     "stage_new": ("rounds", "git add -- <the new ones>"),
+    "commit": ("rounds", "git commit -- <its files>"),
     "aside": ("rounds", "mv <its slice folder>/result.md <its slice folder>/result-failed-<n>.md"),
     "finish": ("rounds", "sikstack slice finish <id>"),
-    "record": ("rounds", "check --no-rebuild --record <P>"),
-    # Names, not commands: the closing run's read (by the tip's sha), a fix made in place, the notebook replacements.
+    # The re-read, the shrink, the accept question.
+    "both": ("skill", "sikstack-adapter route --code"),  # the reader's and the audit's model and effort
+    "keep": ("skill", "sikstack-adapter keep-read <file> <phase folder>"),
+    "audit_tag": ("skill", "-audit"),
+    "scope": ("rounds", "sikstack phase scope <P> --base <h> --head <head> [--repo <name>]"),
     "read_name": ("skill", "<tmp>/code-read-<sha7>.md"),
-    "in_place": ("rounds", "fixed in place: <file>: <what>"),
-    "in_place_by": ("rounds", "by: <P>.REVIEW"),
-    "rewrite_by": ("rounds", "by: <P>.F<n>"),
-    "after": ("rounds", "**After the hand-back**"),
+    "record": ("skill", "check --no-rebuild --record <P>"),
+    "shrink": ("rounds", "shrink: <what it removes on purpose>"),
+    "accept": ("rounds", 'sikstack slice status <P>.REVIEW pending --stop-kind decision --on-words "fix them: one fix and its '
+                         'check, ask again; accept: the minors filed, the pass, close"'),
+    "fix_them": ("rounds", 'sikstack review <P> --verdict changes_requested --note "operator-reported: <what>"'),
+    # The notebook replacements.
     "notes_named": ("playbook", "## Notebook replacements"),
     "notes_applied": ("review", "## Notebook replacements"),
     "notes": ("playbook", 'sikstack section <P> "<section>" --replace "<text>"'),
@@ -102,12 +86,12 @@ RECIPE = {
     "stop": ("review", f'sikstack slice status <P>.REVIEW pending --stop-kind decision --on-words "{WAYS}"'),
     "file": ("review", 'sikstack agenda-item add <A> --kind issue --author agent:<model> --source phase:<P> --body "<the problem and its run>"'),
 }
-# What only the review's own dispatch of fix slices, or putting back a path no fix named, needed: no text keeps it.
-GONE = {"rounds": ("slice-executor", "fix.patch", "read-tree", "cmp -s", "working-tree", "fixed_in_review",
-                   "git checkout -- <path>", "git reset -q -- <path>"),
-        "skill": ("slice-executor", "fixed_in_review", "you dispatch"),
-        "review": ("fix.patch", "cmp -s", "fixed_in_review"),
-        "playbook": ("slice-executor", "fix.patch", "fixed_in_review")}
+# What only an older flow needed (the review's own dispatch of a fix, a wording fix made in place, a second round):
+# no text keeps it.
+OLD = ("fix.patch", "cmp -s", "fixed_in_review", "commit-tree", "write-tree", "in place:", "Must fix", "Suggested",
+       "suggestion", "closing run", "third patch")
+GONE = {"rounds": ("slice-executor", *OLD), "skill": ("you dispatch", *OLD), "review": OLD,
+        "playbook": ("slice-executor", *OLD), "fix": OLD}
 FAILS = []
 ENV = {}
 APP = "".join(f"line{i} = {i}\n" for i in range(1, 9))
@@ -184,12 +168,32 @@ def edit(path: Path, old: str, new: str):
 
 
 def finding_file(pdir: Path, name: str, items):
-    body = "".join(f"### {cid} · failure paths · major · confirmed\n\n**Evidence.** `{ev}`\n\n" for cid, ev in items)
-    (pdir / "topics" / name).write_text(body or "No findings: the fix diff read whole.\n", encoding="utf-8")
+    body = "".join(f"### {cid} · failure paths · {sev} · confirmed\n\n**Evidence.** `{ev}`\n\n" for cid, sev, ev in items)
+    (pdir / "topics" / name).write_text(body, encoding="utf-8")
 
 
-def record(pdir: Path, head: str, rulings, files):
-    rec = {"heads": {"host": head}, "rulings": rulings, "code_reader": {"files": files}}
+def kept(repo: Path, pdir: Path, name: str, items):
+    """One child's findings file and probe, written in an output folder of its own and kept by the skill's command."""
+    tmp = Path(tempfile.mkdtemp(prefix="sikstack-read-"))
+    (tmp / "topics").mkdir()
+    finding_file(tmp, name, items)
+    (tmp / "topics" / name).rename(tmp / name)
+    (tmp / "topics").rmdir()
+    (tmp / "repro").mkdir()
+    (tmp / "repro/C01.py").write_text(f"print({name!r})\n", encoding="utf-8")
+    rc, out, _ = run(repo, "keep", {"<file>": str(tmp / name), "<phase folder>": str(pdir)})
+    probe = pdir / "topics/repro" / name[:-3] / "C01.py"
+    check(f"{name.replace(name[10:17], '<sha7>')}: kept with its probe, replacing nothing, its folder gone",
+          rc == 0 and "replaced=no" in out and not tmp.exists() and name in probe.read_text(encoding="utf-8"), out)
+
+
+def ruled(name: str, cid: str, **keys):
+    return {"file": f"topics/{name}", "id": cid, "ruling": "upheld", **keys}
+
+
+def record(pdir: Path, head: str, rulings):
+    """The review's own write of the record, whole."""
+    rec = {"heads": {"host": head}, "rulings": rulings}
     (pdir / "topics" / "review-record.json").write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
 
 
@@ -215,23 +219,6 @@ def toy(repo: Path, files: dict, phase_edits, extra=()):
     return pdir, git(repo, "rev-parse", "HEAD")
 
 
-def precheck(repo, files, tb, label):
-    """The wording precheck as rounds.md writes it, on the tree it builds on (`<tb>`); returns (scope output, the
-    words' tree). HEAD never moves."""
-    before = git(repo, "rev-parse", "HEAD")
-    rc, out, _ = run(repo, "stage", {"<its files>": files})
-    assert rc == 0, out
-    rc, out, tw = run(repo, "tree")
-    assert rc == 0, out
-    rc, out, c1 = run(repo, "c1", {"<tb>": tb})
-    assert rc == 0, out
-    rc, out, c2 = run(repo, "c2", {"<tw>": tw, "<C1>": c1})
-    assert rc == 0, out
-    rc, out, _ = run(repo, "scope", {"<P>": "P1", "<C1>": c1, "<C2>": c2})
-    check(f"{label}: HEAD unchanged by the precheck", git(repo, "rev-parse", "HEAD") == before)
-    return out, tw
-
-
 def dirty(repo, but=()):
     """Every changed, staged or untracked path outside `but`: its status (staged or not) and its contents."""
     rc, out, listed = proc(repo, ["git", "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames"])
@@ -249,12 +236,15 @@ def plant_operator(repo):
     (repo / "drafts/plan.txt").write_text("mine too\n", encoding="utf-8")
 
 
-def cut(repo, pdir, key, sid, name, files):
-    """The review's code class: its fix slice, its plan.md in the ## Promise form, its route pinned."""
-    rc, out, _ = run(repo, key, {"<P>.F<n>": sid, "<P>": "P1", "<class>": name, "<risk>": "low"})
+def cut(repo, pdir, sid, name, files, promise="", mine=False):
+    """A class's fix slice, its plan.md in the ## Promise form, its route pinned: the review's, or (`mine`) the
+    orchestrator's, the same command with no --cut-by."""
+    subs = {"<P>.F<n>": sid, "<P>": "P1", "<class>": name, "<risk>": "low"}
+    argv = shlex.split(fill("new", {k: v.replace(" ", "_") for k, v in subs.items()}))[1:]
+    rc, out = sik(repo, *(argv[:argv.index("--cut-by")] if mine else argv))
     check(f"{sid}: slice new makes it (kind fix) while the review is in progress", rc == 0, out)
     sdir = pdir / "slices" / sid
-    (sdir / "plan.md").write_text(f"# {name}\n\n## Promise\n\n{name} is fixed and nothing else changes.\n"
+    (sdir / "plan.md").write_text(f"# {name}\n\n## Promise\n\n{name} is fixed and nothing else changes.\n{promise}"
                                   f"run: python3 topics/repro/probe.py (fails at the read head)\n\nFiles: {files}.\n",
                                   encoding="utf-8")
     rc, out, routed = run(repo, "route", {"<P>.F<n>": sid})
@@ -265,151 +255,160 @@ def cut(repo, pdir, key, sid, name, files):
     return sdir
 
 
-def case_split(base: Path):
-    repo = base / "repo"
-    pdir, h = toy(repo, {"app.py": APP, "util.py": UTIL, "conf.txt": CONF, "old.py": "x = 1\n"},
-                  [("app.py", "line2 = 2\n", "line2 = parse(raw)\n"), ("app.py", "line7 = 7\n", "line7 = open(path).read()\n"),
-                   ("app.py", "line8 = 8\n", "line8 = 8\n# the totals are pasred last\n")])
-    first = f"code-read-{h[:7]}.md"
-    finding_file(pdir, first, (("C01", "app.py:2"), ("C02", "app.py:7"), ("C03", "app.py:9")))
+def run_fix(repo, pdir, sid, own, edits, new_files=None, before=None):
+    """One fix slice as rounds.md's *After the hand-back* runs it, its executor stood in for: `before` its strays, then
+    its edits and its result.md; every path outside `own` is as it was after the commit. Returns the commit."""
+    check(f"{sid}: the files its plan names are clean before it starts",
+          run(repo, "clean", {"<the files its plan names>": own}) == (0, "", ""))
+    rc, out = sik(repo, "slice", "start", sid)
+    check(f"{sid}: slice start after changes_requested", rc == 0, out)
+    if before:
+        before()
+    for path, old, new in edits:
+        edit(repo / path, old, new)
+    for path, text in (new_files or {}).items():
+        (repo / path).write_text(text, encoding="utf-8")
+    (pdir / "slices" / sid / "result.md").write_text("- status: done\n- files_changed: " + ", ".join(own) + "\n", encoding="utf-8")
+    left = dirty(repo, own)
+    rc, out, _ = run(repo, "stage_new", {"<the new ones>": sorted(new_files)}) if new_files else (0, "", "")
+    rc2, out2, _ = commit(repo, own, f"fix: {sid}")
+    rc3, out3, _ = run(repo, "finish", {"<id>": sid})
+    check(f"{sid}: commits its files whole and finishes, every other dirty path as it was, staged state and contents",
+          0 == rc == rc2 == rc3 and dirty(repo) == left, (out + out2 + out3, left, dirty(repo)))
+    return git(repo, "rev-parse", "HEAD")
 
-    # The review: per code class its slice, plan and route, no product file changed.
-    classes = (("P1.F1", "parse fails open", [("app.py", "line2 = parse(raw)\n", "line2 = parse(raw) or fail()\n")], {}),
-               ("P1.F2", "unclosed file", [("app.py", "line7 = open(path).read()\n", "line7 = read_closed(path)\nclose_all()\n")],
-                {"app test.py": "def test_read_closed():\n    assert True\n"}))
-    for sid, name, edits, new_files in classes:
-        sdir = cut(repo, pdir, "new", sid, name, sorted({e[0] for e in edits} | set(new_files)))
-        check(f"{sid}: --cut-by records the review as slice.json's source",
-              json.loads((sdir / "slice.json").read_text(encoding="utf-8")).get("source") == {"type": "review", "id": "P1.REVIEW"})
-    rc, out, t0 = run(repo, "tree")
-    check("the cut changed no product file (git write-tree is the read head's tree, nothing changed or untracked)",
-          rc == 0 and t0 == git(repo, "rev-parse", "HEAD^{tree}") and not dirty(repo), (out, dirty(repo)))
 
-    # The wording fix, in place, in a clean file: the chained precheck, twice on the same tree.
-    check("the file is clean before its first wording fix", run(repo, "clean_word", {"<file>": "app.py"}) == (0, "", ""))
-    edit(repo / "app.py", "pasred", "parsed")
-    out, tw = precheck(repo, ["app.py"], t0, "words")
-    check("the chained precheck prints diff=words for a comment fix", "diff=words" in out, out)
-    out2, tw2 = precheck(repo, ["app.py"], t0, "a second run on the same tree")
-    check("a second precheck on the same tree prints diff=words again, the same tree", "diff=words" in out2 and tw2 == tw, out2)
-    # A second would-be wording fix in the same file that changes one token: diff=code, back to the tree it built on
-    # (the first wording fix's <tw>), cut as a code class.
-    edit(repo / "app.py", "line5 = 5\n", "line5 = 6\n")
-    out, _ = precheck(repo, ["app.py"], tw, "a would-be wording fix")
-    check("a one-token change prints diff=code naming its file", "diff=code" in out and "app.py" in out, out)
-    rc, out, _ = run(repo, "words_back", {"<tb>": tw, "<its files>": ["app.py"]})
-    rc2, _, t_back = run(repo, "tree")
-    kept = (repo / "app.py").read_text()
-    check("git checkout <tb> -- <its files> puts it back in the tree and the index, the first wording fix kept",
-          rc == 0 and rc2 == 0 and t_back == tw and "parsed last" in kept and "pasred" not in kept and "line5 = 5\n" in kept, out)
-    cut(repo, pdir, "new", "P1.F3", "line five", ["app.py"])
-    fixes = [c[0] for c in classes] + ["P1.F3"]
-
-    # The hand-back: nothing committed, every fix slice todo with no result.md, next names the orchestrator's section.
-    in_place = {"file": f"topics/{first}", "id": "C03", "ruling": "upheld", "outcome": "fix",
-                "by": fill("in_place_by", {"<P>": "P1"}).split(": ", 1)[1]}
-    rulings = [{"file": f"topics/{first}", "id": "C01", "ruling": "upheld", "outcome": "fix", "by": "P1.F1"},
-               {"file": f"topics/{first}", "id": "C02", "ruling": "upheld", "outcome": "fix", "by": "P1.F2"}, in_place]
-    files = [{"path": f"topics/{first}", "repo": "host", "head": h}]
-    record(pdir, h, rulings, files)
-    rc, out = sik(repo, "check", "--no-rebuild")
-    check("the review's record keeps the workflow state valid (plain check)", rc == 0, out)
+def holds(repo):
     rc, out, _ = run(repo, "record", {"<P>": "P1"})
-    check("while the fix slices are todo the review's own record does not hold (R1: not done)", rc == 1 and "P1.F1" in out, out)
-    status = {s: json.loads((pdir / "slices" / s / "slice.json").read_text(encoding="utf-8")).get("status") for s in fixes}
-    check("the hand-back: HEAD is the read head, every fix slice todo with no result.md",
-          git(repo, "rev-parse", "HEAD") == h and set(status.values()) == {"todo"}
-          and not any((pdir / "slices" / s / "result.md").exists() for s in fixes), status)
-    rc, out = sik(repo, "next")
-    after = RECIPE["after"][1].strip("*")
-    check(f"next names rounds.md's *{after}* for a todo fix slice beside the review", f"*{after}*" in out, out)
+    return rc == 0 and "record: holds for P1" in out, out
 
-    # After the hand-back: the verdict, the words first, then each fix slice (a stand-in executor), then the read.
+
+def review_again(repo):
+    rc, out = sik(repo, "slice", "start", "P1.REVIEW")
+    check("the REVIEW again: slice start P1.REVIEW after the fixes", rc == 0, out)
+
+
+def changes(repo):
     rc, out = sik(repo, "review", "P1", "--verdict", "changes_requested", "--reviewer", "sikstack:slice-executor", "--note", "toy")
     check("the orchestrator records changes_requested", rc == 0, out)
-    slices_before = sorted(p.name for p in (pdir / "slices").iterdir())
-    plant_operator(repo)
-    mine = dirty(repo, ["app.py"])
-    check("an operator's staged edit shows on a file checked before a fix touches it",
-          all(run(repo, k, {"<file>": "conf.txt"})[2] for k in ("clean_word", "clean_extra")))
-    rc, out, _ = run(repo, "stage", {"<its files>": ["app.py"]})
-    rc2, out2, _ = commit(repo, ["app.py"], "docs: the comment's typo")
-    words_commit = git(repo, "rev-parse", "HEAD")
-    d = git(repo, "show", "--format=", words_commit)
-    changed = [ln for ln in d.splitlines() if ln.startswith(("+", "-")) and not ln.startswith(("+++", "---"))]
-    check("the wording fix commits first, on the read head, holding only the typo fix",
-          rc == 0 and rc2 == 0 and git(repo, "rev-parse", "HEAD^") == h
-          and changed == ["-# the totals are pasred last", "+# the totals are parsed last"], out + out2 + d)
-    rc, out, _ = run(repo, "rescope", {"<P>": "P1"})
-    check("phase scope --base HEAD^ --head HEAD prints diff=words on it", rc == 0 and "diff=words" in out, out)
-    check("the wording fix made no slice folder", sorted(p.name for p in (pdir / "slices").iterdir()) == slices_before)
 
-    plan = {"P1.F1": classes[0], "P1.F2": classes[1], "P1.F3": ("P1.F3", "line five", [("app.py", "line5 = 5\n", "line5 = 6\n")], {})}
-    commits = []
-    for sid in fixes:
-        _, _, edits, new_files = plan[sid]
-        own = sorted({e[0] for e in edits} | set(new_files) | ({"old.py"} if sid == "P1.F3" else set()))
-        check(f"{sid}: the files its plan names are clean before it starts",
-              run(repo, "clean", {"<the files its plan names>": own}) == (0, "", ""))
-        rc, out = sik(repo, "slice", "start", sid)
-        check(f"{sid}: slice start after changes_requested", rc == 0, out)
-        # The executor (stood in for): its fix, strays it never lists, and a result.md naming files_changed.
-        if sid == "P1.F1":  # strays into the operator's own file and util.py; the operator adds and edits files meanwhile
-            edit(repo / "conf.txt", "mode = b", "mode = b\nstray = 1")
-            edit(repo / "util.py", "1 + 2", "1 + 4")
-            (repo / "added.txt").write_text("mine, during the run\n", encoding="utf-8")
-            edit(repo / "my-notes.txt", "mine", "mine, edited during the run")
-        elif sid == "P1.F2":  # a first span ends half done, then the slice is dispatched again; a staged stray, two new
-            (repo / "app test.py").write_text("half done\n", encoding="utf-8")
-            check(f"{sid}: dispatched again it is no longer todo, so its own first edits never stop it",
-                  json.loads((pdir / "slices" / sid / "slice.json").read_text(encoding="utf-8")).get("status") == "in_progress")
-            (repo / "stray_new.py").write_text("x = 1\n", encoding="utf-8")
-            (repo / "notes.txt").write_text("notes\n", encoding="utf-8")
-            git(repo, "add", "--", "util.py", "stray_new.py")
-        else:  # its own staged deletion, and a stray staged rename
-            git(repo, "rm", "-q", "old.py")
-            git(repo, "mv", "util.py", "lib.py")
-        for path, old, new in edits:
-            edit(repo / path, old, new)
-        for path, text in new_files.items():
-            (repo / path).write_text(text, encoding="utf-8")
-        (pdir / "slices" / sid / "result.md").write_text("- status: done\n- files_changed: " + ", ".join(own) + "\n", encoding="utf-8")
-        left = dirty(repo, own)
-        rc, out, _ = run(repo, "stage_new", {"<the new ones>": sorted(new_files)}) if new_files else (0, "", "")
-        rc2, out2, _ = commit(repo, own, f"fix: {sid}")
-        rc3, out3, _ = run(repo, "finish", {"<id>": sid})
-        check(f"{sid}: commits and finishes", 0 == rc == rc2 == rc3, out + out2 + out3)
-        check(f"{sid}: its files are committed whole, every other dirty path as it was, staged state and contents",
-              dirty(repo) == left and set(mine) <= set(left), (left, dirty(repo)))
-        commits.append(git(repo, "rev-parse", "HEAD"))
+
+def case_round(base: Path):
+    repo = base / "repo"
+    pdir, h = toy(repo, {"app.py": APP, "util.py": UTIL, "conf.txt": CONF, "old.py": "x = 1\n"},
+                  [("app.py", "line2 = 2\n", "line2 = parse(raw)\n"), ("app.py", "line5 = 5\n", "line5 = guess(raw)\n"),
+                   ("app.py", "line7 = 7\n", "line7 = open(path).read()\n"),
+                   ("app.py", "line8 = 8\n", "line8 = 8\n# the totals are pasred last\n")])
+    # The review: a slice per blocker or major, none for the minor, no product file changed, its record not holding yet.
+    first = fill("read_name", {"<tmp>/": "", "<sha7>": h[:7]})
+    rc, out, routed = run(repo, "both")
+    check("the read and the audit take their model and effort from one route", rc == 0 and "model=" in routed and "effort=" in routed, out)
+    audit = first[:-3] + fill("audit_tag", {}) + ".md"
+    kept(repo, pdir, first, (("C01", "major", "app.py:2"), ("C02", "minor", "app.py:7"), ("C03", "major", "app.py:9")))
+    kept(repo, pdir, audit, (("C01", "major", "the real file's blank row prints 0"), ("C02", "minor", "`total` prints 3")))
+    check("the read's probe is still its own beside the audit's", first in (pdir / "topics/repro" / first[:-3] / "C01.py").read_text(encoding="utf-8"))
+    own = {"P1.F1": ["app test.py", "app.py", "old.py"], "P1.F2": ["app.py"]}
+    for sid, name in (("P1.F1", "parse fails open"), ("P1.F2", "the comment's typo")):
+        sdir = cut(repo, pdir, sid, name, own[sid])
+        check(f"{sid}: --cut-by records the review as slice.json's source",
+              json.loads((sdir / "slice.json").read_text(encoding="utf-8")).get("source") == {"type": "review", "id": "P1.REVIEW"})
+    rulings = [ruled(first, "C01", outcome="fix", by="P1.F1"), ruled(first, "C02"), ruled(first, "C03", outcome="fix", by="P1.F2")]
+    record(pdir, h, rulings)
+    ok, out = holds(repo)
+    check("the record is refused while the audit's findings are unruled", not ok and f"{audit}: C01, C02 unruled" in out, out)
+    rulings += [ruled(audit, "C01", outcome="fix", by="P1.F1"), ruled(audit, "C02")]  # one class with the reader's C01
+    record(pdir, h, rulings)
+    ok, out = holds(repo)
+    check("the hand-back: HEAD and the tree are the read head's, the record waits on the two slices alone",
+          git(repo, "rev-parse", "HEAD") == h and not dirty(repo) and not ok and "P1.F1, which is todo" in out
+          and "P1.F2, which is todo" in out and "C02" not in out, (out, dirty(repo)))
+    after = RECIPE["after"][1].strip("*")
+    rc, out = sik(repo, "next")
+    check(f"next names rounds.md's *{after}* for a todo fix slice beside the review", rc == 0 and f"*{after}*" in out, out)
+
+    # After the hand-back, beside the operator's own uncommitted work and each slice's strays.
+    changes(repo)
+    plant_operator(repo)
+    mine = dirty(repo)
+    check("an operator's staged edit shows on a file checked before a fix touches it", bool(run(repo, "clean_extra", {"<file>": "conf.txt"})[2]))
+
+    def strays():  # into the operator's own file and util.py, staged and not, a stray rename; the operator edits meanwhile
+        edit(repo / "conf.txt", "mode = b", "mode = b\nstray = 1")
+        (repo / "added.txt").write_text("mine, during the run\n", encoding="utf-8")
+        edit(repo / "my-notes.txt", "mine", "mine, edited during the run")
+        (repo / "stray_new.py").write_text("x = 1\n", encoding="utf-8")
+        git(repo, "add", "--", "stray_new.py")
+        git(repo, "mv", "util.py", "lib.py")
+        git(repo, "rm", "-q", "old.py")  # its own, staged
+    c1 = run_fix(repo, pdir, "P1.F1", own["P1.F1"], [("app.py", "parse(raw)\n", "parse(raw) or fail()\n")],
+                 {"app test.py": "def test_parse():\n    assert True\n"}, strays)
+    c2 = run_fix(repo, pdir, "P1.F2", own["P1.F2"], [("app.py", "pasred", "parsed")])
+    shown = [set(git(repo, "show", "--name-only", "--format=", c).splitlines()) for c in (c1, c2)]
+    check("one commit per class, holding only the files its fix names", [sorted(x) for x in shown] == [sorted(own["P1.F1"]), ["app.py"]]
+          and set(mine) <= set(dirty(repo)), shown)
     check("a later fix slice whose plan names a file a stray left dirty stops before it starts",
           "util.py" in run(repo, "clean", {"<the files its plan names>": ["app.py", "util.py"]})[2])
-    shown = [git(repo, "show", "--format=", c) for c in commits]
-    check("one commit per class, in order, none holding another class's line",
-          "or fail()" in shown[0] and "read_closed" not in shown[0] and "read_closed" in shown[1] and "or fail()" not in shown[1]
-          and [ln for ln in shown[2].splitlines() if ln.startswith(("+l", "-l"))] == ["-line5 = 5", "+line5 = 6"], shown)
-    tip = git(repo, "rev-parse", "HEAD")
-    named = git(repo, "log", "--name-only", "--format=", f"{h}..HEAD").splitlines()
-    check("the round's commits hold only the files its fixes name, one with a space and a staged deletion included",
-          set(named) - {""} == {"app.py", "app test.py", "old.py"}, named)
+    ok, out = holds(repo)
+    check("the record left at the read's head is refused by R0 alone, which orders no read",
+          not ok and out.count("R0:") == 1 and "read the tip" not in out and "R1:" not in out, out)
 
-    # The closing run: the REVIEW again; its read named by the committed tip's sha, a finding in a fix's own line.
-    rc, out = sik(repo, "slice", "start", "P1.REVIEW")
-    check("the closing run: slice start P1.REVIEW after the fixes", rc == 0, out)
-    fix_read = fill("read_name", {"<tmp>/": "", "<sha7>": tip[:7]})
-    finding_file(pdir, fix_read, (("C01", "app.py:8"),))
-    files.append({"path": f"topics/{fix_read}", "repo": "host"})
-    agenda = {"file": f"topics/{fix_read}", "id": "C01", "ruling": "upheld", "outcome": "agenda"}
-    record(pdir, tip, [*rulings, agenda], files)
-    rc, out, _ = run(repo, "record", {"<P>": "P1"})
-    check("the closing run's read at the tip: its finding in a fix's own line ruled agenda with no words is refused",
-          rc == 1 and f"C01 (topics/{fix_read}) is upheld in lines the phase changed, app.py:8 (added hunk" in out, out)
-    record(pdir, tip, [*rulings, {"file": f"topics/{fix_read}", "id": "C01", "ruling": "rejected", "why": "toy: a stub"}], files)
-    rc, out, _ = run(repo, "record", {"<P>": "P1"})
-    check("with the fix slices done, C03 fixed in place by P1.REVIEW and heads at the tip, the record holds",
-          rc == 0 and "record: holds for P1" in out, out)
+    # The re-read: the fixes' diff alone; a major outside their lines is cut as a shrink, its probe the plan's run.
+    review_again(repo)
+    rc, out, _ = run(repo, "scope", {"<P>": "P1", "<h>": h, "<head>": c2, " [--repo <name>]": ""})
+    rc2, out2, _ = run(repo, "scope", {"<P>": "P1", "<h>": c1, "<head>": c2, " [--repo <name>]": ""})
+    check("phase scope over the fixes says diff=code, and diff=words over the fix in words only",
+          rc == rc2 == 0 and "diff=code" in out and "diff=words" in out2, out + out2)
+    second = fill("read_name", {"<tmp>/": "", "<sha7>": c2[:7]})
+    finding_file(pdir, second, (("C01", "major", "app.py:5"),))
+    probe = pdir / "topics/repro" / second[:-3] / "C01.py"
+    probe.parent.mkdir(parents=True)
+    probe.write_text("import pathlib, sys\nsys.exit('guess(' in (pathlib.Path(sys.argv[1]) / 'app.py').read_text())\n", encoding="utf-8")
+    probed = lambda: proc(pdir, [sys.executable, str(probe.relative_to(pdir)), str(repo)])[0]  # noqa: E731
+    cut(repo, pdir, "P1.F3", "no guess", ["app.py"], fill("shrink", {"<what it removes on purpose>": "the guess at a bad value"}) + "\n")
+    rulings.append(ruled(second, "C01", outcome="fix", by="P1.F3"))
+    record(pdir, c2, rulings)
+    ok, out = holds(repo)
+    check("the re-read's major waits on the shrink, its run failing", not ok and "P1.F3, which is todo" in out and probed() == 1, out)
+    changes(repo)
+    c3 = run_fix(repo, pdir, "P1.F3", ["app.py"], [("app.py", "line5 = guess(raw)\n", "line5 = 5\n")])
+    ok, out = holds(repo)
+    check("after the shrink its run passes and the record is refused (R0) until the REVIEW writes it", probed() == 0 and not ok and "R0:" in out, out)
+    review_again(repo)  # with no reader: no new findings file, the record at the tip
+    record(pdir, c3, rulings)
+    ok, out = holds(repo)
+    check("the REVIEW with no reader writes the record at the tip: it holds, the minor open", ok, out)
+
+    # The accept question, "fix them", and the accept asked again.
+    def ask(label):
+        rc, out, _ = run(repo, "accept", {"<P>": "P1"})
+        rc2, out2 = sik(repo, "next")
+        check(f"{label}: the accept stop is set and next waits on the operator", rc == rc2 == 0 and "WAITING ON OPERATOR" in out2, out + out2)
+    ask("the accept question")
+    rc, out, _ = run(repo, "fix_them", {"<P>": "P1", "<what>": "fix C02"})
+    check('"fix them": changes_requested records on the operator\'s word', rc == 0, out)
+    cut(repo, pdir, "P1.F4", "unclosed file", ["app.py"], mine=True)
+    c4 = run_fix(repo, pdir, "P1.F4", ["app.py"], [("app.py", "open(path).read()", "read_closed(path)")])
+    review_again(repo)
+    record(pdir, c4, [dict(r, outcome="fix", by="P1.F4") if r["id"] == "C02" else r for r in rulings])
+    ok, out = holds(repo)
+    check('"fix them": the minor by the orchestrator\'s fix slice, the record holds at the new tip', ok, out)
+    ask("asked again")
     rc, out = sik(repo, "review", "P1", "--verdict", "pass", "--reviewer", "sikstack:slice-executor", "--note", "toy")
-    check("... and review --verdict pass records", rc == 0 and "review: pass" in out, out)
+    check("on the accept, review --verdict pass records", rc == 0 and "review: pass" in out, out)
+
+
+def case_audit_alone(base: Path):
+    """The operator skipped the blind read: the audit still runs, and its file alone is read."""
+    repo = base / "alone"
+    pdir, h = toy(repo, {"app.py": APP}, [("app.py", "line2 = 2\n", "line2 = parse(raw)\n")])
+    audit = fill("read_name", {"<tmp>/": "", "<sha7>": h[:7]})[:-3] + fill("audit_tag", {}) + ".md"
+    kept(repo, pdir, audit, (("C01", "major", "the real file's blank row prints 0"),))
+    record(pdir, h, [])
+    ok, out = holds(repo)
+    check("with no blind read the record is refused while the audit's major is unruled", not ok and f"{audit}: C01 unruled" in out, out)
+    record(pdir, h, [ruled(audit, "C01")])
+    ok, out = holds(repo)
+    check("... and while it is upheld with no fix", not ok and "R1: C01" in out and "upheld with no outcome" in out, out)
 
 
 def case_failed(base: Path):
@@ -417,7 +416,7 @@ def case_failed(base: Path):
     slice finish."""
     repo = base / "failed"
     pdir, _h = toy(repo, {"app.py": APP}, [("app.py", "line2 = 2\n", "line2 = parse(raw)\n")])
-    sdir = cut(repo, pdir, "new", "P1.F1", "fix", ["app.py"])
+    sdir = cut(repo, pdir, "P1.F1", "fix", ["app.py"])
     sik(repo, "review", "P1", "--verdict", "changes_requested", "--reviewer", "sikstack:slice-executor", "--note", "toy")
     rc, out = sik(repo, "slice", "start", "P1.F1")
     (sdir / "result.md").write_text("- status: done\n- files_changed: app.py\n", encoding="utf-8")
@@ -429,116 +428,17 @@ def case_failed(base: Path):
           and "dispatch from plan.md's ## Dispatch" in card and "slice finish P1.F1" not in card, (out, out2, card))
 
 
-def case_accept(base: Path):
-    """The accept question's "fix them" on a words-only finding: in place, no slice new, one commit, diff=words."""
-    repo = base / "accept"
-    pdir, h = toy(repo, {"app.py": APP}, [("app.py", "line3 = 3\n", "line3 = parse(raw)\n# the raw input is pasred here\n")])
-    first = f"code-read-{h[:7]}.md"
-    finding_file(pdir, first, (("C01", "app.py:4"),))
-    slices_before = sorted(p.name for p in (pdir / "slices").iterdir())
-    rc, out, tk = run(repo, "tree")
-    check("accept: git write-tree of the clean tree is HEAD's tree", rc == 0 and tk == git(repo, "rev-parse", "HEAD^{tree}"), out)
-    edit(repo / "app.py", "pasred", "parsed")
-    out, _ = precheck(repo, ["app.py"], tk, "accept: words alone on HEAD")
-    check("accept: the precheck on HEAD alone prints diff=words", "diff=words" in out, out)
-    rc, out, _ = run(repo, "stage", {"<its files>": ["app.py"]})
-    rc2, out2, _ = commit(repo, ["app.py"], "docs: the comment's typo")
-    check("accept: one commit", rc == 0 and rc2 == 0 and git(repo, "rev-list", "--count", f"{h}..HEAD") == "1", out + out2)
-    rc, out, _ = run(repo, "rescope", {"<P>": "P1"})
-    check("accept: phase scope --base HEAD^ --head HEAD prints diff=words", rc == 0 and "diff=words" in out, out)
-    check("accept: no slice new (the slice folders unchanged)", sorted(p.name for p in (pdir / "slices").iterdir()) == slices_before)
-    tip = git(repo, "rev-parse", "HEAD")
-    rulings = [{"file": f"topics/{first}", "id": "C01", "ruling": "upheld", "outcome": "fix", "by": "P1.REVIEW"}]
-    record(pdir, tip, rulings, [{"path": f"topics/{first}", "repo": "host", "head": h}])
-    rc, out, _ = run(repo, "record", {"<P>": "P1"})
-    check("accept: the record, heads at the new tip, holds check --no-rebuild --record", rc == 0 and "record: holds for P1" in out, out)
-    # A notebook replacement the review handed over, run as written.
+def case_ladder(base: Path):
+    """The ladder's re-plan, stop and filing commands as reference/review.md writes them."""
+    # A notebook replacement the review handed over, then a re-plan inside the intent: changes_requested, a spike and a
+    # DECOMP2, no stop.
+    repo = base / "replan"
+    toy(repo, {"app.py": APP}, [("app.py", "line3 = 3\n", "line3 = parse(raw)\n")])
     text = "- the parser reads raw input once"
     rc, out, _ = run(repo, "notes", {"<P>": "P1", "<section>": "Notes for later slices", "<text>": text})
     rc2, out2 = sik(repo, "section", "P1", "Notes for later slices")
     check("notes: the handed-over sikstack section ... --replace command runs as written and replaces the section",
           rc == 0 and rc2 == 0 and text in out2, out + out2)
-
-
-def case_undo(base: Path):
-    """The orchestrator's in-place commit prints diff=code: undone and its files put back, so the tree is the read
-    head and nothing uncommitted crosses the dispatch; its fixes are one fix slice whose plan.md carries their
-    `fixed in place:` lines, the rulings by the REVIEW rewritten to it. The words fix, in a file the slice's code never
-    touches, is redone from its line and at the tip; the record holds only once that slice is done and committed."""
-    repo = base / "undo"
-    pdir, h = toy(repo, {"app.py": APP, "util.py": UTIL, "conf.txt": CONF},
-                  [("app.py", "line3 = 3\n", "line3 = parse(raw)\n# the raw input is pasred here\n"),
-                   ("util.py", "1 + 2", "parse(raw)")])
-    first = f"code-read-{h[:7]}.md"
-    finding_file(pdir, first, (("C01", "app.py:4"), ("C02", "util.py:2")))
-    # The review's in-place fixes: a words-only typo fix in app.py and an edit in util.py that is code (say its
-    # precheck was skipped), each with its `fixed in place:` line.
-    fixed = {"app.py": ("pasred", "parsed"), "util.py": ("parse(raw)", "parse(raw) or fail()")}
-    lines = [fill("in_place", {"<file>": p, "<what>": f'"{old}" to "{new}"'}) for p, (old, new) in fixed.items()]
-    for path, (old, new) in fixed.items():
-        edit(repo / path, old, new)
-    plant_operator(repo)
-    mine = dirty(repo, fixed)
-    rc, out, _ = run(repo, "stage", {"<its files>": sorted(fixed)})
-    rc2, out2, _ = commit(repo, sorted(fixed), "docs: in place")
-    rc3, out3, _ = run(repo, "rescope", {"<P>": "P1"})
-    check("undo: the in-place commit prints diff=code", 0 == rc == rc2 == rc3 and "diff=code" in out3, out + out2 + out3)
-    rc, out, _ = run(repo, "undo")
-    rc2, out2, _ = run(repo, "undo_index", {"<its files>": sorted(fixed)})
-    rc3, out3, _ = run(repo, "restore", {"<its files>": sorted(fixed)})
-    check("undo: the soft reset, the unstage and git checkout -- <its files> leave HEAD and the tree at the read head, "
-          "the operator's paths as they were (the staged one still staged)",
-          0 == rc == rc2 == rc3 and git(repo, "rev-parse", "HEAD") == h and dirty(repo) == mine
-          and "pasred" in (repo / "app.py").read_text(), out + out2 + out3)
-    rulings = [{"file": f"topics/{first}", "id": c, "ruling": "upheld", "outcome": "fix",
-                "by": fill("in_place_by", {"<P>": "P1"}).split(": ", 1)[1]} for c in ("C01", "C02")]
-    files = [{"path": f"topics/{first}", "repo": "host", "head": h}]
-    record(pdir, h, rulings, files)
-    rc, out, _ = run(repo, "record", {"<P>": "P1"})
-    check("undo: the rulings by P1.REVIEW, left as they were, are refused", rc == 1 and "P1.REVIEW" in out, out)
-    rc, out = sik(repo, "review", "P1", "--verdict", "changes_requested", "--reviewer", "sikstack:slice-executor", "--note", "toy")
-    rc2, out2, _ = run(repo, "new_left", {"<P>.F<n>": "P1.F1", "<P>": "P1", "<class>": "in place", "<risk>": "low"})
-    sdir = pdir / "slices/P1.F1"
-    (sdir / "plan.md").write_text("# in place\n\n## Promise\n\nThe in-place fixes land.\nrun: the probe\n\n"
-                                  + "".join(f"- {ln}\n" for ln in lines) + "\nFiles: app.py, util.py, util_test.py.\n",
-                                  encoding="utf-8")
-    for r in rulings:
-        r["by"] = fill("rewrite_by", {"<P>.F<n>": "P1.F1"}).split(": ", 1)[1]
-    record(pdir, h, rulings, files)
-    rc3, out3, _ = run(repo, "record", {"<P>": "P1"})
-    check("undo: rewritten to by: P1.F1 (todo), the record still does not hold",
-          0 == rc == rc2 and rc3 == 1 and "P1.F1" in out3, out + out2 + out3)
-    # The orchestrator dispatches it first. The executor (stood in for) redoes each fix from its plan's line and adds
-    # a test.
-    sik(repo, "slice", "start", "P1.F1")
-    for ln in (sdir / "plan.md").read_text(encoding="utf-8").splitlines():
-        if ln.startswith("- fixed in place: "):
-            path, what = ln[len("- fixed in place: "):].split(": ", 1)
-            old, new = what.strip('"').split('" to "')
-            edit(repo / path, old, new)
-    (repo / "util_test.py").write_text("def test_fail():\n    assert True\n", encoding="utf-8")
-    own = {"app.py", "util.py", "util_test.py"}
-    (sdir / "result.md").write_text("- status: done\n- files_changed: " + ", ".join(sorted(own)) + "\n", encoding="utf-8")
-    run(repo, "stage_new", {"<the new ones>": ["util_test.py"]})
-    rc, out, _ = commit(repo, sorted(own), "fix: in place")
-    tip = git(repo, "rev-parse", "HEAD")
-    record(pdir, tip, rulings, files)
-    rc2, out2, _ = run(repo, "record", {"<P>": "P1"})
-    check("undo: committed, P1.F1 not yet finished: the record does not hold", rc == 0 and rc2 == 1 and "P1.F1" in out2,
-          out + out2)
-    rc, out, _ = run(repo, "finish", {"<id>": "P1.F1"})
-    rc2, out2, _ = run(repo, "record", {"<P>": "P1"})
-    at_tip = git(repo, "show", f"{tip}:app.py")
-    check("undo: the words fix is at the tip and, P1.F1 done and committed, the record holds",
-          0 == rc == rc2 and "record: holds for P1" in out2 and "parsed here" in at_tip and "pasred" not in at_tip
-          and "or fail()" in git(repo, "show", f"{tip}:util.py"), out + out2)
-
-
-def case_ladder(base: Path):
-    """The ladder's re-plan, stop and filing commands as reference/review.md writes them."""
-    # Re-plan inside the intent: changes_requested, a spike and a DECOMP2, no stop.
-    repo = base / "replan"
-    toy(repo, {"app.py": APP}, [("app.py", "line3 = 3\n", "line3 = parse(raw)\n")])
     rc, out, _ = run(repo, "replan", {"<P>": "P1", "<finding>": "the approach is wrong for the parser"})
     check("re-plan: review --verdict changes_requested records", rc == 0, out)
     rc, out, _ = run(repo, "spike", {"<P>.R<n>": "P1.R1", "<P>": "P1", "<spike>": "parser spike"})
@@ -590,10 +490,19 @@ def main() -> int:
     texts = {k: " ".join(p.read_text(encoding="utf-8").split()) for k, p in TEXTS.items()}
     for key, (src, cmd) in RECIPE.items():
         check(f"{TEXTS[src].name} names the recipe's {key} `{cmd}`", f"`{cmd}`" in texts[src] or cmd.startswith("**") and cmd in texts[src])
+    # The review dispatches one executor, the audit, and never a fix: the type stands in the audit's step alone.
+    named = [ln for ln in TEXTS["skill"].read_text(encoding="utf-8").splitlines() if "slice-executor" in ln]
+    check("SKILL.md names the executor type once, for the audit by its brief", len(named) == 1 and named[0].count("slice-executor") == 1
+          and "**The audit against the intent**" in named[0] and "reference/audit.md" in named[0]
+          and "never open the diff" in named[0], named)
+    head = "| Should be true | Shown by | Result |"
+    check("the audit's runs have the columns of the body's Proof, so its rows go in as they are",
+          all(f.is_file() and head in f.read_text(encoding="utf-8")
+              for f in (PLUGIN / "skills/review-phase/reference/audit.md", PLUGIN / "skills/pr/reference/body.md")))
     for src, words in GONE.items():
         left = [w for w in words if w in texts[src]]
-        check(f"{TEXTS[src].relative_to(PLUGIN / 'skills')} keeps nothing of the review's own dispatch", not left, left)
-    return sandbox((case_split, case_failed, case_accept, case_undo, case_ladder), "review-fix-split-test-")
+        check(f"{TEXTS[src].relative_to(PLUGIN / 'skills')} keeps nothing of an older flow", not left, left)
+    return sandbox((case_round, case_audit_alone, case_failed, case_ladder), "review-fix-split-test-")
 
 
 def sandbox(cases, prefix) -> int:

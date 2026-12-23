@@ -44,8 +44,7 @@ FAILS = []
 ENV = {}
 WORDS = 'operator: "accept; file the two suggestions"'
 CHANGED = "is upheld in lines the phase changed, app.py:3 (added hunk +3,1), and ruled"
-FIX_ALT = "fix it in this round (outcome fix, by a done fix slice"  # both engines; the head's goes on with FIX_IN_PLACE
-FIX_IN_PLACE = f"{FIX_ALT}, or by P1.REVIEW for a fix made in place)"
+FIX_ALT = "fix it in this round (outcome fix, by a done "  # an older engine goes on with "fix slice"
 WORDS_ALT = "or file it on the agenda with the operator's words (outcome agenda, words: operator: \"<their literal words>\")"
 REQUIRED_WORDS = f"{CHANGED} agenda with words, which file a finding only on a waived gate (a required gate keeps the operator's words on the gate)"
 DECISION_ALT = "or, on this required gate, a decision for the walkthrough (the operator's call)"
@@ -111,7 +110,7 @@ class Phase:
 
     def findings(self, name, cid, ev):
         (self.pdir / "topics").mkdir(parents=True, exist_ok=True)
-        (self.pdir / "topics" / name).write_text(f"### {cid} · failure paths · minor · confirmed\n\n**Evidence.** `{ev}`\n",
+        (self.pdir / "topics" / name).write_text(f"### {cid} · failure paths · major · confirmed\n\n**Evidence.** `{ev}`\n",
                                                  encoding="utf-8")
 
     def record(self, rulings, files):
@@ -174,7 +173,7 @@ def case_required_words_refused(base):
     p.one(outcome="agenda", words=WORDS)
     rc, out = p.holds()
     check("required gate: agenda + words on a changed line is refused at check --record, naming fix and decision, not the words",
-          rc == 1 and f"C01 (topics/code-read.md) {REQUIRED_WORDS}" in out and FIX_IN_PLACE in out and DECISION_ALT in out
+          rc == 1 and f"C01 (topics/code-read.md) {REQUIRED_WORDS}" in out and FIX_ALT in out and DECISION_ALT in out
           and WORDS_ALT not in out, out)
     rc, out = sik(p.repo, "gate", "P1", "open", "--walkthrough", "walk it")
     check("required gate: gate open is refused on agenda + words", rc != 0 and "acceptance gate OPEN" not in out and REQUIRED_WORDS in out, out)
@@ -199,7 +198,7 @@ def case_refused(base):
         if name == "agenda with no words" or FULL:
             ok = ok and f"C01 (topics/code-read.md) {CHANGED} {outcome}" in out and FIX_ALT in out
         if FULL:
-            ok = ok and FIX_IN_PLACE in out and WORDS_ALT in out and ("words" not in ruling or "with words, which file only an agenda outcome" in out)
+            ok = ok and WORDS_ALT in out and ("words" not in ruling or "with words, which file only an agenda outcome" in out)
         check(f"waived gate, changed line, {name}: check --record and review --verdict pass refuse it", ok, f"{out} // {out2}")
 
 

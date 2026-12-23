@@ -2,7 +2,7 @@
 
 ## The update step (any fix round on an open PR)
 
-At the fix round's next would-pass: `git push`; rewrite the body if the fix changed what it says (the operator's edit on GitHub taken into the file first), `pr check`, `gh pr edit <n> --body-file <body>`; re-record the PR's state, `pr record <P> --branch <b> --url <url>` (same URL); never a second `gh pr create`.
+At the fix round's next would-pass: `git push`; rewrite the body where the fix changed what it says or shows (the operator's edit on GitHub taken into the file first; a changed screen's new pictures by `close.md`'s *Screenshots*), `pr check`, `gh pr edit <n> --body-file <body>`; re-record the PR's state, `pr record <P> --branch <b> --url <url>` (same URL); never a second `gh pr create`.
 
 ## Reopening a done phase
 

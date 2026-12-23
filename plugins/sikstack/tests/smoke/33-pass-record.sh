@@ -4,7 +4,7 @@
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
 
 # ---------------------------------------------------------------------------
-echo "== Test 53: the pass record (P125) -- topics/review-record.json and its validator (scripts/wf_record.py): a stamped phase with product files passes, opens its gate, closes and records a PR before its pass only on a record that holds (R0 tip, R1 every finding ruled and changed lines fixed; nothing else refuses: claims in any form or none, a record of only heads and rulings, an unreadable [review] table); pr check prints no claims=; check reads the shape; a legacy phase, a phase with no product file and by-hand pr check unchanged; the findings parser on P124's real findings =="
+echo "== Test 53: the pass record (P125) -- topics/review-record.json and its validator (scripts/wf_record.py): a stamped phase with product files passes, opens its gate, closes and records a PR before its pass only on a record that holds (R0 tip, R1 every finding ruled and, but for one its heading tags minor, changed lines fixed by a done slice; nothing else refuses: claims in any form or none, a record of only heads and rulings, an unreadable [review] table); pr check prints no claims=; check reads the shape; a legacy phase, a phase with no product file and by-hand pr check unchanged; the findings parser on P124's real findings =="
 newtmp PRC; PRC=$(cd "$PRC" && pwd -P)
 RG="$PRC/gh"; mkdir -p "$RG"; printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/gh.log"\n[ "$1 $2" = "pr view" ] && [ -f "%s/view.json" ] && { cat "%s/view.json"; exit 0; }\necho "stub: no such PR" >&2; exit 1\n' "$RG" "$RG" "$RG" > "$RG/gh"; chmod +x "$RG/gh"
 # r <dir> <command...>: the engine (or the adapter) run in <dir> with the stub gh; rsig <dir>: P1's phase.json and the events
@@ -124,6 +124,68 @@ mkrec "$RD" P1 --merge "{$RCR, \"rulings\": [$(up C01 fix ', "by": "P1.F1"'), $(
 fp0=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["review"].get("fix_passes"))' "$RD/.sikstack/works/phases/active/P1/phase.json")
 o=$(r "$RD" review P1 --verdict pass); rc=$?
 [ "$rc" = 0 ] && [ "$fp0" = None ] && ! grep -q '"verdict": "changes_requested"' "$RD/.sikstack/works/events.jsonl" || p_bad="$p_bad [4/5/22 pass: rc $rc fp $fp0 $o]"
+# (S) the finding's heading decides: upheld on the phase's own line with no outcome (or an open decision, or agenda with no
+# words), one tagged exactly `minor` holds and passes on a waived gate and opens a required one; blocker, major, any other
+# word, no tag and a heading with no parts to read are refused as a major is, unruled or ruled, and so is a minor beside
+# one of them. A minor ruled fix by a slice not done is refused.
+RU="$PRC/u"; rnew "$RU"; RUT="$RU/.sikstack/works/phases/active/P1/topics"; mkdir -p "$RUT"
+sev() { printf '### C01%s\n\n**Evidence.** `app.py:3`\n' "$2" > "$1/.sikstack/works/phases/active/P1/topics/code-read.md"; }
+sup() { printf '{"file": "topics/code-read.md", "id": "C01", "ruling": "upheld"%s}' "${1:-}"; }  # C01 upheld, with these keys
+srec() { mkrec "$1" P1 --merge "{$RCR, \"rulings\": [$2]}"; o=$(r "$1" check --no-rebuild --record P1); }
+sev "$RU" ' · failure paths · minor · confirmed'
+for k in '' ', "outcome": "decision"' ', "outcome": "agenda"'; do srec "$RU" "$(sup "$k")"
+  printf '%s\n' "$o" | grep -qx 'record: holds for P1 (R0-R1)' || p_bad="$p_bad [S minor $k: $o]"; done
+srec "$RU" "$(sup)"; o=$(rtry "$RU"); printf '%s\n' "$o" | grep -qx 'phase P1 review: pass (status -> done)' || p_bad="$p_bad [S minor pass: $o]"
+RUQ="$PRC/uq"; rnew "$RUQ" require; mkdir -p "$RUQ/.sikstack/works/phases/active/P1/topics"; sev "$RUQ" ' · failure paths · minor · confirmed'
+srec "$RUQ" "$(sup)"; o=$(r "$RUQ" gate P1 open --walkthrough walk); rc=$?; [ "$rc" = 0 ] || p_bad="$p_bad [S minor gate: $o]"
+for h in ' · failure paths · blocker · confirmed' ' · failure paths · major · confirmed' ' · failure paths · Minor · confirmed' ' · failure paths · minor? · confirmed' \
+    ' · failure paths · nit · confirmed' ' · failure paths ·  · confirmed' ' · failure paths · confirmed' ': the parser fails' ''; do
+  sev "$RU" "$h"; srec "$RU" "$(sup)"; printf '%s\n' "$o" | grep -qF 'R1: C01 (topics/code-read.md) is upheld ' || p_bad="$p_bad [S heading '$h': $o]"
+  srec "$RU" ''; printf '%s\n' "$o" | grep -qF 'R1: topics/code-read.md: C01 unruled' || p_bad="$p_bad [S heading '$h' unruled: $o]"
+done
+r "$RU" slice new --phase P1 --slice P1.F2 --name F2 --kind fix >/dev/null
+sev "$RU" ' · failure paths · minor · confirmed'; srec "$RU" "$(sup ', "outcome": "fix", "by": "P1.F2"')"
+printf '%s\n' "$o" | grep -qF 'R1: C01 (topics/code-read.md) is ruled fix by P1.F2, which is todo, not done' || p_bad="$p_bad [S minor by a todo slice: $o]"
+# (B) a major's fix: any done slice of the phase but its decomposition; never one not done, dropped, unknown or none. The
+# REVIEW (an older review's wording fix, made in place) only when a commit after the read changed the finding's file.
+sev "$RU" ' · failure paths · major · confirmed'; rslice "$RU" P1.S1 implementation '# plan\n\nx\n' '# result\n\ndone\n'
+r "$RU" slice new --phase P1 --slice P1.F3 --name F3 --kind fix >/dev/null; r "$RU" slice status P1.F3 dropped --note toy >/dev/null
+bfix() { srec "$RU" "$(sup ", \"outcome\": \"fix\"$1")"; }
+bfix ', "by": "P1.S1"'; printf '%s\n' "$o" | grep -qx 'record: holds for P1 (R0-R1)' || p_bad="$p_bad [B a done implementation slice: $o]"
+# ... whose work began at or after the commit the read saw: one begun before it (the slice that caused the finding, for one)
+# is no fix. A `fix` slice's times are not read, so an older record's holds.
+rslice "$RU" P1.F4 fix '# plan\n\nx\n' '# result\n\ndone\n'; RUD=$(git -C "$RU" show -s --format=%cI HEAD)
+while IFS='|' read -r sid made began want; do
+  python3 - "$RU/.sikstack/works/phases/active/P1/slices/$sid/slice.json" "$RUD" "$made" "$began" <<'EOF_PY' || { p_bad="$p_bad [B $sid made '$made' begun '$began': its dates were not written]"; continue; }
+import datetime, json, sys
+path, head, made, began = sys.argv[1:]
+at = lambda h: (datetime.datetime.fromisoformat(head.replace("Z", "+00:00")) + datetime.timedelta(hours=int(h))).isoformat() if h.lstrip("-").isdigit() else h or None
+d = json.load(open(path)); d.update(created_at=at(made), started_at=at(began)); json.dump(d, open(path, "w"))
+EOF_PY
+  bfix ", \"by\": \"$sid\""; printf '%s\n' "$o" | grep -qF "$want" || p_bad="$p_bad [B $sid made '$made' begun '$began': $o]"
+done <<'EOF_WHEN'
+P1.S1|-2|-1|R1: C01 (topics/code-read.md) is ruled fix by P1.S1, which began before
+P1.S1|-2||R1: C01 (topics/code-read.md) is ruled fix by P1.S1, which began before
+P1.S1|x|y|R1: C01 (topics/code-read.md) is ruled fix by P1.S1, which began before
+P1.S1|-2|0|record: holds for P1 (R0-R1)
+P1.F4|-2|-1|record: holds for P1 (R0-R1)
+EOF_WHEN
+while IFS='|' read -r by why; do bfix "$by"; printf '%s\n' "$o" | grep -qF "R1: C01 (topics/code-read.md) is ruled fix $why" || p_bad="$p_bad [B $by: $o]"
+done <<'EOF_BY'
+, "by": "P1.F2"|by P1.F2, which is todo, not done
+, "by": "P1.F3"|by P1.F3, which is dropped, not done
+, "by": "P1.F9"|by P1.F9, which is no slice of P1
+, "by": "P1.DECOMP"|by P1.DECOMP, a decomposition slice
+|with no by
+EOF_BY
+RH0=$(git -C "$RU" rev-parse HEAD); RCR0=$RCR; RCR="\"code_reader\": {\"files\": [{\"path\": \"topics/code-read.md\", \"head\": \"$RH0\"}]}"
+brev() { bfix ', "by": "P1.REVIEW"'; printf '%s\n' "$o" | grep -qF "$2" || p_bad="$p_bad [B by the REVIEW, $1: $o]"; }
+brev 'no commit since the read' 'R1: C01 (topics/code-read.md) is ruled fix by P1.REVIEW, but no commit after the read'
+printf 'more\n' >> "$RU/docs.txt"; git -C "$RU" commit -qam "docs: more"; brev "a commit that left the finding's file alone" 'is ruled fix by P1.REVIEW, but no commit after the read'
+printf 'a\nb\nC\n' > "$RU/app.py"; git -C "$RU" commit -qam "fix: C"; brev "a commit on the finding's file" 'record: holds for P1 (R0-R1)'
+mkrec "$RU" P1 --kind read --merge "{$RCR, \"rulings\": [$(sup ', "outcome": "fix", "by": "P1.REVIEW"')]}"; o=$(r "$RU" check --no-rebuild --record P1)
+printf '%s\n' "$o" | grep -qF "is ruled fix by P1.REVIEW, but a read's record (kind read) has no review" || p_bad="$p_bad [B a read's record by the REVIEW: $o]"
+RCR=$RCR0
 # (W4) what only R2-R7, L1 and L2 refused passes: a changed user surface no surface covers, an unchanged entry whose base and
 # head differ, an upheld base-line finding ruled out-of-model with no model, and a class on a ruling.
 RE="$PRC/e"; rnew "$RE"; rfind "$RE"; mkdir -p "$RE/web/app"; printf '<input/>\n' > "$RE/web/app/form.tsx"
@@ -167,7 +229,7 @@ for bad_rec in '{"rulings": [{"file": "topics/code-read.md", "id": "C01", "rulin
   [ "$rc_ck" = 1 ] && printf '%s\n' "$o_ck" | grep -qF "phase P1 topics/review-record.json ${bad_rec#*|}" || p_bad="$p_bad [check ${bad_rec%%|*}: rc $rc_ck $o_ck]"
 done
 mkrec "$RS" P1; o_ck2=$(r "$RS" check --no-rebuild); rc_ck2=$?; [ "$rc_ck2" = 0 ] || p_bad="$p_bad [check fixed: rc $rc_ck2 $o_ck2]"
-[ -z "$p_bad" ] && ok "the pass record: no record refuses review pass and gate open (nothing written) and stops the close at step=pass; an older head, a missing or unruled finding (a findings file beside a record with no code_reader included), a changed-line finding sent to the agenda (even said pre-existing), a fix by no done fix slice and a findings file R1 cannot place (a repo with no range here, a head that is no commit, in the record or in its file name, the base) are each refused naming the item; each fixed record passes (a base-line finding on the agenda, a read taken before a rebase classified at its own head, an adding suggestion with or without its run); what only R2-R7, L1 and L2 refused passes (an unwalked surface, an unequal unchanged entry, a base-line finding ruled out-of-model with no model, a class); an unreadable [review] table refuses nothing; claims in any form or none hold; a record of only heads and rulings holds and passes; check reads the shape" \
+[ -z "$p_bad" ] && ok "the pass record: no record refuses review pass and gate open (nothing written) and stops the close at step=pass; an older head, a missing or unruled finding (a findings file beside a record with no code_reader included), a changed-line finding sent to the agenda (even said pre-existing), a finding tagged anything but minor with no outcome, a fix by no done slice, by the decomposition or by a REVIEW with no later commit on its file and a findings file R1 cannot place (a repo with no range here, a head that is no commit, in the record or in its file name, the base) are each refused naming the item; each fixed record passes (an open minor, a major by a done implementation slice, a base-line finding on the agenda, a read taken before a rebase classified at its own head, an adding suggestion with or without its run); what only R2-R7, L1 and L2 refused passes (an unwalked surface, an unequal unchanged entry, a base-line finding ruled out-of-model with no model, a class); an unreadable [review] table refuses nothing; claims in any form or none hold; a record of only heads and rulings holds and passes; check reads the shape" \
   || bad "the pass record --$p_bad"
 # (11) pr check prints no claims=; (12) a pr record before the pass needs a read of the tip; (14) a Ready PR before the pass is warned; (19) by hand unchanged.
 q_bad=""; RH="$PRC/h"; rnew "$RH" waive nocommit
@@ -175,7 +237,7 @@ r "$RH" pr branch P1 --name feat/h >/dev/null; printf 'c\n' >> "$RH/app.py"; git
 BODY="$RH/.sikstack/works/phases/active/P1/topics/pr-body.md"; mkdir -p "${BODY%/*}"
 printf '## Summary\n\nThe field stays blank when the age is unknown.\n\n## Review\n\nCheck it.\n\n## What is changed\n\nOne line.\n\n## Why\n\nIt was asked.\n\n## Related issue\n\nNone.\n' > "$BODY"
 s0=$(rsig "$RH"); o=$(r "$RH" pr record P1 --url https://github.com/acme/toy/pull/1); rc=$?; s1=$(rsig "$RH")
-[ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -q '^pr record P1 --url: refused -- host:feat/h is recorded before P1.s review passed, and no read of its tip holds (topics/review-record.json): run read-code' \
+[ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -q '^pr record P1 --url: refused -- host:feat/h is recorded before P1.s review passed, and no read of its tip holds (topics/review-record.json): the review writes its record at the tip (mid-phase: run read-code' \
   && printf '%s\n' "$o" | grep -qx 'nothing was written' || q_bad="$q_bad [12 no read: rc $rc $o]"
 rfind "$RH"; mkrec "$RH" P1 --kind read --merge "{$RCR, \"rulings\": [$(rej C01), $(rej C02)]}"; s0=$(rsig "$RH"); o=$(r "$RH" pr record P1 --url https://github.com/acme/toy/pull/1); rc=$?; s1=$(rsig "$RH")
 [ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -qF 'R1: topics/code-read.md: C03 unruled' || q_bad="$q_bad [12 unruled: rc $rc $o]"

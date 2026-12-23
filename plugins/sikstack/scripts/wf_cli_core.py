@@ -127,7 +127,7 @@ def add_core_parsers(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--risk", default="high", help="low (the mid row for implementation, fix, docs and qa -- the default since v46, real code included) or high (the high row: only for a named trigger -- open design, a core invariant, an unlocated root cause, a wide blast radius -- or a fix to mid-row work); unset or unrecognized values route to high; kind decomposition, review, co-work and research route by kind whatever this says; the adapter's `route <slice>` prints the decision")
     p.add_argument("--order", type=float, help="sort position within the phase; a fractional value (e.g. 4.5) inserts between two neighbors without renumbering (default: 10 past the last non-review slice)")
     p.add_argument("--depends-on", action="append", metavar="ID|none", help=DEPENDS_ON_HELP)
-    p.add_argument("--cut-by", metavar="REVIEW", help="a fix slice a review cuts for the orchestrator to dispatch (review-phase's rounds.md, *A code fix*): the review slice of this phase (<P>.REVIEW), recorded as slice.json's source (provenance: no next action reads it)")
+    p.add_argument("--cut-by", metavar="REVIEW", help="a fix slice a review cuts for the orchestrator to dispatch (review-phase's rounds.md, *The fixes*): the review slice of this phase (<P>.REVIEW), recorded as slice.json's source (provenance: no next action reads it)")
     p.set_defaults(func=new_slice)
 
     p = slice_("start", help="Mark a slice in_progress")

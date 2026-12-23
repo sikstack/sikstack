@@ -405,8 +405,8 @@ def cmd_close(args: argparse.Namespace) -> int:
         drafts = [e for e in entries if e.get("state") == "draft"]
         if len(drafts) == 1:
             stop("ready", f"gh pr ready {drafts[0]['url']}; {rerun}")
-        if drafts:  # one command per line, each run alone: the guard passes a close line only as the whole command
-            stop("ready", "run each line below alone, as its own command:\n"
+        if drafts:
+            stop("ready", "run the lines below, in order:\n"
                           + "\n".join(f"gh pr ready {e['url']}" for e in drafts) + f"\n{rerun}")
         done("ready", "done" if entries else "skipped")
         live, before, detail = [e for e in entries if e.get("state") != "merged"], mark(data), {}
@@ -511,8 +511,8 @@ def cmd_close(args: argparse.Namespace) -> int:
                 what, todo = _stack_wait(P, e, lower, data)
                 told.append(what)
                 steps += todo
-            if steps:  # one command per line, each run alone, as the ready stop prints them
-                stop("land", "; ".join(told) + "; run each line below alone, as its own command:\n" + "\n".join(steps) + f"\n{rerun}")
+            if steps:
+                stop("land", "; ".join(told) + "; run the lines below, in order:\n" + "\n".join(steps) + f"\n{rerun}")
             stop("land", "; ".join(told) + f"; {rerun}")
         live = [e for e in entries if e.get("state") != "merged"]
         if dry and landed:

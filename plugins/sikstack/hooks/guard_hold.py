@@ -1,12 +1,20 @@
-"""The guard's pass-record hold (P125), below guard.py: a held phase's PR branch is not pushed or opened before
-scripts/wf_record.py finds its read, it opens only as a draft before the pass, and its PR is not made Ready or merged
-before the pass (which waits for the operator's word). A phase is held while `phase new` stamped it `pass_record`, it has
-a recorded PR branch and its review has not passed. The workspace is the nearest `.sikstack/` above the folder the call
-runs in, else the session's. It fails open: an unreadable workspace, a missing module, a legacy phase (no stamp), a
-branch no phase recorded and, for a push or a draft, a phase with no product file pass. Its limit: a held PR that `pr
-record` has not recorded is known by its branch alone, so a Ready or merge naming it by URL or number passes."""
+"""The guard's hold on an unpassed phase's PR, below guard.py. A phase is held while `phase new` stamped it `pass_record`
+and its review has not passed. Its work is not pushed, nor its PR opened, before scripts/wf_record.py lets the tip go (R0
+to R2: a review's record at that tip and, before the phase's last review, the operator's accept of it); until the pass a
+PR opens only as a draft and is not made Ready or merged.
+
+Its work is a recorded PR branch or a branch of its worktree set, by name, and any push from that set whose commit holds
+the phase's own (_entries). In a plain checkout the operator's branches and the phase's are not told apart, so an
+unrecorded branch there gets one line of advice. The workspace is the nearest `.sikstack/` above the folder the call runs
+in, else the session's; a phase with a worktree on this disk is read there.
+
+It fails open: an unreadable workspace, a missing module, a legacy phase (no stamp) and, for a push or a draft, a phase
+with no product file pass. Its limits: a held PR that `pr record` has not recorded is known by its branch alone, so a
+Ready or merge naming it by URL or number passes; the phase's commit pushed under another name from a temporary worktree
+or another clone passes, and so does a branch written as a substitution or an unknown variable."""
 from __future__ import annotations
 
+import collections
 import fnmatch
 import json
 import os
@@ -23,6 +31,10 @@ RECORD_REL = "topics/review-record.json"  # scripts/wf_record.py's RECORD_REL, n
 # git push's options that take their value as the next token (`git push -h`); of its short options only -o takes one
 PUSH_VALUE_OPTS = ("--push-option", "--receive-pack", "--exec", "--repo", "--recurse-submodules")
 ALL_BRANCHES = object()
+PHASES = os.path.join("works", "phases", "active")
+STARTED = ("in_progress", "in_review", "pending", "blocked")
+# A phase the hold covers: where its records are, its host and repos ({name: (host-relative path, real path)}), its _entries
+Held = collections.namedtuple("Held", "pid pdir data ws host repos entries")
 OUTSIDE = "The operator's own `!` command is outside this hook."
 
 
@@ -50,7 +62,7 @@ def _workspace(start):
     p = os.path.realpath(start)
     while True:
         cand = os.path.join(p, ".sikstack")
-        if os.path.isdir(os.path.join(cand, "works", "phases", "active")):
+        if os.path.isdir(os.path.join(cand, PHASES)):
             return cand
         parent = os.path.dirname(p)
         if parent == p:
@@ -89,72 +101,103 @@ def _registry(ws: str) -> list:
     return [r for r in regs if isinstance(r, dict)] if isinstance(regs, list) else []
 
 
-def _held_phases(ws: str) -> list:
-    """[(id, folder, phase.json, recorded PR branches)] of every active phase `phase new` stamped pass_record whose review
-    has not passed; a phase.json that cannot be read is skipped (fail open)."""
-    active = os.path.join(ws, "works", "phases", "active")
-    out = []
-    for name in sorted(os.listdir(active)):
-        data = _read_json(os.path.join(active, name, "phase.json"))
-        if data is None or not data.get("pass_record"):
+def _held_phases(ws) -> list:
+    """The Held phases of a workspace (None: none): active, stamped pass_record, the review not passed. One whose worktree
+    is on this disk is read there: this checkout's copy of it is old. In a phase's worktree no other phase has its plain
+    checkout. A phase.json that cannot be read is skipped."""
+    out, in_set = [], False
+    for name in sorted(os.listdir(os.path.join(ws, PHASES))) if ws else []:
+        at, data = ws, _read_json(os.path.join(ws, PHASES, name, "phase.json"))
+        execution = (data or {}).get("execution")
+        tree = execution.get("worktree") if isinstance(execution, dict) else None
+        own = _read_json(os.path.join(tree, PHASES, name, "phase.json")) if isinstance(tree, str) else None
+        if own is not None:
+            at, data = os.path.realpath(tree), own
+            in_set = in_set or at == os.path.realpath(ws)
+        review = (data or {}).get("review")
+        if data is None or not data.get("pass_record") or isinstance(review, dict) and review.get("status") == "pass":
             continue
-        review = data.get("review")
-        if isinstance(review, dict) and review.get("status") == "pass":
-            continue
-        pr = data.get("pr")
-        entries = [e for e in (pr.get("branches") or []) if isinstance(e, dict) and isinstance(e.get("branch"), str)] \
-            if isinstance(pr, dict) and isinstance(pr.get("branches"), list) else []
-        if entries:
-            out.append((data.get("id") if isinstance(data.get("id"), str) else name, os.path.join(active, name), data, entries))
+        host, repos = _host_and_repos(at)
+        pid = data["id"] if isinstance(data.get("id"), str) else name
+        out.append(Held(pid, os.path.join(at, PHASES, name), data, at, host, repos,
+                        _entries(data, host, repos, "set" if own is not None else None if tree else "plain")))
+    return [h._replace(entries=[e for e in h.entries if e["place"] != "plain"]) for h in out] if in_set else out
+
+
+def _entries(data: dict, host: str, repos: dict, place) -> list:
+    """What holds a phase's work, each {repo, branch, base, at: its checkout's real path, place}: its recorded PR branches
+    (place None), then its worktree set's checkouts (`set`, with their branches) or, for a started phase with no worktree,
+    every checkout of the workspace (`plain`, no branch)."""
+    pr, execution = data.get("pr"), data.get("execution")
+    rows = pr.get("branches") if isinstance(pr, dict) else None
+    out = [dict(e, place=None) for e in rows if isinstance(e, dict) and isinstance(e.get("branch"), str)] \
+        if isinstance(rows, list) else []
+    if place == "set" and isinstance(execution, dict):
+        more = execution.get("repos") if isinstance(execution.get("repos"), dict) else {}
+        out.append({"repo": None, "branch": execution.get("host_branch"), "base": execution.get("host_base"), "place": place})
+        out += [{"repo": name, "branch": r.get("branch"), "base": r.get("base"), "place": place} for name, r in more.items()]
+    elif place == "plain" and data.get("status") in STARTED:
+        out += [{"repo": name, "branch": None, "place": place} for name in (None, *repos)]
+    for e in out:
+        e["at"] = host if e.get("repo") is None else repos[e["repo"]][1] if e["repo"] in repos else None
     return out
 
 
-def _entry_path(entry: dict, host: str, repos: dict):
-    """Where a recorded branch's repo lives (the host on a single-repo install), or None when the registry names none."""
-    repo = entry.get("repo")
-    if repo is None:
-        return host
-    return repos[repo][1] if repo in repos else None
+def _same_repo(at, location) -> bool:
+    """True when `location` is in the repo checked out at `at`, a linked worktree of it included (`at` unknown: True)."""
+    if at is None or _toplevel(location) == at:
+        return True
+    ours, theirs = (_git_out(["rev-parse", "--git-common-dir"], p) for p in (at, location))
+    return None not in (ours, theirs) and \
+        os.path.realpath(os.path.join(at, ours)) == os.path.realpath(os.path.join(location, theirs))
 
 
-def _same(path, top) -> bool:
-    return path is None or top is None or os.path.realpath(path) == top
-
-
-def _read_refusals(ws: str, pid: str, pdir: str, data: dict, top, tip: str):
-    """wf_record's R0 (any kind) and R1 for the phase with the pushed repo (`top`) at `tip`, the others at their HEAD:
-    the ranges `phase scope` reads (base = the engine's base rule, wf_record_git.resolve_base, from the phase's anchor;
-    files = the product files base..head). None when the record does not apply (no product file)."""
+def _read_refusals(held, at, tip: str, named: bool = True):
+    """wf_record's refusals for the phase with the repo at `at` read at `tip`, the others at their HEAD: the ranges `phase
+    scope` reads (base = the engine's base rule, wf_record_git.resolve_base, from the phase's anchor; files = the product
+    files base..head). None when the record does not apply: no product file or, for a commit not `named` by a branch of
+    the phase, none of the phase's own commits in it."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
-    import wf_record  # noqa: E402 - the S1 validator; a missing module fails open (the caller's except)
+    import wf_record  # noqa: E402 - the validator; a missing module fails open (the caller's except)
     import wf_record_git  # noqa: E402
     from pathlib import Path
-    host, repos = _host_and_repos(ws)
-    ws_rel = os.path.relpath(os.path.realpath(ws), host)
+    data, host, repos = held.data, held.host, held.repos
+    ws_rel = os.path.relpath(os.path.realpath(held.ws), host)
     spaces = [("host", host, data.get("host_anchors"), "",
                [".", f":(exclude){ws_rel}"] + [f":(exclude){rel}" for rel, _ in repos.values()])]
     anchors = data.get("repo_anchors") if isinstance(data.get("repo_anchors"), dict) else {}
     spaces += [(name, path, anchors.get(name), rel + "/", ["."]) for name, (rel, path) in repos.items()]
-    defaults = {r.get("name"): r.get("default_branch") for r in _registry(ws)}
+    defaults = {r.get("name"): r.get("default_branch") for r in _registry(held.ws)}
     entries = []
     for name, cwd, anchor, prefix, spec in spaces:
         if not isinstance(anchor, dict) or "created" not in anchor or not os.path.isdir(cwd) or _toplevel(cwd) != os.path.realpath(cwd):
             continue
-        head = tip if os.path.realpath(cwd) == top else _git_out(["rev-parse", "--verify", "-q", "HEAD^{commit}"], cwd)
-        base = wf_record_git.resolve_base(cwd, anchor.get("created"), defaults.get(name) if name != "host" else None, head=head)["base"] \
-            if head else None
+
+        def base_at(commit):
+            return wf_record_git.resolve_base(cwd, anchor.get("created"), defaults.get(name) if name != "host" else None,
+                                              head=commit)["base"] if commit else None
+
+        own, pushed = _git_out(["rev-parse", "--verify", "-q", "HEAD^{commit}"], cwd), os.path.realpath(cwd) == at
+        head = tip if pushed else own
+        if pushed and not named and head != own:
+            shared, start = _git_out(["merge-base", own, head], cwd) if own else None, base_at(own)
+            if not shared or not start or wf_record_git.is_ancestor(cwd, shared, start):
+                return None
+        base = base_at(head)
         listed = _git_out(["diff", "--name-only", "--relative", "--no-color", base, head, "--", *spec], cwd) if base else None
         files = [f for f in (listed or "").splitlines() if f.strip()]
         if files:
             entries.append({"name": name, "cwd": cwd, "base": base, "head": head, "files": files, "prefix": prefix})
+        elif pushed and not named:
+            return None
     if not entries:
         return None
-    rec, bad = wf_record.load(Path(pdir) / wf_record.RECORD_REL)
+    rec, bad = wf_record.load(Path(held.pdir) / wf_record.RECORD_REL)
     if bad:
         return [f"R0: {wf_record.RECORD_REL} {bad}"]
     acceptance = data.get("acceptance")
-    return wf_record.check(rec, phase=pid, pdir=Path(pdir), ranges=wf_record_git.scope_ranges(entries),
-                           slices=wf_record.phase_slices(Path(pdir)), any_kind=True,
+    return wf_record.check(rec, phase=held.pid, pdir=Path(held.pdir), ranges=wf_record_git.scope_ranges(entries),
+                           slices=wf_record.phase_slices(Path(held.pdir)), draft=True,
                            required_gate=isinstance(acceptance, dict) and acceptance.get("required") is True)
 
 
@@ -211,51 +254,64 @@ def _push_targets(args: list, location):
     return out
 
 
-def _hold_reason(pid: str, label: str, tip: str, refusals: list, verb: str) -> tuple:
+def _judge(held, entry: dict, what: str, tip, refusals, verb: str):
+    """The verdict on `what` (a push or a draft of commit `tip`) for wf_record's `refusals`: None when it may go, advice in
+    a plain checkout, else the refusal, its one line saying what lets it go."""
+    if not refusals:
+        return None
+    pid = held.pid
+    if entry["place"] == "plain":
+        return "advice", (f"sikstack guard: {what} carries {pid}'s work on a branch {pid} has not recorded, so nothing holds it. A "
+                          f"PR sent before {pid}'s last review waits for a review of its own and the operator's accept: record "
+                          f"the branch first (sikstack pr branch {pid} --name <branch>)")
     more = f" (+{len(refusals) - 1} more)" if len(refusals) > 1 else ""
     first = " ".join(str(refusals[0]).split())
-    return _refuse(f"{label} is {pid}'s recorded PR branch and {pid}'s review has not passed: no fresh-eyes read covers its "
-                   f"tip {tip[:7]} ({RECORD_REL}: {first}{more}). Run read-code on the branch, fix what it upholds and rule "
-                   f"every finding (kind: read, heads at the tip), or let the review write its record (kind: review), then "
-                   f"{verb}. {OUTSIDE}", WORD)
+    return _refuse(f"{what} sends {pid}'s work, whose review has not passed, and nothing lets its tip {tip[:7]} go "
+                   f"({RECORD_REL}: {first}{more}). The last review lets it go once its record holds at the tip; before that, "
+                   f"run a review slice on it (do-whole-phase's reference/review.md, A PR before the last review) and finish it "
+                   f"with the operator's accept of that tip, then {verb}. {OUTSIDE}", WORD)
 
 
-def _push_hits(e: dict, targets) -> list:
-    """[(branch, source)] of this push's targets that update the recorded branch `e` (ALL_BRANCHES: it; a glob holds
-    when either side matches it)."""
-    pairs = [(e["branch"], f"refs/heads/{e['branch']}")] if targets is ALL_BRANCHES else targets
-    out = []
-    for branch, src in pairs:
-        if "*" in branch or "*" in src:
-            names = (e["branch"], f"refs/heads/{e['branch']}")
-            if not any(fnmatch.fnmatchcase(n, p) for p in (branch, src) if "*" in p for n in names):
-                continue
-            branch, src = e["branch"], f"refs/heads/{e['branch']}"
-        if branch == e["branch"]:
-            out.append((branch, src))
+def _push_hits(e: dict, targets, current, here: bool) -> list:
+    """[(what is pushed, source, named)] of this push's targets that carry entry `e`'s work: its branch as source or
+    destination (`named`; ALL_BRANCHES: it; a glob counts when either side matches it) and, pushed from `here` (the
+    phase's own checkout), any other, whose commit then decides (_read_refusals)."""
+    name, out = e.get("branch"), []
+    ref = f"refs/heads/{name}"
+    for branch, src in [(name, ref)] if targets is ALL_BRANCHES else targets:
+        if not branch:
+            continue
+        if "*" in branch + src:
+            if name and any(fnmatch.fnmatchcase(n, p) for p in (branch, src) if "*" in p for n in (name, ref)):
+                out.append((name, ref, True))
+        elif name and (branch == name or src in (name, ref) or src == "HEAD" and current == name):
+            out.append((branch, src, True))
+        elif here:
+            out.append((branch, src, False))
     return out
 
 
-def _hold_push(args: list, location):
+def _hold_push(args: list, location, session):
     if location is None or not os.path.isdir(location):
         return None
-    ws = _workspace(location)
-    held = _held_phases(ws) if ws else []
-    if not held:
-        return None
-    host, repos = _host_and_repos(ws)
-    top = _toplevel(location)
     targets = _push_targets(args, location)
-    for pid, pdir, data, entries in held:
-        for e in entries:
-            if not _same(_entry_path(e, host, repos), top):
-                continue
-            for branch, src in _push_hits(e, targets):
+    phases = _held_phases(_workspace(location) or _workspace(session)) if targets else []
+    if not phases:
+        return None
+    top, current, seen, advice = _toplevel(location), _branch_at(location), {}, None
+    for held in phases:
+        for e in held.entries:
+            hits = _push_hits(e, targets, current, bool(e["place"]) and e["at"] == top)
+            for branch, src, named in hits if hits and _same_repo(e["at"], location) else []:
                 tip = _git_out(["rev-parse", "--verify", "-q", f"{src}^{{commit}}"], location)
-                refusals = _read_refusals(ws, pid, pdir, data, top, tip) if tip else None
-                if refusals:
-                    return _hold_reason(pid, f"git push of {branch}", tip, refusals, "push it")
-    return None
+                key = (held.pid, e["at"], tip)
+                if tip and key not in seen:
+                    seen[key] = _read_refusals(held, e["at"], tip, named)
+                verdict = _judge(held, e, f"git push of {branch}", tip, seen.get(key), "push it")
+                if verdict is not None and verdict[0] == "deny":
+                    return verdict
+                advice = advice or verdict
+    return advice
 
 
 def _flag_at(tokens: list, i: int) -> bool:
@@ -361,7 +417,8 @@ def _may_be_held(call, verb_at: int, entry: dict, location, moved: bool) -> bool
 def _hold_gh(call, session, moved: bool):
     """`gh pr ready` / `gh pr merge` of a held PR (_may_be_held), but for `--undo` / `--disable-auto` given as flags, bare or
     `=true`. `gh pr create` (or its alias `new`) of a held branch (its -H/--head, else the current branch) that is no
-    draft, whatever a read says, or with no read of its tip. `moved`: the same command switched branches before it."""
+    draft, whatever a review says, or whose tip wf_record does not let go; one of the phase's own checkout counts whatever
+    its branch. `moved`: the same command switched branches before it."""
     tokens, location = call.tokens, call.cwd
     verb, verb_at = _gh_verb(tokens)
     opens = verb in ("create", "new")
@@ -370,59 +427,63 @@ def _hold_gh(call, session, moved: bool):
     if not opens and _gh_gives(tokens, verb_at, "--undo" if verb == "ready" else "--disable-auto"):
         return None
     inside = location is not None and os.path.isdir(location)
-    ws = (_workspace(location) if inside else None) or _workspace(session)
-    held = _held_phases(ws) if ws else []
+    phases = _held_phases((_workspace(location) if inside else None) or _workspace(session))
     if not opens:
-        for pid, _pdir, _data, entries in held:
-            for e in entries:
-                if _may_be_held(call, verb_at, e, location if inside else None, moved):
+        for held in phases:
+            pid = held.pid
+            for e in held.entries:
+                if e["place"] is None and _may_be_held(call, verb_at, e, location if inside else None, moved):
                     pr = e.get("url") or "not recorded yet: sikstack pr record"
                     return _refuse(f"gh pr {verb} here is, or may be, {pid}'s PR ({pr}, branch {e['branch']}), and {pid}'s "
                                    f"review has not passed: run the review; on the operator's accept close {pid} makes it "
                                    f"Ready and lands it. For another PR, name it by its URL, written out. {OUTSIDE}", WORD)
         return None
-    if not held:
+    if not phases:
         return None
-    host, repos = _host_and_repos(ws)
     top = _toplevel(location) if inside else None
     heads, certain = _gh_heads(tokens, verb_at)
     current = None if certain or not inside else _branch_at(location)
-    named = [h.split(":", 1)[-1] for h in heads]
-    draft = _gh_gives(tokens, verb_at, "--draft", "-d")
-    for pid, pdir, data, entries in held:
-        for e in entries:
-            branch, at = e["branch"], _entry_path(e, host, repos)
-            if not (branch in named or (branch == current and _same(at, top))):
+    names = [h.split(":", 1)[-1] for h in heads]
+    draft, advice = _gh_gives(tokens, verb_at, "--draft", "-d"), None
+    for held in phases:
+        for e in held.entries:
+            branch, at = e.get("branch"), e["at"]
+            named = bool(branch) and (branch in names or branch == current and _same_repo(at, location))
+            if not named and not (e["place"] and current is not None and at == top):
                 continue
-            if not draft:
-                return _refuse(f"{branch} is {pid}'s recorded PR branch and {pid}'s review has not passed: until then its PR "
-                               f"opens only as a draft, that flag first (gh pr create --draft --base {e.get('base')} --head "
-                               f"{branch} ...); close {pid} makes it Ready on the operator's accept. {OUTSIDE}", WORD)
+            branch = branch if named else current
             repo_at = at if at is not None and os.path.isdir(at) else (location if inside else None)
-            if repo_at is None:
-                continue
-            tip = (_git_out(["rev-parse", "--verify", "-q", f"refs/heads/{branch}^{{commit}}"], repo_at)
-                   or _git_out(["rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}^{{commit}}"], repo_at))
-            refusals = _read_refusals(ws, pid, pdir, data, _toplevel(repo_at), tip) if tip else None
-            if refusals:
-                return _hold_reason(pid, f"gh pr {verb} of {branch}", tip, refusals, "open it")
-    return None
+            tip = repo_at and (_git_out(["rev-parse", "--verify", "-q", f"refs/heads/{branch}^{{commit}}"], repo_at)
+                               or _git_out(["rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}^{{commit}}"], repo_at))
+            refusals = _read_refusals(held, at, tip, named) if tip and (draft or e["place"]) else None
+            if not draft and (e["place"] is None or e["place"] == "set" and refusals is not None):
+                base = re.sub(r"^origin/", "", str(e.get("base")))
+                return _refuse(f"{branch} is {held.pid}'s PR branch and {held.pid}'s review has not passed: until then its PR "
+                               f"opens only as a draft, that flag first (gh pr create --draft --base {base} --head {branch} ...); "
+                               f"close {held.pid} makes it Ready on the operator's accept. {OUTSIDE}", WORD)
+            verdict = _judge(held, e, f"gh pr {verb} of {branch}", tip, refusals, "open it")
+            if verdict is not None and verdict[0] == "deny":
+                return verdict
+            advice = advice or verdict
+    return advice
 
 
 def decide_hold(command: str, cwd):
-    """The refusal of a command that pushes or opens a held phase's PR branch with no read of its tip, opens it as more than a
-    draft, or makes that PR Ready or merges it before the pass (every session); else None. Never raises: any failure
-    passes."""
-    moved = False
+    """The refusal of a command that pushes or opens a held phase's work before wf_record lets its tip go, opens its PR as
+    more than a draft, or makes that PR Ready or merges it before the pass (every session); else the first line of advice,
+    or None. Never raises: any failure passes."""
+    moved, advice = False, None
     try:
         for call in _calls(command, cwd, {"HOME": os.path.expanduser("~"), **os.environ}):
             if _asks_help(call.tokens):
                 continue
             git = _git_parts(call)
-            verdict = _hold_push(git[1], git[3][0]) if git and git[0] == "push" else _hold_gh(call, cwd, moved)
-            if verdict is not None:
+            verdict = _hold_push([_known(a, call.env) or a for a in git[1]], git[3][0], cwd) \
+                if git and git[0] == "push" else _hold_gh(call, cwd, moved)
+            if verdict is not None and verdict[0] == "deny":
                 return verdict
+            advice = advice or verdict
             moved = moved or _base(call.tokens[0]) in ("git", "gh") and bool({"switch", "checkout"} & set(call.tokens))
     except Exception:  # noqa: BLE001 - the hold fails open
         return None
-    return None
+    return advice

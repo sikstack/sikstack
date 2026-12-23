@@ -41,6 +41,7 @@
 #   Test 53 (the pass record, P125: topics/review-record.json refuses the pass, gate open, the close's pass and a pre-pass
 #   pr record on R0 and R1 only; pr check prints no claims=; the findings parser on P124's findings) and
 #   Test 54 (the guard's pass-record hold, P125: no push or draft of an unread PR branch, no Ready or merge before the pass).
+#   Test 54b (a PR before the last review waits for its own review and the operator's accept; tests/midphase_pr_test.py).
 #   Test 55 (pr base-in, 0.33.0: a branch takes its base in and a release-version clash settles itself; a clean merge
 #   keeps the hold's read current, a merge that renumbers the release does not).
 #   Test 57 (find, 0.40.0: past work as ranked record cards, local and linked; tests/find_test.py).

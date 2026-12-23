@@ -32,7 +32,7 @@ def case_land(base):
     re-recorded, and the branch then merges clean into the base. The base moved with a release clash, moved plainly,
     did not move, and moved with a real conflict (aborted clean: merged by hand). The guard's allow is checked against
     the same push with the pass not yet recorded: allowed after the clash and after the plain merge (a renumbered
-    release keeps the phase's own diff, so the read still holds R0; tests/record_own_diff_test.py holds a real change)."""
+    release keeps the phase's own diff, so the record still holds R0; tests/record_own_diff_test.py holds a real change)."""
     for name in ("clash", "plain", "unmoved", "aborted", "conflicts"):
         repo, other = make(base / name)
         pdir = next((repo / ".sikstack/works/phases/active").glob("P1*"))
@@ -40,13 +40,15 @@ def case_land(base):
         add_entry(repo, CHANGELOG, "0.2.0 — 2026-12-10", "Branch feature.")
         write(repo, "app.txt", "line1\nline2 branch\nline3\n")
         commit(repo, "feat: branch")
-        # Before the review: base in (nothing new), the read at the tip, the draft pushed and recorded, then the pass.
+        # Before the review: base in (nothing new), its record at the tip, the draft pushed and recorded, then the pass.
         sik(repo, "pr", "base-in", "P1")
         tip = git(repo, "rev-parse", "HEAD")
         (pdir / "topics").mkdir(exist_ok=True)
         (pdir / "topics/review-record.json").write_text(json.dumps({
-            "kind": "read", "heads": {"host": tip}, "code_reader": {"skipped": 'operator: "test"'},
+            "heads": {"host": tip}, "code_reader": {"skipped": 'operator: "test"'},
             "rulings": [], "surfaces": [], "unchanged": [], "claims": []}, indent=2))
+        for sid, status in (("P1.DECOMP", "done"), ("P1.REVIEW", "in_progress")):
+            sik(repo, "slice", "status", sid, status)
         git(repo, "push", "-q", "-u", "origin", "feat/x")
         rc0, out0 = sik(repo, "pr", "record", "P1", "--url", "https://example.invalid/pr/1")
         data = json.loads((pdir / "phase.json").read_text(encoding="utf-8"))

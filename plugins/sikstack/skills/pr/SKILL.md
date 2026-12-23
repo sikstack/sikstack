@@ -10,10 +10,10 @@ user-invocable: false
 A phase that changes product files works on **one branch per repo it changed**, **one PR each**. Callers read this file by path:
 
 - the review's executor: *Write and check* below, then it hands back;
-- the orchestrator: `reference/close.md`, **the close**, from the review's would-pass (the drafts open) through the operator's accept to the phase's end;
+- the orchestrator: `reference/close.md`, **the close**;
 - the operator asking in words ("open a PR for this"), for a change made outside a phase: steps 2 and 3 below, the body in a scratch file, checked by `sikstack pr check --body <file> [--base <branch>] [--branch <b>] [--limit <n>]`; then their ask is the word to push it and open the PR. It lands on their word, by the repo's custom, or `sikstack pr land <url>` when the branch moved a release.
 
-**A draft opens on the operator's standing word; Ready and the merge wait for their `accept`.** A later push to an open PR has their word for a fix round, a base or stack merge, or a change they asked for. A repo recorded `team` (`sikstack pr team`) opens nothing before their word. Waiving the PR (`pr record <P> --waive --note "why"`) is the only opt-out.
+**At the phase's last review a draft opens on the operator's standing word; one before it, Ready and the merge wait for their `accept`.** From then on a push to an open PR has their word for a fix round, a base or stack merge, or a change they asked for. Waiving the PR (`pr record <P> --waive --note "why"`) is the only opt-out.
 
 ## Write and check (the review's body step)
 

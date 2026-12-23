@@ -93,7 +93,7 @@ class Phase:
         git(base, "commit", "-qm", "chore: base")
         gate_args = ("gate", "P1", "require") if gate == "require" else ("gate", "P1", "waive", "--note", "toy")
         for args in (("init",), ("phase", "new", "--phase", "P1", "--name", "toy", "--objective", "toy"), gate_args,
-                     ("slice", "status", "P1.DECOMP", "done")) + ((("pr", "branch", "P1", "--name", branch),) if branch else ()):
+                     ("slice", "status", "P1.DECOMP", "done")) + ((("pr", "branch", "P1", "--name", branch), ("slice", "status", "P1.REVIEW", "in_progress")) if branch else ()):
             rc, out = sik(base, *args)
             assert rc == 0, (args, out)
         self.pdir = base / ".sikstack/works/phases/active/P1"

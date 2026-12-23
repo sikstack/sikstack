@@ -92,7 +92,7 @@ os.makedirs(os.path.join(sys.argv[1], "P9")); json.dump(d, open(os.path.join(sys
 clk() { python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":sys.argv[1],"tool_input":{"command":sys.argv[2]}}))' "$CLH" "$1" \
   | python3 "$PLUGIN/hooks/guard.py" | python3 -c 'import json,sys; t=sys.stdin.read(); print(json.loads(t)["hookSpecificOutput"]["permissionDecision"] if t.strip() else "pass")'; }
 c_lines=$(printf '%s\n' "$c_two" | grep '^gh pr ready ')
-if [ "$(printf '%s\n' "$c_two" | grep -c '^stop=ready do=run each line below alone')" = 1 ] && [ "$c_lines" = "gh pr ready $CLU/2"$'\n'"gh pr ready $CLU/3" ] \
+if [ "$(printf '%s\n' "$c_two" | grep -c '^stop=ready do=run the lines below, in order:')" = 1 ] && [ "$c_lines" = "gh pr ready $CLU/2"$'\n'"gh pr ready $CLU/3" ] \
     && [ "$(printf '%s\n' "$c_two" | tail -1)" = 'then sikstack close P1' ] && [ "$(clk "gh pr ready $CLU/2")" = pass ] && [ "$(clk "gh pr ready $CLU/3")" = pass ] \
     && [ "$(clk "gh pr ready $CLU/2; gh pr ready $CLU/3")" = pass ] && [ "$(clk "gh pr ready $CLU/9")" = deny ]; then
   ok "close: two drafts print one gh pr ready per line, then the rerun; beside a held phase each line passes the guard, joined too, and only the held phase's own PR waits"

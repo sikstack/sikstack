@@ -12,6 +12,34 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.83.0 — 2026-12-23
+
+Phases fit any work, the guard stops only what it must, and a pull request sent in the middle of a phase is reviewed and
+accepted before anything leaves your machine.
+
+- **The guard refuses only what would break one of the four invariants or valid workflow state,** and each refusal says
+  which. While a phase waits for its review, only its own pull request is held from Ready and merge; any other passes, piped
+  or chained. The plugin's agents may commit, merge and add worktrees; pushes, pull requests, sign-offs, the stash and
+  whole-tree discards stay refused.
+- **Work that is not product code runs without the steps for code.** A phase that changed no product file, committed or
+  not, passes its review and closes with no acceptance gate declared, and one line says so. It has no pull request branch,
+  code reader, review record or accept stop; its review checks what it made. A scope that cannot be read keeps the refusal
+  and names why.
+- **A write outside your machine waits for your words.** A reply, a comment or a deploy is drafted by a slice, shown to you
+  exactly as it will be sent, and made only after you accept.
+- **A pull request before a phase's last review waits for a review of its own and your accept.** That review is the same as
+  the last one: a blind read of the code, an audit against what you asked, one round of fixes. Until you accept, the push,
+  the draft and its screenshots stay on your machine. Your accept covers those commits alone: one more commit waits for its
+  own review and accept, and the phase's own acceptance is still asked at the end. A blind read by itself no longer lets a
+  push go.
+- **A phase in its own worktree pushes nothing unreviewed under any branch name,** recorded or not. In a plain checkout,
+  pushing a phase's work on a branch it has not recorded passes with one line of advice.
+- **The end of a phase is as before:** when its last review passes, the draft opens without a question, and Ready and the
+  merge wait for your accept.
+
+Nothing to do on an update. A phase under way that sent a pull request on a blind read alone keeps it, and its record still
+reads as valid; its next push before the last review is refused, and the refusal says what to run.
+
 ## 0.82.0 — 2026-12-23
 
 A phase review fixes what matters once, uses the product before it asks you, and opens a pull request you can read in a

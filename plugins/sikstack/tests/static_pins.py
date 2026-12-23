@@ -130,13 +130,10 @@ for _f in sorted((root / "scripts").glob("*.py")):
         _ua_sites.append(f"{_f.name}:{_fn.name}")
 assert sorted(_ua_sites) == ["wf_cloud.py:call", "wf_cloud_lease.py:api_call", "wf_library.py:library_call",
                              "wf_setup.py:post_json", "wf_setup.py:register"], _ua_sites
-# The frontmatter a restricted skill runs its commands by: link's one command, read-code's keep of the reader's output.
+# The frontmatter a restricted skill runs its commands by: link's one command.
 _lk_front = (root / "skills/link/SKILL.md").read_text(encoding="utf-8").split("\n---\n", 1)[0]
 assert "allowed-tools: Bash(sikstack link:*)" in _lk_front, _lk_front
 assert not (root / "skills/sign-in").exists()
-_rc_front = (root / "skills/read-code/SKILL.md").read_text(encoding="utf-8").split("\n---\n", 1)[0]
-_rc_tools = [t.strip() for t in next(ln for ln in _rc_front.splitlines() if ln.startswith("allowed-tools:")).split(":", 1)[1].split(",")]
-assert "Bash(sikstack-adapter keep-read:*)" in _rc_tools, ("read-code cannot keep the reader's output", _rc_tools)
 # Claude Code (seen in 2.1.333) refuses a subagent's Write to a `.md` whose basename starts with findings, report,
 # summary or analysis, in any case and folder: no shipped brief names such a file (the CHANGELOG and its archive
 # changelog/ only record history). A harness refusal no smoke run can reach, held by this one lint.

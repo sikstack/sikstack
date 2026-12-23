@@ -106,6 +106,7 @@ def write_pass_record(host: Path, pid: str, heads: dict[str, str], files_entry: 
     rec = {"heads": heads, "rulings": [], "code_reader": {"files": cr_files}}
     (topics / "review-record.json").write_text(json.dumps(rec, indent=2) + "\n")
     (pdir / "slices" / f"{pid}.REVIEW" / "result.md").write_text("- status: done\n")
+    must(host, "slice", "status", f"{pid}.REVIEW", "in_progress")  # the phase's last review: its PR may be recorded
 
 
 def commit_if_dirty(cwd: Path, msg: str) -> None:

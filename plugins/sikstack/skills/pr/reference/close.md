@@ -9,10 +9,8 @@ The review would pass, its record is written for the tip, and every body passes 
 1. **Screenshots** (below), only for a phase that changed a user surface.
 2. `sikstack pr check <P> [--repo <name>] --branch <b>`, on the body as it will be sent, links included.
 3. `git push -u origin <b>`.
-4. `gh pr create --draft --base <base> --head <b> --title "<title>" --body-file <body>`, `--draft` first: the guard refuses any other create before the pass. `<base>` exactly as `pr_branch=` prints it (a branch name, never `origin/…`); the title an imperative "what" in the repo's convention, no phase or slice IDs. A refusal: `open.md`.
+4. `gh pr create --draft --base <base> --head <b> --title "<title>" --body-file <body>`, `--draft` first. `<base>` exactly as `pr_branch=` prints it (a branch name, never `origin/…`); the title an imperative "what" in the repo's convention, no phase or slice IDs. A refusal: `open.md`.
 5. `sikstack pr record <P> [--repo <name>] --branch <b> --url <url>`. A cross-repo series also updates the wave index in its first PR.
-
-Each draft's link then leads `gate <P> open`'s walkthrough, or a waived gate's report; STOP for the word.
 
 **Screenshots.** The review left the pictures in a folder `<dir>` outside every repo, and the body names them; a missing one is captured with `playwright-cli` (`screenshot --filename=<dir>/<surface>-after.png`). They go to the repo's orphan **`pr-assets`** branch, so no image enters the product tree. In the branch's repo, with `<tmp>` the folder `${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/scratch.md`'s `mktemp` prints and `<folder>` the head branch (`/` as `-`):
 
@@ -31,7 +29,7 @@ git worktree remove <tmp>
 
 In the body, each file name then becomes its link, `![<surface>, after](../blob/<sha>/<folder>/<file>?raw=true)`: pinned to the commit, it renders for every reader, a private repo too.
 
-**A PR asked for mid-phase**, before the review: `read-code` on its branch, its fixes, then these steps once the tip's read holds. **A PR already open** (a fix round, a change the operator asked for): `reopen.md`'s update step.
+**A PR before the last review:** `do-whole-phase`'s `reference/review.md` first. **A PR already open** (a fix round, a change the operator asked for): `reopen.md`'s update step.
 
 ## On the accept
 
@@ -42,7 +40,7 @@ The word is the operator's `accept`: `gate <P> clear --words "<their words>"`; o
 Run `sikstack close <P>`, again after each stop, until `close=done` (then *Look back*, below). Each `stop=… do=` line says what to do; these judgments are yours:
 
 - **`reread`:** an unopened branch: *Open the drafts*. On an open PR, an edited title or body is the operator's version and the record: write it into the body file and run `pr check`; a problem stops (`--stop-kind decision`); never overwrite their words. Judge a comment by content, never by author. A change request stops and is routed as above; a question does not stop the close.
-- **`land`** (a solo repo): `close` lands a branch whose release the engine numbers itself, and prints a stack's steps one command per line, bottom-up; you run them, never an executor. Any other PR lands by hand: `pr base-in` first, where checked out; a `result=merged` is pushed, re-recorded (`pr record --url`), its CI read, then merged by the repo's custom; `result=conflicts` (release files settled, merge left in progress): resolve the remaining conflicts, `git add`, `git commit --no-edit --cleanup=strip`, then the same; `result=aborted`: merge by hand, then the same. A team repo's `land` reads `skipped` (the team merges): print, never run, `gh pr edit <n> --add-reviewer <login>` per person the body's *Your call* names. Never `--delete-branch`, `--admin` or a force-push.
+- **`land`** (a solo repo): `close` lands a branch whose release the engine numbers itself, and prints a stack's steps, bottom-up, for you to run. Any other PR lands by hand: `pr base-in` first, where checked out; a `result=merged` is pushed, re-recorded (`pr record --url`), its CI read, then merged by the repo's custom; `result=conflicts` (release files settled, merge left in progress): resolve the remaining conflicts, `git add`, `git commit --no-edit --cleanup=strip`, then the same; `result=aborted`: merge by hand, then the same. A team repo's `land` reads `skipped` (the team merges): print, never run, `gh pr edit <n> --add-reviewer <login>` per person the body's *Your call* names. Never `--delete-branch`, `--admin` or a force-push.
 - **`merge`** (a worktree phase): `close` makes it in the main checkout. A stop naming a staged or uncommitted file: STOP and ask, never unstage or discard. A conflict is resolved by hand as `parallel-phase`'s *Work* says, keeping both sides.
 
 A phase stacked on an unmerged base is accepted now and closed once that base merges (`stack.md`).

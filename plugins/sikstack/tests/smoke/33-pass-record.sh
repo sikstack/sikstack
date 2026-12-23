@@ -183,8 +183,6 @@ brev() { bfix ', "by": "P1.REVIEW"'; printf '%s\n' "$o" | grep -qF "$2" || p_bad
 brev 'no commit since the read' 'R1: C01 (topics/code-read.md) is ruled fix by P1.REVIEW, but no commit after the read'
 printf 'more\n' >> "$RU/docs.txt"; git -C "$RU" commit -qam "docs: more"; brev "a commit that left the finding's file alone" 'is ruled fix by P1.REVIEW, but no commit after the read'
 printf 'a\nb\nC\n' > "$RU/app.py"; git -C "$RU" commit -qam "fix: C"; brev "a commit on the finding's file" 'record: holds for P1 (R0-R1)'
-mkrec "$RU" P1 --kind read --merge "{$RCR, \"rulings\": [$(sup ', "outcome": "fix", "by": "P1.REVIEW"')]}"; o=$(r "$RU" check --no-rebuild --record P1)
-printf '%s\n' "$o" | grep -qF "is ruled fix by P1.REVIEW, but a read's record (kind read) has no review" || p_bad="$p_bad [B a read's record by the REVIEW: $o]"
 RCR=$RCR0
 # (W4) what only R2-R7, L1 and L2 refused passes: a changed user surface no surface covers, an unchanged entry whose base and
 # head differ, an upheld base-line finding ruled out-of-model with no model, and a class on a ruling.
@@ -231,24 +229,24 @@ done
 mkrec "$RS" P1; o_ck2=$(r "$RS" check --no-rebuild); rc_ck2=$?; [ "$rc_ck2" = 0 ] || p_bad="$p_bad [check fixed: rc $rc_ck2 $o_ck2]"
 [ -z "$p_bad" ] && ok "the pass record: no record refuses review pass and gate open (nothing written) and stops the close at step=pass; an older head, a missing or unruled finding (a findings file beside a record with no code_reader included), a changed-line finding sent to the agenda (even said pre-existing), a finding tagged anything but minor with no outcome, a fix by no done slice, by the decomposition or by a REVIEW with no later commit on its file and a findings file R1 cannot place (a repo with no range here, a head that is no commit, in the record or in its file name, the base) are each refused naming the item; each fixed record passes (an open minor, a major by a done implementation slice, a base-line finding on the agenda, a read taken before a rebase classified at its own head, an adding suggestion with or without its run); what only R2-R7, L1 and L2 refused passes (an unwalked surface, an unequal unchanged entry, a base-line finding ruled out-of-model with no model, a class); an unreadable [review] table refuses nothing; claims in any form or none hold; a record of only heads and rulings holds and passes; check reads the shape" \
   || bad "the pass record --$p_bad"
-# (11) pr check prints no claims=; (12) a pr record before the pass needs a read of the tip; (14) a Ready PR before the pass is warned; (19) by hand unchanged.
+# (11) pr check prints no claims=; (12) a pr record before the pass needs a review's record at the tip; (14) a Ready PR before the pass is warned; (19) by hand unchanged.
 q_bad=""; RH="$PRC/h"; rnew "$RH" waive nocommit
-r "$RH" pr branch P1 --name feat/h >/dev/null; printf 'c\n' >> "$RH/app.py"; git -C "$RH" commit -qam "feat: c"
+r "$RH" pr branch P1 --name feat/h >/dev/null; r "$RH" slice status P1.DECOMP done >/dev/null; r "$RH" slice status P1.REVIEW in_progress >/dev/null; printf 'c\n' >> "$RH/app.py"; git -C "$RH" commit -qam "feat: c"
 BODY="$RH/.sikstack/works/phases/active/P1/topics/pr-body.md"; mkdir -p "${BODY%/*}"
 printf '## Summary\n\nThe field stays blank when the age is unknown.\n\n## Review\n\nCheck it.\n\n## What is changed\n\nOne line.\n\n## Why\n\nIt was asked.\n\n## Related issue\n\nNone.\n' > "$BODY"
 s0=$(rsig "$RH"); o=$(r "$RH" pr record P1 --url https://github.com/acme/toy/pull/1); rc=$?; s1=$(rsig "$RH")
-[ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -q '^pr record P1 --url: refused -- host:feat/h is recorded before P1.s review passed, and no read of its tip holds (topics/review-record.json): the review writes its record at the tip (mid-phase: run read-code' \
-  && printf '%s\n' "$o" | grep -qx 'nothing was written' || q_bad="$q_bad [12 no read: rc $rc $o]"
-rfind "$RH"; mkrec "$RH" P1 --kind read --merge "{$RCR, \"rulings\": [$(rej C01), $(rej C02)]}"; s0=$(rsig "$RH"); o=$(r "$RH" pr record P1 --url https://github.com/acme/toy/pull/1); rc=$?; s1=$(rsig "$RH")
+[ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -q '^pr record P1 --url: refused -- host:feat/h is recorded before P1.s review passed, and no review lets its tip go (topics/review-record.json): the last review writes its record at the tip; before it, a review slice does' \
+  && printf '%s\n' "$o" | grep -qx 'nothing was written' || q_bad="$q_bad [12 no record: rc $rc $o]"
+rfind "$RH"; mkrec "$RH" P1 --merge "{$RCR, \"rulings\": [$(rej C01), $(rej C02)]}"; s0=$(rsig "$RH"); o=$(r "$RH" pr record P1 --url https://github.com/acme/toy/pull/1); rc=$?; s1=$(rsig "$RH")
 [ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -qF 'R1: topics/code-read.md: C03 unruled' || q_bad="$q_bad [12 unruled: rc $rc $o]"
 printf '{"state":"OPEN","isDraft":false,"headRefOid":"%s","updatedAt":"2026-12-10T00:00:00Z","comments":[]}\n' "$(git -C "$RH" rev-parse HEAD)" > "$RG/view.json"
 # (W8) an unreadable [review] is read by nothing: no R2: line
 cp "$RH/.sikstack/config.toml" "$PRC/config.h"; printf '\n[review]\nsurfaces = *.tsx\n' >> "$RH/.sikstack/config.toml"
-mkrec "$RH" P1 --kind read --merge "{$RCR, \"rulings\": [$(rej C01), $(rej C02), $(rej C03)]}"; o=$(r "$RH" pr record P1 --url https://github.com/acme/toy/pull/1); rc=$?
+mkrec "$RH" P1 --merge "{$RCR, \"rulings\": [$(rej C01), $(rej C02), $(rej C03)]}"; o=$(r "$RH" pr record P1 --url https://github.com/acme/toy/pull/1); rc=$?
 cp "$PRC/config.h" "$RH/.sikstack/config.toml"
 [ "$rc" = 0 ] && printf '%s\n' "$o" | grep -qx 'pr_branch=host:feat/h base=main url=https://github.com/acme/toy/pull/1' \
   && ! printf '%s\n' "$o" | grep -q 'warning:\|--undo' && [ "$(phase_field "$RH" P1 pr.branches.0.state)" = '"ready"' ] \
-  && ! printf '%s\n' "$o" | grep -q 'R2:' || q_bad="$q_bad [12/14 read: rc $rc $o]"
+  && ! printf '%s\n' "$o" | grep -q 'R2:' || q_bad="$q_bad [12/14 record: rc $rc $o]"
 pcc() { o=$(r "$RH" pr check P1); printf 'rc=%s\n%s\n' "$?" "$o"; }
 # (11) pr check reads no record: with none, with one, and with an old record's claims key, it passes with no claims= line
 rm "$RH/.sikstack/works/phases/active/P1/topics/review-record.json"; o=$(pcc)
@@ -257,7 +255,7 @@ mkrec "$RH" P1 --merge '{"claims": [{"text": "The field is filled.", "proof": "n
 printf '%s\n' "$o" | grep -qx 'rc=0' && printf '%s\n' "$o" | grep -qx 'pr_check=pass' && ! printf '%s\n' "$o" | grep -q '^claim' || q_bad="$q_bad [11 old claims: $o]"
 o=$(r "$RH" pr check --body "$BODY" --branch feat/h); rc=$?
 [ "$rc" = 0 ] && ! printf '%s\n' "$o" | grep -q '^claim' && printf '%s\n' "$o" | grep -qx 'pr_check=pass' || q_bad="$q_bad [19 by hand: rc $rc $o]"
-[ -z "$q_bad" ] && ok "pr record before the pass is refused with no read of the tip or an unruled finding (nothing written) and records on a read (kind read) of the tip, an unreadable [review] table refusing nothing, a plain PR (open before the pass, on the word) recorded with its state ready and no gh pr ready --undo warning; pr check prints no claims= on a phase (no record, or an old record's claims) or by hand" \
+[ -z "$q_bad" ] && ok "pr record before the pass is refused with no record or an unruled finding (nothing written) and records on the last review's at the tip, an unreadable [review] table refusing nothing, a plain PR (open before the pass, on the word) recorded with its state ready and no gh pr ready --undo warning; pr check prints no claims= on a phase (no record, or an old record's claims) or by hand" \
   || bad "pr record / pr check --$q_bad"
 # (16) a phase with no product file passes, opens its gate and closes with no record asked; (17) a legacy phase passes with one line.
 u_bad=""; RJ="$PRC/j"; rnew "$RJ" require nocommit
@@ -304,10 +302,10 @@ pdir = scratch / "f5-phase"
 ranges = wg.scope_ranges(reps)
 for lines in (None, "pre-existing"):
     ruling = dict({"file": "topics/code-read.md", "id": "C01", "ruling": "upheld", "outcome": "agenda"}, **({"lines": lines} if lines else {}))
-    rec = {"kind": "read", "heads": {"api": reps[0]["head"], "web": reps[1]["head"]}, "code_reader": {"files": ["topics/code-read.md"]}, "rulings": [ruling]}
-    got = w.check(rec, phase="P1", pdir=pdir, ranges=ranges, slices=[], required_gate=False, any_kind=True)
+    rec = {"heads": {"api": reps[0]["head"], "web": reps[1]["head"]}, "code_reader": {"files": ["topics/code-read.md"]}, "rulings": [ruling]}
+    got = w.check(rec, phase="P1", pdir=pdir, ranges=ranges, slices=[{"id": "P1.REVIEW", "kind": "review", "status": "in_progress"}], required_gate=False, draft=True)
     assert len(got) == 1 and "app.py is a file of api and web and topics/code-read.md names no repo" in got[0], (lines, got)
     rec["code_reader"] = {"files": [{"path": "topics/code-read.md", "repo": "web"}]}
-    got = w.check(rec, phase="P1", pdir=pdir, ranges=ranges, slices=[], required_gate=False, any_kind=True)
+    got = w.check(rec, phase="P1", pdir=pdir, ranges=ranges, slices=[{"id": "P1.REVIEW", "kind": "review", "status": "in_progress"}], required_gate=False, draft=True)
     assert len(got) == 1 and "web/app.py:3 (added hunk +3,1)" in got[0], (lines, got)
 PY

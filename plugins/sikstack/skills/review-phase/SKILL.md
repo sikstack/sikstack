@@ -6,7 +6,7 @@ user-invocable: false
 disable-model-invocation: true
 ---
 
-**One review per phase** (`REVIEW`): its slices together. You edit no product file: what needs a fix gets a fix slice you cut and hand back (`reference/rounds.md`).
+**One review per phase** (`REVIEW`): its slices together; and one before each PR sent earlier (`do-whole-phase`'s `reference/review.md`). You edit no product file: what needs a fix gets a fix slice you cut and hand back (`reference/rounds.md`).
 
 **The boundary:** `phase scope <P>`'s files, the surfaces they feed, and the phase's claims (intent, decisions, results). Outside it is an **observation** (the fit lens aside: *Findings*).
 

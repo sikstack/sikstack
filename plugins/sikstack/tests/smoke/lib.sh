@@ -94,6 +94,9 @@ mkhost() {
 # its phase scope tip, run from <dir> (a workspace's repo, host or worktree): what a phase with product files needs
 # before its pass, its gate opens or a PR is recorded before the pass (tests/write_record.py).
 mkrec() { local _d=$1; shift; ( cd "$_d" && python3 "$PLUGIN/tests/write_record.py" "$@" >/dev/null ); }
+# mkrev <dir> <P>: mkrec with DECOMP done and the last review running, as a phase's draft opens and its PR is recorded.
+mkrev() { mkrec "$1" "$2" && ( cd "$1" && python3 "$ENG" slice status "$2.DECOMP" done >/dev/null \
+  && python3 "$ENG" slice status "$2.REVIEW" in_progress >/dev/null ); }
 # mkws <var>: a workspace for a test that once ran on an at-root install. The variable names a folder to make
 # (or an empty one); the repo goes there and the variable is set to its `.sikstack/`, the state folder.
 mkws() { local _h="${!1}"; mkhost "$_h" || return 1; printf -v "$1" '%s' "$_h/.sikstack"; }

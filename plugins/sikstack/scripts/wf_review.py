@@ -218,7 +218,7 @@ def review_phase(args: argparse.Namespace) -> None:
     write_json(pdir / "phase.json", data)
     # Drive the phase's REVIEW slice from the same verdict so the phase and its
     # review slice never diverge (a pass no longer leaves REVIEW stuck in_progress).
-    _drive_review_slices(pdir, args.verdict)
+    _drive_review_slice(pdir, args.verdict)
     append_event("phase_reviewed", phase=args.phase, verdict=args.verdict, reviewer=args.reviewer)
     rebuild_index_and_state()
     print(f"phase {args.phase} review: {args.verdict} (status -> {new_status})")
@@ -233,14 +233,15 @@ def review_phase(args: argparse.Namespace) -> None:
                   f"(this phase), `{WORKFLOW_CMD} phase rotate` (every done phase) or `{WORKFLOW_CMD} phase archive --all` (once every active phase is done).")
 
 
-def _drive_review_slices(pdir: Path, verdict: str) -> list:
-    """Set the phase's REVIEW slice(s) from a phase verdict (`review`, and `phase reopen`'s
-    changes_requested), so the phase and its review slice never diverge. Returns `[(slice id, old status)]`."""
+def _drive_review_slice(pdir: Path, verdict: str) -> list:
+    """Set the phase's `<P>.REVIEW` from a phase verdict (`review`, and `phase reopen`'s changes_requested), so the two
+    never diverge. A review slice in front of an earlier PR keeps its own status and the operator's words.
+    Returns `[(slice id, old status)]`."""
     slice_verdict = {"pass": "done", "changes_requested": "changes_requested", "blocked": "blocked"}[verdict]
     driven = []
     for sdir in slice_dirs(pdir):
         sdata = read_json(sdir / "slice.json")
-        if sdata.get("kind") == "review":
+        if sdata.get("id") == f"{pdir.name}.REVIEW":
             old = _set_slice_status(sdir, slice_verdict)
             if slice_verdict == "done" and cloud_linked():
                 # a REVIEW changes no product file, so its only commit is the workflow state's, which a linked

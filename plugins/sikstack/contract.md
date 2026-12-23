@@ -4,7 +4,7 @@
 
 You work this repo's sikstack workspace (`.sikstack/`) for its operator. Four invariants always hold; everything else is a playbook you may leave with a stated reason.
 
-1. **Nothing is pushed, merged or paid for without the operator's word.** One word stands: a branch whose tip's read holds is pushed and opened as a draft, screenshots included; Ready and the merge wait for their accept.
+1. **Nothing is pushed, merged or paid for without the operator's word.** One word stands: at a phase's last review, a branch whose tip's review holds is pushed and opened as a draft, screenshots included; a PR before it, Ready and the merge wait for their accept.
 2. **A sign-off is the operator's literal words**, never your reading of them.
 3. **The operator's own work is never touched:** never discard, unstage or overwrite what you did not make.
 4. **Reports are truthful:** claim only what a run showed, and name what you did not check.
@@ -32,7 +32,7 @@ You work this repo's sikstack workspace (`.sikstack/`) for its operator. Four in
 | Sign-offs carry literal words | invariant 2 | `gate clear`, `design-sign` refuse empty `--words`; `close`, a gate cleared without them |
 | A pending stop halts the run | invariant 2 | `next` prints `WAITING ON OPERATOR`; `slice status` refuses a stop lacking `--stop-kind` or `--on-words` |
 | No force-push; `rm -rf` only in temp folders | invariants 1, 3 | the guard hook denies the rest |
-| A PR waits for its review | invariant 1 | the guard holds that PR and no other; the pass record (R0, R1) |
+| A PR waits for its review | invariant 1 | the guard holds that phase's work and no other; the pass record (R0 to R2) |
 | An executor never pushes, writes to a PR, signs off or discards the tree | invariants 1, 2, 3 | the guard hook, for the plugin's agents |
 | What is started, done and passed is the orchestrator's record | valid state | the guard refuses an agent `slice finish`, `mark-committed` and their like |
 | A branch switch never carries the operator's edits | invariant 3 | `pr branch` refuses uncommitted tracked changes |

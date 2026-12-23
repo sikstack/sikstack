@@ -16,8 +16,11 @@ scratch repos with a local bare origin (nothing leaves this machine):
   advice;
 - what-it-sends: from the phase's checkout, the commit judged is the one the push really sends: a branch written as a
   substitution or an unknown name is the one checked out; after a call in the same command that makes a commit or a branch
-  the push is refused and says to run it in a call of its own, where a reviewed tip passes; onto the base branch it waits
-  for the pass; from a checkout that is not the phase's all of it passes;
+  the push is refused and says to run it in a call of its own, where a reviewed tip passes; a file put back makes neither,
+  so a push after it passes; onto the base branch it waits for the pass; from a checkout that is not the phase's all of it
+  passes;
+- temp-target: a push to a full path in a temp folder, written in the call, passes with no review; a remote by its name, a
+  URL, a relative path, a path elsewhere or one the guard cannot read is held, and a force push refused;
 - one-repo: on a host with two repos, one accept names both; a commit in one, and a read of it, holds nothing of the
   other: its push, its draft, `pr record`, and a base-in then its push, the guard and `pr record` alike; its own next
   commit, a finding of its own unruled or not fixed, and the pass, which judges every repo, are still refused;
@@ -327,6 +330,13 @@ def case_what_it_sends(base):
     expect("its record holds: an unreadable branch passes", repo, "pass", UNREAD)
     expect("a commit or a merge before the push in one call is refused, and says what to do", repo, "deny", after, ALONE)
     expect("so is a branch the same call makes", repo, "deny", made, ALONE)
+    back = ("git checkout -- app.txt", "git checkout HEAD -- app.txt", "git checkout -q HEAD~1 -- app.txt other.txt", "git reset -q app.txt",
+            "git reset HEAD app.txt", "git reset -- app.txt", "git reset", "git commit --dry-run -am x")
+    expect("a file put back, or a dry run, makes no commit: a push or a draft after it passes", repo, "pass",
+           [f"{c}{then}" for c in back for then in (" && git push origin feat/x", f"; {SENDS[1]}")])
+    moves = ("git checkout main", "git checkout main --", "git checkout main -- $FILES", "git checkout app.txt", "git reset --hard HEAD~1",
+             "git reset HEAD~1", "git reset HEAD~1 --", "git reset -q feat/unrelated", "git reset $TO", "git commit -m '--dry-run'")
+    expect("a call that moves the branch, or may, still holds it", repo, "deny", [f"{c}; git push origin feat/x" for c in moves], ALONE)
     expect("the reading commands before it change nothing", repo, "pass",
            ("git add -A; git status; git log -1; git fetch origin; git branch --show-current; git merge-base main HEAD; git push",
             "git branch -d gone; git push origin feat/x", "git -C .sikstack commit -qam x && git push", "git push && gh pr create --draft --head feat/x"))
@@ -357,6 +367,18 @@ def case_what_it_sends(base):
     expect("and in the session's own", tree, "pass", (shots,))
     expect("its record holds: the unreadable branch passes", tree, "pass", UNREAD)
     expect("and a branch made in the call still waits for a call of its own", tree, "deny", made, ALONE)
+
+
+def case_temp_target(base):
+    repo = phase(base / "temp")
+    there = base / "else.git"
+    expect("no record: a push to a full path in a temp folder passes, chained after a commit too", repo, "pass",
+           (f"git push {there} feat/x", f"git push -q --all {there}", f"git commit -qam x; git push {there} HEAD:main", f"T={base}; git push $T/else.git",
+            'T=$(mktemp -d); git init -q --bare "$T/x.git"; git push "$T/x.git" feat/x', f"git push --repo={there}"))
+    expect("any other target is held", repo, "deny",
+           [f"git push {to} feat/x" for to in ("origin", "/srv/else.git", "../origin.git", f"{repo}/else.git", f"{base}/../../../../../../../../srv/x.git", f"file://{there}",
+                                               "https://example.invalid/tmp/x.git", "host:/tmp/x.git", '"$NOWHERE_SET/x.git"', f"--repo={there} origin")], "P1's work")
+    expect("a force push there is refused as anywhere", repo, "deny", (f"git push --force {there} feat/x", f"git push {there} +feat/x"), "force push")
 
 
 def two_repos(base):
@@ -531,7 +553,7 @@ def case_right_pushes(base):
 
 
 CASES = (("mid-phase", case_mid_phase), ("as-written", case_as_written), ("one-accept", case_one_accept), ("side-doors", case_side_doors),
-         ("what-it-sends", case_what_it_sends), ("one-repo", case_one_repo), ("unread-folder", case_unread_folder),
+         ("what-it-sends", case_what_it_sends), ("temp-target", case_temp_target), ("one-repo", case_one_repo), ("unread-folder", case_unread_folder),
          ("right-pushes", case_right_pushes))
 
 if __name__ == "__main__":

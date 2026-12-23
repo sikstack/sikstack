@@ -7,8 +7,8 @@ Every session (decide, decide_hold):
 - a force push (`--force`, `-f`, `--force-with-lease`, `--force-if-includes`, a `+refspec`);
 - an `rm` with a recursive and a force flag, unless every path it names is strictly inside a temp folder (TEMP_ROOTS,
   `$TMPDIR`) or a temp session's transcripts; a path the guard cannot read is refused;
-- the hold on an unpassed phase's PR (guard_hold.py): its push and draft before a review lets them go; Ready, merge
-  and a push onto its base branch before its pass.
+- the hold on an unpassed phase's PR (guard_hold.py): its push (but to a path in a temp folder) and draft before a
+  review lets them go; Ready, merge and a push onto its base branch before its pass.
 `playwright-cli` and its pinned install are allowed when that is the whole command.
 
 The executor class (decide_agent; EXECUTOR_CLASS, by the hook input's `agent_type`): pull-request writes, a push to a remote

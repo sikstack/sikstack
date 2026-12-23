@@ -15,10 +15,10 @@ PLAYWRIGHT_INSTALLS = ("npm install -g @playwright/cli@0.1.25", "npm i -g @playw
 FORCE_FLAGS = ("--force", "--force-with-lease", "--force-if-includes")
 OPERATOR = re.compile(r"\|\||&&|\|&|;;&?|;&|[;|&\n()]")
 SEPARATORS = re.compile(r"\|\||&&|[;|&\n()`]|\$\(")
-# The commands that run the command after them, and the names the rules judge: after a wrapper, what stands between is its
-# options and their values (_unwrapped), so no option of any wrapper is listed.
+# The commands that run the command after them, and the names the rules judge, with the two that only print: after a
+# wrapper, what stands between is its options and their values (_unwrapped), so no option of any wrapper is listed.
 WRAPPERS = ("sudo", "command", "exec", "nohup", "time", "xargs", "env", "nice", "timeout", "stdbuf", "caffeinate")
-JUDGED = re.compile(r"(?:.*/)?(?:git|gh|rm|sikstack|eval|python[0-9.]*|(?:ba|z|da|k)?sh)", re.S)
+JUDGED = re.compile(r"(?:.*/)?(?:git|gh|rm|sikstack|eval|echo|printf|python[0-9.]*|(?:ba|z|da|k)?sh)", re.S)
 # The shell's groups, each with the word that closes it, and the words a command may follow.
 GROUPS = {"{": "}", "function": "}", "if": "fi", "while": "done", "until": "done", "for": "done", "select": "done", "case": "esac"}
 KEYWORDS = (*GROUPS, *GROUPS.values(), "!", "then", "do", "else", "elif")
@@ -181,7 +181,7 @@ def _mktemp(command: str):
 
 def _unwrapped(words: list) -> tuple:
     """(the command, the wrappers before it, its inline NAME=value words). Behind a wrapper, an option, a word that starts
-    with a digit or a `$` and the word after an option (unless it is one the rules judge) are the wrapper's."""
+    with a digit or a `$` and the word after an option (unless it is one of JUDGED) are the wrapper's."""
     wrappers, inline, value = [], [], False
     for i, word in enumerate(words):
         if ASSIGNMENT.fullmatch(word):

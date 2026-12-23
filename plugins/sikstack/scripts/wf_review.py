@@ -23,7 +23,7 @@ SEAMS = {
         '_freeze_host_review_base', '_freeze_repo_anchors', 'NOT_IN_SET', '_phase_repo_path', '_repo_current_branch',
     ),
     "wf_scope": (
-        'phase_scope',
+        'phase_scope', '_unquote',
     ),
     "wf_pr_record": (
         '_pr_draft_advice', 'require_pass_record', '_phase_scope_product_files',
@@ -56,9 +56,9 @@ def set_phase_status(args: argparse.Namespace) -> None:
 def no_product_file(phase_id: str, data: dict) -> tuple:
     """`(True, read)` when no product file, committed or not, is found on the branch checked out in each repo phase
     `phase_id` works in: `read` names each with that branch, then each registered repo not read. A commit on another
-    branch or in a repo outside the set is not seen, and `read` is all the caller may claim. Else `(False, why)`: a file, a
-    recorded PR branch, or a read that did not succeed. `phase scope` gives each repo's base and pathspec; it reads a git
-    failure as an empty list, so the two git reads run again here with their exit codes."""
+    branch or in a repo outside the set is not seen, and `read` is all the caller may claim. Else `(False, why)`:
+    files (the first three named), a recorded PR branch, or a read that did not succeed. `phase scope` gives each repo's
+    base and pathspec; it reads a git failure as an empty list, so the two git reads run again here with their exit codes."""
     block = phase_pr(data)
     if "pr" in data and (block is None or block["branches"]):
         return False, f"it records the PR branch {_pr_label(block['branches'][0])}" if block else "its pr block is malformed"
@@ -95,9 +95,12 @@ def no_product_file(phase_id: str, data: dict) -> tuple:
             got = _git([*cmd, "--", *part["pathspec"]], cwd=cwd, check=False)
             if got.returncode != 0:
                 return False, f"git could not read {name}: {_one_line(got.stderr)}"
-            if got.stdout.strip():
-                kind = "changed" if cmd[0] == "diff" else "uncommitted"
-                return False, f"{len(got.stdout.splitlines())} {kind} product file(s) in {name}"
+            files = got.stdout.splitlines()
+            if files:
+                kind, start = ("changed", 0) if cmd[0] == "diff" else ("uncommitted", 3)  # past status's two letters
+                more = f" and {len(files) - 3} more" if len(files) > 3 else ""
+                named = _one_line(", ".join(_unquote(f[start:]) for f in files[:3]))
+                return False, f"{len(files)} {kind} product file(s) in {name}: {named}{more}"
     read = ", ".join(f"{name} on {_repo_current_branch(cwd) or 'a detached HEAD'}" for name, cwd, _, _ in reads)
     return True, read + (f"; not read: {', '.join(skipped)} ({NOT_IN_SET})" if skipped else "")
 

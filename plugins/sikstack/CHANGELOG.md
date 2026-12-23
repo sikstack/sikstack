@@ -18,9 +18,9 @@ Phases fit any work, the guard stops only what it must, and a pull request sent 
 accepted before anything leaves your machine.
 
 - **The guard refuses only what would break one of the four invariants or valid workflow state,** and each refusal says
-  which. While a phase waits for its review, only its own pull request is held from Ready and merge; any other passes, piped
-  or chained. The plugin's agents may commit, merge and add worktrees; pushes, pull requests, sign-offs, the stash and
-  whole-tree discards stay refused.
+  which. While a phase waits for its review, only its own pull request is held from Ready and merge; any other the command
+  names passes, piped or chained. The plugin's agents may commit, merge and add worktrees; pushes, pull requests,
+  sign-offs, the stash and whole-tree discards stay refused outside temp folders.
 - **Work that is not product code runs without the steps for code.** When no product file, committed or not, is found
   in the repos a phase works in, it passes its review and closes with no acceptance gate declared, and one line names each
   repo and branch that was read and each registered repo that was not. Such a phase has no pull request branch, code
@@ -33,8 +33,9 @@ accepted before anything leaves your machine.
   the draft and its screenshots stay on your machine. Your accept covers those commits alone: one more commit waits for its
   own review and accept, and the phase's own acceptance is still asked at the end. That later blind read covers only the
   code since your last accept. A blind read by itself no longer lets a push go.
-- **A phase in its own worktree pushes nothing unreviewed under any branch name,** recorded or not. In a plain checkout,
-  pushing a phase's work on a branch it has not recorded passes with one line of advice.
+- **A phase in its own worktree pushes nothing unreviewed under any branch name,** recorded or not, except to a path in a
+  temp folder written out in the command, which reaches no one. In a plain checkout, pushing a phase's work on a branch it
+  has not recorded passes with one line of advice.
 - **The end of a phase is as before:** when its last review passes, the draft opens without a question, and Ready and the
   merge wait for your accept.
 

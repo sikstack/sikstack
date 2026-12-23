@@ -1,7 +1,8 @@
 """The guard's hold on an unpassed phase's PR, below guard.py. A phase is held while `phase new` stamped it `pass_record`
 and its review has not passed. Its work is not pushed, nor its PR opened, before scripts/wf_record.py lets the tip go (R0
 to R2: a review's record at that tip and, before the phase's last review, the operator's accept of it); until the pass a
-PR opens only as a draft and is not made Ready or merged.
+PR opens only as a draft and is not made Ready or merged. A push to a full path in a temp folder, written in the call,
+reaches no one and passes.
 
 Its work is a recorded PR branch or a branch of its worktree set, by name, and any push from that set whose commit holds
 the phase's own (_entries). From the phase's checkout (its worktree set, or a plain one with its recorded branch checked
@@ -35,7 +36,7 @@ import re
 import subprocess
 import sys
 
-from guard_shell import _base, _calls, _engine_args, _git_parts, _known, _refuse, WORD
+from guard_shell import _base, _calls, _engine_args, _git_parts, _known, _refuse, _temp_remote, WORD
 
 
 # ------------------------------------------------------------------------------------- the pass-record hold (P125)
@@ -44,9 +45,11 @@ RECORD_REL = "topics/review-record.json"  # scripts/wf_record.py's RECORD_REL, n
 # git push's options that take their value as the next token (`git push -h`); of its short options only -o takes one
 PUSH_VALUE_OPTS = ("--push-option", "--receive-pack", "--exec", "--repo", "--recurse-submodules")
 ALL_BRANCHES = object()
-# The calls that make a commit or move a branch: what a push after them in the same command sends cannot be read yet
-CHANGES = re.compile(r"(?:git (?:commit|merge|rebase|cherry-pick|revert|am|pull|reset|switch|checkout|update-ref"
-                     r"|branch(?= (?:[^-]|-[fmMcC]\b)))|gh pr checkout|sikstack pr (?:base-in|branch))(?: |$)")
+# The calls that make a commit or move a branch: what a push after them in the same command sends cannot be read yet. A
+# checkout or reset with a path written after its `--` moves none, whatever its options (git refuses the two together)
+CHANGES = re.compile(r"(?:git (?:commit(?! --dry-run(?: |$))|merge|rebase|cherry-pick|revert|am|pull|switch"
+                     r"|(?:reset|checkout)(?!.* -- [^$ ])|update-ref|branch(?= (?:[^-]|-[fmMcC]\b)))|gh pr checkout"
+                     r"|sikstack pr (?:base-in|branch))(?: |$)")
 PHASES = os.path.join("works", "phases", "active")
 STARTED = ("in_progress", "in_review", "pending", "blocked")
 # A phase the hold covers: where its records are, its host and repos ({name: (host-relative path, real path)}), its _entries
@@ -289,9 +292,12 @@ def _judge(held, entry: dict, what: str, tip, refusals, verb: str, early: bool, 
 
 def _changed(call, git) -> list:
     """[the folder] of a call that makes a commit or moves a branch (CHANGES), else []. None: a folder not known, or not on
-    disk yet; the engine's own acts on a repo it finds, so its folder is not known either."""
+    disk yet; the engine's own acts on a repo it finds, so its folder is not known either. A `git reset` with no word, or
+    whose last word is a file there, moves nothing: git refuses a name that is both a file and a commit."""
     engine, (verb, at) = _engine_args(call.tokens), _gh_verb(call.tokens)
     words = ["git", git[0] or "", *git[1]] if git else ["gh", "pr", *call.tokens[at:]] if verb else ["sikstack", *(engine or [])]
+    if git and git[0] == "reset" and git[2] and os.path.lexists(os.path.join(git[2], *git[1][-1:])):
+        return []
     where = git[3][0] if git else None if engine else call.cwd
     return [where if where and os.path.isdir(where) else None] if CHANGES.match(" ".join(words)) else []
 
@@ -561,8 +567,11 @@ def decide_hold(command: str, cwd):
             if _asks_help(call.tokens):
                 continue
             git = _git_parts(call)
-            verdict = _hold_push([_known(a, call.env) or a for a in git[1]], git[3][0], cwd, changed) \
-                if git and git[0] == "push" else _hold_gh(call, cwd, moved, changed)
+            args = [_known(a, call.env) or a for a in git[1]] if git and git[0] == "push" else None
+            # with no folder given, only a full path passes here: never a remote's name, nor (`://`) a URL
+            if args and "://" not in " ".join(args) and _temp_remote(args, None, call, os.path.realpath(cwd), False):
+                continue
+            verdict = _hold_gh(call, cwd, moved, changed) if args is None else _hold_push(args, git[3][0], cwd, changed)
             if verdict is not None and verdict[0] == "deny":
                 return verdict
             advice = advice or verdict

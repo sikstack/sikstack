@@ -21,7 +21,8 @@ for c in 'git push --force origin main' 'git push -f' 'git push -fu origin x' 'g
     'find /tmp/x | xargs rm -rf' "bash -c 'rm -rf /Users/tester/repo'" 'bash -lc "rm -rf build"' 'eval rm -rf build' 'echo $(rm -rf build)' 'echo "`rm -rf build`"' \
     $'bash <<\'EOF\'\nrm -rf build\nEOF' $'ls # don\'t\nrm -rf build' 'rm -rf /Users/tester/.claude/projects/-Users-tester-repo' 'rm -rf /Users/tester/.claude/projects' \
     'rm -rf build 2>/dev/null' 'rm -rf /tmp/a >f build' '2>/dev/null rm -rf build' $'true && \\\n  git push --force' $'rm -rf \\\n  build' \
-    'd=$(mktemp -d ./probe.XXXX); rm -rf "$d"' 'd=$(mktemp -d "$UNSET/x.XXXX"); rm -rf "$d"' 'd=$(mktemp -d); d=build; rm -rf "$d"' 'timeout 9 bash -c "rm -rf build"'; do
+    'd=$(mktemp -d ./probe.XXXX); rm -rf "$d"' 'd=$(mktemp -d "$UNSET/x.XXXX"); rm -rf "$d"' 'd=$(mktemp -d); d=build; rm -rf "$d"' 'timeout 9 bash -c "rm -rf build"' \
+    'ls | xargs -0 rm -rf' 'timeout 60 rm -rf build' "echo x | xargs -0 sh -c 'rm -rf build'"; do
   [ "$(gd Bash "$c")" = deny ] || gd_bad="$gd_bad [deny? $c]"
 done
 for c in 'playwright-cli --version' 'playwright-cli -s=s goto http://127.0.0.1:3030' 'npm install -g @playwright/cli@0.1.25'; do
@@ -35,7 +36,8 @@ for c in 'git push origin main' 'git push -u origin feat/x' 'git push origin --d
     "git commit -m 'guard: allow rm -rf in temp folders'" 'grep -n "x\|rm -rf is never\|y" f' "git grep -n -E 'rm -rf|rm -fr' -- plugins" \
     $'cat > notes.md <<\'EOF\'\nthe guard refuses (rm -rf) outside temp\nEOF' $'git commit -m "$(cat <<\'EOF\'\nno rm -rf here\nEOF\n)"' \
     'rm -rf /tmp/x 2>/dev/null' 'rm -rf /tmp/x >/dev/null 2>&1; ls' 'rm -rf /tmp/x &>/dev/null' $'rm -rf \\\n  /tmp/x' 'd=$(mktemp -d); rm -rf "$d"' \
-    'd="$(mktemp -d "$TMPDIR/probe-XXXX")" && rm -rf "$d/a" 2>/dev/null' 'd=$(mktemp -d -t probe) && rm -rf $d' 'rm -rf "$(mktemp -d)"' 'git push origin main 2>&1 | tail -3'; do
+    'd="$(mktemp -d "$TMPDIR/probe-XXXX")" && rm -rf "$d/a" 2>/dev/null' 'd=$(mktemp -d -t probe) && rm -rf $d' 'rm -rf "$(mktemp -d)"' 'git push origin main 2>&1 | tail -3' \
+    'ls | xargs echo rm -rf' 'find . -print0 | xargs -0 echo rm -rf' "ls | xargs -t printf 'rm -rf %s\n'" 'git ls-files -z | xargs -0 /bin/echo git push --force origin'; do
   [ "$(gd Bash "$c")" = pass ] || gd_bad="$gd_bad [pass? $c]"
 done
 [ "$(gd Read 'rm -rf /')" = pass ] || gd_bad="$gd_bad [non-Bash]"
@@ -43,7 +45,7 @@ gd_reason=$(python3 -c 'import json; print(json.dumps({"tool_name":"Bash","tool_
 gd_junk=$(printf 'not json' | python3 "$PLUGIN/hooks/guard.py"; echo "rc=$?")
 [ -z "$gd_bad" ] && printf '%s\n' "$gd_reason" | python3 -c 'import json,sys; o=json.load(sys.stdin)["hookSpecificOutput"]; assert o["hookEventName"]=="PreToolUse" and o["permissionDecisionReason"].startswith("sikstack guard: ") and "\n" not in o["permissionDecisionReason"], o' \
   && [ "$gd_junk" = "rc=0" ] && python3 -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]; assert [m["matcher"] for m in h["PreToolUse"]][0] == "Bash" and len(h["SessionStart"]) == 1, h' "$PLUGIN/hooks/hooks.json" \
-  && ok "the guard denies every force-push form (--force, -f, --force-with-lease, a +refspec) and an rm -rf / -fr / -r -f outside a temp folder or unreadable (cd, variables, \$(...), bash -c, eval, xargs, a shell's heredoc, a continued line, beside a redirect), each with a one-line reason; passes one inside a temp folder (a redirect after it, a mktemp variable) and text that only names it; allows playwright-cli and its pinned install alone; passes the rest, other tools and bad input through" \
+  && ok "the guard denies every force-push form (--force, -f, --force-with-lease, a +refspec) and an rm -rf / -fr / -r -f outside a temp folder or unreadable (cd, variables, \$(...), bash -c, eval, xargs, a shell's heredoc, a continued line, beside a redirect), each with a one-line reason; passes one inside a temp folder (a redirect after it, a mktemp variable) and text that only names or prints it; allows playwright-cli and its pinned install alone; passes the rest, other tools and bad input through" \
   || bad "the guard hook decided wrong --$gd_bad / $gd_reason / $gd_junk"
 # (c2) the executor class (0.24.0): Claude Code puts the subagent's `agent_type` in a PreToolUse hook's input (a plugin
 # agent as `sikstack:<name>`, seen in a run of 2.1.336). For slice-executor, code-reader, design-drafter and

@@ -574,8 +574,10 @@ def case_no_product(base: Path) -> None:
 
     bad = "0" * 39 + "1"
     single = {
-        "a committed file": (committed, "1 changed product file(s) in the host"),
-        "an untracked file": (lambda r, pj: write(r, "new.txt", "x\n"), "1 uncommitted product file(s) in the host"),
+        "a committed file": (committed, "1 changed product file(s) in the host: new.txt)"),
+        "an untracked file": (lambda r, pj: write(r, "new.txt", "x\n"), "1 uncommitted product file(s) in the host: new.txt)"),
+        "five untracked files": (lambda r, pj: [write(r, f"메모/{f}.md", "x\n") for f in ("a b", "c", "d", "e", "f")],
+                                 "5 uncommitted product file(s) in the host: 메모/a b.md, 메모/c.md, 메모/d.md and 2 more)"),
         "a recorded PR branch": (lambda r, pj: sik(r, "pr", "branch", "P1", "--name", "feat/x"), "it records the PR branch host:feat/x"),
         "no anchor": (lambda r, pj: edit(pj, lambda d: d.pop("host_anchors")), "phase scope finds no base for the host"),
         "an anchor that is no commit": (lambda r, pj: edit(pj, lambda d: d["host_anchors"].update(created=bad)),
@@ -583,7 +585,7 @@ def case_no_product(base: Path) -> None:
         "a git read that fails": (lambda r, pj: (r / ".git/index").write_bytes(b"broken"), "git could not read the host: "),
     }
     multi = {
-        "a commit in a repo": (in_app, "1 changed product file(s) in app"),
+        "a commit in a repo": (in_app, "1 changed product file(s) in app: new.txt)"),
         "a repo with no anchor": (lambda r, pj: edit(pj, lambda d: d["repo_anchors"].pop("app")), "phase scope finds no base for app"),
         "a repo that is gone": (lambda r, pj: (r / "app").rename(r.parent / "gone"), "phase scope could not read app: app/ is missing"),
         "a repo on another branch": (lambda r, pj: git(r / "app", "switch", "-qc", "feat/other"), "app is not on main, the branch the phase recorded"),

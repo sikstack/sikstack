@@ -31,8 +31,8 @@ accepted before anything leaves your machine.
 - **A pull request before a phase's last review waits for a review of its own and your accept.** That review is the same as
   the last one: a blind read of the code, an audit against what you asked, one round of fixes. Until you accept, the push,
   the draft and its screenshots stay on your machine. Your accept covers those commits alone: one more commit waits for its
-  own review and accept, and the phase's own acceptance is still asked at the end. A blind read by itself no longer lets a
-  push go.
+  own review and accept, and the phase's own acceptance is still asked at the end. That later blind read covers only the
+  code since your last accept. A blind read by itself no longer lets a push go.
 - **A phase in its own worktree pushes nothing unreviewed under any branch name,** recorded or not. In a plain checkout,
   pushing a phase's work on a branch it has not recorded passes with one line of advice.
 - **The end of a phase is as before:** when its last review passes, the draft opens without a question, and Ready and the

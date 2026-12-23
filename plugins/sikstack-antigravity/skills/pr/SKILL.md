@@ -16,9 +16,9 @@ A phase that changes product files works on **one branch per repo it changed**, 
 ## Write and check (the review's body step)
 
 1. **Find the branches** (`next`'s `pr_branch=` lines); write one body per branch.
-2. **Read the team rules live**: PR templates (`.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE/`, the root and `docs/` copies), `CONTRIBUTING*` and `CODEOWNERS`, tracked `AGENTS.md` / `CLAUDE.md` lines and agent skills about PRs (`.agents/skills/*/SKILL.md`, the repo's own `.claude/skills/*/SKILL.md`) and `gh api repos/<owner>/<repo>/community/profile`. **The team wins where it speaks** (headings, title, language, trailers, merge method, a size limit); ours fills the gaps (the budgets, `## Review`, draft-first, the series line). A conflict goes on the "decided as drawn" list.
-3. **Write the body** to `topics/pr-body[-<repo>].md` (`--<branch slug>` added once a repo records two branches), depth to `topics/pr-details…`, from the walkthrough as run, the final diff and the decisions, by `reference/body.md`.
-4. **Check it.** `sikstack pr check <P> [--repo <name>] [--branch <b>] [--limit <n>]` until `pr_check=pass`. Only a `warn` the body causes (`leak_warn=`, `review_heading=`) or `size_over=`, each justified, may end at `warn`; `body=missing` never does. Never pad, abbreviate or game the counts.
+2. **Read the team rules live**: PR templates (`.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE/`, the root and `docs/` copies), `CONTRIBUTING*` and `CODEOWNERS`, tracked `AGENTS.md` / `CLAUDE.md` lines and agent skills about PRs (`.agents/skills/*/SKILL.md`, the repo's own `.claude/skills/*/SKILL.md`) and `gh api repos/<owner>/<repo>/community/profile`. **The team wins where it speaks** (headings, title, language, trailers, merge method, a size limit); ours fills the gaps (the budgets, draft-first, the series line). A conflict goes on the "decided as drawn" list.
+3. **Write the body** to `topics/pr-body[-<repo>].md` (`--<branch slug>` added once a repo records two branches), from the walkthrough as run, the final diff and the decisions, by `reference/body.md`.
+4. **Check it.** `sikstack pr check <P> [--repo <name>] [--branch <b>] [--limit <n>]` until `pr_check=pass`. Only a `leak_warn=` or `size_over=`, each justified, may end at `warn`; `body=missing` never does. Never pad, abbreviate or game the counts.
 
 ## Beyond the body
 

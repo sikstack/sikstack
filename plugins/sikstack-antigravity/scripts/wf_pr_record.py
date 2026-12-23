@@ -355,8 +355,9 @@ def cmd_pr_record(args: argparse.Namespace) -> None:
         refusals = pass_record_refusals(args.phase, data, "pr")
         if refusals:
             raise SystemExit(f"pr record {args.phase} --url: refused -- {_pr_label(entry)} is recorded before {args.phase}'s review "
-                             f"passed, and no read of its tip holds ({wf_record.RECORD_REL}): run read-code on the branch, fix "
-                             f"what it upholds, then record it:\n" + "\n".join(f"  {r}" for r in refusals) + "\nnothing was written")
+                             f"passed, and no read of its tip holds ({wf_record.RECORD_REL}): the review writes its record "
+                             f"at the tip (mid-phase: run read-code on the branch, fix what it upholds), then record it:\n"
+                             + "\n".join(f"  {r}" for r in refusals) + "\nnothing was written")
     # The PR's state (v102), the one read close compares the PR against; re-run on the same URL after a fix round's
     # push re-records it. gh missing or failing records the URL alone, with advice. The state gh read is recorded too,
     # so the phase page reads a plain PR as open (ready) and a draft as a draft.

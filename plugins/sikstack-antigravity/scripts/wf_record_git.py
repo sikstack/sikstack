@@ -90,6 +90,14 @@ def rev_parse(ref: str, cwd):
     return _ok_out(proc) or None
 
 
+def commit_time(cwd, sha: str) -> float:
+    """When commit `sha` was committed, in epoch seconds; infinity when git cannot say (fail closed: nothing is after it)."""
+    try:
+        return float(_ok_out(subprocess.run(["git", "show", "-s", "--format=%ct", sha], cwd=str(cwd), capture_output=True, text=True)))
+    except (OSError, ValueError):
+        return float("inf")
+
+
 # ------------------------------------------------------------------------------------------------- the base rule
 # P40's base rule, here so the engine (`phase scope`, so `pr record` and the pass) and the guard hook read a phase's
 # range from the one function; wf_repo_base keeps their old names.

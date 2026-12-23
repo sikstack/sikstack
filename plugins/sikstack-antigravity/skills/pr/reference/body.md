@@ -1,28 +1,52 @@
 # The PR body
 
-One body per branch. Reviewers read the first screen (safety, their asks), then the diff; depth goes to the first comment or a doc.
+One body per branch. Any agent can explain the diff on demand, so the body carries only what the operator must decide and what was proven.
 
-## The skeleton
+## The template
 
-A team template keeps its headings and order: map this content onto them, adding only `## Review`, after the summary. With no template:
+````markdown
+> **Asked:** "<the operator's words, cut to the ask>"
 
-1. **Series line**, only in a series: `> Part k/n of <feature> · merges after <repo>#<n> · index: <link>`.
-2. **`## Summary`:** what changes and why, one paragraph, at most 60 words.
-3. **`## Review`**, on the first screen, parts kept apart: **Please decide** (numbered, each to a named reviewer, plain name, never `@`), **Please check** (a file or area) and **Risks** (each contained), at most 3 each; **Before merging** only for a deploy, migration, secret, env or timing step.
-4. **`## What is changed`:** grouped by idea, never file by file; a visual by the rule below; **Tested:** 2–3 lines: what ran, its result, what did not.
-5. **`## Why`:** the background the diff cannot show (2–4 sentences, links) and at most 5 bold-lead decisions, each with its alternative and reason.
-6. **`## Related issue`:** `Closes #n`, `Refs …` or `None`, a link to any repo doc in the diff, and "Details and screenshots: the first comment below" if one follows.
+**Now:** <what is different for the person using it, 1-3 sentences>
 
-## The visual rule
+## Your call
+1. <the decision, and what each answer costs> **Recommended: <answer>.**
 
-- **Required** for a changed flow, a change across components, or over 400 changed lines: one Mermaid diagram or a before/after table, with a one-sentence caption that stands without it (email and `gh pr view` show no Mermaid).
-- **A changed user surface** gets screenshots (a before where it helps) in the first comment, never the body.
-- Small fixes: plain text.
+## Proof
+| Should be true | Shown by | Result |
+|---|---|---|
+| <a claim the operator cares about> | <the run, test or screenshot> | <what it showed> |
+
+**Not proven:** <what no run showed, and why>
+
+## If it goes wrong
+- **Reaches:** <who or what it touches, and when>
+- **Undo:** <the exact way back, or that there is none>
+
+## Worth reading yourself
+- `<path>`: <why a person should look>
+
+<details><summary>For the next agent</summary>
+
+<decisions with the option each one beat, constraints, what was tried and dropped>
+</details>
+````
+
+## What it does not show
+
+- **An empty section is left out.** When nothing needs the operator, `## Your call` holds one line that says so.
+- **No claim without a run.** Each Proof row names a run that was made and still holds at the branch's tip; anything else goes under **Not proven**. `pr check` measures form only: whether the run was made is the review's to check.
+- **Risk decides how much the operator reads.** Now and Proof are enough for a routine change; Worth reading yourself comes in when it touches data, money, sign-in or what cannot be undone.
+- **A changed screen's pictures**, before and after, stand right under Now, each `![<surface>, before](<file>)` by file name alone until `close.md`'s *Screenshots* puts its link there.
+- **One PR is one thing that can be undone alone**, never split by line count (a team's own size limit aside).
+- **On a public repo** (`gh repo view --json visibility`) Asked restates the ask in plain English instead of quoting it, and the body names no other project, person or private path.
+- **Two more lines, when they apply:** a series opens with `> Part k/n of <feature> · merges after <repo>#<n> · index: <link>`, above Asked; `Closes #n` comes last, outside the fold.
+- **A team's template** keeps its headings and order: map this content onto them.
 
 ## Prose rules
 
-- `pr check` measures the budgets; over one, move depth out, never squeeze words or drop the asks.
-- One idea per paragraph; terms defined at first use; shorter wins. The subject, never the records: no work log, no "not run" walls.
+- Over a budget of `pr check`, move detail into the fold, then cut; never squeeze words or drop a decision.
+- One idea per paragraph; terms defined at first use; shorter wins. The subject, never the records: no work log.
 - Percentiles lower case (`p95`).
 - An older-engine note is version-free ("an engine older than this release"), never a number: landing renumbers it.
 - Language: the team's rule, else the repo's recent PRs'. A port PR says "port of <link>; review only these differences".

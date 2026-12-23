@@ -18,15 +18,18 @@ outside a temp folder. A `-h`/`--help` call passes.
 
 A command is read once, as the shell reads it (guard_shell.py's _calls): quoted text and heredoc bodies are data; a chain,
 a pipe, `$(...)`, `bash -c`, `eval`, a keyword (`then`, `do`, `!`, `{`), a wrapper with its options (WRAPPERS: `sudo -n`,
-`xargs -0`, `timeout 60`), a `for` loop's words and the call's own variables (a `mktemp` one too) are followed. A `cd`
-counts as far as the shell keeps it; where the folder cannot be known (a `cd` to a loop's word too), a relative delete is
-refused and the hold judges a push by the branch it names, else in the session's folder.
+`xargs -0`, `timeout 60`), a `for` loop's words and the call's own variables (a `mktemp` one too) are followed. A value
+that holds whitespace (bash splits it, zsh does not) or a backslash is unknown, so a delete that uses one is refused:
+write that path out. A `cd` counts as far as the shell keeps it; where the folder cannot be known (a `cd` to a loop's word
+too), a relative delete is refused and the hold judges a push by the branch it names, else in the session's folder.
 
 Advice (decide_enter_worktree) is a line the agent reads beside the tool's result; it approves nothing.
 
-A backstop against honest mistakes, not a sandbox. Not followed: a variable from an earlier call, `env -u`, `python3 -I` on
-workflow.py, a program outside WRAPPERS that runs its arguments (`find -exec`) or a script file. A `cd` is taken to have
-run and worked (`a || cd b`, `cd b || c`), and a loop's body to start each turn in the folder of its first.
+A backstop against honest mistakes, not a sandbox. Not followed: a variable from an earlier call, one that `NAME+=`,
+`declare` or `read` changes, a program, an option or a whole command held in one, an `IFS` of the call's own, `env -u`,
+`python3 -I` on workflow.py, a program outside WRAPPERS that runs its arguments (`find -exec`) or a script file. A `cd`
+is taken to have run and worked (`a || cd b`, `cd b || c`), and a loop's body to start each turn in the folder of its
+first.
 
 Reads the hook's JSON on stdin; prints at most one JSON object. Never fails: a bad input passes through."""
 from __future__ import annotations

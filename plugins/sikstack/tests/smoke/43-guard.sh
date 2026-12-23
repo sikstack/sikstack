@@ -173,9 +173,13 @@ for rules, judge in ((KEPT, lambda c, at=repo: decide_agent("slice-executor", c,
         if cmd.startswith(("git", "rm")) and "--force o" not in cmd and "+" not in cmd:
             bad += [f"[deny after a cd that is gone? {cd}{cmd}]" for cd in GONE if not denied(judge(cd + cmd))]
             bad += [f"[pass after a cd that stays? {cd}{cmd} -> {v}]" for cd in STAYS if "push" not in cmd for v in [judge(cd + cmd)] if v is not None]
-for c in ("for d in a build; do rm -rf /tmp/$d; done", 'S=/tmp/s; for d in a b; do for e in 1 2; do rm -rf "$S/$d/$e"; done; done', "for d in /tmp/a /tmp/b/*; do rm -rf $d; done"):
+for c in ("for d in a build; do rm -rf /tmp/$d; done", 'S=/tmp/s; for d in a b; do for e in 1 2; do rm -rf "$S/$d/$e"; done; done', "for d in /tmp/a /tmp/b/*; do rm -rf $d; done",
+          'rm -rf "/tmp/a b"', 'for d in "/tmp/a b" /tmp/c; do ls "$d"; done; rm -rf /tmp/c', "M='two words'; D=/tmp/a; rm -rf \"$D\"; echo $M"):
     bad += [f"[a loop's words in temp? {c} -> {v}]" for v in [decide(c, "/Users/tester/repo")] if v is not None]
-for c in ("for d in /tmp/a build; do rm -rf $d; done", "for d in /tmp/a; do d=$(ls); rm -rf $d; done", "d=/tmp/a; for d in $(ls); do rm -rf $d; done", "D=/tmp/a; if ls; then D=build; fi; rm -rf $D"):
+for c in ("for d in /tmp/a build; do rm -rf $d; done", "for d in /tmp/a; do d=$(ls); rm -rf $d; done", "d=/tmp/a; for d in $(ls); do rm -rf $d; done", "D=/tmp/a; if ls; then D=build; fi; rm -rf $D",
+          # a value with whitespace in it: bash splits it into several paths
+          "D='/tmp/x build'; for d in $D; do rm -rf \"$d\"; done", "D='/tmp/x build'; rm -rf $D", "for d in '/tmp/x build'; do rm -rf $d; done", "A='x build'; D=/tmp/$A; rm -rf ${D:-/tmp/y}",
+          "D='/tmp/x\nbuild'; rm -rf $D", "D=$'/tmp/x\\nbuild'; rm -rf $D", "D='/tmp/x build'; rm -rf \"$D\"", "D='/tmp/x y'; cd \"$D\" && rm -rf out"):
     bad += [] if denied(decide(c, "/Users/tester/repo")) else [f"[a name that may be outside? {c}]"]
 # the hold
 ws = f"{tmp}/ws"
@@ -209,13 +213,14 @@ for c in waits:
         if not denied(v) or "P1's review has not passed" not in v[1] or "(invariant 1: " not in v[1] or "\n" in v[1]:
             bad.append(f"[held? {name}: {c} -> {v}]")
 free = [f"gh pr ready {U.replace('toy', 'other')}/3 2>&1 | tail -2", "gh pr merge 8 -R acme/other --merge", f"gh pr merge {U.replace('toy', 'other')}/7 --squash",
-        f"gh pr ready {U}/8; gh pr ready {U}/9", f"cd /tmp && gh pr merge {U}/8 --squash > f", "PR=8; gh pr merge $PR --squash", "gh pr merge --squash 8 | cat",
+        f"gh pr ready {U}/8; gh pr ready {U}/9", f"cd /tmp && gh pr merge {U}/8 --squash > f", "PR=8; gh pr merge $PR --squash", "T='two words'; gh pr merge 9 --subject \"$T\"", "gh pr merge --squash 8 | cat",
         "gh pr merge 7 -R acme/other --merge", "gh -R acme/other pr merge 7", "gh pr merge 7 -sRacme/toy-2", "gh pr ready feat/h --repo=https://github.com/acme/other.git", "GH_REPO=acme/other gh pr merge 7",
         f"cd {tmp}/other && gh pr merge 7 --squash", f"cd {tmp}/other && gh pr merge feat/h", f"cd {tmp}/other && gh pr merge", "gh pr merge 9 --subject x --body 7", "gh pr merge -db feat/h 9",
         "gh pr merge feat/other", "gh pr merge 77", "gh pr merge 8 --body \"$(cat notes.md)\"", "gh pr merge 8 --body 'after 7, see feat/h'",
         "gh pr ready 7 --undo", "gh pr merge 7 --disable-auto=true", "gh pr merge 7 --help", "gh pr view 7", "grep -n 'gh pr merge 7' f", "echo 'x; gh pr merge 7'"]
 bad += [f"[free? {c} -> {v}]" for c in free for v in [decide_hold(c, ws)] if v is not None]
-# a push or a draft after a cd the shell dropped, or from a folder the guard cannot read, is judged in the session's folder
+# a push or a draft after a cd the shell dropped is judged in the session's folder; from a folder the guard cannot read, by the
+# branch it names, else in the session's folder
 for cd in ("", "(cd /tmp && ls); ", "pushd /tmp; popd; ", 'cd "$NOWHERE_SET"; ', "if ls; then cd /tmp; fi; "):
     bad += [f"[held push or draft? {cd}{c}]" for c in ("git push origin feat/h", "git push", "gh pr create --draft") if not denied(decide_hold(cd + c, ws))]
 bad += [f"[free push? {c} -> {v}]" for c in ("cd /tmp; git push origin feat/h", 'cd "$NOWHERE_SET"; git push origin feat/other') for v in [decide_hold(c, ws)] if v is not None]
@@ -225,7 +230,7 @@ bad += [f"[switched to it? {c}]" for c in ("git switch feat/h && gh pr merge --s
 print(" ".join(bad[:12]) + (f" (+{len(bad) - 12} more)" if len(bad) > 12 else ""))
 PY
 ) || gf_out="crashed: $gf_out"
-[ -z "$gf_out" ] && ok "one reading: every kept refusal holds in its plain form and in a chain, a pipe, a subshell, a substitution, backticks, bash -c, eval, a shell's heredoc, a continued line, a wrapper's options, a shell keyword and by -C, and after a cd the shell has dropped, each naming its invariant or valid workflow state, and passes as quoted text, a heredoc body or a comment; a cd that still counts and a loop's words are read; a push or a draft from an unreadable folder is judged in the session's; Ready and merge wait only for a call that names the held PR (URL in any spelling; number or branch, in its repo) or may mean it (no selector from its branch, a word unread), whatever else is on the line; another PR's pass, piped, chained or beside a redirect" \
+[ -z "$gf_out" ] && ok "one reading: every kept refusal holds in its plain form and in a chain, a pipe, a subshell, a substitution, backticks, bash -c, eval, a shell's heredoc, a continued line, a wrapper's options, a shell keyword and by -C, and after a cd the shell has dropped, each naming its invariant or valid workflow state, and passes as quoted text, a heredoc body or a comment; a cd that still counts and a loop's words are read; a variable whose value holds whitespace is not, so its delete is refused; a push or a draft from an unreadable folder is judged by the branch it names, else in the session's; Ready and merge wait only for a call that names the held PR (URL in any spelling; number or branch, in its repo) or may mean it (no selector from its branch, a word unread), whatever else is on the line; another PR's pass, piped, chained or beside a redirect" \
   || bad "the guard's one reading --$gf_out"
 
 # ---------------------------------------------------------------------------

@@ -344,8 +344,9 @@ def _rm_rf_targets(tokens: list):
 def _known(word: str, env: dict):
     """The word with ~ and the variables in `env` replaced, or None when one stays unknown. A default, `${NAME:-word}`
     (`${NAME-word}`), is NAME's known value, or the word when that value is empty (with the colon); a NAME the guard does
-    not know is unknown, never the word (the shell may hold it). Any `$` left over (`${#NAME}`, `$1`, a substitution)
-    is unknown too, never a relative path."""
+    not know is unknown, never the word (the shell may hold it), and so is one whose value holds whitespace (bash
+    splits it into several words, zsh does not) or a backslash (`$'a\\nb'` is kept as typed). Any `$` left over
+    (`${#NAME}`, `$1`, a substitution) is unknown too, never a relative path."""
     if word == "~" or word.startswith("~/"):
         word = env["HOME"] + word[1:]
     elif word.startswith("~"):
@@ -353,6 +354,8 @@ def _known(word: str, env: dict):
 
     def value(m):
         name, colon, default = m.group(1) or m.group(4) or m.group(5), m.group(2), m.group(3)
+        if re.search(r"[\s\\]", env[name]):
+            raise KeyError(name)
         return default if default is not None and colon and env[name] == "" else env[name]
     try:
         word = re.sub(r"\$\{([A-Za-z_]\w*)(:?)-([^}$`'\"]*)\}|\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)", value, word)

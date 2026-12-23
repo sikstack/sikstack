@@ -54,9 +54,11 @@ def set_phase_status(args: argparse.Namespace) -> None:
 
 
 def no_product_file(phase_id: str, data: dict) -> tuple:
-    """`(True, None)` when phase `phase_id` changed no product file, committed or not, in any repo it works in; else
-    `(False, why)`: a file, a recorded PR branch, or a read that did not succeed. `phase scope` gives each repo's base and
-    pathspec; it reads a git failure as an empty list, so the two git reads run again here with their exit codes."""
+    """`(True, read)` when no product file, committed or not, is found on the branch checked out in each repo phase
+    `phase_id` works in: `read` names each with that branch, then each registered repo not read. A commit on another
+    branch or in a repo outside the set is not seen, and `read` is all the caller may claim. Else `(False, why)`: a file, a
+    recorded PR branch, or a read that did not succeed. `phase scope` gives each repo's base and pathspec; it reads a git
+    failure as an empty list, so the two git reads run again here with their exit codes."""
     block = phase_pr(data)
     if "pr" in data and (block is None or block["branches"]):
         return False, f"it records the PR branch {_pr_label(block['branches'][0])}" if block else "its pr block is malformed"
@@ -73,10 +75,12 @@ def no_product_file(phase_id: str, data: dict) -> tuple:
     host = data.get("host_anchors") if isinstance(data.get("host_anchors"), dict) else {}
     reads = [("this repo", ROOT, None, scope) if NESTED is None else ("the host", HOST_ROOT, host.get("created"), scope)]
     anchors = data.get("repo_anchors") if isinstance(data.get("repo_anchors"), dict) else {}
+    skipped = []
     for repo in nested_repos():
         name = repo["name"]
         path, why = _phase_repo_path(repo, data)
         if path is None and why.startswith(NOT_IN_SET):
+            skipped.append(name)
             continue  # another stream's: this phase's worktree set does not hold it
         if path is None:
             return False, f"phase scope could not read {name}: {why}"
@@ -94,12 +98,13 @@ def no_product_file(phase_id: str, data: dict) -> tuple:
             if got.stdout.strip():
                 kind = "changed" if cmd[0] == "diff" else "uncommitted"
                 return False, f"{len(got.stdout.splitlines())} {kind} product file(s) in {name}"
-    return True, None
+    read = ", ".join(f"{name} on {_repo_current_branch(cwd) or 'a detached HEAD'}" for name, cwd, _, _ in reads)
+    return True, read + (f"; not read: {', '.join(skipped)} ({NOT_IN_SET})" if skipped else "")
 
 
 def _require_acceptance_cleared(phase_id: str, data: dict) -> None:
-    """Refuse a passing review while the operator acceptance gate is uncleared, or undeclared on a phase that is not
-    known to have changed no product file (`no_product_file`).
+    """Refuse a passing review while the operator acceptance gate is uncleared, or undeclared unless no product
+    file is found where the phase works (`no_product_file`).
 
     Called before `review_phase` writes anything. Only `pass` is ever refused: an operator's
     failure report must stay recordable as `changes_requested` (or `blocked`).
@@ -115,7 +120,7 @@ def _require_acceptance_cleared(phase_id: str, data: dict) -> None:
     if required is None:
         free, why = no_product_file(phase_id, data)
         if free:
-            print(f"acceptance: phase {phase_id} changed no product file and declared no gate -- pass recorded without one")
+            print(f"acceptance: no product file found in {why} -- pass recorded with no gate")
             return
         raise SystemExit(
             f"phase {phase_id} has not declared whether the operator must accept it; a pass cannot be recorded yet ({why}):\n"

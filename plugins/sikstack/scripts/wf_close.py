@@ -287,8 +287,8 @@ def cmd_close(args: argparse.Namespace) -> int:
     `step=<name> state=done|due|skipped|stop` line each, then `stop=<name> do=<what>` or `close=done`; a real
     `close=done` (not --dry-run) follows one `rework=` line (wf_record.rework_line), then one `feedback=on|send|off` line
     (close_feedback_line). Refused (exit 1, nothing
-    written): a required gate not cleared with the operator's words, an undeclared one unless the phase changed no product
-    file, or any other phase whose review has not passed. --dry-run reads and prints, and writes nothing (the engine's own steps print due)."""
+    written): a required gate not cleared with the operator's words, an undeclared one unless `no_product_file` finds none,
+    or any other phase whose review has not passed. --dry-run reads and prints, and writes nothing (the engine's own steps print due)."""
     P, dry = args.phase, args.dry_run
     pdir = require_phase(P)
     path = pdir / "phase.json"
@@ -323,7 +323,7 @@ def cmd_close(args: argparse.Namespace) -> int:
     passed = (data.get("review") or {}).get("status") == "pass" and data.get("status") == "done"
     words = ((acceptance or {}).get("words") or "").strip()
     undeclared = acceptance is not None and acceptance.get("required") is None
-    if undeclared and not passed:  # a pass recorded over an undeclared gate read no product file then (wf_review)
+    if undeclared and not passed:  # a pass over an undeclared gate found no product file where it read (wf_review)
         free, why = no_product_file(P, data)
         if not free:
             raise SystemExit(f"close {P}: refused -- the acceptance gate is undeclared ({WORKFLOW_CMD} gate {P} require | waive --note \"why\"; {why}) -- nothing was written")
@@ -359,7 +359,7 @@ def cmd_close(args: argparse.Namespace) -> int:
     try:
         done("gate", "done" if required else "skipped",
              (f"cleared with the words {words!r}" if words else "cleared before v102, with no words recorded") if required
-             else ("none declared: no product file" if undeclared else "waived" if acceptance else "no gate (legacy)"))
+             else ("none declared: the pass found no product file where it read" if undeclared else "waived" if acceptance else "no gate (legacy)"))
         entries = entries_of(data)
         if not entries and passed and any(k == "pr" for k, _ in _left_to_close_holds(P, data)):
             stop("reread", _unrecorded_pr_stop(P, rerun))

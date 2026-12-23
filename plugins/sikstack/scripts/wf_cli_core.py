@@ -157,7 +157,7 @@ def add_core_parsers(sub: argparse._SubParsersAction) -> None:
     p.add_argument("mark_slices", nargs="+", metavar="slice")
     p.set_defaults(func=mark_committed)
 
-    p = sub.add_parser("review", help="Record a phase review verdict (pass/changes_requested/blocked). A pass is refused while the acceptance gate is required and not cleared, or undeclared unless phase scope reads no product file, committed or not; a pass with a recorded PR branch not opened, or no branch while phase scope lists product files, prints advice: pr_draft=due (unless the PR is waived)")
+    p = sub.add_parser("review", help="Record a phase review verdict (pass/changes_requested/blocked). A pass is refused while the acceptance gate is required and not cleared, or undeclared unless no product file, committed or not, is found in the repos the phase works in, on the branch checked out in each (one line then names them, and each registered repo not read); a pass with a recorded PR branch not opened, or no branch while phase scope lists product files, prints advice: pr_draft=due (unless the PR is waived)")
     p.add_argument("phase", help=PHASE_ARG_HELP)
     p.add_argument("--verdict", required=True, choices=sorted(REVIEW_VERDICTS))
     p.add_argument("--reviewer", default=None)

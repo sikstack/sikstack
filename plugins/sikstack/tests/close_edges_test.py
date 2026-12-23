@@ -15,8 +15,9 @@
   `close` fast-forwards a clean default checkout on `<default>` to `origin/<default>` (`--ff-only`) after solo landing /
   teardown (so `git branch -d` succeeds), leaves `--dry-run` untouched, and skips with a note when dirty or on another
   branch;
-- no-product: a phase that changed no product file passes over an undeclared gate and closes to `close=done`, on this
-  checkout and in a worktree, a repo outside its set not read; a product file, committed or not, a recorded PR branch,
+- no-product: a phase whose repos hold no product file passes over an undeclared gate and closes to `close=done`, on this
+  checkout and in a worktree; the pass's one line names each repo and branch read and each registered repo not read, so a
+  commit on a branch not checked out, or in a repo outside the set, is never denied; a product file, committed or not, a recorded PR branch,
   or a scope that was not read (each named) keeps the refusal, nothing written; a declared gate binds as ever.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 109, or alone:
@@ -500,28 +501,44 @@ def _steps(out: str) -> dict:
 
 
 def case_no_product(base: Path) -> None:
-    line = "acceptance: phase P1 changed no product file and declared no gate -- pass recorded without one"
+    def line(read):
+        return f"acceptance: no product file found in {read} -- pass recorded with no gate"
+
+    gate = "skipped -- none declared: the pass found no product file where it read"
     closing = "close P1: refused -- with the gate undeclared the close needs the review's pass first"
 
-    # On this checkout: the pass, the close's one commit, close=done.
+    # On this checkout, a product commit on a branch nobody recorded: the pass, the close's one commit, close=done.
     repo = base / "here"
     _research(repo)
+    git(repo, "switch", "-qc", "feat/hand")
+    write(repo, "new.txt", "x\n")
+    commit(repo, "feat: by hand")
+    git(repo, "switch", "-q", "main")
     sik(repo, "slice", "finish", "P1.DECOMP", "--outcome", "cut")
     early = sik(repo, "close", "P1")
     rc, out = sik(repo, "review", "P1", "--verdict", "pass")
     first = sik(repo, "close", "P1")[1]
     commit(repo / ".sikstack", "chore: close")
     last = sik(repo, "close", "P1")[1]
-    check("no-product: on this checkout an undeclared gate lets the pass through with one line, and the close stops only for "
-          "its one commit before close=done",
-          early[0] == 1 and early[1].startswith(closing) and rc == 0 and out.splitlines()[0] == line
+    check("no-product: on this checkout an undeclared gate lets the pass through with one line naming the branch it read, a "
+          "product commit on another branch not denied, and the close stops only for its one commit before close=done",
+          early[0] == 1 and early[1].startswith(closing) and rc == 0 and out.splitlines()[0] == line("the host on main")
           and stop_line(first).startswith("stop=commit ") and last.splitlines()[-1] == "close=done"
-          and _steps(last)["gate"] == "skipped -- none declared: no product file", "\n--\n".join((early[1], out, first, last)))
+          and _steps(last)["gate"] == gate, "\n--\n".join((early[1], out, first, last)))
 
-    # In a worktree of a multi-repo host: a repo outside the set is another stream's, dirty or not.
+    # On a multi-repo host's own checkout: every repo is read, and named.
+    repo = base / "all"
+    _research(repo, app=True)
+    rc, out = sik(repo, "review", "P1", "--verdict", "pass")
+    check("no-product: on a multi-repo host the line names each repo it read and its branch",
+          rc == 0 and out.splitlines()[0] == line("the host on main, app on main"), out)
+
+    # In a worktree of a multi-repo host: a repo outside the set is another stream's, a commit there and its edits alike.
     repo = base / "multi"
     _research(repo, app=True)
     started = sik(repo, "worktree", "start", "P1", "--host-branch", "notes/answer")
+    write(repo, "app/new.txt", "x\n")
+    commit(repo / "app", "feat: outside the set")
     write(repo, "app/a.txt", "another stream's edit\n")
     from_main = sik(repo, "review", "P1", "--verdict", "pass")
     wt = next((repo / ".claude/worktrees").glob("P1-*"))
@@ -532,10 +549,11 @@ def case_no_product(base: Path) -> None:
     if git(repo / ".sikstack", "status", "--porcelain"):
         commit(repo / ".sikstack", "chore: close")
     last = sik(repo, "close", "P1")[1]
-    check("no-product: a worktree phase passes in its worktree only, a dirty repo outside its set not read, and closes there "
-          "and in the main checkout to close=done",
+    check("no-product: a worktree phase passes in its worktree only, a repo outside its set, committed to and dirty, named "
+          "as not read, and closes there and in the main checkout to close=done",
           started[0] == 0 and from_main[0] == 1 and "not in this checkout" in from_main[1]
-          and rc == 0 and out.splitlines()[0] == line and stop_line(in_wt).startswith("stop=merge ")
+          and rc == 0 and out.splitlines()[0] == line("the host on notes/answer; not read: app (not in this worktree set)")
+          and _steps(last)["gate"] == gate and stop_line(in_wt).startswith("stop=merge ")
           and _steps(merged)["merge"].startswith("done") and _steps(merged)["teardown"].startswith("done")
           and last.splitlines()[-1] == "close=done" and not wt.exists(),
           "\n--\n".join((started[1], from_main[1], out, in_wt, merged, last)))

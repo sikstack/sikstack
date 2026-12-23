@@ -21,10 +21,11 @@ accepted before anything leaves your machine.
   which. While a phase waits for its review, only its own pull request is held from Ready and merge; any other passes, piped
   or chained. The plugin's agents may commit, merge and add worktrees; pushes, pull requests, sign-offs, the stash and
   whole-tree discards stay refused.
-- **Work that is not product code runs without the steps for code.** A phase that changed no product file, committed or
-  not, passes its review and closes with no acceptance gate declared, and one line says so. It has no pull request branch,
-  code reader, review record or accept stop; its review checks what it made. A scope that cannot be read keeps the refusal
-  and names why.
+- **Work that is not product code runs without the steps for code.** When no product file, committed or not, is found
+  in the repos a phase works in, it passes its review and closes with no acceptance gate declared, and one line names each
+  repo and branch that was read and each registered repo that was not. Such a phase has no pull request branch, code
+  reader, review record or accept stop; its review checks what it made. A repo the phase works in that cannot be read keeps
+  the refusal and names why.
 - **A write outside your machine waits for your words.** A reply, a comment or a deploy is drafted by a slice, shown to you
   exactly as it will be sent, and made only after you accept.
 - **A pull request before a phase's last review waits for a review of its own and your accept.** That review is the same as

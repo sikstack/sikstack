@@ -341,7 +341,7 @@ BH="$PRH/bare"; bw() { ( cd "$BH" && PATH="$PRG:$PATH" python3 "$ENG" "$@" ); }
 bw phase new --phase P1 --name toy --objective toy >/dev/null 2>&1; ( cd "$BH" && echo c > c.txt && git add c.txt && git commit -qm "feat: c" ) >/dev/null 2>&1
 s_out=$(bw phase scope P1 2>&1); s_rc=$?
 { bw slice finish P1.DECOMP --outcome cut && bw gate P1 waive --note toy && bw slice start P1.REVIEW && : > "$BH/.sikstack/works/phases/active/P1/slices/P1.REVIEW/result.md" \
-  && bw pr branch P1 --name feat/toy && mkrec "$BH" P1 && bw pr record P1 --url https://github.com/example/toy/pull/2; } >/dev/null 2>&1
+  && bw pr branch P1 --name feat/toy && mkrev "$BH" P1 && bw pr record P1 --url https://github.com/example/toy/pull/2; } >/dev/null 2>&1
 v_out=$(bw review P1 --verdict pass 2>&1); v_rc=$?
 if [ "$s_rc" -eq 0 ] && printf '%s\n' "$s_out" | grep -q '^product_files=1 ' && [ "$v_rc" -eq 0 ] && printf '%s\n' "$v_out" | grep -q '^phase P1 review: pass' \
     && ! printf '%s\n%s\n' "$s_out" "$v_out" | grep -q TypeError \

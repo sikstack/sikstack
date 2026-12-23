@@ -123,7 +123,7 @@ def cmd_next(args: argparse.Namespace) -> None:
         for line in wave_lines(_active_phase(state.get("current_phase"))):  # P42: declared phases only
             print(line)
         if gate:
-            print(f"acceptance_gate=open (requested_at={gate.get('requested_at')}) -- the operator must walk the running product before this phase's review can pass "
+            print(f"acceptance_gate=open (requested_at={gate.get('requested_at')}) -- the operator must walk what the phase made before this phase's review can pass "
                   f"-- relay the walkthrough; it clears with gate {waiting} clear --words \"<their words>\", never phase status")
             print("WALKTHROUGH:")
             print(gate.get("walkthrough") or "(none recorded)")

@@ -187,38 +187,27 @@ def test_hooks_and_scratchpad(tmp: Path) -> None:
     reader_tpath = str(brain / "child-reader" / ".system_generated" / "logs" / "transcript_full.jsonl")
     exec_tpath = str(brain / "child-exec" / ".system_generated" / "logs" / "transcript_full.jsonl")
 
-    r_blind_deny = run_guard({
-        "hookEventName": "PreToolUse",
-        "conversationId": "child-reader",
-        "rootConversationId": "root-2",
-        "transcriptPath": reader_tpath,
-        "cwd": str(repo),
-        "workspacePaths": [str(repo)],
-        "toolCall": {"id": "4", "name": "read_file", "args": {"Path": str(repo / ".sikstack" / "config.toml")}},
-    })
-    check("guard denies code-reader read_file on .sikstack/", r_blind_deny.get("decision") == "deny", str(r_blind_deny))
+    def sub_guard(child: str, tpath: str, command: str) -> dict:
+        return run_guard({"hookEventName": "PreToolUse", "conversationId": child, "rootConversationId": "root-2",
+                          "transcriptPath": tpath, "cwd": str(repo), "workspacePaths": [str(repo)],
+                          "toolCall": {"id": "4", "name": "run_command", "args": {"CommandLine": command}}})
 
-    r_blind_ok = run_guard({
-        "hookEventName": "PreToolUse",
-        "conversationId": "child-reader",
-        "rootConversationId": "root-2",
-        "transcriptPath": reader_tpath,
-        "cwd": str(repo),
-        "workspacePaths": [str(repo)],
-        "toolCall": {"id": "5", "name": "read_file", "args": {"Path": str(repo / "README.md")}},
-    })
-    check("guard allows code-reader read_file on repo file", r_blind_ok == {}, str(r_blind_ok))
+    r_read = sub_guard("child-reader", reader_tpath, f"cat {repo}/.sikstack/config.toml | tail -5")
+    check("guard passes a code-reader's read (its page says what it never opens)", r_read == {}, str(r_read))
+    r_reader_push = sub_guard("child-reader", reader_tpath, "git push origin main")
+    check("guard denies code-reader git push", r_reader_push.get("decision") == "deny", str(r_reader_push))
+    r_exec_push = sub_guard("child-exec", exec_tpath, "true && git push origin main 2>&1 | tail -1")
+    check("guard denies slice-executor git push, naming the invariant",
+          r_exec_push.get("decision") == "deny" and "invariant 1" in r_exec_push.get("reason", ""), str(r_exec_push))
+    r_exec_commit = sub_guard("child-exec", exec_tpath, "git commit --allow-empty -m test")
+    check("guard passes slice-executor git commit", r_exec_commit == {}, str(r_exec_commit))
 
-    r_exec_commit = run_guard({
-        "hookEventName": "PreToolUse",
-        "conversationId": "child-exec",
-        "rootConversationId": "root-2",
-        "transcriptPath": exec_tpath,
-        "cwd": str(repo),
-        "workspacePaths": [str(repo)],
-        "toolCall": {"id": "6", "name": "run_command", "args": {"CommandLine": "git commit --allow-empty -m test"}},
-    })
-    check("guard denies slice-executor git commit", r_exec_commit.get("decision") == "deny", str(r_exec_commit))
+    # advice has no channel here (PreToolUse's `allow` would approve the call): it is the plain pass
+    p_adv = _run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import agy_guard; "
+                  "agy_guard.guard.decide = lambda *a: ('advice', 'a line'); sys.exit(agy_guard.main())", str(PLUGIN / "hooks")], PLUGIN,
+                 stdin=json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}}, "cwd": str(repo)}), env=hook_env)
+    check("guard drops a line of advice: {}, never an allow", p_adv.returncode == 0 and json.loads(p_adv.stdout or "null") == {},
+          p_adv.stdout + p_adv.stderr)
 
 
 def test_adapter_route_and_meter(tmp: Path) -> None:

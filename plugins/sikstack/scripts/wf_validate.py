@@ -150,7 +150,7 @@ def validate() -> int:
                     if value is not None and not isinstance(value, str):
                         errors.append(f"phase {p['id']} has invalid acceptance.{field} {value!r}; expected a string or null")
                 if p["status"] == "done" and required is True and not acceptance.get("cleared_at"):
-                    errors.append(f"phase {p['id']} is done but its operator acceptance gate was never cleared; the operator must walk the running product (gate {p['id']} open, then clear --words)")
+                    errors.append(f"phase {p['id']} is done but its operator acceptance gate was never cleared; the operator must walk what it made (gate {p['id']} open, then clear --words)")
         # Optional host anchors (P28): written only by a nested install's phase new / passing review.
         # Absent = an at-root or pre-nested phase = nothing to check.
         if "host_anchors" in p:

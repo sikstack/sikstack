@@ -157,7 +157,7 @@ def add_core_parsers(sub: argparse._SubParsersAction) -> None:
     p.add_argument("mark_slices", nargs="+", metavar="slice")
     p.set_defaults(func=mark_committed)
 
-    p = sub.add_parser("review", help="Record a phase review verdict (pass/changes_requested/blocked). A pass is refused while the acceptance gate is required and not cleared, or undeclared; a pass with a recorded PR branch not opened, or no branch while phase scope lists product files, prints advice: pr_draft=due (unless the PR is waived)")
+    p = sub.add_parser("review", help="Record a phase review verdict (pass/changes_requested/blocked). A pass is refused while the acceptance gate is required and not cleared, or undeclared unless no product file, committed or not, is found in the repos the phase works in, on the branch checked out in each (one line then names them, and each registered repo not read); a pass with a recorded PR branch not opened, or no branch while phase scope lists product files, prints advice: pr_draft=due (unless the PR is waived)")
     p.add_argument("phase", help=PHASE_ARG_HELP)
     p.add_argument("--verdict", required=True, choices=sorted(REVIEW_VERDICTS))
     p.add_argument("--reviewer", default=None)
@@ -167,7 +167,7 @@ def add_core_parsers(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("gate", help="The operator acceptance gate: declare it (require, or waive --note), open it at the review (open --walkthrough), clear it with the operator's literal words (clear --words), or show it (bare). Orchestrator/operator command -- executors never run it")
     p.add_argument("phase", help=PHASE_ARG_HELP)
     p.add_argument("action", nargs="?", choices=("require", "waive", "open", "clear"), help="require: review --verdict pass refuses until the gate is opened and cleared; waive: not operator-visible (--note says why); open: record --walkthrough and set the phase pending; clear: stamp cleared_at and the operator's --words, the phase back to in_progress")
-    p.add_argument("--walkthrough", default=None, help="with open: the concrete script the operator runs (URLs to open, actions to try, in the operator runtime)")
+    p.add_argument("--walkthrough", default=None, help="with open: the concrete script the operator runs (what to open or read, what to try; for a write outside this machine, its exact text or command and where it goes)")
     p.add_argument("--words", default=None, help="with clear, required: the operator's literal words of acceptance, recorded in phase.json (a sign-off is their words)")
     p.add_argument("--note", default=None, help="mandatory with waive (why); optional with clear (what the operator reported)")
     p.set_defaults(func=cmd_gate)

@@ -69,7 +69,9 @@ def phase(base, version_to="0.2.0", entry="0.2.0 — 2026-12-10", manifest=None)
 
 
 def record(repo, pdir):
-    """A review record at the checkout's HEAD; returns that head."""
+    """The last review's record at the checkout's HEAD, that review running; returns that head."""
+    for sid, status in (("P1.DECOMP", "done"), ("P1.REVIEW", "in_progress")):
+        sik(repo, "slice", "status", sid, status)
     head = git(repo, "rev-parse", "HEAD")
     (pdir / "topics").mkdir(exist_ok=True)
     (pdir / "topics/review-record.json").write_text(json.dumps({"kind": "review", "heads": {"host": head}, "rulings": []},
@@ -82,10 +84,8 @@ def guard_read(repo, pdir):
     the record does not apply, never a hold)."""
     sys.path.insert(0, str(PLUGIN / "hooks"))
     import guard_hold  # noqa: PLC0415
-    data = json.loads((pdir / "phase.json").read_text(encoding="utf-8"))
-    tip = git(repo, "rev-parse", "HEAD")
-    return guard_hold._read_refusals(os.path.realpath(repo / ".sikstack"), data["id"], str(pdir), data,
-                                     os.path.realpath(repo), tip)
+    held = next(h for h in guard_hold._held_phases(os.path.realpath(repo / ".sikstack")) if h.pdir == os.path.realpath(pdir))
+    return guard_hold._read_refusals(held, os.path.realpath(repo), git(repo, "rev-parse", "HEAD"))
 
 
 def holds(name, repo, pdir, extra=True, detail=""):

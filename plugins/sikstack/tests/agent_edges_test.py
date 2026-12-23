@@ -10,13 +10,12 @@ first cause. Each check prints PASS or FAIL; the exit is 1 when any failed. Run 
   --force` leaves no folder, no worktree entry, nothing to prune and no `sikstack-<P>-` folder in the temp root, and
   the repo's own checkout never changed; every shipped text naming `mktemp` points to it;
 - the guard passes that form for the executor class (`sikstack:slice-executor` and the bare `slice-executor`) with a
-  macOS and a Linux temp root, written out, or through the call's own `t=$(mktemp -d "${TMPDIR:-/tmp}/...")` when the
-  hook sees $TMPDIR (without it that add is denied); an add without --detach, a remove outside a temp folder or with a
-  redirect are still denied, and a `${NAME:-word}` default reads NAME's value (`"${HOME:-/tmp}/x"` is the home folder,
-  denied; the call's own `X=<temp>` passes), a NAME the hook cannot see being unknown, never the word (denied);
-- the hold: beside a held phase, a passed phase's own PR made Ready with a pipe is denied with a first sentence that
-  says only the bare command passes for that PR and names the pipe; the bare command passes; an unrelated PR's piped
-  call, and a URL given as an option's value, keep the hold's first sentence;
+  macOS and a Linux temp root, written out (a redirect after it too), or through the call's own
+  `t=$(mktemp -d "${TMPDIR:-/tmp}/...")` when the hook sees $TMPDIR (without it that forced remove is denied); a forced
+  remove outside a temp folder is denied, and a `${NAME:-word}` default reads NAME's value (`"${HOME:-/tmp}/x"` is the home
+  folder, denied; the call's own `X=<temp>` passes), a NAME the hook cannot see being unknown, never the word (denied);
+- the hold: beside a held phase, a passed phase's own PR and an unrelated one made Ready or merged pass with a pipe, `-R` or
+  an option on the line; a call that names the held PR is denied, naming its phase and URL, whatever else is on the line;
 - `sikstack-adapter route`: a decomposition (`DECOMP`, `DECOMP2`) whose plan.md names neither `ground.md` nor
   `grounding.md` prints one `advice=` line naming reference/ground.md, a plan that names either prints none, nor does
   another kind; an `implementation` or `fix` plan.md lacking the `## Promise` heading, a sentence under it or its
@@ -94,21 +93,20 @@ def guard_checks(project: Path):
     for agent in ("sikstack:slice-executor", "slice-executor", "code-reader"):
         for label, tmpdir, root in roots:
             d = f"{root}/sikstack-{PHASE}-a1B2c3"
-            one_call = f't=$(mktemp -d "${{TMPDIR:-/tmp}}/sikstack-{PHASE}-XXXXXX"); git -C {project} worktree add --detach --no-checkout "$t"'
+            one_call = (f't=$(mktemp -d "${{TMPDIR:-/tmp}}/sikstack-{PHASE}-XXXXXX"); git -C {project} worktree add --detach '
+                        f'--no-checkout "$t"; git -C {project} worktree remove --force "$t"')
             passes = [f'mktemp -d "${{TMPDIR:-/tmp}}/sikstack-{PHASE}-XXXXXX"',
                       f"git -C {project} worktree add --detach --no-checkout {d}",
-                      f"git -C {project} worktree add --detach {d} HEAD",
-                      f"git -C {project} worktree remove --force {d}",
-                      f"git init -q {d}/install", f"git -C {d}/install commit -q --allow-empty -m x",
+                      f"git -C {project} worktree add --detach {d} HEAD 2>&1 | tail -1",
+                      f"git -C {project} worktree remove --force {d}", f"git -C {project} worktree remove --force {d} >/dev/null 2>&1",
+                      f"git init -q {d}/install", f"git -C {d}/install commit -q --allow-empty -m x", f"git -C {project} commit -m x",
                       f"git clone -q {project} {d}/clone", f"cp -R {PLUGIN} {d}/plugin",
-                      f'X={root}; git -C {project} worktree add --detach "${{X:-/}}/sikstack-{PHASE}-x"']
+                      f'X={root}; git -C {project} worktree remove --force "${{X:-/}}/sikstack-{PHASE}-x"']
             # a name the hook cannot see is unknown, never its default's word: the shell may hold it
-            denies = [f"git -C {project} worktree add --no-checkout {d}", f"git -C {project} worktree remove --force {project}/x",
-                      f"git -C {project} worktree remove --force {d} >/dev/null 2>&1",
-                      f'git -C {project} worktree add --detach "${{HOME:-/tmp}}/sikstack-{PHASE}-x"',
-                      f'git -C {project} worktree add --detach "${{SIKSTACK_TEST_UNSET_VAR:-{root}}}/sikstack-{PHASE}-x"',
-                      f'git -C "${{SIKSTACK_TEST_UNSET_VAR:-{d}}}" commit -m x',
-                      f'git -C {project} worktree add --detach "${{SIKSTACK_TEST_UNSET_VAR:-/}}"', f"git -C {project} commit -m x"]
+            denies = [f"git -C {project} worktree remove --force {project}/x",
+                      f'git -C {project} worktree remove --force "${{HOME:-/tmp}}/sikstack-{PHASE}-x"',
+                      f'git -C {project} worktree remove --force "${{SIKSTACK_TEST_UNSET_VAR:-{root}}}/sikstack-{PHASE}-x"',
+                      f'git -C "${{SIKSTACK_TEST_UNSET_VAR:-{d}}}" stash', f"git -C {project} stash"]
             (passes if tmpdir else denies).append(one_call)
             wrong = [c for c in passes if guard(c, agent, project, tmpdir)[0] != "pass"]
             wrong += [c for c in denies if guard(c, agent, project, tmpdir)[0] != "deny"]
@@ -125,20 +123,14 @@ def hold_checks(tmp: Path):
                               "pr": {"branches": [{"branch": "feat/p", "url": own}]}})):
         (act / pid).mkdir(parents=True)
         (act / pid / "phase.json").write_text(json.dumps(data))
-    first = lambda reason: reason.split(". ", 1)[0]  # noqa: E731
-    verdict, reason = guard(f"gh pr ready {own} | tail -1", None, ws)
-    check("a passed phase's own `gh pr ready <url> | tail -1` is denied, its first sentence: only the bare command "
-          "passes for that PR, and the pipe", verdict == "deny" and f"only the bare command passes for {own}" in first(reason)
-          and "a pipe (`|`)" in first(reason) and first(reason).startswith("sikstack guard: "), reason)
-    check("the bare `gh pr ready <url>` of that passed phase passes", guard(f"gh pr ready {own}", None, ws)[0] == "pass")
-    verdict, reason = guard(f"gh pr merge {own} --squash -R acme/toy", None, ws)
-    check("a passed phase's own merge with -R leads with the bare command and names `-R`",
-          verdict == "deny" and "only the bare command passes" in first(reason) and "the option `-R`" in first(reason), reason)
-    for c in (f"gh pr ready {other} | tail -1", f"gh pr merge 7 --subject {own}"):
+    for c in (f"gh pr ready {own} | tail -1", f"gh pr ready {own}", f"gh pr merge {own} --squash -R acme/toy", f"gh pr ready {other} 2>&1 | tail -1",
+              f"gh pr merge {own} --squash && echo merged"):
         verdict, reason = guard(c, None, ws)
-        check(f"`{c}` keeps the hold's first sentence (a phase's review has not passed)",
-              verdict == "deny" and reason.startswith("sikstack guard: gh pr ") and "waits while a phase's review has not passed" in first(reason)
-              and "only the bare command" not in reason, reason)
+        check(f"beside a held phase, `{c}` passes (another PR)", verdict == "pass", reason)
+    for c in (f"gh pr ready {held_url} | tail -1", f"gh pr merge 7 --subject {own}", f"gh pr ready {own}; gh pr merge feat/h --squash"):
+        verdict, reason = guard(c, None, ws)
+        check(f"`{c}` is denied, naming the held phase and its PR", verdict == "deny" and reason.startswith("sikstack guard: gh pr ")
+              and f"P1's PR ({held_url}, branch feat/h)" in reason and "invariant 1" in reason, reason)
 
 
 # ------------------------------------------------------------------------------------- the scratch form, used

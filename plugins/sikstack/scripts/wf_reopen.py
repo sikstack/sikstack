@@ -16,7 +16,7 @@ from wf_gitio import (
 from wf_select import current_stream, git_current_branch, phase_acceptance
 from wf_section import rebuild_index_and_state
 from wf_phases import require_phase
-from wf_review import _drive_review_slices
+from wf_review import _drive_review_slice
 from wf_cold import linked as cold_linked, logged_events
 
 from wf_repo_base import _in_worktree_set, _repo_default_branch
@@ -121,7 +121,7 @@ def _reopen_pick(phase_id: str, entries: list, branch_arg) -> list:
 
 def _reopen_apply(pdir: Path, data: dict, note: str) -> dict:
     """The reopen's verdict, as `review --verdict changes_requested` records it: `status` ->
-    in_progress, `review` = changes_requested with the note, the REVIEW slice(s) driven the same way, and
+    in_progress, `review` = changes_requested with the note, the REVIEW slice driven the same way, and
     a REQUIRED gate re-opened (walkthrough, requested_at, cleared_at -> null; `required` and the operator's
     note survive). A waived gate stays waived. `completed_at`, the `pr` block and the anchors are kept. Writes the slice files and their events; the caller writes phase.json."""
     old_status = data.get("status")
@@ -137,7 +137,7 @@ def _reopen_apply(pdir: Path, data: dict, note: str) -> dict:
         elif acceptance.get("required") is False:
             gate = "waived"
     data["status"] = "in_progress"
-    driven = _drive_review_slices(pdir, "changes_requested")
+    driven = _drive_review_slice(pdir, "changes_requested")
     return {"old_status": old_status, "gate": gate, "slices": driven, "note": note}
 
 

@@ -330,11 +330,11 @@ fe=$(rs slice finish P4.DECOMP --outcome cut 2>&1); fe_rc=$?
 [ "$fr_rc" -eq 0 ] && [ "$fr_done" -eq 1 ] && [ "$(printf '%s\n' "$fr" | grep -c '^advice: ')" -eq 2 ] \
   && [ "$(printf '%s\n' "$fr" | grep -c '^advice: .* is a middle slice left undeclared')" -eq 1 ] \
   && printf '%s\n' "$fr" | grep -q '^advice: P3.S1 is a middle slice left undeclared, so it runs alone: .*slice deps P3.S1 --depends-on' \
-  && printf '%s\n' "$fr" | grep -qx 'advice: the acceptance gate is undeclared: sikstack gate P3 require | waive --note "why"' \
+  && printf '%s\n' "$fr" | grep -qx 'advice: the acceptance gate is undeclared: sikstack gate P3 require | waive --note "why" (neither, for a phase that changes no product file and writes nothing outside this machine)' \
   && [ "$fp_rc" -eq 0 ] && ! printf '%s\n' "$fp" | grep -q '^advice:' && printf '%s\n' "$fp" | grep -qx 'parallel_plan=P3: S1 + S2 -> S3 -> REVIEW' \
   && printf '%s\n' "$fp" | grep -q '^parallel_rounds=3 rounds for 4 open slices; 2 run beside another' && [ "$fe_rc" -eq 0 ] \
   && [ "$(printf '%s\n' "$fe" | grep -c '^advice: .* is a middle slice left undeclared')" -eq 2 ] && [ "$(printf '%s\n' "$fe" | grep -c '^advice: ')" -eq 3 ] \
-  && printf '%s\n' "$fe" | grep -qx 'advice: the acceptance gate is undeclared: sikstack gate P4 require | waive --note "why"' && ! printf '%s\n' "$fe" | grep -qi 'explain' \
+  && printf '%s\n' "$fe" | grep -qx 'advice: the acceptance gate is undeclared: sikstack gate P4 require | waive --note "why" (neither, for a phase that changes no product file and writes nothing outside this machine)' && ! printf '%s\n' "$fe" | grep -qi 'explain' \
   && ok "a decomposition finishing over an undeclared middle slice prints one advice: line naming it (beside the undeclared gate's), slice deps and gate require declare both and the finish prints no advice, only the engine's parallel plan, and a phase whose intent.md still has ## Explain gets the same advice, with no explain exemption (v77; 0.10.0; 0.24.0)" \
   || bad "declaration advice wrong (advice rc=$fr_rc, pass rc=$fp_rc, old-explain rc=$fe_rc) -- $fr / $fp / $fe"
 

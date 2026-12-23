@@ -399,7 +399,7 @@ def test_forwarder(top: Path) -> None:
     ws.mkdir()
     m.sh("git init -q && git commit -q --allow-empty -m start && sikstack init >/dev/null", cwd=ws)
     probe = m.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import guard_hold; "
-                   "guard_hold._read_refusals(sys.argv[2], 'P1', '', {}, sys.argv[2], ''); import wf_record; print(wf_record.__file__)", str(old / "hooks"), str(ws / ".sikstack")], cwd=ws)
+                   "guard_hold._read_refusals(guard_hold.Held('P1', '', {}, sys.argv[2], sys.argv[2], {}, []), sys.argv[2], ''); import wf_record; print(wf_record.__file__)", str(old / "hooks"), str(ws / ".sikstack")], cwd=ws)
     check("with a later shared engine, the guard hold's in-process engine import (wf_record) comes from "
           "its own bundle's scripts/", probe.returncode == 0 and probe.stdout.strip().startswith(str(old / "scripts") + "/"),
           probe.stdout + probe.stderr)

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """The keep of a code reader's output in a phase: the `sikstack-adapter keep-read <file> <phase folder>` command that
-`read-code/SKILL.md` and `review-phase/SKILL.md` name, read from each skill and run as written (`<file>` the reader's
+`review-phase/SKILL.md` names, read from the skill and run as written (`<file>` the reader's
 findings file in its own output folder, `<phase folder>` a scratch phase folder), through the plugin's bin/:
 
 - fresh: the file lands at `topics/<name>.md` and the probe at `topics/repro/<stem>/C01.py`, no nested `repro/`, and
   the kept `run` (`python3 topics/repro/<stem>/C01.py {host}`, wf_record's docstring) exits the probe's 1, not 2;
-- a second read at one head (read-code then the review at one tip; one with fewer probes; one with the same ids): the
+- a second read at one head (one with fewer probes; one with the same ids): the
   read replaces the earlier one whole. Its stem's folder holds exactly the new read's probes, the record keeps only
   the new read's rulings for that file, and every `run` the record keeps runs the probe of the finding it was
   written for;
@@ -38,7 +38,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 PLUGIN = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]).resolve()
-SKILLS = ("skills/read-code/SKILL.md", "skills/review-phase/SKILL.md")
+SKILLS = ("skills/review-phase/SKILL.md",)
 ENV = {**os.environ, "PATH": f"{PLUGIN / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}  # the plugin's bin/ first
 FAILED = []
 MADE = []  # the temp folders case_folder makes: keep-read deletes some, main the rest
@@ -187,7 +187,7 @@ def main() -> int:
             check(f"{rel}: fresh: lands at topics/repro/<stem>/C01.py, not nested", list(ph.kept(S)) == ["C01.py"], list(ph.kept(S)))
             check(f"{rel}: fresh: the kept run exits the probe's 1", ph.run(S, "C01") == ("S read 1 C01", 1), ph.run(S, "C01"))
 
-            # an earlier round's stem T is kept; read-code reads the tip (stem S), then the review reads it again,
+            # an earlier round's stem T is kept; a review reads the tip (stem S), then reads it again,
             # with fewer probes and an id the first read used for another finding
             ph = Phase(tmp / "second", cmd)
             ph.read(T, {"C01": ("T C01", 1), "C02": ("T C02", 0)})

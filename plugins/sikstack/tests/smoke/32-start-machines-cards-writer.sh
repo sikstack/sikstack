@@ -235,7 +235,7 @@ ec_p=$(ec a next); ec a slice status P1.S1 in_progress >/dev/null
 ec_ws g; ec g phase new --phase P1 --name G --objective o >/dev/null; ec g gate P1 require >/dev/null; ec g slice start P1.DECOMP >/dev/null
 ec g gate P1 open --walkthrough "open the page" >/dev/null; ec_g=$(ec g next)
 printf '%s\n' "$ec_p" | grep -qx "WAITING ON OPERATOR: slice P1.S1 is pending \[~\] -- operator co-work needed (validation or an operator-run action) -- stop: start, finish or advance nothing until the operator's words clear it" \
-  && printf '%s\n' "$ec_g" | grep -q "^acceptance_gate=open (requested_at=.*) -- the operator must walk the running product before this phase's review can pass -- relay the walkthrough; it clears with gate P1 clear --words \"<their words>\", never phase status$" \
+  && printf '%s\n' "$ec_g" | grep -q "^acceptance_gate=open (requested_at=.*) -- the operator must walk what the phase made before this phase's review can pass -- relay the walkthrough; it clears with gate P1 clear --words \"<their words>\", never phase status$" \
   && printf '%s\n' "$ec_g" | grep -q '^WAITING ON OPERATOR: phase P1 is pending .* -- stop: start, finish or advance nothing' \
   && ok "next's WAITING ON OPERATOR line says stop until the operator's words clear it, and an open gate's line says relay the walkthrough and clear it with gate clear --words, never phase status" \
   || bad "next's stop lines are wrong -- $(printf '%s\n' "$ec_p" "$ec_g" | grep -E '^(WAITING|acceptance_gate)')"
@@ -250,7 +250,7 @@ ec e gate P1 require >/dev/null; ec e pr branch P1 --name feat/e >/dev/null
 ec e slice start P1.DECOMP >/dev/null; ec_d2=$(ec e slice finish P1.DECOMP --outcome cut)
 ec_ws f; ec f phase new --phase P1 --name F --objective o >/dev/null; ec f gate P1 waive --note "nothing visible" >/dev/null
 ec f slice start P1.DECOMP >/dev/null; ec_d3=$(ec f slice finish P1.DECOMP --outcome cut)
-printf '%s\n' "$ec_d1" | grep -qx 'advice: the acceptance gate is undeclared: sikstack gate P1 require | waive --note "why"' \
+printf '%s\n' "$ec_d1" | grep -qx 'advice: the acceptance gate is undeclared: sikstack gate P1 require | waive --note "why" (neither, for a phase that changes no product file and writes nothing outside this machine)' \
   && printf '%s\n' "$ec_d1" | grep -qx 'advice: intent.md names Branches: but no PR branch is recorded: sikstack pr branch P1 --name <b>' \
   && ! printf '%s\n' "$ec_d2" | grep -qE '^advice: (the acceptance gate|intent.md)' && ! printf '%s\n' "$ec_d3" | grep -q '^advice:' \
   && ok "slice finish on a decomposition advises an undeclared gate and a Branches: line with no recorded branch; none once the gate is required (or waived) and the branch recorded, or with no Branches: line" \

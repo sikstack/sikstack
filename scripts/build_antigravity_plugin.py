@@ -63,16 +63,6 @@ HOOKS_JSON = {
                     }
                 ],
             },
-            {
-                "matcher": "read_file|view_file|grep_search|find_by_name|list_dir",
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": "python3 ./hooks/agy_guard.py",
-                        "timeout": 10,
-                    }
-                ],
-            },
         ]
     },
 }

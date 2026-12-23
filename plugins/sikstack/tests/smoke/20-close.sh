@@ -74,7 +74,7 @@ if printf '%s\n' "$c_rd" | grep -qx 'step=pass state=done -- recorded' && printf
   ok "close: a PR unchanged since its draft records the pass and stops at Ready (gh pr ready printed, never run); Ready and green, it walks to the landing step, where a head this clone cannot read (the stub's, with no origin) holds, never the custom's gh pr merge"
 else bad "close: the unchanged walk wrong -- $c_rd / $c_ld"; fi
 # (4b) two drafts (PRs 2 and 3) beside a held phase (P9): the ready stop prints each gh pr ready on its own line, and each
-# line, run alone, passes the guard (one `;` list of them would wait at the hold); then the drafts and P9 go again.
+# line passes the guard, joined too: only P9's own PR waits at the hold; then the drafts and P9 go again.
 CLA="$CLW/works/phases/active"; CLU=https://github.com/acme/close/pull
 for n in 2 3; do sed 's/"isDraft":false/"isDraft":true/; s/"updatedAt":"[^"]*"/"updatedAt":"2026-11-20T01:00:00Z"/' "$CLG/pr-1.json" > "$CLG/pr-$n.json"; done
 clp() { python3 -c 'import json,sys
@@ -92,10 +92,10 @@ os.makedirs(os.path.join(sys.argv[1], "P9")); json.dump(d, open(os.path.join(sys
 clk() { python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":sys.argv[1],"tool_input":{"command":sys.argv[2]}}))' "$CLH" "$1" \
   | python3 "$PLUGIN/hooks/guard.py" | python3 -c 'import json,sys; t=sys.stdin.read(); print(json.loads(t)["hookSpecificOutput"]["permissionDecision"] if t.strip() else "pass")'; }
 c_lines=$(printf '%s\n' "$c_two" | grep '^gh pr ready ')
-if [ "$(printf '%s\n' "$c_two" | grep -c '^stop=ready do=run each line below alone')" = 1 ] && [ "$c_lines" = "gh pr ready $CLU/2"$'\n'"gh pr ready $CLU/3" ] \
+if [ "$(printf '%s\n' "$c_two" | grep -c '^stop=ready do=run the lines below, in order:')" = 1 ] && [ "$c_lines" = "gh pr ready $CLU/2"$'\n'"gh pr ready $CLU/3" ] \
     && [ "$(printf '%s\n' "$c_two" | tail -1)" = 'then sikstack close P1' ] && [ "$(clk "gh pr ready $CLU/2")" = pass ] && [ "$(clk "gh pr ready $CLU/3")" = pass ] \
-    && [ "$(clk "gh pr ready $CLU/2; gh pr ready $CLU/3")" = deny ]; then
-  ok "close: two drafts print one gh pr ready per line, then the rerun; beside a held phase each line alone passes the guard (the joined list waits)"
+    && [ "$(clk "gh pr ready $CLU/2; gh pr ready $CLU/3")" = pass ] && [ "$(clk "gh pr ready $CLU/9")" = deny ]; then
+  ok "close: two drafts print one gh pr ready per line, then the rerun; beside a held phase each line passes the guard, joined too, and only the held phase's own PR waits"
 else bad "close: the two-draft ready stop wrong -- $c_two / guard: $(clk "gh pr ready $CLU/2") $(clk "gh pr ready $CLU/3")"; fi
 rm -rf "$CLA/P9" "$CLG/pr-2.json" "$CLG/pr-3.json"; clp cut
 # (5) a red check stops at the CI step, naming the reopen.

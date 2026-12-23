@@ -119,7 +119,7 @@ sikstack pr record P1 --branch feat/p1-web --url https://github.com/acme/mono/pu
 if printf '%s\n' "$s1_dry" | grep -qx 'stop=land do=would land host:feat/p1-api (its branch moved a release), numbered above its base; host:feat/p1-web is stacked on host:feat/p1-api: it waits until that one lands; then sikstack close P1' \
     && [ "$s1_drysame" = y ] && printf '%s\n' "$s1_a" | grep -qx 'step=land state=stop' && [ "$s1_top" = "Merge pull request #1 from acme/feat/p1-api|" ] \
     && [ "$s1_api" = 1.1.0 ] && [ "$s1_web" = 2.0.0 ] && [ "$(phase_field "$SLT/s1/mono" P1 pr.branches.0.state)" = '"merged"' ] \
-    && printf '%s\n' "$s1_a" | grep -q '^stop=land do=landed host:feat/p1-api as 1.1.0 (merge [0-9a-f]\{7\} on main); host:feat/p1-web is stacked on host:feat/p1-api, now merged: retarget it onto the default branch, then re-record it once pushed; run each line below alone, as its own command:$' \
+    && printf '%s\n' "$s1_a" | grep -q '^stop=land do=landed host:feat/p1-api as 1.1.0 (merge [0-9a-f]\{7\} on main); host:feat/p1-web is stacked on host:feat/p1-api, now merged: retarget it onto the default branch, then re-record it once pushed; run the lines below, in order:$' \
     && [ "$(printf '%s\n' "$s1_a" | tail -1)" = "then sikstack close P1" ] && [ "$s1_steps" = "$s1_exp" ] \
     && case "$s1_T" in "$SLT"/*|"") false ;; */sikstack-stack-feat-p1-web-*) true ;; *) false ;; esac \
     && ! printf '%s\n' "$s1_a" | grep -q ' switch ' && [ "$s1_0" = "$s1_1" ]; then

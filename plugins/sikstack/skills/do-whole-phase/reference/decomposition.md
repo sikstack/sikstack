@@ -6,7 +6,7 @@ The executor's side (the walkthrough first, few big slices, the breakdown) is `p
 
 **At its end**, report in plain text what gets built, how it is judged and what was decided, with the executor's `parallel:` rounds and the finish's `advice:` lines, and run the phase as drawn, with no stop to ask for it.
 
-**In the same commit as that finish:**
+**In the same commit as that finish**, unless the phase changes no product file (`SKILL.md`, *A phase with no product file*: only a planned outside write declares the gate):
 
-1. **Declare the acceptance gate:** `require` when the phase changes anything the operator can see, else `waive`, saying why not. A `design-only` phase ships no production surface, so it takes `--waive --note "design-only: the operator signed each design at its URL"`; `build-after` and `paired` phases are gated by their build slices.
-2. **Record the PR branches** with `pr branch`: one per repo the phase changes (none elsewhere: each is opened), named by `intent.md`'s `Branches:` line, else proposed from `repo convention` and confirmed, no IDs. A recorded base (`base: feat/x, merges after #12`) adds `--base <it>` (`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/stack.md`).
+1. **Declare the acceptance gate:** `require` when the operator can see the change, else `waive`, saying why not. A `design-only` phase: `waive --note "design-only: the operator signed each design at its URL"`; `build-after` and `paired` are gated by their build slices.
+2. **Record the PR branches** with `pr branch`: one per repo the phase changes, no other, named by `intent.md`'s `Branches:` line, else proposed from `repo convention` and confirmed, no IDs. A recorded base (`base: feat/x, merges after #12`) adds `--base <it>` (`${CLAUDE_PLUGIN_ROOT}/skills/pr/reference/stack.md`).

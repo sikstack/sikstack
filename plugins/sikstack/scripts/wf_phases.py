@@ -472,7 +472,8 @@ def decomposition_end_lines(pdir: Path) -> list:
     lines = []
     acceptance = phase_acceptance(data)
     if acceptance is not None and acceptance.get("required") is None:
-        lines.append(f"advice: the acceptance gate is undeclared: {WORKFLOW_CMD} gate {pdir.name} require | waive --note \"why\"")
+        lines.append(f"advice: the acceptance gate is undeclared: {WORKFLOW_CMD} gate {pdir.name} require | waive --note \"why\" "
+                     f"(neither, for a phase that changes no product file and writes nothing outside this machine)")
     block = data.get("pr")
     try:
         intent = (pdir / "intent.md").read_text(encoding="utf-8")

@@ -156,10 +156,10 @@ bfix ', "by": "P1.S1"'; printf '%s\n' "$o" | grep -qx 'record: holds for P1 (R0-
 # is no fix. A `fix` slice's times are not read, so an older record's holds.
 rslice "$RU" P1.F4 fix '# plan\n\nx\n' '# result\n\ndone\n'; RUD=$(git -C "$RU" show -s --format=%cI HEAD)
 while IFS='|' read -r sid made began want; do
-  python3 - "$RU/.sikstack/works/phases/active/P1/slices/$sid/slice.json" "$RUD" "$made" "$began" <<'EOF_PY'
+  python3 - "$RU/.sikstack/works/phases/active/P1/slices/$sid/slice.json" "$RUD" "$made" "$began" <<'EOF_PY' || { p_bad="$p_bad [B $sid made '$made' begun '$began': its dates were not written]"; continue; }
 import datetime, json, sys
 path, head, made, began = sys.argv[1:]
-at = lambda h: (datetime.datetime.fromisoformat(head) + datetime.timedelta(hours=int(h))).isoformat() if h.lstrip("-").isdigit() else h or None
+at = lambda h: (datetime.datetime.fromisoformat(head.replace("Z", "+00:00")) + datetime.timedelta(hours=int(h))).isoformat() if h.lstrip("-").isdigit() else h or None
 d = json.load(open(path)); d.update(created_at=at(made), started_at=at(began)); json.dump(d, open(path, "w"))
 EOF_PY
   bfix ", \"by\": \"$sid\""; printf '%s\n' "$o" | grep -qF "$want" || p_bad="$p_bad [B $sid made '$made' begun '$began': $o]"
@@ -237,7 +237,7 @@ r "$RH" pr branch P1 --name feat/h >/dev/null; printf 'c\n' >> "$RH/app.py"; git
 BODY="$RH/.sikstack/works/phases/active/P1/topics/pr-body.md"; mkdir -p "${BODY%/*}"
 printf '## Summary\n\nThe field stays blank when the age is unknown.\n\n## Review\n\nCheck it.\n\n## What is changed\n\nOne line.\n\n## Why\n\nIt was asked.\n\n## Related issue\n\nNone.\n' > "$BODY"
 s0=$(rsig "$RH"); o=$(r "$RH" pr record P1 --url https://github.com/acme/toy/pull/1); rc=$?; s1=$(rsig "$RH")
-[ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -q '^pr record P1 --url: refused -- host:feat/h is recorded before P1.s review passed, and no read of its tip holds (topics/review-record.json): run read-code' \
+[ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -q '^pr record P1 --url: refused -- host:feat/h is recorded before P1.s review passed, and no read of its tip holds (topics/review-record.json): the review writes its record at the tip (mid-phase: run read-code' \
   && printf '%s\n' "$o" | grep -qx 'nothing was written' || q_bad="$q_bad [12 no read: rc $rc $o]"
 rfind "$RH"; mkrec "$RH" P1 --kind read --merge "{$RCR, \"rulings\": [$(rej C01), $(rej C02)]}"; s0=$(rsig "$RH"); o=$(r "$RH" pr record P1 --url https://github.com/acme/toy/pull/1); rc=$?; s1=$(rsig "$RH")
 [ "$rc" = 1 ] && [ "$s0" = "$s1" ] && printf '%s\n' "$o" | grep -qF 'R1: topics/code-read.md: C03 unruled' || q_bad="$q_bad [12 unruled: rc $rc $o]"

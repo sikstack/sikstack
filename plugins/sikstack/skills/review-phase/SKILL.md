@@ -21,7 +21,7 @@ disable-model-invocation: true
 7. **Rule each finding** of the read and the audit by *Severity* below: re-run a `confirmed` one's kept probe, probe a `suspected` one; an upheld one with none gets one, written as the reader would, or no `run` and a `why` saying none can exist.
 8. **The linked agenda:** items a run shows fixed go in `agenda_items`.
 9. **Team rules** per changed repo (`pr check`, its rules files, `repo convention`): failures are findings.
-10. **The record,** written by every run of the review, at its tip: `topics/review-record.json`, by `${CLAUDE_PLUGIN_ROOT}/scripts/wf_record.py`'s docstring, until `check --no-rebuild --record <P>` holds.
+10. **The record,** written by every review run at its tip: `topics/review-record.json`, by `${CLAUDE_PLUGIN_ROOT}/scripts/wf_record.py`'s docstring, until `check --no-rebuild --record <P>` holds (not yet when it cuts fix slices).
 
 **Optional, where they fit:**
 - run an unchanged case on the base and the head;

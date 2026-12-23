@@ -68,7 +68,7 @@ RECIPE = {
     "both": ("skill", "sikstack-adapter route --code"),  # the reader's and the audit's model and effort
     "keep": ("skill", "sikstack-adapter keep-read <file> <phase folder>"),
     "audit_tag": ("skill", "-audit"),
-    "scope": ("rounds", "sikstack phase scope <P> --base <h> --head <head>"),
+    "scope": ("rounds", "sikstack phase scope <P> --base <h> --head <head> [--repo <name>]"),
     "read_name": ("skill", "<tmp>/code-read-<sha7>.md"),
     "record": ("skill", "check --no-rebuild --record <P>"),
     "shrink": ("rounds", "shrink: <what it removes on purpose>"),
@@ -349,12 +349,13 @@ def case_round(base: Path):
     check("a later fix slice whose plan names a file a stray left dirty stops before it starts",
           "util.py" in run(repo, "clean", {"<the files its plan names>": ["app.py", "util.py"]})[2])
     ok, out = holds(repo)
-    check("the record left at the read's head is refused by R0 alone until the re-read", not ok and out.count("R0:") == 1 and "R1:" not in out, out)
+    check("the record left at the read's head is refused by R0 alone, which orders no read",
+          not ok and out.count("R0:") == 1 and "read the tip" not in out and "R1:" not in out, out)
 
     # The re-read: the fixes' diff alone; a major outside their lines is cut as a shrink, its probe the plan's run.
     review_again(repo)
-    rc, out, _ = run(repo, "scope", {"<P>": "P1", "<h>": h, "<head>": c2})
-    rc2, out2, _ = run(repo, "scope", {"<P>": "P1", "<h>": c1, "<head>": c2})
+    rc, out, _ = run(repo, "scope", {"<P>": "P1", "<h>": h, "<head>": c2, " [--repo <name>]": ""})
+    rc2, out2, _ = run(repo, "scope", {"<P>": "P1", "<h>": c1, "<head>": c2, " [--repo <name>]": ""})
     check("phase scope over the fixes says diff=code, and diff=words over the fix in words only",
           rc == rc2 == 0 and "diff=code" in out and "diff=words" in out2, out + out2)
     second = fill("read_name", {"<tmp>/": "", "<sha7>": c2[:7]})

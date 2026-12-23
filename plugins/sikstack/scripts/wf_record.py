@@ -306,7 +306,7 @@ def _r0(rec, ranges, any_kind) -> tuple:
                 moved[r["name"]] = at
             else:
                 out.append(f"R0: heads.{r['name']} is {got[:12]}, the phase's tip is {r['head'][:12]}: the record is for an older commit "
-                           f"and the phase's own diff changed since; re-read the tip and rewrite it")
+                           f"and the phase's own diff changed since; the review writes its record again at the tip")
     return out, moved
 
 

@@ -2,7 +2,7 @@
 name: code-reader
 description: "The blind code reader: reads one change's diff cold to break it, reproduces each suspicion, writes one findings file, never fixes. Dispatched by the review executor or read-code."
 tools: Read, Glob, Grep, Bash, Write, WebFetch, WebSearch
-model: opus
+model: sonnet
 effort: high
 permissionMode: bypassPermissions
 ---

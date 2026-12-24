@@ -329,9 +329,9 @@ r_tab=$(pw route 2>&1); r_tab_rc=$?; cp "$PRW/config.keep" "$PRR/.sikstack/confi
   || bad "the PR reader's retirement is wrong (rc $r_rc/$r_tab_rc) -- $r_out / $r_tab"
 # code-reader: the code row's dispatch lines; the agent installs fresh.
 c_out=$(pw route --code 2>&1)
-printf '%s\n' "$c_out" | grep -qx 'route=code' && printf '%s\n' "$c_out" | grep -qx 'subagent_type=sikstack:code-reader' && printf '%s\n' "$c_out" | grep -qx 'model=opus' && printf '%s\n' "$c_out" | grep -qx 'effort=high' \
+printf '%s\n' "$c_out" | grep -qx 'route=code' && printf '%s\n' "$c_out" | grep -qx 'subagent_type=sikstack:code-reader' && printf '%s\n' "$c_out" | grep -qx 'model=sonnet' && printf '%s\n' "$c_out" | grep -qx 'effort=high' \
   && [ -f "$PLUGIN/agents/code-reader.md" ] && grep -qx 'name: code-reader' "$PLUGIN/agents/code-reader.md" \
-  && ok "route --code prints route=code, subagent_type=code-reader, model=opus and effort=high, and the plugin ships agents/code-reader.md" || bad "code-reader route or fresh install wrong -- $c_out"
+  && ok "route --code prints route=code, subagent_type=code-reader, model=sonnet and effort=high, and the plugin ships agents/code-reader.md" || bad "code-reader route or fresh install wrong -- $c_out"
 # A bare nested host for the regression below (the installer's team-rule banners were cut with it).
 newtmp PRH; { mkdir -p "$PRH/bare" && echo hi > "$PRH/bare/README.md" && git -C "$PRH/bare" init -q && git -C "$PRH/bare" add -A && git -C "$PRH/bare" commit -qm "chore: init" && mkhost "$PRH/bare"; } >/dev/null 2>&1
 # (9) the regression S6 fixed: a nested phase whose host branch left the default branch (merge-base != anchor != HEAD) gets a

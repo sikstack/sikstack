@@ -2,7 +2,7 @@
 
 The executor's side (the walkthrough first, few big slices, the breakdown) is `playbooks/decompose.md`. Its plan names what a throwaway run should settle before the cut.
 
-**A visual phase with no `## Design Style` in `intent.md`:** the plan asks the operator first. Suggest `build-after` or `paired` with a reason, and the drafter (`fable` or `opus`); set the slice `pending --stop-kind decision --on-words "<their answer records the style and DECOMP cuts the slices>"` and stop. `design-only` cannot be chosen here (its apply phase needs `phase new`): that answer goes to `/create-phase`.
+**A visual phase with no `## Design Style` in `intent.md`:** the plan asks the operator first. Suggest `build-after` or `paired` with a reason, and in one line of the same question name the drafter's and the critic's models (`sikstack-adapter route`), which the operator may change: only then add a `Models:` line to `intent.md` (`Models: critic off; drafter sonnet`, only what departs). Set the slice `pending --stop-kind decision --on-words "<their answer records the style and DECOMP cuts the slices>"` and stop. `design-only` cannot be chosen here (its apply phase needs `phase new`): that answer goes to `/create-phase`.
 
 **At its end**, report in plain text what gets built, how it is judged and what was decided, with the executor's `parallel:` rounds and the finish's `advice:` lines, and run the phase as drawn, with no stop to ask for it.
 

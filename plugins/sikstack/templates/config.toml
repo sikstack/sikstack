@@ -12,23 +12,33 @@
 #   high      opus @ high    review, decomposition, any risk but low,
 #                            every second attempt
 #   research  opus @ high    research slices, by kind
-#   design    fable @ high   sikstack:design-drafter; not a slice route:
-#                            route --drafter --phase <P>. A phase's
-#                            `Drafter: opus` line (intent.md, under
-#                            ## Design Style) picks the model for that phase
-#                            alone, at this row's effort
-#   critic    opus @ high    sikstack:design-critic, judging one design
-#                            build when the operator asks: route --critic
-#   code      opus @ high    sikstack:code-reader, the blind code reader
+#   design    opus @ high    sikstack:design-drafter: route --drafter
+#   critic    sonnet @ high  sikstack:design-critic, judging a design build
+#                            for one round before you see it: route --critic
+#   code      sonnet @ high  sikstack:code-reader, the blind code reader:
+#                            route --code
 #   mid       opus @ medium  implementation, fix, docs and qa rated low (the
 #                            default)
 #   explore   haiku @ xhigh  read-only lookups (Claude Code's Explore)
 #
 # Grammar: [claude.<row>] tables holding model = "..." and effort = "...",
-# double-quoted. model is an Agent-tool alias (opus, sonnet, haiku, fable);
-# effort is low, medium, high, xhigh or max, or "" to pass no effort (for a
-# model that rejects the parameter). Other tables in this file belong to other
-# parts of sikstack and are not read here.
+# double-quoted. model is an Agent-tool alias (opus, sonnet, haiku); design,
+# critic and code also take helium or neon, which run on the Antigravity CLI
+# (agy, signed in), and critic takes "off". effort is low, medium, high, xhigh
+# or max, or "" to pass no effort (for a model that rejects the parameter).
+#
+# One phase's own choice goes in its intent.md, over these rows, as one line
+# naming only what departs from them; the effort stays the row's:
+#   Models: reader neon; critic off; drafter sonnet; cross off
+#
+# In Antigravity the same rows are [antigravity.<row>] tables with a model
+# alone: helium for code and critic, neon for design (each at high effort; also
+# sonnet or opus, and "off" for critic), inherit for the rest (also flash_lite,
+# flash or pro, for every row).
+#
+# Update every machine and both tools before you set helium, neon, "off", or an
+# Antigravity row to sonnet or opus: an older sikstack refuses a value it does
+# not know, on every route.
 #
 # This file is yours: `sikstack init` seeds it once and plugin updates never
 # touch it.
@@ -36,19 +46,19 @@
 # Every row at its default: uncomment and edit to override. A row you set stops
 # following later defaults; bare `route` prints an override= line for each.
 # [claude.high]
-# model = "opus"    # e.g. "fable"
+# model = "opus"
 # effort = "high"
 # [claude.research]
 # model = "opus"
 # effort = "high"
 # [claude.design]
-# model = "fable"   # design-drafter's own row
+# model = "opus"    # design-drafter's own row
 # effort = "high"
 # [claude.critic]
-# model = "opus"    # design-critic; may share the design row's model
+# model = "sonnet"  # design-critic; "off" for no critic
 # effort = "high"
 # [claude.code]
-# model = "opus"    # code-reader, the blind code reader
+# model = "sonnet"  # code-reader, the blind code reader
 # effort = "high"
 # [claude.mid]
 # model = "opus"
@@ -56,6 +66,12 @@
 # [claude.explore]
 # model = "haiku"
 # effort = "xhigh"
+
+# [cross]: the cross-reviewer, the other provider's strong model (neon from
+# Claude Code, opus from Antigravity) checking a phase's plan and its change. It
+# is on, and skipped where the other tool cannot run. "off" is all it takes.
+# [cross]
+# model = "off"
 
 # [writer]: a second writer for prose, used only when the operator asks for
 # it (a PR body, a document, a translation, Korean copy). Claude writes

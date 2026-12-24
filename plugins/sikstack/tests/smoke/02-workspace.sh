@@ -165,15 +165,17 @@ printf '[claude.nope]\nmodel = "opus"\n' > "$F/config.toml"
   && ok "an unknown [claude.<row>] is refused" || bad "[claude.nope] was accepted"
 rm -f "$F/config.toml"
 er_out=$(er)
-[ "$(printf '%s\n' "$er_out" | grep -cE '^(high|research|design|critic|mid|explore) ')" = "6" ] && ! printf '%s\n' "$er_out" | grep -qE '^(cheap|judge) ' && printf '%s\n' "$er_out" | grep -qx 'proxy=none' \
+[ "$(printf '%s\n' "$er_out" | grep -cE '^(high|research|design|critic|code|mid|explore|cross) ')" = "8" ] && ! printf '%s\n' "$er_out" | grep -qE '^(cheap|judge) ' && printf '%s\n' "$er_out" | grep -qx 'proxy=none' \
   && printf '%s\n' "$er_out" | grep -qE '^route +agent +model +effort +source$' \
-  && printf '%s\n' "$er_out" | grep -qE '^design +sikstack:design-drafter +fable +high +default$' \
-  && printf '%s\n' "$er_out" | grep -qE '^critic +sikstack:design-critic +opus +high +default$' \
+  && printf '%s\n' "$er_out" | grep -qE '^design +sikstack:design-drafter +opus +high +default$' \
+  && printf '%s\n' "$er_out" | grep -qE '^critic +sikstack:design-critic +sonnet +high +default$' \
+  && printf '%s\n' "$er_out" | grep -qE '^code +sikstack:code-reader +sonnet +high +default$' \
+  && printf '%s\n' "$er_out" | grep -qE '^cross +run-agent cross-reviewer +neon +high +default$' \
   && printf '%s\n' "$er_out" | grep -qE '^high +sikstack:slice-executor +opus +high +default$' && printf '%s\n' "$er_out" | grep -qE '^research +sikstack:slice-executor +opus +high +default$' \
   && printf '%s\n' "$er_out" | grep -qE '^mid +sikstack:slice-executor +opus +medium +default$' \
   && printf '%s\n' "$er_out" | grep -qE '^explore +Explore +haiku +xhigh +default$' \
   && ! printf '%s\n' "$er_out" | grep -q '^warning=fairness' && ! printf '%s\n' "$er_out" | grep -q 'tier' && ! printf '%s\n' "$er_out" | grep -q '^fallback=' \
-  && ok "route (bare) prints the seven-row route table with its agent column, no tier and no cheap row (v80 defaults: every opus row @high, mid opus@medium, explore haiku@xhigh; v83) and proxy=none; explore names Claude Code's built-in Explore, bare" || bad "route bare table wrong: $er_out"
+  && ok "route (bare) prints the seven rows and the cross-reviewer with the agent column, no tier and no cheap row (opus@high, the reader and the critic sonnet@high, mid opus@medium, explore haiku@xhigh, the cross-review neon@high) and proxy=none; explore names Claude Code's built-in Explore, bare" || bad "route bare table wrong: $er_out"
 er_out=$(er P1.DECOMP)
 printf '%s\n' "$er_out" | grep -qx 'route=high' && ! printf '%s\n' "$er_out" | grep -q '^tier=' \
   && printf '%s\n' "$er_out" | grep -qx 'subagent_type=sikstack:slice-executor' && printf '%s\n' "$er_out" | grep -qx 'model=opus' \
@@ -216,53 +218,112 @@ printf '%s\n' "$er_out" | grep -q '^override=mid opus@medium same as the default
 er_out=$( cd "$F" && env -u CLAUDE_CODE_EFFORT_LEVEL -u CLAUDE_CODE_SUBAGENT_MODEL_FORCE ANTHROPIC_BASE_URL=http://127.0.0.1:10100 python3 "$ADP" route --explore 2>&1 )
 printf '%s\n' "$er_out" | grep -qx 'model=sonnet' && printf '%s\n' "$er_out" | grep -qx 'subagent_type=Explore' \
   && ok "behind the same proxy route --explore falls back to sonnet" || bad "route --explore proxy fallback wrong: $er_out"
-er_out=$(er --drafter)
-printf '%s\n' "$er_out" | grep -qx 'agent=design-drafter' && printf '%s\n' "$er_out" | grep -qx 'route=design' \
-  && ! printf '%s\n' "$er_out" | grep -q '^tier=' && printf '%s\n' "$er_out" | grep -qx 'subagent_type=sikstack:design-drafter' \
-  && printf '%s\n' "$er_out" | grep -qx 'model=fable' && printf '%s\n' "$er_out" | grep -qx 'effort=high' \
-  && ok "route --drafter names design-drafter on its own design row (no tier= line, fable@high)" || bad "route --drafter wrong: $er_out"
-# v96: a phase's `Drafter:` line under intent.md's ## Design Style picks the drafter's model at the design row's
-# effort; no line is the design row; behind a loopback proxy (no Fable) a Fable drafter falls back to opus.
-cp "$F/works/phases/active/P1/intent.md" "$F/intent.bak"
+# The code reader, the critic, the drafter and the cross-reviewer: the phase's line in intent.md, then config.toml, then
+# the default. `has <text> <line>...`: every line is in <text>, whole.
+has() { local out="$1" l; shift; for l in "$@"; do printf '%s\n' "$out" | grep -qxF -- "$l" || return 1; done; }
+ERI="$F/works/phases/active/P1/intent.md"; cp "$ERI" "$F/intent.bak"
+intent() { { cat "$F/intent.bak"; printf '\n%b\n' "$1"; } > "$ERI"; }
+er_out=$(er --drafter); er_c=$(er --code); er_x=$(er --cross)
+has "$er_out" agent=design-drafter route=design 'drafter_source=design row' subagent_type=sikstack:design-drafter run_with=agent model=opus pass_model=yes effort=high pass_effort=yes \
+  && has "$er_c" agent=code-reader route=code 'reader_source=code row' subagent_type=sikstack:code-reader run_with=agent model=sonnet pass_model=yes effort=high \
+  && has "$er_x" agent=cross-reviewer route=cross cross_source=default run_with=run-agent model=neon effort=high pass_model=no pass_effort=no \
+  && ! printf '%s\n' "$er_x" | grep -q '^subagent_type=' \
+  && ok "the defaults: the drafter opus@high and the reader sonnet@high on Claude Code's own subagents, the cross-reviewer by run-agent" || bad "a default dispatch is wrong: $er_out / $er_c / $er_x"
+er_same=1; for r in drafter critic code cross; do [ "$(er --$r)" = "$(er --$r --phase P1)" ] || er_same=0; done
+[ "$er_same" = 1 ] && ok "a phase without the line routes as no phase does" || bad "a phase without a Models: line changed a route"
+intent 'Models: reader neon; critic opus; drafter sonnet'
+er_out=$(er --code --phase P1); er_c=$(er --critic --phase P1); er_d=$(er --drafter --phase P1)
+has "$er_out" 'reader_source=phase P1 Models: reader neon' run_with=run-agent model=neon pass_model=no effort=high pass_effort=no 'attribution=Antigravity (neon)' \
+  && has "$er_c" 'critic_source=phase P1 Models: critic opus' run_with=agent model=opus pass_model=yes \
+  && has "$er_d" 'drafter_source=phase P1 Models: drafter sonnet' run_with=agent model=sonnet 'attribution=Claude Sonnet 5.5' \
+  && has "$(er --code)" model=sonnet && has "$(er --cross --phase P1)" model=neon \
+  && ok "a phase's Models: line sets the reader (neon, by run-agent, its model passed to no subagent), the critic and the drafter, for that phase alone" || bad "the phase's Models: line is wrong: $er_out / $er_c / $er_d"
+printf '[claude.code]\nmodel = "helium"\neffort = "medium"\n[claude.critic]\nmodel = "off"\n[cross]\nmodel = "off"   # both tools\n[claude.design]\neffort = ""\nmodel = "neon"\n' > "$F/config.toml"
+er_out=$(er); er_c=$(er --code); er_x=$(er --critic); er_d=$(er --drafter)
+printf '%s\n' "$er_out" | grep -qE '^code +run-agent sikstack:code-reader +helium +medium +config.toml$' && printf '%s\n' "$er_out" | grep -qE '^critic +- +off +- ' \
+  && printf '%s\n' "$er_out" | grep -qE '^cross +- +off +- +config.toml$' && printf '%s\n' "$er_out" | grep -qE '^mid +sikstack:slice-executor +opus +medium +default$' \
+  && has "$er_out" 'override=critic off (default sonnet@high)' 'override=cross off (default neon@high)' 'override=code helium@medium (default sonnet@high)' \
+  && has "$er_c" run_with=run-agent model=helium effort=medium && has "$er_d" run_with=run-agent model=neon effort=high \
+  && [ "$er_x" = "$(printf 'route=critic\noff=config.toml [claude.critic]')" ] && [ "$(er --cross)" = "$(printf 'route=cross\noff=config.toml [cross]')" ] \
+  && ok "config.toml sets the workspace's: helium at the row's effort, the critic off, the cross-review off by [cross]; a role that is off prints where and nothing to dispatch" || bad "the config.toml choices are wrong: $er_out / $er_c / $er_x / $er_d"
+has "$(er --code --phase P1)" model=neon effort=medium && has "$(er --critic --phase P1)" model=opus run_with=agent \
+  && ok "the phase's line wins over config.toml, the effort staying the row's, and turns a critic on that config.toml turns off" || bad "the phase's line lost to config.toml: $(er --code --phase P1) / $(er --critic --phase P1)"
+rm -f "$F/config.toml"; intent 'Models: critic off; cross off'
+[ "$(er --critic --phase P1)" = "$(printf 'route=critic\noff=phase P1 Models: critic off')" ] && [ "$(er --cross --phase P1)" = "$(printf 'route=cross\noff=phase P1 Models: cross off')" ] \
+  && has "$(er --critic)" model=sonnet && ok "the phase's line turns the critic and the cross-review off for that phase alone" || bad "a phase's off is wrong: $(er --critic --phase P1) / $(er --cross --phase P1)"
+printf '[cross]\nmodel = "neon"\n' > "$F/config.toml"; er_c=$(er --cross); er_crc=$?
+printf '[claude.cross]\nmodel = "off"\n' > "$F/config.toml"; er_d=$(er); er_drc=$?
+printf '[claude.mid]\nmodel = "neon"\n' > "$F/config.toml"; er_x=$(er); er_xrc=$?
+printf '[claude.code]\nmodel = "off"\n' > "$F/config.toml"; er_out=$(er); er_rc=$?; rm -f "$F/config.toml"
+[ "$er_crc" != 0 ] && printf '%s\n' "$er_c" | grep -q 'line 2: \[cross\] takes model = "off" and nothing else' && [ "$er_drc" != 0 ] && printf '%s\n' "$er_d" | grep -q "switch is the table \[cross\]" \
+  && [ "$er_xrc" != 0 ] && printf '%s\n' "$er_x" | grep -q 'must be an Agent-tool alias (opus, sonnet, haiku)$' && [ "$er_rc" != 0 ] && printf '%s\n' "$er_out" | grep -q '(opus, sonnet, haiku), or helium, neon (run on agy)$' \
+  && ok "refused in one line: another value under [cross], a [claude.cross] row (naming [cross]), agy's models on a slice row, off on the reader's" || bad "a bad config.toml choice was accepted or unclear: $er_c / $er_d / $er_x / $er_out"
+# The lines' forms, on the module both harnesses read by: "" is no setting, a word the refusal holds is a refusal, and
+# `~` before the value says a warning= line came with it.
+python3 -B - "$PLUGIN/adapters/claude_code" "$F" <<'PY2' && ok "Models: and Drafter: are read plain, in bold and as a list item, never in a quote or a fence; prose is a warning, an unreadable line a refusal that says how to write it and offers neither model kept for an explicit ask" || bad "a Models: or Drafter: form is read wrong (above)"
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+from adapter_models import phase_choice
+pdir = pathlib.Path(sys.argv[2]) / "P9"; pdir.mkdir()
+bad = []
+for text, role, want in (
+        ("Drafter: fable", "drafter", "fable"), ("Drafter: Opus", "drafter", "opus"), ("**Drafter:** fable", "drafter", "fable"),
+        ("- **Drafter:** `fable`", "drafter", "fable"), ("- Drafter: neon", "drafter", "neon"), ("Drafter: fable", "reader", ""),
+        ("Drafter: haiku", "drafter", "!'haiku'"), ("Drafter: haiku", "reader", ""), ("Drafter: fable\nDrafter: opus", "drafter", "!two models"),
+        ("- drafter: opus / neon.", "drafter", ""), ("- **Drafter:** opus or neon", "drafter", "~"), ("Drafter:", "drafter", "~"),
+        ("> Drafter: fable", "drafter", ""), ("- > Drafter: fable", "drafter", ""), ("> they said\nDrafter: fable", "drafter", "~"),
+        ("> they said\n\nDrafter: fable", "drafter", "fable"), ("> they said\n- Drafter: fable", "drafter", "fable"),
+        ("```\nDrafter: fable\n```\nDrafter: opus", "drafter", "opus"), ("~~~ text\nModels: reader neon\n```\nModels: foo\n~~~", "reader", ""),
+        ("````\n```\nModels: reader neon\n````", "reader", ""), ("- ```\n  Models: reader neon\n  ```\nModels: reader opus", "reader", "opus"),
+        ("```x```\nModels: reader neon", "reader", "neon"),
+        ("Models: reader neon; critic off; drafter sonnet; cross off", "critic", "off"), ("Models: Reader Neon;", "reader", "neon"),
+        ("- **Models:** cross off.", "cross", "off"), ("Models: drafter carbon", "drafter", "carbon"), ("Models: critic fable", "critic", "fable"),
+        ("models: reader neon", "reader", ""), ("> Models: reader neon", "reader", ""),
+        ("Models: critic off", "reader", ""), ("Models: critic off\nModels: reader neon", "reader", "neon"),
+        ("Models: reader neon\nModels: reader opus", "reader", "!two models"), ("Models: reader neon; reader opus", "critic", "!two models"),
+        ("Models: drafter neon\nDrafter: opus", "drafter", "!two models"), ("Models: drafter opus\nDrafter: opus", "drafter", "opus"),
+        ("Models: reader neon, critic off", "reader", "!cannot read"), ("Models: reader haiku", "critic", "!cannot read"),
+        ("Models: reader off", "reader", "!cannot read"), ("Models: cross neon", "cross", "!cannot read"), ("Models: redaer neon", "reader", "!cannot read"),
+        ("Models: reader", "reader", "!cannot read"), ("Models: User and Order get a field", "reader", "~"), ("Models:", "reader", "~")):
+    (pdir / "intent.md").write_text(text + "\n", encoding="utf-8")
+    try:
+        model, source, notes = phase_choice(pdir, role)
+        got, said = ("~" if notes else "") + (model or ""), " ".join(notes)
+        fine = got == want and bool(source) == bool(model) and all(n.startswith("warning=") and "\n" not in n for n in notes)
+    except SystemExit as exc:
+        got = said = str(exc)
+        fine = want.startswith("!") and want[1:] in said and 'one line such as "Models: ' in said and "\n" not in said
+    if not fine or "fable" in said.replace("Drafter: fable", "") or "carbon" in said:
+        bad.append((text, role, want, got))
+print("\n".join(map(repr, bad)), end="\n" if bad else "")
+raise SystemExit(bool(bad))
+PY2
+intent '## Design Style\n\nbuild-after: one flow.\nDrafter: fable'
 er_out=$(er --drafter --phase P1)
-printf '%s\n' "$er_out" | grep -qx 'model=fable' && printf '%s\n' "$er_out" | grep -qx 'drafter_source=design row' \
-  && ok "route --drafter --phase on a phase naming no drafter is the design row (fable)" || bad "route --drafter --phase default wrong: $er_out"
-printf '\n## Design Style\n\nbuild-after: one flow.\nMockup: on request\nDrafter: opus\n' >> "$F/works/phases/active/P1/intent.md"
-er_out=$(er --drafter --phase P1)
-printf '%s\n' "$er_out" | grep -qx 'model=opus' && printf '%s\n' "$er_out" | grep -qx 'drafter_source=phase P1 Drafter: opus' \
-  && ok "a phase's Drafter: opus keeps Opus against the Fable default" || bad "route --drafter --phase opus wrong: $er_out"
-cp "$F/intent.bak" "$F/works/phases/active/P1/intent.md"
-printf '\n## Design Style\n\nbuild-after: one flow.\nMockup: on request\nDrafter: fable\n' >> "$F/works/phases/active/P1/intent.md"
-er_out=$(er --drafter --phase P1)
-printf '%s\n' "$er_out" | grep -qx 'model=fable' && printf '%s\n' "$er_out" | grep -qx 'effort=high' \
-  && printf '%s\n' "$er_out" | grep -qx 'attribution=Claude Fable 5.2' && printf '%s\n' "$er_out" | grep -qx 'drafter_source=phase P1 Drafter: fable' \
-  && ok "a phase's Drafter: fable dispatches the drafter on fable at the design row's effort" || bad "route --drafter --phase fable wrong: $er_out"
+has "$er_out" model=fable effort=high run_with=agent 'attribution=Claude Fable 5.2' 'drafter_source=phase P1 Drafter: fable' \
+  && ok "a phase's Drafter: fable still dispatches the drafter on fable at the design row's effort" || bad "route --drafter --phase fable wrong: $er_out"
 er_out=$( cd "$F" && env -u CLAUDE_CODE_EFFORT_LEVEL -u CLAUDE_CODE_SUBAGENT_MODEL_FORCE ANTHROPIC_BASE_URL=http://127.0.0.1:10100 python3 "$ADP" route --drafter --phase P1 2>&1 )
-printf '%s\n' "$er_out" | grep -qx 'model=opus' && printf '%s\n' "$er_out" | grep -q '^fallback=design model fable -> opus ' \
+has "$er_out" model=opus && printf '%s\n' "$er_out" | grep -q '^fallback=design model fable -> opus ' \
   && ok "behind a loopback proxy a Fable drafter falls back to opus" || bad "route --drafter proxy fallback wrong: $er_out"
-er_c=$(er --critic --phase P1); er_crc=$?
-[ "$er_crc" -ne 0 ] && printf '%s\n' "$er_c" | grep -q 'goes with --drafter only' \
-  && ok "--phase without --drafter is refused" || bad "route --critic --phase not refused (rc=$er_crc): $er_c"
-sed 's/^Drafter: fable$/**Drafter:** fable/' "$F/works/phases/active/P1/intent.md" > "$F/intent.tmp" && mv "$F/intent.tmp" "$F/works/phases/active/P1/intent.md"
-er_out=$(er --drafter --phase P1)
-printf '%s\n' "$er_out" | grep -qx 'model=fable' \
-  && ok "a bold **Drafter:** label is read, never dropped for its form" || bad "route --drafter dropped a bold Drafter: line: $er_out"
-sed 's/^\*\*Drafter:\*\* fable$/Drafter: haiku/' "$F/works/phases/active/P1/intent.md" > "$F/intent.tmp" && mv "$F/intent.tmp" "$F/works/phases/active/P1/intent.md"
+intent '- drafter: opus / neon.'
 er_out=$(er --drafter --phase P1); er_rc=$?
-[ "$er_rc" -ne 0 ] && printf '%s\n' "$er_out" | grep -q "names the drafter 'haiku'" \
-  && ok "a Drafter: other than fable or opus is refused" || bad "route --drafter accepted Drafter: haiku (rc=$er_rc): $er_out"
-{ cat "$F/intent.bak"; printf '\n### Design style notes\n\nfrom the brief.\n\n## Design Style\n\nDrafter: fable\n'; } > "$F/works/phases/active/P1/intent.md"
-er_out=$(er --drafter --phase P1)
-printf '%s\n' "$er_out" | grep -qx 'model=fable' \
-  && ok "an earlier '### Design style' subsection never hides the real section's Drafter: line" || bad "route --drafter lost the real Design Style section: $er_out"
-mv "$F/intent.bak" "$F/works/phases/active/P1/intent.md"
+[ "$er_rc" = 0 ] && has "$er_out" model=opus 'drafter_source=design row' && ! printf '%s\n' "$er_out" | grep -q '^warning=' \
+  && ok "a prose bullet about the drafter is no setting" || bad "a prose bullet about the drafter stopped or changed route (rc=$er_rc): $er_out"
+intent 'Models: reader neon'
+er_out=$( cd "$F" && env -u ANTHROPIC_BASE_URL -u CLAUDE_CODE_SUBAGENT_MODEL_FORCE CLAUDE_CODE_EFFORT_LEVEL=low python3 "$ADP" route --code --phase P1 2>&1 )
+er_c=$(er --explore --phase P1); er_crc=$?
+! printf '%s\n' "$er_out" | grep -q '^warning=' && [ "$er_crc" != 0 ] && printf '%s\n' "$er_c" | grep -q 'goes with --drafter, --critic, --code or --cross' \
+  && ok "a run-agent dispatch carries no warning about Claude Code's own subagents, and --phase goes with the four roles only" || bad "route --code env warning or --explore --phase wrong: $er_out / $er_c"
+mv "$F/intent.bak" "$ERI"
+er_out=$( { er; er --help; for r in code critic drafter cross; do er --$r; done; cat "$PLUGIN/templates/config.toml"; } 2>&1 )
+! printf '%s\n' "$er_out" | grep -qiE 'fable|carbon' && ok "no route output, its help or the config.toml seed offers fable or carbon" || bad "fable or carbon is offered: $(printf '%s\n' "$er_out" | grep -iE 'fable|carbon' | cut -c1-300)"
 # P36.S5B, v75: the critic runs design-critic and may share the drafter's model. 2.0.0 retired the judge row:
 # --judge is gone, and a [claude.judge] table left in config.toml is a warning= line, never an error.
 er_out=$(er --critic); er_j=$( cd "$F" && python3 "$ADP" route --judge 2>&1 ); er_jrc=$?
 printf '%s\n' "$er_out" | grep -qx 'route=critic' && printf '%s\n' "$er_out" | grep -qx 'subagent_type=sikstack:design-critic' \
-  && printf '%s\n' "$er_out" | grep -qx 'model=opus' && printf '%s\n' "$er_out" | grep -qx 'effort=high' \
+  && printf '%s\n' "$er_out" | grep -qx 'model=sonnet' && printf '%s\n' "$er_out" | grep -qx 'effort=high' \
   && [ "$er_jrc" = 2 ] && printf '%s\n' "$er_j" | grep -q 'unrecognized arguments: --judge' \
-  && ok "route --critic (opus@high) dispatches design-critic; route --judge is gone (usage error)" || bad "route --critic/--judge wrong: $er_out / $er_j"
+  && ok "route --critic (sonnet@high) dispatches design-critic; route --judge is gone (usage error)" || bad "route --critic/--judge wrong: $er_out / $er_j"
 printf '[claude.critic]\nmodel = "opus"\neffort = "xhigh"\n' > "$F/config.toml"
 er_out=$( cd "$F" && env -u ANTHROPIC_BASE_URL python3 "$ADP" route --critic 2>&1 ); er_rc=$?
 [ "$er_rc" -eq 0 ] && printf '%s\n' "$er_out" | grep -qx 'model=opus' \

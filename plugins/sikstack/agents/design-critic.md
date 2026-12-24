@@ -1,8 +1,8 @@
 ---
 name: design-critic
-description: "The design critic, only when the operator asks for one: judges one design build from its screenshots against the brief and TASTE.md, writes one critique file, never fixes."
+description: "The design critic, one round before the operator sees a draft unless it is turned off: judges one design build from its screenshots against the brief and TASTE.md, writes one critique file, never fixes."
 tools: Read, Glob, Grep, Bash, Write
-model: opus
+model: sonnet
 effort: high
 permissionMode: bypassPermissions
 ---

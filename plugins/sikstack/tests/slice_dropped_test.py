@@ -14,7 +14,8 @@ engine in a scratch single-repo install made with `sikstack init` (nothing leave
   `close P1 --dry-run` stops at no step;
 - `review <P> --verdict pass` is refused while any other slice (a fix, an earlier review, a second decomposition) is
   neither done nor dropped, on a cleared gate and with no product file too: the slices and the ways on named, nothing
-  written; `close` shows it at stop=pass; each closed, the same command passes;
+  written; `close`, and `close --dry-run` the same, names those slices before any step of the gate or the pass, on each
+  gate; with only the review slice open it answers by the gate; each closed, the same command passes;
 - `check` still names an unknown slice status; the meter's windows count a dropped slice neither finished nor open.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 100, or alone:
@@ -178,7 +179,7 @@ def passed(repo: Path, ws: Path, pdir: Path) -> None:
 
 def refused(base: Path) -> None:
     """No pass while another slice is open, whatever its kind or status: nothing written, the slices and the ways on
-    named; `close` shows it at stop=pass; each closed, the same command passes."""
+    named; `close` names them first, whatever the gate; each closed, the same command passes."""
     repo = base / "open"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main")
@@ -201,11 +202,46 @@ def refused(base: Path) -> None:
         rc, out = sik(repo, *cmd)
         ok = all(f"{n} (" in out for n in named) and "P1.REVIEW (" not in out and "slice status <id> dropped --note" in out
         check(f"{label}: no pass, the open slices and the ways on named, nothing written",
-              ok and [f.read_bytes() for f in files] == before and (rc != 0 or "step=pass state=stop" in out.splitlines()), f"rc {rc}: {out}")
+              ok and [f.read_bytes() for f in files] == before and rc != 0, f"rc {rc}: {out}")
         return out
 
+    def closes(label, *named):
+        first = f"close P1: refused -- not every slice is finished: {', '.join(named)}; finish each"
+        for more in ([], ["--dry-run"]):
+            out = tried(f"close{' --dry-run' if more else ''}, {label}", *(n.split(" (")[0] for n in named), cmd=("close", "P1", *more))
+            check(f"... in close's own words, no step of the gate or the pass{' (--dry-run)' if more else ''}",
+                  out.startswith(first) and "step=" not in out and "gate P1" not in out and "--verdict pass" not in out, out)
+
+    def review_only(label, *said):
+        for more in ([], ["--dry-run"]):
+            rc, out = sik(repo, "close", "P1", *more)
+            check(f"close{' --dry-run' if more else ''}, only the review slice open, {label}: answered by the gate, as before",
+                  "not every slice is finished" not in out and all(s in out for s in said), f"rc {rc}: {out}")
+
     tried("an open decomposition, the gate not cleared", "P1.DECOMP")
+    declared = json.loads((pdir / "phase.json").read_text(encoding="utf-8"))["acceptance"]
+
+    def undeclare(value):
+        data = json.loads((pdir / "phase.json").read_text(encoding="utf-8"))
+        data["acceptance"] = value
+        (pdir / "phase.json").write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    for status in ("todo", "in_progress"):
+        must(repo, "slice", "status", "P1.DECOMP", status)
+        closes(f"a slice {status}, a required gate not cleared", f"P1.DECOMP ({status})")
+        undeclare(dict(declared, required=None))
+        closes(f"a slice {status}, no gate declared", f"P1.DECOMP ({status})")
+        undeclare(declared)
+        must(repo, "gate", "P1", "waive", "--note", "toy")
+        closes(f"a slice {status}, a waived gate", f"P1.DECOMP ({status})")
+        must(repo, "gate", "P1", "require")
     must(repo, "slice", "status", "P1.DECOMP", "done")
+    review_only("a required gate not cleared", "the acceptance gate is required and not cleared")
+    undeclare(dict(declared, required=None))
+    review_only("no gate declared", "the acceptance gate is undeclared")
+    undeclare(declared)
+    must(repo, "gate", "P1", "waive", "--note", "toy")
+    review_only("a waived gate", "with the gate waived the close needs the review's pass first")
+    must(repo, "gate", "P1", "require")
     rc, out = sik(repo, "review", "P1", "--verdict", "pass")
     check("every slice closed, a required gate not cleared still refuses the pass", rc != 0 and "the gate is not cleared" in out, out)
     must(repo, "gate", "P1", "open", "--walkthrough", "open app.py")
@@ -218,11 +254,15 @@ def refused(base: Path) -> None:
     git(ws, "add", "-A")
     git(ws, "commit", "-qm", "chore(works): state")
     tried("a fix to do, an earlier review waiting and a second decomposition, the gate cleared", "P1.F1", "P1.M1", "P1.DECOMP2")
-    out = tried("close on the cleared gate", "P1.F1", "P1.M1", "P1.DECOMP2", cmd=("close", "P1"))
-    check("close stops at the pass", any(x.startswith("stop=pass do=") for x in out.splitlines()), out)
+    closes("the gate cleared", "P1.F1 (todo)", "P1.M1 (pending)", "P1.DECOMP2 (todo)")
+    must(repo, "slice", "status", "P1.F1", "in_progress")
+    closes("the gate cleared, the fix under way", "P1.F1 (in_progress)", "P1.M1 (pending)", "P1.DECOMP2 (todo)")
     must(repo, "slice", "status", "P1.DECOMP2", "done")
     must(repo, "slice", "status", "P1.M1", "done")
     must(repo, "slice", "status", "P1.F1", "dropped", "--note", NOTE)
+    rc, out = sik(repo, "close", "P1", "--dry-run")
+    check("close --dry-run on the cleared gate, only the review slice open: the pass is due, as before",
+          rc == 0 and "step=pass state=due" in out, out)
     rc, out = sik(repo, "review", "P1", "--verdict", "pass")
     check("each finished or dropped, the same command passes", rc == 0 and "review: pass" in out and sik(repo, "check")[0] == 0, out)
 
@@ -235,6 +275,14 @@ def refused(base: Path) -> None:
     rc, out = sik(repo, "review", "P3", "--verdict", "pass")
     check("from another checkout the refusal names the phase's own and offers no drop",
           rc != 0 and "not in this checkout" in out and tree["host_worktree"] in out and "slice status" not in out, out)
+
+    must(Path(tree["host_worktree"]), "gate", "P3", "waive", "--note", "toy")
+    git(tree["worktree"], "add", "-A")
+    git(tree["worktree"], "commit", "-qm", "chore(works): P3 under way")
+    for more in ([], ["--dry-run"]):
+        rc, out = sik(repo, "close", "P3", *more)
+        check(f"close{' --dry-run' if more else ''} there, its branch not merged, still sends to the worktree's close",
+              rc == 0 and "stop=merge do=in this phase's worktree: sikstack close P3 there" in out and "every slice" not in out, out)
 
     # a phase with no product file and no gate declared
     must(repo, "phase", "new", "--phase", "P2", "--name", "Notes", "--objective", "x")

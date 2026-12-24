@@ -443,6 +443,12 @@ def no_pass(repo, pdir, label, names, unnamed=()):
     check(f"{label}: the pass is refused, naming the open slices and the ways on, nothing written",
           rc != 0 and all(f"{n} (" in out for n in names) and not any(n in out for n in unnamed) and "slice status <id> dropped --note" in out
           and "nothing was written" in out and [f.read_bytes() for f in files] == before, out)
+    for more in ([], ["--dry-run"]):
+        rc, out = sik(repo, "close", "P1", *more)
+        check(f"{label}: close{' --dry-run' if more else ''} names the open slices first, never the gate or the pass, nothing written",
+              rc != 0 and out.startswith("close P1: refused -- not every slice is finished: ") and all(f"{n} (" in out for n in names)
+              and not any(n in out for n in unnamed) and "gate P1" not in out and "--verdict pass" not in out
+              and [f.read_bytes() for f in files] == before, out)
 
 
 def waits(repo):

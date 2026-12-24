@@ -35,7 +35,7 @@ In the body, each file name then becomes its link, `![<surface>, after](../blob/
 
 The word is the operator's `accept`: `gate <P> clear --words "<their words>"`; on a waived gate, by `review-phase`'s `reference/rounds.md`, *The accept question*; then `do-whole-phase`'s `reference/review.md`, *Record it*. A `<base>` that moved since waits for `land`: `close` records the pass at the reviewed tip first.
 
-**A change request is not an accept:** before the pass, `review <P> --verdict changes_requested --note "operator-reported: <what>"` (the gate resets; the fix round runs on the same branch); after it, on their word, `phase reopen` (`reopen.md`), never a second PR.
+**A change request is not an accept;** one that also accepts ("fix 1, then accept") goes by *The accept question*. Before the pass, and after it while no PR is opened: `review <P> --verdict changes_requested --note "operator-reported: <what>"`, in the phase's own checkout (the gate resets; the fix round runs on the same branch). After the pass with a PR open: `phase reopen` (`reopen.md`), never a second PR.
 
 Run `sikstack close <P>`, again after each stop, until `close=done` (then *Look back*, below). Each `stop=… do=` line says what to do; these judgments are yours:
 

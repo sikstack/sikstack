@@ -12,6 +12,9 @@ engine in a scratch single-repo install made with `sikstack init` (nothing leave
 - a pass record ruling a finding `fix` by a dropped fix slice is refused (R1 "which is dropped, not done": nothing
   landed); ruled otherwise, the pass records with the dropped slices beside done ones, `check` passes, and
   `close P1 --dry-run` stops at no step;
+- `review <P> --verdict pass` is refused while any other slice (a fix, an earlier review, a second decomposition) is
+  neither done nor dropped, on a cleared gate and with no product file too: the slices and the ways on named, nothing
+  written; `close` shows it at stop=pass; each closed, the same command passes;
 - `check` still names an unknown slice status; the meter's windows count a dropped slice neither finished nor open.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 100, or alone:
@@ -173,6 +176,75 @@ def passed(repo: Path, ws: Path, pdir: Path) -> None:
           rc == 0 and bool(steps) and not any("state=stop" in x for x in steps) and not any(x.startswith("stop=") for x in lines), out)
 
 
+def refused(base: Path) -> None:
+    """No pass while another slice is open, whatever its kind or status: nothing written, the slices and the ways on
+    named; `close` shows it at stop=pass; each closed, the same command passes."""
+    repo = base / "open"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    (repo / "app.py").write_text("a\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "chore: base")
+    ws = repo / ".sikstack"
+    pdir = ws / "works/phases/active/P1"
+    for args in (("init",), ("phase", "new", "--phase", "P1", "--name", "Open", "--objective", "x"), ("gate", "P1", "require"),
+                 ("pr", "record", "P1", "--waive", "--note", "toy")):
+        must(repo, *args)
+    (repo / "app.py").write_text("a\nb\n", encoding="utf-8")
+    git(repo, "commit", "-qam", "feat: b")
+    subprocess.run([sys.executable, str(PLUGIN / "tests/write_record.py"), "P1"], cwd=str(repo), capture_output=True,
+                   text=True, env=ENV, check=True)
+    files = (pdir / "phase.json", pdir / "slices/P1.REVIEW/slice.json", ws / "works/events.jsonl")
+
+    def tried(label, *named, cmd=("review", "P1", "--verdict", "pass")):
+        before = [f.read_bytes() for f in files]
+        rc, out = sik(repo, *cmd)
+        ok = all(f"{n} (" in out for n in named) and "P1.REVIEW (" not in out and "slice status <id> dropped --note" in out
+        check(f"{label}: no pass, the open slices and the ways on named, nothing written",
+              ok and [f.read_bytes() for f in files] == before and (rc != 0 or "step=pass state=stop" in out.splitlines()), f"rc {rc}: {out}")
+        return out
+
+    tried("an open decomposition, the gate not cleared", "P1.DECOMP")
+    must(repo, "slice", "status", "P1.DECOMP", "done")
+    rc, out = sik(repo, "review", "P1", "--verdict", "pass")
+    check("every slice closed, a required gate not cleared still refuses the pass", rc != 0 and "the gate is not cleared" in out, out)
+    must(repo, "gate", "P1", "open", "--walkthrough", "open app.py")
+    rc, out = sik(repo, "gate", "P1", "clear", "--words", "  ")
+    check("gate clear with empty words is still refused", rc != 0 and "literal words" in out, out)
+    must(repo, "gate", "P1", "clear", "--words", "fix the wording, then accept")
+    for sid, kind in (("F1", "fix"), ("M1", "review"), ("DECOMP2", "decomposition")):
+        must(repo, "slice", "new", "--phase", "P1", "--slice", sid, "--name", sid, "--kind", kind)
+    must(repo, "slice", "status", "P1.M1", "pending", "--stop-kind", "decision", "--on-words", "accept: this draft opens")
+    git(ws, "add", "-A")
+    git(ws, "commit", "-qm", "chore(works): state")
+    tried("a fix to do, an earlier review waiting and a second decomposition, the gate cleared", "P1.F1", "P1.M1", "P1.DECOMP2")
+    out = tried("close on the cleared gate", "P1.F1", "P1.M1", "P1.DECOMP2", cmd=("close", "P1"))
+    check("close stops at the pass", any(x.startswith("stop=pass do=") for x in out.splitlines()), out)
+    must(repo, "slice", "status", "P1.DECOMP2", "done")
+    must(repo, "slice", "status", "P1.M1", "done")
+    must(repo, "slice", "status", "P1.F1", "dropped", "--note", NOTE)
+    rc, out = sik(repo, "review", "P1", "--verdict", "pass")
+    check("each finished or dropped, the same command passes", rc == 0 and "review: pass" in out and sik(repo, "check")[0] == 0, out)
+
+    # from the main checkout of a phase in its own worktree, the copy read there may be old: its checkout, never the drop
+    must(repo, "phase", "new", "--phase", "P3", "--name", "Tree", "--objective", "x")
+    git(ws, "add", "-A")
+    git(ws, "commit", "-qm", "chore(works): P3")
+    must(repo, "worktree", "start", "P3", "--host-branch", "feat/tree")
+    tree = json.loads((ws / "works/phases/active/P3/phase.json").read_text(encoding="utf-8"))["execution"]
+    rc, out = sik(repo, "review", "P3", "--verdict", "pass")
+    check("from another checkout the refusal names the phase's own and offers no drop",
+          rc != 0 and "not in this checkout" in out and tree["host_worktree"] in out and "slice status" not in out, out)
+
+    # a phase with no product file and no gate declared
+    must(repo, "phase", "new", "--phase", "P2", "--name", "Notes", "--objective", "x")
+    rc, out = sik(repo, "review", "P2", "--verdict", "pass")
+    rc2, out2 = sik(repo, "slice", "status", "P2.DECOMP", "done")
+    rc3, out3 = sik(repo, "review", "P2", "--verdict", "pass")
+    check("a phase with no product file: refused with its decomposition open, passed once it is done",
+          rc != 0 and "P2.DECOMP (todo)" in out and rc2 == rc3 == 0 and "review: pass" in out3, out + out2 + out3)
+
+
 def main() -> int:
     base = Path(tempfile.mkdtemp(prefix="slice-dropped-test-")).resolve()
     try:
@@ -192,6 +264,7 @@ def main() -> int:
             short_ids(repo, sj)
             dropped(repo, ws, pdir, sj)
             passed(repo, ws, pdir)
+            refused(base)
             # check still names an unknown status
             data = sj("P1.S3")
             data["status"] = "cancelled"

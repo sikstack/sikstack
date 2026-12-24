@@ -7,7 +7,7 @@ import io
 import json
 
 from wf_store import HOST_ROOT, NESTED, ROOT, WORKFLOW_CMD
-from wf_model import _one_line, nested_repos, now_iso, PHASE_STATUSES, read_json, REVIEW_VERDICTS
+from wf_model import _one_line, nested_repos, now_iso, PHASE_STATUSES, read_json, REVIEW_VERDICTS, slice_closed
 from wf_stamp import write_json
 from wf_ids import append_event, head_commit, phase_execution, slice_dirs
 from wf_gitio import _git, _rev_parse
@@ -105,6 +105,24 @@ def no_product_file(phase_id: str, data: dict) -> tuple:
     return True, read + (f"; not read: {', '.join(skipped)} ({NOT_IN_SET})" if skipped else "")
 
 
+def _require_slices_closed(phase_id: str, pdir: Path, data: dict) -> None:
+    """Refuse a passing review while a slice other than `<P>.REVIEW`, which the verdict itself closes, is neither done nor
+    dropped: `check` calls that record invalid. In another checkout than the phase's own the copy read here may be old, so
+    the refusal names that checkout and never the drop. Called before `review_phase` writes anything."""
+    slices = [read_json(sdir / "slice.json") for sdir in slice_dirs(pdir)]
+    left = [f"{s.get('id')} ({s.get('status')})" for s in slices if s.get("id") != f"{phase_id}.REVIEW" and not slice_closed(s)]
+    execution = phase_execution(data)
+    if left and execution and git_current_branch() != execution.get("branch"):
+        raise SystemExit(
+            f"review {phase_id} --verdict pass: refused -- it runs on {execution.get('branch')}, not in this checkout, whose copy shows "
+            f"{', '.join(left)}; run it in the phase's own checkout ({execution.get('host_worktree') or execution.get('worktree')}) -- "
+            f"nothing was written")
+    if left:
+        raise SystemExit(
+            f"review {phase_id} --verdict pass: refused -- not every slice is finished: {', '.join(left)}; finish each, or end one that "
+            f"will not be made: {WORKFLOW_CMD} slice status <id> dropped --note \"<why>\" -- nothing was written")
+
+
 def _require_acceptance_cleared(phase_id: str, data: dict) -> None:
     """Refuse a passing review while the operator acceptance gate is uncleared, or undeclared unless no product
     file is found where the phase works (`no_product_file`).
@@ -171,8 +189,9 @@ def review_phase(args: argparse.Namespace) -> None:
         raise SystemExit(f"verdict must be one of: {', '.join(sorted(REVIEW_VERDICTS))}")
     pdir = require_phase(args.phase)
     data = read_json(pdir / "phase.json")
-    # Gate check first, before anything is written: a refused pass must leave no trace.
+    # Every check first, before anything is written: a refused pass must leave no trace.
     if args.verdict == "pass":
+        _require_slices_closed(args.phase, pdir, data)
         _require_acceptance_cleared(args.phase, data)
         require_pass_record(args.phase, data, f"review {args.phase} --verdict pass", legacy_line=True)  # P125: R0, R1
         _pr_draft_advice(args.phase, data)  # advice only (v102): a branch with no PR prints advice: pr_draft=due

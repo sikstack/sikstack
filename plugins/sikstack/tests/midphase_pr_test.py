@@ -247,9 +247,9 @@ def case_one_accept(base):
     must(repo, "pr", "record", "P1", "--url", PR)
     expect("the accept of one PR makes nothing Ready, merges nothing and opens no plain PR", repo, "deny",
            (f"gh pr ready {PR}", "gh pr merge 7 --squash", "gh pr create --base main --head feat/x"))
+    last_review(repo, change(repo, "two"))
     rc, out = sik(repo, "review", "P1", "--verdict", "pass")
     check("nor does it clear the phase's gate: the pass is refused until that is cleared", rc == 1 and "gate is not cleared" in out, out)
-    last_review(repo, change(repo, "two"))
     expect("the last review's record lets its draft go with no word", repo, "pass", SENDS)
     must(repo, "review", "P1", "--verdict", "changes_requested", "--note", "operator-reported: x")
     early, last = slice_of(repo, "P1.M1"), slice_of(repo, "P1.REVIEW")

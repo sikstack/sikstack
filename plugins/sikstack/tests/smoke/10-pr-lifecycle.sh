@@ -259,7 +259,7 @@ echo "pr lifecycle test runtime: $(( $(date +%s) - lc_t0 ))s"
 # the fix-slice hint and no stop (a blocked verdict adds nothing), and a pass ends the cycle (the next change request
 # counts one again).
 newtmp QRW; QR="$QRW/ws"; mkhost "$QR" >/dev/null 2>&1; qr() { ( cd "$QR" && python3 "$ENG" "$@" ); }
-qr phase new --phase P9 --name count --objective count >/dev/null 2>&1
+qr phase new --phase P9 --name count --objective count >/dev/null 2>&1; qr slice status P9.DECOMP done >/dev/null 2>&1
 fpn() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["review"].get("fix_passes"))' "$QR/.sikstack/works/phases/active/P9/phase.json"; }
 fp_hint() { printf '%s\n' "$1" | grep -q '^create fix slices' && ! printf '%s\n' "$1" | grep -qE 'fix_passes=|stop-kind'; }
 fp1=$(qr review P9 --verdict changes_requested --note one 2>&1)

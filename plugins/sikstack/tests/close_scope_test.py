@@ -380,6 +380,7 @@ def case_unrecorded_pr(base: Path) -> None:
     pj_iso.pop("pass_record", None)
     _wjson(pj_iso_path, pj_iso)
     _ok(mh_iso, "gate", "P1", "waive", "--note", "toy")
+    _ok(mh_iso, "slice", "status", "P1.DECOMP", "done")
     _ok(mh_iso, "review", "P1", "--verdict", "pass")
     rp_iso = ((_rjson(pj_iso_path).get("repo_anchors") or {}).get("app") or {}).get("review_pass")
     check("removed in-set repo worktree isolation: default-checkout scope, pr branch and _freeze_repo_anchors "

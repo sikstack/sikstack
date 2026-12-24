@@ -22,10 +22,14 @@ its commands, data, states, layout check, options, taste file, and how a product
   or the product in `## Operator Runtime`) when one exists. Write `brief.md` in the slice folder: the words, the
   screenshot paths, the pages in play (each by its entry or route) and their states, the devices (1440, 768, 375;
   none named means all three), what must not change, the taste file's path. Nothing in it is a decision of yours.
-- **Draft.** `sikstack-adapter route --drafter --phase <P>` names the model; dispatch `sikstack:design-drafter` in the
-  background with `slice: <S>`, the pass, the brief's path, the folder, its commands and a free port. A critic
-  (`sikstack:design-critic`, `route --critic`) runs only when the operator asked for one, before **Show**, on the build
-  you serve: one critique file, then one drafter pass answering it; what stays open goes to the operator.
+- **Draft.** Dispatch `sikstack:design-drafter` by `sikstack-adapter route --drafter --phase <P>`
+  (`${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/reference/dispatch.md`, step 6) in the background with `slice: <S>`, the
+  pass, the brief's path, the folder, its commands and a free port; its output file is the slice folder's `draft.md`. A
+  run that fails: ask the operator.
+- **Critique**, once a slice, unasked: the first draft, before **Show**, on the build you serve. `sikstack:design-critic`
+  by `sikstack-adapter route --critic --phase <P>` (the same step 6) writes the slice folder's `critique.md`, then one
+  drafter pass answers it; what stays open goes to the operator. A run that fails: show the draft, and the report says
+  no critique ran.
 - **Show.** Every draft and every revise pass, in this order:
   1. **Commit** the design folder, then the slice's workflow state, by path and never `-A` (a change the stop did not
      make stays out): `git -C .sikstack add -- works/phases/active/<P> works/events.jsonl works/state.json
@@ -69,7 +73,7 @@ yourself: a design changes only by a drafter pass or the operator's own edit.
 ## Shaping the phase
 
 - **Three styles**, suggested by you, confirmed by the operator at `/create-phase` (or `DECOMP`'s `decision` stop),
-  recorded under `intent.md`'s `## Design Style` with a `Drafter:` line (`fable` or `opus`):
+  recorded under `intent.md`'s `## Design Style`:
   `build-after` (one phase: design slices, then `DECOMP2` cuts the build from what was signed), `design-only` (a
   design phase, then an apply phase made at `/create-phase`), `paired` (design 1 → apply 1 → design 2 …).
 - **One co-work slice is one connected group**: the surfaces a user moves between, judged in one sitting.

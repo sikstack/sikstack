@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 ## The loop, slice by slice
 
-**First, a `planned` phase starts in its own worktree** by `${CLAUDE_PLUGIN_ROOT}/skills/parallel-phase/SKILL.md`, unless the operator kept it on this checkout.
+**First, a `planned` phase starts in its own worktree** by `${CLAUDE_PLUGIN_ROOT}/skills/parallel-phase/SKILL.md`, unless the operator kept it on this checkout. A model they name as it starts goes on `intent.md`'s `Models:` line (`/sikstack:create-phase`, step 4) before the first dispatch.
 
 1. **Plan** the slice into its `plan.md`: the goal and what must hold; the how is the executor's. Pull context through `section`; never pre-fill another slice's `plan.md`. An `implementation` or `fix` plan opens with `## Promise`: in one or two sentences the narrowest guarantee that meets the intent (no recovery, fallback or allowance it did not ask for), then `run:`, a test or walkthrough step that fails before the change and passes after. A plan bans only paid or quota calls: a zero-cost probe of real behaviour is expected when a claim rests on it.
 2. **Dispatch** one executor in the background (`reference/dispatch.md`).
@@ -26,7 +26,7 @@ A decomposition: `reference/decomposition.md`, and `reference/ground.md` when a 
 
 ## A phase with no product file
 
-Research, a plan, replies, ops: the intent changes no product file, and `phase scope <P>` ends at `product_files=0`, none uncommitted. The loop and the worktree stay (a host branch, no `--repo`). What exists for code is skipped: gate, PR branch, base-in, fast check, code reader, review record, PR body, draft, accept stop. The `REVIEW` audits the output; on a pass, *Record it* (`reference/review.md`), then `close <P>`; your report gives the output.
+Research, a plan, replies, ops: the intent changes no product file, and `phase scope <P>` ends at `product_files=0`, none uncommitted. The loop and the worktree stay (a host branch, no `--repo`). What exists for code is skipped: gate, PR branch, base-in, fast check, code reader, cross-review, review record, PR body, draft, accept stop. The `REVIEW` audits the output; on a pass, *Record it* (`reference/review.md`), then `close <P>`; your report gives the output.
 
 **The exception, a write outside this machine** (a comment, a reply, a deploy), needs the operator's words. A slice only drafts it; you declare `gate <P> require` with DECOMP's finish, or once one is planned. On the review's pass, `gate <P> open` with a walkthrough of each exact text or command and where it goes, and STOP. On their words, `gate <P> clear`, make each write yourself (one that fails: STOP), then `close <P>`, which records the pass.
 

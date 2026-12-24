@@ -2,7 +2,7 @@
 name: design-drafter
 description: "The design drafter: drafts one design pass in the product repo's design folder from the brief, on the product's own components, and runs the layout check; the operator decides. Dispatched for a co-work slice."
 tools: Read, Edit, Write, Glob, Grep, Bash
-model: fable
+model: opus
 effort: high
 permissionMode: bypassPermissions
 ---

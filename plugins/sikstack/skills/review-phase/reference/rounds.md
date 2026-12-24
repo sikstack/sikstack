@@ -2,11 +2,13 @@
 
 Every `git` command runs in the changed repo, never a multi-repo host's folder.
 
-A phase gets **one blind read and one audit, one round of fixes, and one re-read of those fixes**. What changes after that is checked by its own run, never by another read or audit.
+A phase gets **one blind read, one audit and one cross-review, one round of fixes, and one re-read of those fixes** (the read and the cross-review one run per changed repo; the re-read takes no cross-review). What changes after that is checked by its own run, never by another read or audit.
+
+**A second cross-review**, the last, only for a phase whose review plan says it touches live money or production data: once a review run has nothing left to fix, by `review-phase` step 3 at that tip, unless the first one read that tip, and before the record is written. A blocker or a major there is one found after the re-read (below).
 
 ## What opens it
 
-The review rules every finding of the read and the audit (`review-phase`, *Severity*). Then:
+The review rules every finding of the read, the audit and the cross-review (`review-phase`, *Severity*). Then:
 
 - **A blocker or a major, upheld,** or a minor the review raised, opens the round, unasked. The round takes all of them at once, one fix slice per problem class, a class of words only too.
 - **Any other minor** gets no fix slice, in the round or beside it. It goes on the accept question with its fix in one line.
@@ -33,7 +35,7 @@ The review rules every finding of the read and the audit (`review-phase`, *Sever
 **A blocker or a major left or found now,** by whoever, in the fixes' lines or not, gets no patch. The slice it sits in shrinks or is planned again:
 
 - **Shrink:** a fix slice, cut and run as above, whose `## Promise` is smaller, with a `shrink: <what it removes on purpose>` line and a `run:` that fails before it and passes after.
-- **Re-plan** (`review-phase`, *Sort*): new work, so its `DECOMP2`'s slices get a review of their own: one read, one audit, one re-read.
+- **Re-plan** (`review-phase`, *Sort*): new work, so its `DECOMP2`'s slices get a review of their own: one read, one audit, one re-read, and a cross-review if the phase's reviews have had fewer than two.
 - **The shrink would cut what `intent.md` asks:** set the `REVIEW` slice `pending --stop-kind decision --on-words "<what each answer does>"` naming that `intent.md` line, and STOP. What the operator chooses to leave is ruled with their words (`wf_record.py`'s docstring).
 
 **The `REVIEW` with no reader** follows a shrink, the operator's "fix them", or their words on what to leave: it runs the fix's failing case and the audit rows the fix touches, hunts nothing new, and writes the record at the tip and the body's Proof.

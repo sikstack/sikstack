@@ -218,12 +218,19 @@ def test_adapter_route_and_meter(tmp: Path) -> None:
     _run([sys.executable, str(engine), "init"], repo)
     _run([sys.executable, str(engine), "phase", "new", "--name", "Test phase", "--objective", "Test objective"], repo)
 
-    # Default routes: all inherit
+    # Default routes: the slice and lookup rows inherit; the reader, the critic, the drafter and the cross-reviewer run
+    # by run-agent on a named model
     p = _run([sys.executable, str(adapter), "route"], repo)
     lines = p.stdout.splitlines()
-    check("route table defaults all 7 rows to inherit",
-          p.returncode == 0 and len(lines) == 8 and all("inherit" in ln for ln in lines[1:]),
-          p.stdout + p.stderr)
+    cells = {ln.split()[0]: re.split(r" {2,}", ln.strip())[1:] for ln in lines[1:]}
+    check("route table: inherit for the four slice and lookup rows, helium, helium and neon for the reader, critic and "
+          "drafter, opus for the cross-reviewer",
+          p.returncode == 0 and cells == {
+              **{row: ["slice-executor", "inherit", "default"] for row in ("high", "research", "mid")},
+              "explore": ["research", "inherit", "default"], "design": ["run-agent design-drafter", "neon @ high", "default"],
+              "critic": ["run-agent design-critic", "helium @ high", "default"],
+              "code": ["run-agent code-reader", "helium @ high", "default"],
+              "cross": ["run-agent cross-reviewer", "opus @ high", "default"]}, p.stdout + p.stderr)
 
     # Slice route: pass_model=no, pass_effort=no
     p_next = _run([sys.executable, str(engine), "next"], repo)
@@ -231,7 +238,8 @@ def test_adapter_route_and_meter(tmp: Path) -> None:
     p_sl = _run([sys.executable, str(adapter), "route", f"{phase_id}.REVIEW"], repo)
     check("slice route prints inherit + pass_model=no + playbook",
           p_sl.returncode == 0 and "model=inherit" in p_sl.stdout and "pass_model=no" in p_sl.stdout
-          and "pass_effort=no" in p_sl.stdout and "playbook=" in p_sl.stdout,
+          and "pass_effort=no" in p_sl.stdout and "playbook=" in p_sl.stdout
+          and "run_with=agent" in p_sl.stdout.splitlines(),
           p_sl.stdout + p_sl.stderr)
 
     # Coexistence with [claude.*] and [antigravity.*] override
@@ -244,6 +252,68 @@ def test_adapter_route_and_meter(tmp: Path) -> None:
     check("config.toml [antigravity.explore] overrides while ignoring [claude.*]",
           p_ex.returncode == 0 and "model=flash" in p_ex.stdout and "pass_model=yes" in p_ex.stdout,
           p_ex.stdout + p_ex.stderr)
+
+    # The phase's choice, then config.toml, then the default, by the reader Claude Code's adapter shares (its forms:
+    # smoke Test 5)
+    intent = repo / ".sikstack" / "works" / "phases" / "active" / phase_id / "intent.md"
+    asked = intent.read_text(encoding="utf-8")
+
+    def role(name: str, line: str, config: str):
+        intent.write_text(f"{asked}\n{line}\n", encoding="utf-8")
+        cfg.write_text(config, encoding="utf-8")
+        done = _run([sys.executable, str(adapter), "route", name, "--phase", phase_id], repo)
+        return done.returncode, done.stdout.splitlines(), done.stdout + done.stderr
+
+    chosen = "Models: reader neon; critic opus; drafter sonnet"
+    for flag, line, config, want in (
+            ("--code", "", "", ["reader_source=code row", "subagent_type=code-reader", "run_with=run-agent", "model=helium",
+                                "pass_model=no", "effort=high", "pass_effort=no"]),
+            ("--cross", "", "", ["agent=cross-reviewer", "run_with=run-agent", "model=opus", "pass_model=no"]),
+            ("--code", chosen, "", [f"reader_source=phase {phase_id} Models: reader neon", "run_with=run-agent", "model=neon"]),
+            ("--critic", chosen, "", [f"critic_source=phase {phase_id} Models: critic opus", "run_with=run-agent", "model=opus"]),
+            ("--drafter", chosen, "", ["run_with=run-agent", "model=sonnet", "pass_model=no"]),
+            ("--drafter", "Models: drafter carbon", "", ["run_with=run-agent", "model=carbon"]),
+            ("--drafter", "Drafter: opus", "", [f"drafter_source=phase {phase_id} Drafter: opus", "model=opus"]),
+            ("--code", "Drafter: fable", "", ["model=helium"]),
+            ("--code", "Models: Neon Postgres schema for orders", "", ["model=helium"]),
+            ("--code", "models: reader neon", "", ["model=neon"]),
+            ("--code", "", '[antigravity.code]\nmodel = "inherit"\n', ["run_with=agent", "model=inherit", "pass_model=no"]),
+            ("--code", "", '[antigravity.code]\nmodel = "pro"\n', ["run_with=agent", "model=pro", "pass_model=yes"]),
+            ("--code", "", '[antigravity.code]\nmodel = "sonnet"\n', ["run_with=run-agent", "model=sonnet"]),
+            ("--code", "Models: reader opus", '[antigravity.code]\nmodel = "pro"\n', ["run_with=run-agent", "model=opus"])):
+        rc, got, shown = role(flag, line, config)
+        check(f"route {flag} with {line or config or 'nothing set'!r}: {want[-1]}", rc == 0 and not set(want) - set(got), shown)
+    for flag, line, config, want in (
+            ("--critic", "Models: critic off", "", ["route=critic", f"off=phase {phase_id} Models: critic off"]),
+            ("--critic", "", '[antigravity.critic]\nmodel = "off"\n', ["route=critic", "off=config.toml [antigravity.critic]"]),
+            ("--cross", "Models: cross off", "", ["route=cross", f"off=phase {phase_id} Models: cross off"]),
+            ("--cross", "", '[cross]\nmodel = "off"\n', ["route=cross", "off=config.toml [cross]"])):
+        rc, got, shown = role(flag, line, config)
+        check(f"route {flag} off by {line or config!r} prints where, and nothing to dispatch", rc == 0 and got == want, shown)
+    for flag, line, config, want in (
+            ("--drafter", "Models: drafter fable", "", "which Antigravity does not serve; name helium, neon, sonnet or opus"),
+            ("--drafter", "Drafter: fable", "", "which Antigravity does not serve"),
+            ("--code", "", '[antigravity.code]\nmodel = "fable"\n', "which Antigravity does not serve"),
+            ("--code", "", '[antigravity.mid]\nmodel = "neon"\n', "must be one of inherit, flash_lite, flash, pro (got"),
+            ("--code", "", '[antigravity.critic]\nmodel = "x"\n', "inherit, flash_lite, flash, pro, helium, neon, sonnet, opus, off (got"),
+            ("--explore", "", "", "goes with --drafter, --critic, --code or --cross")):
+        rc, got, shown = role(flag, line, config)
+        check(f"route {flag} with {line or config or 'a phase'!r} is refused in one line",
+              rc != 0 and want in shown and len(shown.splitlines()) == 1 and "carbon" not in shown, shown)
+    intent.write_text(asked, encoding="utf-8")
+    cfg.write_text("", encoding="utf-8")
+
+    # Every recipe is listed and run, and told which harness called it
+    sys.path.insert(0, str(PLUGIN / "adapters" / "claude_code"))
+    import adapter_recipes
+    p_h = _run([sys.executable, str(adapter), "--help"], repo)
+    told = _run([sys.executable, "-B", "-c",
+                 "import sys; sys.path.insert(0, sys.argv[1]); import adapter; r = adapter._recipes(); "
+                 "r.RECIPES['probe'] = ('probe', lambda p: None, lambda a: print('caller', r.CALLER) or 0); "
+                 "sys.exit(adapter.main(['probe']))", str(adapter.parent)], repo)
+    check("the adapter's help lists every recipe, and main runs any of them with CALLER set to antigravity",
+          p_h.returncode == 0 and all(f"    {name} " in p_h.stdout or f"    {name}\n" in p_h.stdout for name in adapter_recipes.RECIPES)
+          and told.returncode == 0 and told.stdout == "caller antigravity\n", p_h.stdout + p_h.stderr + told.stdout + told.stderr)
 
     # Meter on synthetic Antigravity transcript
     tdir = tmp / "meter_logs"
@@ -285,6 +355,20 @@ def test_builder(tmp: Path) -> None:
     check("approach judge and fresh-eyes reader name the bundle's slice-executor, never self",
           "`TypeName: slice-executor`" in ground and "`slice-executor` subagent" in fresh
           and "TypeName: self" not in ground and (out / "agents" / "slice-executor.md").is_file(), ground + fresh)
+    # The cross-review's pages, read here as an Antigravity session reads them: the other provider is never named as this
+    # one (the builder writes "Antigravity" for the source harness's name), and the agents go by their names here.
+    steps = {rel: (out / "skills" / rel).read_text(encoding="utf-8") for rel in (
+        "do-whole-phase/reference/dispatch.md", "do-whole-phase/reference/decomposition.md", "do-whole-phase/reference/review.md",
+        "review-phase/SKILL.md", "review-phase/reference/rounds.md", "review-phase/reference/cross.md", "create-phase/SKILL.md")}
+    lines = [(rel, ln) for rel, text in steps.items() for ln in text.splitlines() if re.search("cross-review", ln, re.I)]
+    wrong = [(rel, ln) for rel, ln in lines if re.search(r"Antigravity|Claude|CLAUDE_|sikstack:|Gemini|agy", ln)]
+    check("the bundle's cross-review texts say `the other provider` and name neither provider", {rel for rel, _ in lines} == set(steps)
+          and not wrong and all("the other provider" in steps[f] for f in ("review-phase/SKILL.md", "create-phase/SKILL.md",
+          "review-phase/reference/cross.md")), str(wrong or [rel for rel in steps if rel not in {r for r, _ in lines}]))
+    check("the bundle's reader and its cross-review go by the same dispatch step, which is there",
+          "../do-whole-phase/reference/dispatch.md`, step 6" in steps["review-phase/SKILL.md"]
+          and "\n6. " in steps["do-whole-phase/reference/dispatch.md"]
+          and "sikstack-adapter run-agent <agent> " in steps["do-whole-phase/reference/dispatch.md"], steps["do-whole-phase/reference/dispatch.md"])
     # The bundle's route, run as a shared engine outside it runs it (a bundle entry's forward names the bundle by these
     # two variables; this source folder is a Claude Code plugin), prints Claude Code's playbook per kind and its
     # grounding doc, each a file of the bundle: research investigation.md, qa verify.md, a decomposition's advice its

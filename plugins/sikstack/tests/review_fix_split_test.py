@@ -4,8 +4,9 @@
 made with `sikstack init` (nothing leaves this machine).
 
 - case round: the first read finds a major in code, a minor and a major in words only, the audit beside it another major
-  and a minor. Each is kept as the text says, from its own output folder: neither replaces the other. The record is
-  refused while an audit finding is unruled, with no blind read too. The review cuts one fix slice
+  and a minor, the cross-review a major the review's probe does not show (rejected) and a minor. Each is kept as the
+  text says, from its own output folder: none replaces another. The record is refused while a finding of either is
+  unruled, with no blind read too. The review cuts one fix slice
   per major (`--cut-by`, its plan.md in the ## Promise form, its route pinned), none for the minor, changing no product
   file, and hands back; `next` names *After the hand-back*. The orchestrator records `changes_requested` and runs each
   slice (a stand-in executor): the files its plan names are clean before it starts, and its files_changed alone are
@@ -70,9 +71,11 @@ RECIPE = {
     "aside": ("rounds", "mv <its slice folder>/result.md <its slice folder>/result-failed-<n>.md"),
     "finish": ("rounds", "sikstack slice finish <id>"),
     # The re-read, the shrink, the accept question.
-    "both": ("skill", "sikstack-adapter route --code"),  # the reader's and the audit's model and effort
+    "reader": ("skill", "sikstack-adapter route --code --phase <P>"),
+    "review_route": ("review", "sikstack-adapter route <P>.REVIEW"),  # the audit's model and effort too
     "keep": ("skill", "sikstack-adapter keep-read <file> <phase folder>"),
     "audit_tag": ("skill", "-audit"),
+    "cross_tag": ("skill", "-cross"),
     "scope": ("rounds", "sikstack phase scope <P> --base <h> --head <head> [--repo <name>]"),
     "read_name": ("skill", "<tmp>/code-read-<sha7>.md"),
     "record": ("skill", "check --no-rebuild --record <P>"),
@@ -315,11 +318,16 @@ def case_round(base: Path):
                    ("app.py", "line8 = 8\n", "line8 = 8\n# the totals are pasred last\n")])
     # The review: a slice per blocker or major, none for the minor, no product file changed, its record not holding yet.
     first = fill("read_name", {"<tmp>/": "", "<sha7>": h[:7]})
-    rc, out, routed = run(repo, "both")
-    check("the read and the audit take their model and effort from one route", rc == 0 and "model=" in routed and "effort=" in routed, out)
+    (pdir / "intent.md").write_text("# Intent\n\nModels: reader helium\n", encoding="utf-8")
+    rc, out, routed = run(repo, "reader", {"<P>": "P1"})
+    rc2, out2, own = run(repo, "review_route", {"<P>": "P1"})
+    check("on a phase whose reader is helium the audit keeps the review's own model", rc == rc2 == 0
+          and "model=helium" in routed.split() and "model=opus" in own.split() and "effort=high" in own.split(), out + out2)
     audit = first[:-3] + fill("audit_tag", {}) + ".md"
     kept(repo, pdir, first, (("C01", "major", "app.py:2"), ("C02", "minor", "app.py:7"), ("C03", "major", "app.py:9")))
     kept(repo, pdir, audit, (("C01", "major", "the real file's blank row prints 0"), ("C02", "minor", "`total` prints 3")))
+    cross = first[:-3] + fill("cross_tag", {}) + ".md"
+    kept(repo, pdir, cross, (("C01", "major", "app.py:5"), ("C02", "minor", "app.py:7")))
     check("the read's probe is still its own beside the audit's", first in (pdir / "topics/repro" / first[:-3] / "C01.py").read_text(encoding="utf-8"))
     own = {"P1.F1": ["app test.py", "app.py", "old.py"], "P1.F2": ["app.py"]}
     for sid, name in (("P1.F1", "parse fails open"), ("P1.F2", "the comment's typo")):
@@ -329,8 +337,10 @@ def case_round(base: Path):
     rulings = [ruled(first, "C01", outcome="fix", by="P1.F1"), ruled(first, "C02"), ruled(first, "C03", outcome="fix", by="P1.F2")]
     record(pdir, h, rulings)
     ok, out = holds(repo)
-    check("the record is refused while the audit's findings are unruled", not ok and f"{audit}: C01, C02 unruled" in out, out)
-    rulings += [ruled(audit, "C01", outcome="fix", by="P1.F1"), ruled(audit, "C02")]  # one class with the reader's C01
+    check("the record is refused while the audit's or the cross-review's findings are unruled",
+          not ok and f"{audit}: C01, C02 unruled" in out and f"{cross}: C01, C02 unruled" in out, out)
+    rulings += [ruled(audit, "C01", outcome="fix", by="P1.F1"), ruled(audit, "C02"),  # one class with the reader's C01
+                ruled(cross, "C01", ruling="rejected", why="topics/repro/own/C01.py exits 0: line5 is guarded"), ruled(cross, "C02")]
     record(pdir, h, rulings)
     ok, out = holds(repo)
     check("the hand-back: HEAD and the tree are the read head's, the record waits on the two slices alone",
@@ -629,7 +639,7 @@ def main() -> int:
     named = [ln for ln in TEXTS["skill"].read_text(encoding="utf-8").splitlines() if "slice-executor" in ln]
     check("SKILL.md names the executor type once, for the audit by its brief", len(named) == 1 and named[0].count("slice-executor") == 1
           and "**The audit against the intent**" in named[0] and "reference/audit.md" in named[0]
-          and "never open the diff" in named[0], named)
+          and "never open the diff" in named[0] and "`## Dispatch`" in named[0] and "as step 1's, in the" not in named[0], named)
     head = "| Should be true | Shown by | Result |"
     check("the audit's runs have the columns of the body's Proof, so its rows go in as they are",
           all(f.is_file() and head in f.read_text(encoding="utf-8")

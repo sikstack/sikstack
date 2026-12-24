@@ -15,7 +15,8 @@ made with `sikstack init` (nothing leaves this machine).
   after a main change inside the phase hunk's context lines;
 - R1 after such a hold: a findings file naming no head is placed at the record's head, so a clean merge adding lines
   above the phase's hunk leaves an upheld finding at the phase's line in changed lines (ruled agenda: refused);
-- an audit's findings are read whatever `code_reader` says, and one with no path:line is the base's only when ruled so;
+- an audit's and a cross-review's findings are read whatever `code_reader` says (a file it lists too, once), and one
+  with no path:line is the base's only when ruled so;
 - a head that is not a hex sha is never handed to git.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 56, or alone:
@@ -203,12 +204,16 @@ def case_audit(base):
     p = Phase(base)
     name = f"code-read-{git(p.repo, 'rev-parse', 'HEAD')[:7]}-audit.md"
     p.findings(name, ("C01", "python3 app.py"))
+    cross = name.replace("-audit", "-cross")
+    p.findings(cross, ("C01", "app.py:3"))
     p.findings("code-read.md")
-    for cr in ({"skipped": 'operator: "skip the read"'}, {"files": ["topics/code-read.md"]}):
+    for cr in ({"skipped": 'operator: "skip the read"'}, {"files": ["topics/code-read.md"]}, {"files": [f"topics/{cross}"]}):
         p.record([])
         p.edit(p.pdir / "topics/review-record.json", code_reader=cr)
         rc, out = p.holds()
-        check(f"R1: code_reader {list(cr)[0]} never hides the audit's unruled major", rc == 1 and f"{name}: C01 unruled" in out, out)
+        check(f"R1: code_reader {cr} hides neither the audit's unruled major nor the cross-review's", rc == 1
+              and all(out.count(f"{f}: C01 unruled") == 1 for f in (name, cross)), out)
+    p.findings(cross)
     p.record([up("C01", name, "agenda")])
     rc, out = p.holds()
     p.record([up("C01", name, "agenda", lines="pre-existing", why="the base prints it too")])

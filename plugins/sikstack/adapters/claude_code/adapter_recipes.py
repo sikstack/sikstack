@@ -1,5 +1,5 @@
-"""Two recipes the skills once gave an agent as shell steps, shipped as commands a test runs as written. Stdlib only,
-no workspace and no engine: adapter.py runs them before the engine import.
+"""The recipes a skill names as one command, which a test runs as written. Stdlib only, no workspace and no engine:
+adapter.py runs them before the engine import. The first two were once shell steps an agent took by hand.
 
 - `keep-read <file> <phase folder>`: a code reader's output, kept in the phase. `<file>` is the reader's findings file
   (`<tmp>/code-read-<sha7>.md` in its own `mktemp -d` folder, the probes in `repro/` beside it). It copies the file
@@ -21,7 +21,9 @@ no workspace and no engine: adapter.py runs them before the engine import.
   their `git status` is then empty, else exit 1 naming what is left. Refused, nothing written or restored: a path
   lexically outside the repo (exit 2), an unmerged path (exit 1), one side of an exact staged move whose other side
   is not named (exit 2, naming it). No change in the named paths: nothing written, exit 0. Run by do-whole-phase's
-  `reference/ground.md`; tests/contract_patch_test.py (smoke Test 94)."""
+  `reference/ground.md`; tests/contract_patch_test.py (smoke Test 94).
+- `run-agent <agent> …`: one headless run of a reader or a design agent (adapter_run_agent.py); tests/run_agent_test.py
+  (smoke Test 114)."""
 from __future__ import annotations
 
 import argparse
@@ -31,6 +33,11 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import adapter_run_agent
+
+# The harness that called: each adapter sets its own name before it runs a recipe.
+CALLER = "claude_code"
 
 KEEP_READ_HELP = ("Keep a code reader's output in the phase, no workspace needed: copy <file> (its findings file) to "
                   "<phase folder>/topics/<name>.md and the repro/ folder beside it to topics/repro/<stem>/, unnested; a "
@@ -241,7 +248,9 @@ def cmd_contract_patch(args) -> int:
 
 
 RECIPES = {"keep-read": (KEEP_READ_HELP, keep_read_add_args, cmd_keep_read),
-           "contract-patch": (CONTRACT_PATCH_HELP, contract_patch_add_args, cmd_contract_patch)}
+           "contract-patch": (CONTRACT_PATCH_HELP, contract_patch_add_args, cmd_contract_patch),
+           "run-agent": (adapter_run_agent.RUN_AGENT_HELP, adapter_run_agent.run_agent_add_args,
+                         adapter_run_agent.cmd_run_agent)}
 
 
 def run_recipe(name: str, argv: list) -> int:

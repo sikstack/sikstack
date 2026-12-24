@@ -11,8 +11,9 @@ from wf_store import ROOT
 from wf_model import ACTIVE, ARCHIVED, read_json
 from wf_phases import require_phase, require_slice
 import wf_cold
+from adapter_models import (
+    AGY_ONLY, CHOICE_ROWS, cross_off, OFF, OFFERED, phase_choice, print_cross, print_off, ROLE_ROW, run_agent_lines)
 from adapter_route_lines import branch_agent_lines, grounding_advice, promise_advice, slice_plan_lines
-
 
 
 ADAPTER = Path(__file__).resolve()  # a file of the adapter folder, as in adapter.py: parents[2] is the plugin
@@ -37,7 +38,7 @@ RETIRED_ROUTES = ("cheap",)
 # `explore` is the read-only lookup agent, Claude Code's built-in Explore (the plugin's own retired), not a slice route.
 # `design` is the design subagent's own row (.claude/agents/design-drafter.md, workspace v60): never
 # a slice's route -- only `route --drafter` dispatches on it.
-# `critic` owns .claude/agents/design-critic.md and judges one design build when the operator asks for a critic.
+# `critic` owns .claude/agents/design-critic.md and judges one design build, for one round unless it is `off`.
 # Not a slice route; `route --critic` dispatches it, and it may run on the drafter's model (v75). The `judge` row
 # (the critic's judge mode, v60) retired in 2.0.0: a [claude.judge] table left in config.toml is a warning, never
 # an error (RETIRED_WARN_ROUTES); the meter still labels old judge spans.
@@ -47,17 +48,20 @@ RETIRED_ROUTES = ("cheap",)
 # diff over the product pathspec and the files at head, never the workspace's records), reproduces each
 # suspicion with a throwaway script and writes one findings file. Not a slice route; `route --code`
 # dispatches it. Its own row, so the operator can repoint it alone.
+# These three (CHOICE_ROWS) also take the models of agy, which `sikstack-adapter run-agent` runs, and a phase's
+# `Models:` line picks theirs for that phase, the effort staying the row's (adapter_models.py). The cross-reviewer has
+# no row: its model is the other provider's strong one (CROSS_MODEL), and `[cross]` or the phase's line turns it off.
 # One executor (workspace v66): the three slice rows -- high, research and mid -- all run the
 # one `slice-executor` file, whose frontmatter carries the mid row (the default route). The two
 # executor tiers of v23-v65 (slice-executor-mid / -high, split because the Agent tool could not set
 # effort per dispatch before Claude Code 2.1.292) are retired, and so is the `tier` they carried:
 # a dispatch names its row (`route=`), and the verdict records it (`route:`).
-# Every row takes an Agent-tool alias only: the model is passed per dispatch (sync-agents, which wrote a row into an
+# Every other row takes an Agent-tool alias only: the model is passed per dispatch (sync-agents, which wrote a row into an
 # agent file's frontmatter, retired with the installer: a plugin agent takes the per-dispatch override, R1).
 # effort = "" is the escape hatch for a model that rejects the parameter: no per-dispatch effort. The named modes of
 # v29-v52 (a top-level `mode` key) are retired; read_config_routes refuses one.
-# The defaults are the operator's own routes (workspace v80, v83): every opus row at high, mid on opus at
-# medium, haiku at xhigh for explore only.
+# The defaults are the operator's own routes (workspace v80, v83): opus at high, the
+# reader and the critic on the provider's efficient model at high, mid on opus at medium, haiku at xhigh for explore only.
 EXECUTOR_ROUTES = ("high", "research", "design", "critic", "code", "mid", "explore")  # print order
 # Skipped with a warning= line, so an older config.toml still reads: the release and what the row ran.
 RETIRED_WARN_ROUTES = ("judge", "reader")
@@ -71,12 +75,13 @@ METER_ROUTES = EXECUTOR_ROUTES + METER_PASS_ROUTES + RETIRED_WARN_ROUTES + RETIR
 ROUTE_DEFAULTS = {
     "high": {"model": "opus", "effort": "high"},
     "research": {"model": "opus", "effort": "high"},
-    "design": {"model": "fable", "effort": "high"},
-    "critic": {"model": "opus", "effort": "high"},
-    "code": {"model": "opus", "effort": "high"},
+    "design": {"model": "opus", "effort": "high"},
+    "critic": {"model": "sonnet", "effort": "high"},
+    "code": {"model": "sonnet", "effort": "high"},
     "mid": {"model": "opus", "effort": "medium"},
     "explore": {"model": "haiku", "effort": "xhigh"},
 }
+CROSS_MODEL = "neon"  # what run-agent's cross-reviewer runs from Claude Code, shown by route
 # The plugin agent each row dispatches to (`plugin_agent` adds the namespace). The design row owns design-drafter and follows no other row, so one [claude.design]
 # override governs it alone (before v60 it followed the high row). The critic row owns
 # design-critic, the code row code-reader.
@@ -99,19 +104,14 @@ MODEL_ATTRIBUTION = {"opus": "Claude Opus 5.5", "sonnet": "Claude Sonnet 5.5",
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 EXPLORE_PROXY_MODEL = "sonnet"
 # The same proxy serves no Fable either. The drafter must run, so a Fable design dispatch behind it falls back to DESIGN_PROXY_MODEL
-# (a `fallback=` line), whether Fable came from [claude.design] or from the phase's `Drafter:` line.
+# (a `fallback=` line), whether Fable came from [claude.design] or from the phase's line.
 DESIGN_PROXY_MODEL = "opus"
-# The phase's drafter (v96): a `Drafter: <alias>` line under intent.md's `## Design Style`, recorded at
-# /create-phase (or with DECOMP's style question) from the orchestrator's suggestion and the operator's
-# answer. `route --drafter --phase <P>` dispatches every drafter pass of that phase's jobs on it,
-# the effort staying the design row's; no line is the design row. `opus` or `fable` only (passed per dispatch as
-# an Agent-tool alias, and the two a design drafter is offered). The engine reads no markdown structure (headings
-# and fences take too many forms to read safely): a line anywhere in intent.md that STARTS with the label counts,
-# after list, quote, bold and table markup (`- **Drafter:** fable`, `> Drafter = fable`, `| Drafter | fable |`,
-# `Drafter model: fable`); prose that only mentions the drafter is not a label line. The value must be exactly
-# one of the two (`fable | opus` is refused), and two label lines that disagree are refused.
-DRAFTER_CHOICES = ("opus", "fable")
-DRAFTER_LINE_RE = re.compile(r"drafter(?:\s+model)?\s*[:=|]\s*(.*)$", re.IGNORECASE)
+
+
+def row_models(row: str) -> tuple:
+    """Every model a row takes: an Agent-tool alias, and on the reader's, critic's and drafter's rows agy's too; `off`
+    on the critic's alone."""
+    return AGENT_MODEL_ALIASES + (AGY_ONLY if row in CHOICE_ROWS else ()) + ((OFF,) if row == "critic" else ())
 
 
 def read_config_routes() -> dict:
@@ -171,7 +171,8 @@ def read_config_routes() -> dict:
                     "drop this section or move its settings to [claude.mid]"
                 )
             if name not in EXECUTOR_ROUTES:
-                raise SystemExit(f"config.toml line {n}: unknown route {name} (valid: {rows})")
+                raise SystemExit(f"config.toml line {n}: unknown route {name} (valid: {rows}"
+                                 + ("; the cross-review's switch is the table [cross])" if name == "cross" else ")"))
             section = name
             continue
         m = re.match(r'^(model|effort)\s*=\s*"([^"]*)"\s*(?:#.*)?$', line)
@@ -188,10 +189,12 @@ def read_config_routes() -> dict:
                     f"config.toml line {n}: [claude.{section}] effort must be one of {', '.join(EFFORT_LEVELS)} "
                     f"— or \"\" to write no effort line (got {value!r})"
                 )
-            if key == "model" and value not in AGENT_MODEL_ALIASES:
+            if key == "model" and value not in row_models(section):
+                more = f", or {', '.join(m for m in OFFERED if m in AGY_ONLY)} (run on agy)" if section in CHOICE_ROWS else ""
+                more += f", or {OFF}" if section == "critic" else ""
                 raise SystemExit(
-                    f"config.toml line {n}: [claude.{section}] model {value!r}: every row's model is passed per dispatch, "
-                    f"so it must be an Agent-tool alias ({', '.join(AGENT_MODEL_ALIASES)})"
+                    f"config.toml line {n}: [claude.{section}] model {value!r}: the model is passed per dispatch, "
+                    f"so it must be an Agent-tool alias (opus, sonnet, haiku){more}"
                 )
             values[(section, key)] = value
             continue
@@ -222,7 +225,7 @@ def route_overrides(routes: dict) -> list:
     """`override=` lines for the rows config.toml sets: what each pins against the default, or that it repeats the
     default (and so would stop following a later one); the operator decides whether to drop each [claude.<row>]."""
     def pair(model, effort):
-        return f"{model}@{effort or '(no effort)'}"
+        return OFF if model == OFF else f"{model}@{effort or '(no effort)'}"
     lines = []
     for row in EXECUTOR_ROUTES:
         entry, default = routes[row], ROUTE_DEFAULTS[row]
@@ -292,32 +295,6 @@ def model_family(model: str):
     return found.group(1) if found else None
 
 
-def phase_drafter(pdir: Path):
-    """The model the phase's intent.md names on its `Drafter:` line (`opus` or `fable`; written under
-    `## Design Style`), or None when no line names one. Never silently replaced by the default: a label line with
-    another value, or two that disagree, is refused (DRAFTER_LINE_RE's comment has the forms read)."""
-    intent = pdir / "intent.md"
-    if not intent.is_file():
-        return None
-    hint = "; write one line `Drafter: fable` or `Drafter: opus` under ## Design Style, or delete it for the design row"
-    found = []
-    for line in intent.read_text(encoding="utf-8").split("\n"):
-        bare = re.sub(r"^(?:>\s*)*(?:[-+*]\s+|\d+[.)]\s+)?", "", line.strip())
-        bare = bare.replace("*", "").replace("`", "").strip()
-        if bare.startswith("|"):
-            bare = bare.strip("|").strip()
-        m = DRAFTER_LINE_RE.match(bare)
-        if not m:
-            continue
-        value = m.group(1).strip().rstrip("|").strip().lower()
-        if value not in DRAFTER_CHOICES:
-            raise SystemExit(f"route: {pdir.name}'s intent.md names the drafter {m.group(1).strip()!r}{hint}")
-        found.append(value)
-    if len(set(found)) > 1:
-        raise SystemExit(f"route: {pdir.name}'s intent.md names two drafters ({', '.join(found)}){hint}")
-    return found[0] if found else None
-
-
 def _route_env_warnings() -> list:
     """`warning=` lines for the environment variables that outrank a per-dispatch model or effort."""
     lines = []
@@ -367,9 +344,12 @@ def branch_lines(agent: str) -> list:
 
 
 def _dispatch_lines(row: str, routes: dict, proxy) -> tuple:
-    """(the model..attribution lines for one dispatch on `row`, its fallback line or None)."""
+    """(the run_with..attribution lines for one dispatch on `row`, its fallback line or None)."""
     model, effort, fallback = _route_fallback(row, routes, proxy)
+    if model in AGY_ONLY:
+        return run_agent_lines(model, effort), None
     lines = [
+        "run_with=agent",
         f"model={model}",
         f"pass_model={'yes' if model in AGENT_MODEL_ALIASES else 'no'}",
         f"effort={effort}",
@@ -384,27 +364,28 @@ def cmd_executor_route(args: argparse.Namespace) -> None:
     line: bare, the resolved route table with any override, fallback and proxy lines; with a slice id, that
     slice's route (--retry: its second attempt); --drafter / --critic / --code /
     --explore, the design subagent's (the design row), the design critic's (the critic row), the blind code reader's
-    (the code row, running code-reader) and the lookup agent's (the explore row). Every form names the
-    agent file it dispatches to as `subagent_type=`; the three slice rows all run slice-executor. A decomposition that
-    names no grounding read adds an `advice=` line; a checkout whose own sikstack plugin changes that agent's text adds
-    the `branch_*` lines that run it (both: adapter_route_lines.py).
+    (the code row, running code-reader) and the lookup agent's (the explore row); --cross, the cross-reviewer's.
+    --phase puts the phase's `Models:` line over the row (adapter_models.py). Every form but --cross names the
+    agent file it dispatches to as `subagent_type=`; the three slice rows all run slice-executor. `run_with=` says who
+    runs it: `agent`, Claude Code's own subagent, or `run-agent`, the command, for a model only agy has; an `off=` line
+    instead means the role is off. A decomposition that names no grounding read adds an `advice=` line; a checkout whose
+    own sikstack plugin changes that agent's text adds the `branch_*` lines that run it as a subagent (both:
+    adapter_route_lines.py).
 
     The critic may share the drafter's model (v75).
     Reads config.toml (a malformed one errors here) and writes nothing."""
     forms = [f for f, on in (("<slice_id>", args.slice is not None), ("--drafter", args.drafter), ("--critic", args.critic),
-                             ("--code", args.code),
+                             ("--code", args.code), ("--cross", args.cross),
                              ("--explore", args.explore)) if on]
     if len(forms) > 1:
         raise SystemExit(f"route: {' and '.join(forms)} are mutually exclusive; give at most one")
     if args.retry and args.slice is None:
         raise SystemExit("route: --retry needs a <slice_id> (a second attempt is a slice's)")
-    if args.phase and not args.drafter:
-        raise SystemExit("route: --phase reads the phase's drafter and goes with --drafter only")
+    if args.phase and not (args.drafter or args.critic or args.code or args.cross):
+        raise SystemExit("route: --phase reads the phase's models and goes with --drafter, --critic, --code or --cross")
     routes = resolve_routes()
-    drafter = phase_drafter(require_phase(args.phase)) if args.phase else None
-    if drafter:
-        routes = {**routes, "design": {**routes["design"], "model": drafter}}
     proxy = _loopback_base_url()
+    env_warnings = _route_env_warnings()  # they concern Claude Code's own subagents alone
     if args.slice is not None:
         sdir = require_slice(args.slice)
         sdata = read_json(sdir / "slice.json")
@@ -424,31 +405,58 @@ def cmd_executor_route(args: argparse.Namespace) -> None:
         print("\n".join(slice_plan_lines(kind, sdir, PLAYBOOKS, "claude_code") + grounding_advice(kind, sdir, "claude_code")
                         + promise_advice(kind, sdir) + branch_lines(ROUTE_AGENT[row])))
         extra = [fallback] if fallback else []
-    elif args.drafter or args.critic or args.code or args.explore:
-        row = ("design" if args.drafter else "critic" if args.critic else "code" if args.code else "explore")
+    elif args.cross:
+        print_cross(CROSS_MODEL, ROOT / CONFIG_NAME, require_phase(args.phase) if args.phase else None)
+        extra, env_warnings = [], []
+    elif args.drafter or args.critic or args.code:
+        role = "drafter" if args.drafter else "critic" if args.critic else "reader"
+        row = ROLE_ROW[role]
         agent = ROUTE_AGENT[row]
-        lines, fallback = _dispatch_lines(row, routes, proxy)
-        print(f"agent={agent}")
-        print(f"route={row}")
-        if args.drafter:
-            print(f"drafter_source={'phase ' + args.phase + ' Drafter: ' + drafter if drafter else 'design row'}")
-        print(f"subagent_type={subagent_type(agent)}")
+        model, source, extra = phase_choice(require_phase(args.phase), role) if args.phase else (None, None, [])
+        if model:
+            routes[row]["model"] = model
+        if routes[row]["model"] == OFF:
+            print_off(row, source or f"{CONFIG_NAME} [claude.{row}]")
+            env_warnings = []
+        else:
+            lines, fallback = _dispatch_lines(row, routes, proxy)
+            own = "run_with=agent" in lines
+            print(f"agent={agent}")
+            print(f"route={row}")
+            print(f"{role}_source={source or f'{row} row'}")
+            print(f"subagent_type={subagent_type(agent)}")
+            print("\n".join(lines + (branch_lines(agent) if own else [])))
+            extra = ([fallback] if fallback else []) + extra
+            env_warnings = env_warnings if own else []
+    elif args.explore:
+        agent = ROUTE_AGENT["explore"]
+        lines, fallback = _dispatch_lines("explore", routes, proxy)
+        print(f"agent={agent}\nroute=explore\nsubagent_type={subagent_type(agent)}")
         print("\n".join(lines + branch_lines(agent)))
         extra = [fallback] if fallback else []
     else:
-        table = [("route", "agent", "model", "effort", "source")] + [
-            (row, subagent_type(ROUTE_AGENT[row]), routes[row]["model"], routes[row]["effort"] or "(no effort line)", route_source(routes[row]))
-            for row in EXECUTOR_ROUTES
-        ]
+        table = [("route", "agent", "model", "effort", "source")]
+        for row in EXECUTOR_ROUTES:
+            agent, model, effort = subagent_type(ROUTE_AGENT[row]), routes[row]["model"], routes[row]["effort"]
+            if model == OFF:
+                agent, effort = "-", "-"
+            elif model in AGY_ONLY:
+                agent, effort = f"run-agent {agent}", effort or "high"
+            table.append((row, agent, model, effort or "(no effort line)", route_source(routes[row])))
+        crossed = cross_off(ROOT / CONFIG_NAME)
+        table.append(("cross", "-", OFF, "-", CONFIG_NAME) if crossed
+                     else ("cross", "run-agent cross-reviewer", CROSS_MODEL, "high", "default"))
         widths = [max(len(r[i]) for r in table) for i in range(4)]
         for r in table:
             print("  ".join(c.ljust(w) for c, w in zip(r, widths)) + "  " + r[4])
         extra = route_overrides(routes) + [f for f in (_route_fallback(row, routes, proxy)[2] for row in EXECUTOR_ROUTES) if f]
+        if crossed:
+            extra.append(f"override=cross {OFF} (default {CROSS_MODEL}@high)")
         if proxy is None:
             extra.insert(0, "proxy=none")
         else:
             extra.insert(0, f"proxy={proxy} (loopback)")
-    for line in extra + CONFIG_WARNINGS + _route_env_warnings():
+    for line in extra + CONFIG_WARNINGS + env_warnings:
         print(line)
 
 

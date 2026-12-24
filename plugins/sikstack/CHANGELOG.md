@@ -22,8 +22,9 @@ After you accept, the close runs through with fewer stops, and it reads done onl
 - **A red check names both ways on.** The stop says to read the failed job's log first, then, on your word, to rerun a job
   that failed before it tested the change, or to reopen the phase for a real failure.
 - **A waived pull request no longer hides an unmerged branch.** `close` stops before it removes the worktree and names the
-  branch and how many commits its base lacks. A merge, a squash or a rebase counts as merged. To leave a branch unmerged,
-  say so: your words, naming the branch, go in the waive's note.
+  branch and how many commits its base lacks. A merge, a squash or a rebase counts as merged, also when the base has
+  changed the same lines since. To leave a branch unmerged, say so: the stop prints the command that records your words,
+  its note opening with `unmerged: <branch>`. No other wording of a waive's note counts.
 - **Text a review left for the docs is not lost.** While a review's result still holds "Gate sections (written at merge)",
   `close` stops after the teardown and names the file, until the text is in the docs and the section is gone.
 - **A series lands in its order.** With more than one pull request left, `close` reads the `Part k/n` line that opens each
@@ -33,7 +34,8 @@ After you accept, the close runs through with fewer stops, and it reads done onl
   `pr base-in` lets the engine's lock go before it runs the repo's fast check.
 
 **Migration notes:** a phase you already accepted that waits for its close may now stop on an unmerged branch or on text
-left for the docs. Each stop says what to do; nothing else needs a step.
+left for the docs, also when the waive's note already names the branch. Each stop says what to do; nothing else needs a
+step.
 
 ## 0.83.0 — 2026-12-23
 

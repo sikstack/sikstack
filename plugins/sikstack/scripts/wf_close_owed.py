@@ -1,9 +1,11 @@
 """What a close still owes before it may read done, and the order a series lands in: the reads behind wf_close's stops.
 
 - `waived_branches`: a waived PR leaves its recorded branches with no landing step, so each is read against its base
-  here. Merged is an ancestor of the base, or a merge that changes nothing (`git merge-tree --write-tree`, git 2.38: a
-  squash or a rebase; an older git has the ancestor test alone). The waive's note naming a branch is the operator's word
-  that it stays unmerged.
+  here. Merged is an ancestor of the base, or a merge that changes nothing, now or at an earlier commit of the base: a
+  squash or a rebase, whatever the base did to its lines since (`git merge-tree --write-tree`, git 2.38; an older git has
+  the ancestor test alone). The operator's word that a branch stays unmerged is one fixed form, never read out of prose:
+  the waive's note opens with `unmerged: <branch>[, <branch>]`, then a period, a line's end or the note's
+  (`<repo>:<branch>` where two repos have one name unmerged).
 - `gate_text`: a review in a phase worktree edits no doc and leaves the text in its result.md under `## Gate sections
   (written at merge)`. The section with text in it is the whole test: moving the text into the docs takes it out there.
 - `series`: the order PR bodies state in their opening line (`> Part k/n of <feature>`, the pr skill's body.md)."""
@@ -16,7 +18,7 @@ from wf_store import NESTED, ROOT, shown, WORKFLOW_CMD
 from wf_model import _one_line, nested_repos, read_json
 from wf_ids import phase_execution
 from wf_gitio import _git, _git_available, _rev_parse
-from wf_cold import linked as cold_linked
+from wf_cold import linked as cold_linked, logged_events
 from wf_repo_base import _is_ancestor, _repo_default_branch
 from wf_select import git_current_branch
 from wf_pr import phase_pr, _pr_diff_ref, _pr_entry_path, _pr_label, _pr_read_base, _pr_ref_exists, _pr_remotes
@@ -26,10 +28,12 @@ from wf_pr_sync import _gh, _json_or_none
 # --- a waived PR's branches ---------------------------------------------------------------------------------------
 
 
-def _recorded_branches(data: dict) -> dict:
+def _recorded_branches(P: str, data: dict) -> dict:
     """`{(repo, branch): (bases, base sha)}`: every product branch the phase recorded, as a PR branch or in its worktree
-    set. In a root install the phase's own branch is left out: the close's merge step lands it."""
-    out, execution = {}, phase_execution(data) or {}
+    set (torn down already: the set its last event kept). In a root install the phase's own branch is left out: the
+    close's merge step lands it."""
+    out, execution = {}, phase_execution(data) or next(
+        (ev["execution"] for ev in reversed(logged_events()) if ev.get("phase") == P and isinstance(ev.get("execution"), dict)), {})
 
     def add(repo, branch, base, sha=None):
         if isinstance(branch, str) and branch:
@@ -48,12 +52,23 @@ def _recorded_branches(data: dict) -> dict:
     return out
 
 
+_WALK = 200  # the base's newest commits read for an earlier landing
+
+
 def _merged(path, base: str, tip: str) -> bool:
     if _is_ancestor(path, tip, base):
         return True
-    got = _git(["merge-tree", "--write-tree", base, tip], cwd=path, check=False)
-    tree = _git(["rev-parse", f"{base}^{{tree}}"], cwd=path, check=False).stdout.strip()
-    return got.returncode == 0 and bool(tree) and got.stdout.split("\n", 1)[0].strip() == tree
+    # `<commit> <tree>` of the base, then of the older commits on its own line that `tip` lacks
+    read = ["log", "--no-show-signature", "--first-parent", "--format=%H %T"]
+    line = _git([*read, f"--max-count={_WALK}", base, f"^{tip}"], cwd=path, check=False).stdout or \
+        _git([*read, "-1", base], cwd=path, check=False).stdout  # `tip` lacks none: the base alone
+    for at, tree in (ln.split() for ln in line.splitlines()):
+        got = _git(["merge-tree", "--write-tree", at, tip], cwd=path, check=False)
+        if got.returncode == 0 and got.stdout.split("\n", 1)[0].strip() == tree:
+            return True
+        if got.returncode not in (0, 1):  # 1 is a conflict; else git cannot tell, at any commit
+            return False
+    return False
 
 
 def _bases(path, repo, branch: str, recorded: list, dry: bool) -> tuple:
@@ -111,23 +126,26 @@ def _branch_owed(repo, branch: str, bases: list, sha, data: dict, dry: bool) -> 
             + (f" (as last fetched; git fetch origin failed: {why})" if why else ""))
 
 
-def _names(note: str, branch: str) -> bool:
-    """True when `note` names `branch` whole: never `feat/x` inside `feat/x-2` or `old/feat/x`; a word of
-    another script may touch it (`feat/x는`)."""
-    return re.search(rf"(?<![\w./-]){re.escape(branch)}(?![\w/-]|\.\w)", note, re.ASCII) is not None
+def _left_unmerged(note: str) -> list:
+    """The branches `note` says stay unmerged, by the one form that counts (this module's docstring)."""
+    head = re.split(r"\.\s|\n", note + "\n", maxsplit=1)[0]
+    return [b.strip() for b in re.split(r",\s", head[len("unmerged:"):])] if head.startswith("unmerged:") else []
 
 
 def waived_branches(P: str, data: dict, dry: bool) -> tuple:
     """`(stop, kept)` for a phase whose PR is waived: what the land step stops with ("" when nothing is owed), and the
-    line for the branches the waive's note names. ("", "") when it is not waived."""
+    line for the branches the waive's note leaves unmerged. ("", "") when it is not waived."""
     waived = (phase_pr(data) or {}).get("waived")
     if not isinstance(waived, dict):
         return "", ""
-    owed, kept, note = [], [], str(waived.get("note") or "")
-    for (repo, branch), (bases, sha) in _recorded_branches(data).items():
+    left, unmerged, owed, kept = _left_unmerged(str(waived.get("note") or "")), [], [], []
+    for (repo, branch), (bases, sha) in _recorded_branches(P, data).items():
         said = _branch_owed(repo, branch, bases, sha, data, dry)
         if said:
-            (kept if _names(note, branch) else owed).append((branch, f"{_pr_label({'repo': repo, 'branch': branch})} {said}"))
+            unmerged.append((branch, _pr_label({"repo": repo, "branch": branch}), said))
+    for branch, label, said in unmerged:  # one name unmerged in two repos: each needs its own word, by its label
+        name = branch if sum(b == branch for b, _l, _s in unmerged) == 1 else label
+        (kept if name in left or label in left else owed).append((name, f"{label} {said}"))
     line = f"left unmerged on the waive's note: {'; '.join(t for _b, t in kept)}" if kept else ""
     if not owed:
         return "", line
@@ -137,10 +155,10 @@ def waived_branches(P: str, data: dict, dry: bool) -> tuple:
         at = execution.get("host_worktree") or execution.get("worktree") or ""
         where = (f"in this phase's worktree, {at}: " if at and Path(at).is_dir() else
                  f"its worktree is gone, so release its lease first ({WORKFLOW_CMD} worktree teardown {P}), then: ")
-    names = " and ".join(dict.fromkeys(b for b, _t in [*owed, *kept]))
+    names = ", ".join(b for b, _t in [*owed, *kept])
     return (f"the PR is waived, but {'; '.join(t for _b, t in owed)}. Merge it by its repo's custom; or, when the operator "
-            f"says it stays unmerged, put their words in the waive's note, which this replaces: {where}{WORKFLOW_CMD} pr "
-            f"record {P} --waive --note \"<their words, naming {names}>\""), line
+            f"says it stays unmerged, replace the waive's note, its opening as printed and their words after it: {where}"
+            f"{WORKFLOW_CMD} pr record {P} --waive --note \"unmerged: {names}. <their words>\""), line
 
 
 # --- a review's gate sections -------------------------------------------------------------------------------------

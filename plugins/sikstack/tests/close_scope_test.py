@@ -3,9 +3,11 @@
 (wf_close_owed) on scratch repos and stub `gh`: unrecorded-pr, merge-first-solo, waived-unmerged, gate-owed.
 
 - waived-unmerged: a waived PR's recorded branch its base lacks stops the close at `land`, before the teardown, naming the
-  branch and its commit count; a merge, a squash or a rebase landing goes on, and so does the stop's own command, the
-  waive's note naming the branch; a branch gone, or with no commit of its own, is no stop; a repo that cannot be read, an
-  origin that cannot be fetched and a git with no `merge-tree --write-tree` never read merged by it;
+  branch and its commit count; a merge, a squash or a rebase landing goes on, the base editing its lines since or not, and
+  so does the stop's own command, the waive's note opening with `unmerged: <branch>`, the one form that counts; part of
+  the work landed, or more of it after the landing, stops; a branch gone, or with no commit of its own, is no stop; a repo
+  that cannot be read, an origin that cannot be fetched and a git with no `merge-tree --write-tree` never read merged by
+  it; a set torn down by hand first is read as before it;
 - gate-owed: text under a review's `## Gate sections (written at merge)` stops the close at `check`, after the teardown,
   on every run until the section leaves result.md; "None", an empty one and none at all do not.
 
@@ -540,12 +542,13 @@ def case_waived_unmerged(base: Path) -> None:
         commit(wt / "app", f"feat: {n}")
     _ok(wt, "pr", "branch", "P1", "--repo", "app", "--name", "feat/app")
     _prep_review(wt, git(wt / "app", "rev-parse", "HEAD"))
-    _ok(wt, "pr", "record", "P1", "--waive", "--note", "no PR for feat/app-2")
+    _ok(wt, "pr", "record", "P1", "--waive", "--note", "no PR yet: feat/app must be merged by hand")
     _ok(wt, "review", "P1", "--verdict", "pass")
     out_dry = run(wt, ENV, "close", "P1", "--dry-run")[1]
     out = run(wt, ENV, "close", "P1")[1]
     check("waived-unmerged (worktree phase): close, and its dry run, stop at land before the teardown, naming app:feat/app "
-          "and its 3 commits; a note naming feat/app-2 is no word on feat/app, and the host's branch with no commit is not named",
+          "and its 3 commits; a note saying feat/app must be merged is no word that it is not, and the host's branch with no "
+          "commit is not named",
           all(_step(o, "land") == "stop" and _step(o, "teardown") == "due" and "close=done" not in o
               and "app:feat/app has 3 commits origin/main lacks" in stop_line(o) and "host:feat/p1" not in o
               for o in (out, out_dry)), out + "\n--\n" + out_dry)
@@ -553,9 +556,9 @@ def case_waived_unmerged(base: Path) -> None:
     rc = sik(wt, *words)[0]
     out_wt = run(wt, ENV, "close", "P1")[1]
     out_end = _to_end(host)
-    check("waived-unmerged (the stop's own command): the waive's note naming feat/app lets the close go on to close=done, the "
-          "land step saying what stays unmerged",
-          rc == 0 and words[-1].endswith("naming feat/app>") and _step(out_wt, "merge") == "stop"
+    check("waived-unmerged (the stop's own command): run as printed it lets the close go on to close=done, the land step "
+          "saying what stays unmerged",
+          rc == 0 and words[-1].startswith("unmerged: feat/app. <") and _step(out_wt, "merge") == "stop"
           and "left unmerged on the waive's note: app:feat/app has 3 commits" in _step(out_wt, "land")
           and "close=done" in out_end.splitlines() and not wt.exists(), out_wt + "\n--\n" + out_end)
 
@@ -591,8 +594,9 @@ def case_waived_unmerged(base: Path) -> None:
             git(peer, "merge", "-q", "--squash", "feat/x")
             commit(peer, "feat: all three")
         else:
-            git(peer, "cherry-pick", *git(peer, "rev-list", "--reverse", f"{start}..feat/x").split())
-        write(peer, "after.txt", "later work\n")
+            picks = git(peer, "rev-list", "--reverse", f"{start}..feat/x").split()
+            git(peer, "cherry-pick", *(picks[:1] if kind == "first" else picks))
+        write(peer, "f1.txt", "later work on the same line\n")
         commit(peer, "feat: later")
         git(peer, "push", "-qf", "origin", "main")
 
@@ -605,10 +609,30 @@ def case_waived_unmerged(base: Path) -> None:
         git(peer, "push", "-qf", "origin", f"{start}:main")
         git(one, "fetch", "-q", "origin")
     check("waived-unmerged (no worktree): stopped with 3 commits, then a merge, a squash and a rebase landing each fetched and "
-          "read merged (close=done); the dry run fetches nothing and still stops",
+          "read merged (close=done), the base having edited its line since; the dry run fetches nothing and still stops",
           "host:feat/x has 3 commits origin/main lacks" in stop_line(out0)
           and all(kept and dry == "stop" and "close=done" in end.splitlines() for kept, dry, end in ends.values()),
           f"{out0}\n--\n{ends}")
+
+    landing("first")
+    out_1st = run(one, ENV, "close", "P1")[1]
+    landing("squash")
+    pj, x = one / ".sikstack/works/phases/active/P1/phase.json", git(one, "rev-parse", "feat/x")
+    was = _rjson(pj)
+    was["pr"]["branches"][0].update(url="https://github.com/acme/toy/pull/1", opened_at="2026-12-11T10:00:00Z", state="merged")
+    kept = pj.read_text(encoding="utf-8")
+    _wjson(pj, was)
+    git(one, "switch", "-q", "feat/x")
+    write(one, "f4.txt", "4\n")
+    commit(one, "feat: 4")
+    git(one, "switch", "-q", "main")
+    out_4th = run(one, ENV, "close", "P1")[1]
+    git(one, "branch", "-qf", "feat/x", x)
+    pj.write_text(kept, encoding="utf-8")
+    check("waived-unmerged (part of it landed): the first of three commits landed, and a commit made after the landing of an "
+          "entry recorded merged, each stop",
+          all("host:feat/x has " in stop_line(o) and _step(o, "land") == "stop" for o in (out_1st, out_4th)),
+          out_1st + "\n--\n" + out_4th)
 
     # (c) A git older than 2.38: the ancestor test alone. A merge reads merged, a squash does not.
     real, old = shutil.which("git"), base / "old-git"
@@ -636,23 +660,33 @@ def case_waived_unmerged(base: Path) -> None:
     _ok(one, "pr", "branch", "P1", "--name", "feat/y", "--base", "feat/x")
     git(one, "switch", "-q", "main")
     out_st = run(one, ENV, "close", "P1")[1]
+    _ok(one, "pr", "record", "P1", "--waive", "--note", "unmerged: feat/y. keep it")
+    out_1of2 = run(one, ENV, "close", "P1")[1]
+    _ok(one, *_stop_command(out_1of2))
+    out_both = run(one, ENV, "close", "P1")[1]
+    _ok(one, "pr", "record", "P1", "--waive", "--note", "no PR")
     git(peer, "push", "-q", "origin", ":feat/x")  # deleted on GitHub: this checkout's origin/feat/x is stale
     git(one, "branch", "-qD", "feat/x")
     git(one, "branch", "-qf", "feat/y", start)
     stale = subprocess.run(["git", "rev-parse", "-q", "--verify", "refs/remotes/origin/feat/x"], cwd=one, capture_output=True).returncode
     out_gone = _to_end(one)
     check("waived-unmerged (edges): a failed fetch is named in the stop; a stacked branch counts its own commit over its "
-          "base; a branch deleted here and on origin, its stale origin copy left, and one with no commit of its own are no stop",
+          "base; a branch deleted here and on origin, its stale origin copy left, and one with no commit of its own are no stop; a note leaving one of "
+          "two unmerged stops for the other, and that stop's command keeps both",
           "as last fetched; git fetch origin failed" in stop_line(out_off) and _step(out_off, "land") == "stop"
           and "host:feat/x has 3 commits origin/main lacks" in stop_line(out_st)
-          and "host:feat/y has 1 commit origin/feat/x lacks" in stop_line(out_st) and "naming feat/x and feat/y" in out_st
-          and stale == 0 and "close=done" in out_gone.splitlines(), "\n--\n".join((out_off, out_st, out_gone)))
+          and "host:feat/y has 1 commit origin/feat/x lacks" in stop_line(out_st) and "unmerged: feat/x, feat/y. <" in out_st
+          and "host:feat/x has" in stop_line(out_1of2) and "host:feat/y has" not in stop_line(out_1of2)
+          and all(f"host:feat/{b} has" in _step(out_both, "land") for b in "xy") and _step(out_both, "land").startswith("skipped")
+          and stale == 0 and "close=done" in out_gone.splitlines(), "\n--\n".join((out_off, out_st, out_1of2, out_both, out_gone)))
 
-    names = _py("from wf_close_owed import _names as n\n"
-                "assert all(n(t, 'feat/x') for t in ('feat/x', 'keep feat/x.', 'app:feat/x, unmerged', '`feat/x`는 그대로 둬', 'feat/x는 머지 안 함'))\n"
-                "assert not any(n(t, 'feat/x') for t in ('', 'no PR', 'feat/x-2', 'old/feat/x', 'feat/x/y', 'feat/x.1', 'feat/xy'))\n", one)
-    check("waived-unmerged (the note): it names a branch whole, in any language, never a longer branch's part",
-          names.returncode == 0, names.stderr)
+    forms = {"unmerged: feat/x": ["feat/x"], "unmerged: feat/x, app:feat/y.1. 그대로 둬, feat/z": ["feat/x", "app:feat/y.1"],
+             "unmerged: feat/x\nas they said": ["feat/x"], "": [], "no PR": [], "feat/x": [], "feat/x stays unmerged": [],
+             "still unmerged: feat/x": [], "merge it. unmerged: feat/x": []}
+    got = _py(f"from wf_close_owed import _left_unmerged as n\nfor t, want in {forms!r}.items(): assert n(t) == want, (t, n(t))\n"
+              "assert 'feat/x' not in n('unmerged: feat/x until the release, then merged') + n('unmerged: feat/x-2, old/feat/x')\n", one)
+    check("waived-unmerged (the note): only the list that opens it after `unmerged:` counts, each branch whole, up to a period "
+          "or a line's end", got.returncode == 0, got.stderr)
 
     # (e) A repo whose checkout is gone never reads merged, and the stop's own command still goes on.
     host3, app3, _ = _make_multi(base / "waived-gone")
@@ -667,10 +701,43 @@ def case_waived_unmerged(base: Path) -> None:
     out_un = run(host3, ENV, "close", "P1")[1]
     rc_un = sik(host3, *_stop_command(out_un))[0] if _step(out_un, "land") == "stop" else 1
     out_un2 = run(host3, ENV, "close", "P1")[1]
-    check("waived-unmerged (unreadable repo): the stop says app:feat/app could not be read, never that it is merged; the note "
-          "naming it takes the close past land",
+    check("waived-unmerged (unreadable repo): the stop says app:feat/app could not be read, never that it is merged; its "
+          "command takes the close past land",
           "app:feat/app could not be read" in stop_line(out_un) and rc_un == 0 and _step(out_un2, "land").startswith("skipped"),
           out_un + "\n--\n" + out_un2)
+
+    # (f) The set torn down by hand before the close: two repos' branches of one name, recorded only in the set.
+    host4, _app4, _ = _make_multi(base / "waived-torn", with_origin=True)
+    wt4 = _start_wt(host4, "Torn", "--repo", "app=feat/p1")
+    write(wt4 / "app", "a.txt", "a\n")
+    commit(wt4 / "app", "feat: a")
+    _prep_review(wt4, git(wt4 / "app", "rev-parse", "HEAD"))
+    _ok(wt4, "pr", "record", "P1", "--waive", "--note", "unmerged: feat/p1. which one?")
+    _ok(wt4, "review", "P1", "--verdict", "pass")
+    write(wt4, "h.txt", "h\n")
+    git(wt4, "add", "h.txt")
+    git(wt4, "commit", "-qm", "feat: one of the host's own")
+    _commit_if_dirty(wt4 / ".sikstack", "chore: pass")
+    phase_branch = git(wt4 / ".sikstack", "branch", "--show-current")
+    _commit_if_dirty(host4 / ".sikstack", "chore: state")
+    git(host4 / ".sikstack", "merge", "-q", "--no-edit", "-X", "theirs", phase_branch)
+    _ok(host4, "worktree", "teardown", "P1")
+    out_torn = _to_end(host4)
+    _ok(host4, *_stop_command(out_torn))
+    out_left = _to_end(host4)
+    git(host4 / "app", "push", "-q", "origin", "feat/p1:main")
+    out_one = _to_end(host4)
+    _ok(host4, "pr", "record", "P1", "--waive", "--note", "no PR")
+    git(host4, "merge", "-q", "--ff-only", "feat/p1")
+    out_since = _to_end(host4)
+    check("waived-unmerged (torn down first): the branches only the removed set recorded still stop, a bare feat/p1 being no word "
+          "on either repo's; the stop's command, app's merge after it, and the host's with no word left each end in close=done",
+          not wt4.exists() and all(t in stop_line(out_torn) for t in ("app:feat/p1 has 1 commit origin/main lacks", "host:feat/p1 has 1 commit"))
+          and all(f"unmerged: {t}, " in stop_line(out_torn) or f", {t}. <" in stop_line(out_torn) for t in ("app:feat/p1", "host:feat/p1"))
+          and [[f"{r}:feat/p1 has" in _step(o, "land") for r in ("app", "host")] for o in (out_left, out_one, out_since)]
+          == [[True, True], [False, True], [False, False]]
+          and all("close=done" in o.splitlines() for o in (out_left, out_one, out_since)),
+          "\n--\n".join((out_torn, out_left, out_one, out_since)))
 
 
 GATE = "## Gate sections (written at merge)"

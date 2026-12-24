@@ -335,7 +335,7 @@ lp "$LPH" sync --keep cloud $(cd "$LPT/.sikstack" && find works/phases/active/P1
 lp "$LPH" next > /dev/null; [ -f "$LPH/.sikstack/works/phases/active/P1/phase.json" ] || bad "lease protocol probe: sync --keep cloud did not put P1 back -- $(tail -2 "$LPW/hd3.txt")"
 # (finding 2, the close) the close of the leased, done P1: its checkout up to the teardown, then the default checkout.
 # First the waived PR's unmerged branch: both checkouts stop at land, the default one naming the phase's checkout, where the
-# stop's own command (the note naming the branch) lets the close go on.
+# stop's own command (the note opening with `unmerged: feat/toy`) lets the close go on.
 { printf 'x\n' > "$LPT/alpha/toy.txt" && git -C "$LPT/alpha" add toy.txt && git -C "$LPT/alpha" commit -qm "feat: toy"; } || bad "lease protocol probe: alpha's commit failed"
 lp "$LPT" close P1 > "$LPW/waived1.txt"; lp "$LPH" close P1 > "$LPW/waived2.txt"
 mv "$LPT" "$LPW/aside"; lp "$LPH" close P1 --dry-run > "$LPW/waived4.txt"; mv "$LPW/aside" "$LPT"  # the phase's folder gone: the lease first
@@ -363,7 +363,7 @@ lp "$LPH" close P1 > "$LPW/close2.txt"; lp_r2=$?
   || bad "an owed gate section of a leased phase -- [$(grep '^stop=' "$LPW/owed1.txt")] [$(grep '^stop=' "$LPW/owed2.txt")] [$(grep -E '^(put back|stop=|close=)' "$LPW/close2.txt" | tr '\n' ' ')]"
 [ "$lp_r1" = 0 ] && case "$lp_do" in "stop=teardown do="*"close P1"*) true ;; *) false ;; esac && ! grep -q '^step=commit-pass state=done' "$LPW/close1.txt" \
   && [ "$lp_home" = "$LPH" ] \
-  && [ "$lp_r2" = 0 ] && grep -qx 'close=done' "$LPW/close2.txt" && grep -q '^step=teardown state=done' "$LPW/owed1.txt" \
+  && [ "$lp_r2" = 0 ] && grep -qx 'close=done' "$LPW/close2.txt" && grep -q "^step=land .*left unmerged on the waive's note: alpha:feat/toy" "$LPW/close2.txt" && grep -q '^step=teardown state=done' "$LPW/owed1.txt" \
   && [ "$(lp_phase P1 lease)" = none ] && [ "$(lp_phase P1 status)" = done ] && [ ! -e "$LPT" ] \
   && ok "the close of the leased P1 runs in its checkout up to the teardown step ($lp_do), whose ExitWorktree fallback names the default checkout's path; close P1 run from that path releases the lease as its parent and ends close=done: the lease cleared, P1 done in sikstack, the worktrees gone (P140)" \
   || bad "the close of a leased phase -- rc=$lp_r1/$lp_r2 [$lp_do] home=[$lp_home] lease=$(lp_phase P1 lease) status=$(lp_phase P1 status) phase checkout: $(grep -E '^(step=(commit-pass|merge|teardown)|stop=|close=)' "$LPW/close1.txt" | tr '\n' ' ' | cut -c1-300) default: $(tail -3 "$LPW/close2.txt" | tr '\n' ' ' | cut -c1-300)"

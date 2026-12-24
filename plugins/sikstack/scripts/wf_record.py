@@ -39,11 +39,12 @@ Accepted from older records, taught nowhere: a ruling's `lines: changed`, `class
 or {path, repo, head, full}]; or `skipped`: `operator: "<words>"`), and the unread `surfaces`, `unchanged` and `claims`.
 
 The findings files are every `topics/code-read*.md` of the phase and each ruling's `file`; under a `code_reader`, only
-the files it lists (none when skipped) and every audit's, `topics/code-read-*-audit.md`. Each is classified against
-its own repo and the head it was read at: its `repo`, else the name in `code-read-<repo>.md`, else the one repo the
-phase changed; its `head`, else the sha in its file name (`code-read-<sha7>.md`, also with `-audit` or `-cross`, held exactly as a `head`), else the
-record's head for that repo. At an older head the diff runs from the base rule's base at that head (merge-base of the
-tip's base and that head), so a read taken before a rebase or a merge of main sees only the phase's own lines. A file
+the files it lists (none when skipped), every audit's, `topics/code-read-*-audit.md`, and every cross-review's,
+`topics/code-read-*-cross.md`. Each is classified against its own repo and the head it was read at: its `repo`, else
+the name in `code-read-<repo>.md`, else the one repo the phase changed; its `head`, else the sha in its file name
+(`code-read-<sha7>.md`, also with `-audit` or `-cross`, held exactly as a `head`), else the record's head for that repo.
+At an older head the diff runs from the base rule's base at that head (merge-base of the tip's base and that head), so a
+read taken before a rebase or a merge of main sees only the phase's own lines. A file
 R1 cannot place (a repo with no range here, a head that is no commit there, or one outside the phase's range) is
 refused; so is an upheld finding the diff must decide, when its path is a file of more than one repo and its file
 names no repo. For `pr record` and the guard, which judge the one repo a branch sends, a file or a finding of another
@@ -84,7 +85,7 @@ from wf_record_git import (classify, commit_time, file_scope, findings_files, _h
 
 RECORD_REL = "topics/review-record.json"
 FINDINGS_GLOB = "code-read*.md"  # a phase's findings files when the record names no code_reader
-AUDIT_GLOB = "code-read-*-audit.md"  # the audits' among them: read whatever code_reader says
+BESIDE_GLOBS = ("code-read-*-audit.md", "code-read-*-cross.md")  # audits, cross-reviews: read whatever code_reader says
 KINDS = ("review", "read")
 MINOR = "minor"  # the one tag, exact, that needs no fix; anything else is held as a major is
 RULINGS = ("upheld", "rejected")
@@ -233,11 +234,13 @@ def parse_findings(text: str) -> list:
 
 def findings_entries(rec, pdir) -> list:
     """The findings files R1 reads, as [{path, repo, head}]: code_reader's list when the record has one (none when
-    skipped), then every audit's in `topics/`; else every `topics/code-read*.md`, then each ruling's `file`."""
+    skipped), then every audit's and cross-review's in `topics/`; else every `topics/code-read*.md`, then each
+    ruling's `file`."""
     older = "code_reader" in rec
     listed = findings_files(rec["code_reader"]) if older else []
     topics = Path(pdir) / "topics"
-    found = sorted(topics.glob(AUDIT_GLOB if older else FINDINGS_GLOB)) if topics.is_dir() else []
+    globs = BESIDE_GLOBS if older else (FINDINGS_GLOB,)
+    found = sorted(p for g in globs for p in topics.glob(g)) if topics.is_dir() else []
     paths = [f"topics/{p.name}" for p in found if p.is_file()] + ([] if older else [r["file"] for r in rec.get("rulings") or []])
     known = {e["path"] for e in listed}
     return listed + [{"path": p, "repo": None, "head": None} for p in dict.fromkeys(paths) if p not in known]

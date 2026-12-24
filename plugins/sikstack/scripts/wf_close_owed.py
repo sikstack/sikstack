@@ -163,35 +163,40 @@ def waived_branches(P: str, data: dict, dry: bool) -> tuple:
 
 # --- a review's gate sections -------------------------------------------------------------------------------------
 
-_HEADING = re.compile(r"(#{1,6})\s+(.*)")
-_DOC_HEADINGS = ("regression checklist", "operator runtime")  # the docs' own headings
+_HEADING = re.compile(r" {0,3}(#{1,6})\s+(.*)")
+_FENCE = re.compile(r"(?:[\s>*+-]|\d+[.)])*(`{3,}(?!.*`)|~{3,})(.*)")  # in a list item or a quote too
+_NOTHING = re.compile(r"[\W_]*(?:none[*_]*(?::[^.,:;\[\n]*)?[\W_]*)?", re.I)  # no words, or "None", or "None: <one clause>"
 
 
-def _gate_owed(text: str) -> bool:
-    """True when a gate section of `text` holds text under any of its headings that does not open with "None". A doc's
-    own `## <heading>` right under the section's title belongs to it."""
-    level, bare, own, fence, parts = 0, False, False, "", []  # level: the open section's heading depth, 0 outside one
+def _gate_owed(text: str, quoted: bool = True) -> bool:
+    """True unless every part of a gate section of `text` (under its title, under each heading in it) matches _NOTHING.
+    With no text of its own before the next heading of its depth, the section runs to the end: another doc's `##`
+    headings belong to it. A title in a fence is a quote, unless a fence of `text` is left open: then it counts
+    (`quoted` False)."""
+    level, bare, fence, unsure, parts = 0, False, "", False, []  # level: the open section's depth, 0 outside, -1 to the end
     for line in text.splitlines():
-        s = line.strip()
-        mark = re.match(r"`{3,}|~{3,}", s)
-        head = None if fence or mark else _HEADING.match(line)
-        if mark and not fence:
-            fence = mark.group(0)
-        elif mark and s.startswith(fence) and not s.strip(fence[0]):
-            fence = ""
-        if head:
-            depth, title = len(head.group(1)), head.group(2).lower()
-            if "gate sections" in title and "written at merge" in title:
-                level, bare, own = depth, True, True  # bare: no text right under the title itself
-            else:
-                own = False
-                if level and depth <= level and not (bare and title.startswith(_DOC_HEADINGS)):
-                    level = 0
+        head, mark = _HEADING.match(line), _FENCE.match(line)
+        title = head.group(2).lower() if head else ""
+        if "gate sections" in title and "written at merge" in title and not (fence and quoted):
+            level, fence = len(head.group(1)), ""
+            parts.append(title.partition("written at merge")[2] + "\n")
+            bare = not re.search(r"[^\W_]", parts[-1])
+            continue
+        if fence:
+            if mark and mark.group(1).startswith(fence):
+                unsure = unsure or bool(mark.group(2).strip())  # an opening line inside a fence: one of them never closed
+                fence = fence if mark.group(2).strip() else ""
+        elif mark:
+            fence = mark.group(1)
+        elif head and level:
+            if len(head.group(1)) <= level:
+                level = -1 if bare else 0
             parts.append("")
-        elif level and s:
-            bare = bare and not own
-            parts[-1] += s + "\n"
-    return any(p and not re.match(r"[\W_]*none\b", p, re.I) for p in parts)
+            continue
+        if level:
+            parts[-1] += line + "\n"
+            bare = bare and not re.search(r"[^\W_]", line)
+    return any(not _NOTHING.fullmatch(p) for p in parts) or (quoted and (unsure or bool(fence)) and _gate_owed(text, False))
 
 
 def gate_text(pdir) -> str:
@@ -208,7 +213,7 @@ def gate_text(pdir) -> str:
         return ""
     return (f"the docs lack what the review left for them, under Gate sections (written at merge) in {', '.join(files)}: "
             f"write its text into {shown(ROOT / 'docs' / 'current')}/ (the file and heading it names), then take the "
-            f"section out of that result.md")
+            f"section out of that result.md; when it owes nothing, only take it out")
 
 
 # --- a series' order ----------------------------------------------------------------------------------------------

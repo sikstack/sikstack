@@ -51,4 +51,4 @@ Per `pr_branch=` line, write `topics/pr-body.md` (`-<repo>` per repo) from the w
 
 `pass`: no blocker or major left, open minors or not; `changes_requested`: the fix slices you cut, or a `re-plan` finding; `blocked`: the diagnosis and the ways out.
 
-**On a pass**, add headline checks to `## Regression Checklist` and any `## Operator Runtime` change; in a phase worktree (`execution.mode: "parallel"`) edit no doc: put that text in `result.md` under `## Gate sections (written at merge)`.
+**On a pass**, add headline checks to `## Regression Checklist` and any `## Operator Runtime` change; in a phase worktree (`execution.mode: "parallel"`) edit no doc: put that text in `result.md` under `## Gate sections (written at merge)`, which holds the close until it is in the docs; with nothing owed, write no such section.

@@ -40,7 +40,7 @@ def _base_in_abort(path: Path, repo, files: list, why: str, ref: str) -> tuple:
     return 1, "aborted"
 
 
-def cmd_pr_base_in(args: argparse.Namespace) -> int:
+def cmd_pr_base_in(args: argparse.Namespace):
     """Take a recorded PR branch's base in: fetch it, `git merge` it into the branch (never a rebase, never a push), and
     number a release the branch moved against the base in one release folder (wf_release.renumber: its version file's
     `version` and its changelog's entry order, no other file or line) before committing the merge; a branch already
@@ -54,7 +54,8 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     wf_tmp_checkout): never a switch. The orchestrator runs it before each review dispatch (do-whole-phase
     reference/review.md). It never moves releases into `changelog/` (the landing does,
     wf_release's module text): a changelog it leaves above wf_release.WARN_LINE (the read kind's near line, wf_caps) beside an archive gets one
-    warning line. After a real merge it runs the repo's fast check there (`_base_in_checks`)."""
+    warning line. After a real merge it returns the repo's fast check as a call (`_base_in_checks`): workflow.run makes
+    it once the command's boundary returned, so in a linked checkout no other command waits while it runs."""
     pdir = require_phase(args.phase)
     data = read_json(pdir / "phase.json")
     target = _pr_target(data, args.repo, "pr base-in")
@@ -74,7 +75,7 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
     if current == branch:
         code, info = base_in(path, target["repo"], target["label"], branch, base, declared, fetch=not args.no_fetch,
                              leave_conflicts=True)
-        checks = _base_in_checks(path, target, branch, False) if info["result"] == "merged" else 0
+        where, temporary = path, False
     else:
         # P144: a branch checked out elsewhere takes its base in there; one checked out nowhere in a temporary worktree,
         # removed after (an abort too): the working checkout never switches
@@ -83,7 +84,6 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
             print(f"base_in_checkout={where} -- {'a temporary worktree, removed after' if temporary else 'the worktree holding ' + branch}")
             code, info = base_in(where, target["repo"], target["label"], branch, base, declared, fetch=not args.no_fetch,
                                  leave_conflicts=not temporary)
-            checks = _base_in_checks(where, target, branch, temporary) if info["result"] == "merged" else 0
         if code and temporary:
             print(f"base_in_checkout={where} was removed: to resolve it by hand, git -C {shlex.quote(str(path))} worktree add "
                   f"<a folder> {shlex.quote(branch)}, then the merge there")
@@ -92,18 +92,18 @@ def cmd_pr_base_in(args: argparse.Namespace) -> int:
         if size > wf_release.WARN_LINE and wf_release.archive_top(path, branch, pair):
             print(f"warning: {pair['changelog']} is {size} B, above the {wf_release.WARN_LINE} B near line: the "
                   f"landing moves its oldest releases to the next changelog/NN.md beside it; a branch never does")
-    return code or checks
+    return _base_in_checks(where, target, branch, temporary) if code == 0 and info["result"] == "merged" else code
 
 
 TAIL_LINES = 30
 
 
-def _base_in_checks(where, target: dict, branch: str, temporary: bool) -> int:
+def _base_in_checks(where, target: dict, branch: str, temporary: bool):
     """P155: after a real merge (`result=merged`; never up-to-date, fast-forward or renumbered, and never the landing's
-    settle, which calls `base_in` itself), the repo's recorded fast check (`repo check`) runs by the shell in the merged
-    checkout `where`, so a merge that broke the tree is seen at the merge: `checks=pass`, or `checks=failed` with its exit
-    and its output's tail (exit 1; the merge stays committed). None recorded: one `checks=due` line naming the repo's
-    rules files. A temporary worktree has no installed dependencies (.venv, node_modules): the line says where it ran."""
+    settle, which calls `base_in` itself), the call running the repo's recorded fast check (`repo check`), its command
+    read here, which returns the exit code. It writes nothing in the workspace, so it runs outside the boundary (the lock
+    let go): in the checkout holding the branch (`where`), or, when the merge ran in a temporary worktree, gone by then,
+    in a second one, removed after. None recorded: one `checks=due` line naming the repo's rules files, and 0."""
     command = wf_fast_check.fast_check(target["repo"])
     flag = f" --repo {target['repo']}" if target["repo"] else ""
     if command is None:
@@ -112,6 +112,23 @@ def _base_in_checks(where, target: dict, branch: str, temporary: bool) -> int:
               f"({', '.join(rules) or 'none found'}) on {branch} before the review; the operator's word records it: "
               f"{WORKFLOW_CMD} repo check --fast \"<command>\"{flag}")
         return 0
+
+    def run() -> int:
+        if not temporary:
+            return _base_in_check_run(command, where, branch, False)
+        try:
+            with wf_tmp_checkout.checkout(target["path"], branch, fail=OSError) as at:
+                return _base_in_check_run(command, at, branch, wf_tmp_checkout.temporary(at))
+        except OSError as exc:
+            print(f"checks=failed command={command} exit=none -- it did not start: {exc}")
+            return 1
+    return run
+
+
+def _base_in_check_run(command: str, where, branch: str, temporary: bool) -> int:
+    """Run the fast check by the shell in the merged checkout `where`, so a merge that broke the tree is seen at the
+    merge: `checks=pass`, or `checks=failed` with its exit and its output's tail (exit 1; the merge stays committed). A
+    temporary worktree has no installed dependencies (.venv, node_modules): the line says where it ran."""
     there = f"{where} ({'a temporary worktree, removed after' if temporary else 'the checkout holding ' + branch})"
     sys.stdout.flush()
     try:

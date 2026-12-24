@@ -9,6 +9,10 @@ scratch repo with a local bare origin (tests/base_in_check.py's `make`; nothing 
 - none: no record prints one `checks=due` line naming the repo's rules files, exit 0;
 - up-to-date, fast-forward, renumbered: no check runs (a sentinel the check would write stays absent), no `checks=`;
 - land-settle: the close's land step settles a branch by a real merge and runs no check (tests/land_test.py's stub gh);
+- lock: in a checkout linked to the local fake sikstack, the check itself runs a second engine command, a write, which
+  is not held by base-in's lock; called through workflow.run, as the adapter does, a failing check still exits 1; a
+  conflict and a batch that does not land run no check;
+- gone: a failing check in a temporary worktree (the branch checked out nowhere) leaves no worktree or folder behind;
 - record: `repo check` bare, `--fast` written, replaced (one entry), `--repo` refused on a single-repo install; on a
   multi-repo host `--fast` needs `--repo`, an unknown one refused, the bare read lists each repo with its rules files;
   `check` exits 0 with a record and 1 naming a malformed one, while `next` still runs;
@@ -23,16 +27,19 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tarfile
+import time
 import io
 from pathlib import Path
+from urllib.request import Request, urlopen
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from base_in_check import (  # noqa: E402
-    add_entry, CHANGELOG, check, clean, commit, ENV, git, make, merged_from_base, PLUGIN, PLUGIN_JSON, push_base,
+    add_entry, CHANGELOG, check, clean, commit, ENG, ENV, git, make, merged_from_base, PLUGIN, PLUGIN_JSON, push_base,
     set_version, sik, write,
 )
 from base_in_test import run_cases  # noqa: E402
@@ -164,6 +171,99 @@ def case_land_settle(base):
           and not flag.exists(), f"rc={rc} out={out}")
 
 
+def linked(base):
+    """`moved`'s checkout linked to the local fake sikstack; returns (repo, other, the fake's process, its URL)."""
+    repo, other = moved(base)
+    key = "base-in-test-" + os.urandom(8).hex()
+    (base / "key").write_text(key + "\n")
+    os.chmod(base / "key", 0o600)
+    fake = subprocess.Popen([sys.executable, str(PLUGIN / "tests" / "fake_sikstack.py"), "--dir", str(base / "fake"),
+                             "--port-file", str(base / "port"), "--key-file", str(base / "key"), "--project", "proj-1",
+                             "--org", "org-1", "--lifetime", "300"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV)
+    try:
+        for _ in range(100):
+            if (base / "port").is_file() and (base / "port").read_text().strip():
+                break
+            time.sleep(0.1)
+        url = f"http://127.0.0.1:{(base / 'port').read_text().strip()}"
+        if git(repo / ".sikstack", "status", "--porcelain"):  # link takes a committed workspace
+            commit(repo / ".sikstack", "chore: the phase")
+        proc = subprocess.run([sys.executable, str(ENG), "link", f"{url}/projects/proj-1", "--paste-key"], cwd=str(repo),
+                              input=key + "\n", capture_output=True, text=True, env=ENV)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+    except BaseException:
+        fake.kill()
+        fake.wait()
+        raise
+    return repo, other, fake, url
+
+
+def case_lock(base):
+    repo, other, fake, url = linked(base / "a")
+    try:
+        second = base / "second.txt"
+        # the second command's own clock: held by the lock, it is refused after 12 s, not 120
+        engine = f"SIKSTACK_TEST_TIME_SCALE=0.1 {shlex.quote(sys.executable)} {shlex.quote(str(ENG))}"
+        record(repo, f"{engine} phase new --phase P2 --name Second --objective toy > {second} 2>&1")
+        rc, out = sik(repo, "pr", "base-in", "P1")
+        said = second.read_text() if second.exists() else ""
+        rcn, outn = sik(repo, "next")
+        check("lock: in a linked checkout a second engine command run by the check itself is not held by base-in's lock: "
+              "checks=pass, exit 0, its write made and the next command clean",
+              rc == 0 and "result=merged" in out and len(lines(out)) == 1 and lines(out)[0].startswith("checks=pass ")
+              and said.startswith("created phase P2") and "store=cloud" in outn and rcn == 0, f"rc={rc} out={out} / second: {said} / next: {outn}")
+        write(other, "more.txt", "more\n")
+        push_base(other, "feat: more")
+        record(repo, f"{engine} next > {second} 2>&1 && echo free; exit 3")
+        prog = ("import sys; sys.path.insert(0, sys.argv[1]); sys.argv[1:] = sys.argv[2:]; import workflow; "
+                "a = workflow.build_parser().parse_args(sys.argv[1:]); a.cmd = 'pr base-in'; "
+                "raise SystemExit(workflow.run(a, sys.argv[1:]))")
+        proc = subprocess.run([sys.executable, "-c", prog, str(PLUGIN / "scripts"), "pr", "base-in", "P1"], cwd=str(repo),
+                              capture_output=True, text=True, env=ENV)
+        out = (proc.stdout + proc.stderr).strip()
+        check("lock: through workflow.run, as the adapter calls it, a failing check prints checks=failed with its output "
+              "and exits 1, the lock free meanwhile",
+              proc.returncode == 1 and len(lines(out)) == 1 and " exit=3 -- ran in " in lines(out)[0] and "  free" in out,
+              f"rc={proc.returncode} out={out}")
+        flag = base / "ran.txt"
+        write(other, "app.txt", "line1\nline2 base\nline3\n")
+        push_base(other, "feat: conflict")
+        record(repo, f"touch {flag}")
+        rc, out = sik(repo, "pr", "base-in", "P1")
+        check("lock: a conflict runs no check", rc == 1 and "result=aborted" in out and not lines(out) and not flag.exists(),
+              f"rc={rc} out={out}")
+        write(other, "app.txt", "line1\nline2\nline3\n")
+        push_base(other, "revert: conflict")
+        # an older engine's stamp: base-in's merge raises it, the one thing it writes in the workspace, so it has a batch
+        post(url, "/_fake/write", {"path": "works/engine.json", "content": '{\n  "version": "0.82.0"\n}\n'})
+        post(url, "/_fake/control", {"commit": "drop-before"})
+        rc, out = sik(repo, "pr", "base-in", "P1")
+        check("lock: a batch that does not land runs no check, exit 1, the merge made",
+              rc == 1 and "result=merged" in out and "not in sikstack" in out and not lines(out) and not flag.exists(),
+              f"rc={rc} out={out}")
+    finally:
+        fake.kill()
+        fake.wait()
+
+
+def post(url, path, body):
+    request = Request(url + path, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
+    with urlopen(request, timeout=10) as answer:
+        answer.read()
+
+
+def case_gone(base):
+    repo, _other = moved(base)
+    where = base / "where.txt"
+    record(repo, f"pwd -P > {where}; exit 4")
+    git(repo, "switch", "-q", "main")
+    rc, out = sik(repo, "pr", "base-in", "P1")
+    ran = Path(where.read_text().strip()) if where.exists() else None
+    check("gone: a failing check in a temporary worktree exits 1 and leaves no worktree and no folder",
+          rc == 1 and len(lines(out)) == 1 and " exit=4 -- ran in " in lines(out)[0] and ran is not None
+          and not ran.parent.exists() and git(repo, "worktree", "list").count("\n") == 0, f"rc={rc} ran={ran} out={out}")
+
+
 def case_record(base):
     repo, _other = make(base)
     rc, out = sik(repo, "repo", "check")
@@ -271,6 +371,7 @@ def case_older_engine(base):
 
 CASES = (("pass", case_pass), ("fail", case_fail), ("none", case_none), ("up-to-date", case_up_to_date),
          ("fast-forward", case_fast_forward), ("renumbered", case_renumbered), ("land-settle", case_land_settle),
+         ("lock", case_lock), ("gone", case_gone),
          ("record", case_record), ("older-engine", case_older_engine))
 
 if __name__ == "__main__":

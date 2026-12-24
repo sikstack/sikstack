@@ -20,6 +20,16 @@ the runs on the tip:
   with no Actions run (a third-party check);
 - unread: a gh error on the run list and a timeline answer that is none read unknown, with the why.
 
+And a tip gh reads no checks on (its `_fresh`), where a run was expected from the repo's or the branch's past runs:
+
+- events: which hand-made `on:` forms name an event that runs on the tip, which name none, and which cannot be told;
+- starts: files that start only by hand or on a schedule, in the tip's, the base's and the default branch's trees: none
+  at once; one file of many naming `push`, a file in one tree alone, a required workflow, a `dynamic` run, whatever
+  cannot be told and every failed read: pending, as before the read; a conflicting PR keeps its own stop;
+- ready: the Ready flip leaves the clock only when no file names `ready_for_review` and the entry has an `updated_at`;
+- poll: a run listed seconds after the flip is found by the one read, its watch named; none within a minute of it: the
+  same stop as without the poll; minutes later, with no Look (a dry run) or for an old flip: no wait at all.
+
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 102, or alone:
 
     python3 plugins/sikstack/tests/ready_flip_ci_test.py [<plugin folder>]"""
@@ -32,7 +42,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
+from contextlib import redirect_stdout
 from datetime import datetime
+from io import StringIO
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -47,13 +60,23 @@ D, args = os.path.dirname(os.path.abspath(__file__)), sys.argv[1:]
 open(os.path.join(D, "gh.log"), "a").write(" ".join(args) + "\n")
 a = json.load(open(os.path.join(D, "answers.json")))
 opt = lambda k: args[args.index(k) + 1] if k in args else None
-if args[:2] == ["pr", "checks"]:
+if args[:2] == ["pr", "checks"] and a["checks"] == "none":
+    print("no checks reported on the 'feat/x' branch", file=sys.stderr); sys.exit(1)
+elif args[:2] == ["pr", "checks"]:
     print(json.dumps(a["checks"])); sys.exit(8 if any(c["bucket"] == "pending" for c in a["checks"]) else 0)
 elif args[:2] == ["run", "list"] and a.get("runs") == "fail":
     print("HTTP 502: Bad Gateway", file=sys.stderr); sys.exit(1)
+elif args[:2] == ["run", "list"] and "--event" in args:
+    print(json.dumps(a.get("past", [])))
 elif args[:2] == ["run", "list"]:
     runs = [r for r in a.get("runs", []) if opt("--commit") in (None, r["headSha"])]
     print(json.dumps([{k: r.get(k) for k in opt("--json").split(",")} for r in runs]))
+elif args[0] == "api" and any(x.startswith("tipw=") for x in args) and isinstance(a.get("trees"), dict):
+    print(json.dumps({"data": {"repository": a["trees"]}}))
+elif args[0] == "api" and args[1].startswith("repos/o/r/rules/branches/") and isinstance(a.get("rules", []), list):
+    print(json.dumps(a.get("rules", [])))
+elif args[0] == "api" and (args[1] != "graphql" or any(x.startswith("tipw=") for x in args)):
+    print(a.get("rules") if args[1] != "graphql" else a.get("trees") or "HTTP 502: Bad Gateway", file=sys.stderr); sys.exit(1)
 elif args[:2] == ["api", "graphql"]:
     f = a.get("flip")
     print(json.dumps({"data": {}} if f == "junk" else {"data": {"repository": {"pullRequest": {"timelineItems": {
@@ -91,6 +114,172 @@ def run(rid, ago, status="completed", conclusion="success", sha=HEAD) -> dict:
 
 def checks(bucket="pass") -> list:
     return [{"name": n, "bucket": bucket if n.startswith("smoke") else "pass"} for n in NAMES]
+
+
+HAND = "name: deploy\non:\n  workflow_dispatch:\n  schedule:\n    - cron: '*/5 0 */2 * *'\njobs:\n  a:\n    runs-on: x\n"
+PR = "name: ci\non:\n  pull_request:\n    paths: [src/**]\njobs:\n  a:\n    runs-on: x\n"
+READY = PR.replace("paths: [src/**]", "types: [opened, synchronize, reopened, ready_for_review]")
+FORMS = (  # (the file's text, whether an event of its on: runs on a PR's tip; None: cannot tell, so it waits)
+    ("a string", "on: push\njobs:\n", True), ("a string", "on: workflow_dispatch\njobs:\n", False),
+    ("a flow list", "on: [workflow_dispatch, pull_request]\n", True), ("a flow list", "on: [schedule]\n", False),
+    ("a block list", "on:\n  - workflow_call\n  - pull_request_target\n", True),
+    ("a block list at column 0", "on:\n- workflow_dispatch\n- push\njobs:\n", True),
+    ("a block list at column 0", "on:\n- workflow_dispatch\n- schedule\njobs:\n", False),
+    ("a map", PR, True), ("a map, its cron full of stars", HAND, False),
+    ("double-quoted \"on\"", '"on":\n  push:\n    branches: [main]\n', True), ("single-quoted 'on'", "'on': schedule\n", False),
+    ("create", "on: create\n", True), ("deployment_status", "on: deployment_status\n", True),
+    ("CRLF line ends", "name: x\r\non:\r\n  push:\r\njobs:\r\n", True),
+    ("a comment that names push", "on:  # not push\n  # push:\n  workflow_dispatch:  # nor pull_request\njobs:\n", False),
+    ("push below another key", "on: schedule\njobs:\n  push:\n    runs-on: x\n", False),
+    ("a flow list closed lines later", "on: [workflow_dispatch,\n  push]\njobs:\n", True),
+    ("a flow list whose items sit at column 0", "on: [\nworkflow_dispatch,\npush\n]\njobs:\n", True),
+    ("a flow list cut by a column-0 key", "on: [\nname: x\npush ]\n", None),
+    ("an unclosed flow list", "on: [workflow_dispatch\njobs:\n", None), ("a flow map", "on: {workflow_dispatch: }\n", None),
+    ("no on:", "name: x\njobs:\n", None), ("on: indented", "  on: schedule\n", None),
+    ("two on: lines", "on: schedule\non: workflow_dispatch\n", None), ("on and \"on\"", "on: schedule\n\"on\": schedule\n", None),
+    ("an empty on:", "on:\njobs:\n", None), ("an on: of comments", "on:  # push\n  # push\njobs:\n", None),
+    ("an alias", "x: &e push\non: *e\n", None), ("an alias in a list", "on: [schedule, *e]\n", None),
+    ("a merge key", "on:\n  <<: *e\n  schedule:\n", None), ("an escape", 'on: "p\\x75sh"\n', None),
+    ("an empty file", "", None), ("no text", None, None))
+
+
+def trees(tip=HAND, base=HAND, head=HAND) -> dict:
+    """GitHub's answer to WORKFLOWS_QUERY; each tree one file's text, a `{name: blob}` map, or None (no such folder)."""
+    got = {}
+    for k, files in (("tip", tip), ("base", base), ("head", head)):
+        files = {"a.yml": files} if isinstance(files, str) else files
+        got[k] = {"oid": HEAD}
+        got[f"{k}w"] = None if files is None else {"entries": [
+            {"name": n, "object": {"text": t, "isTruncated": False} if isinstance(t, str) else t} for n, t in files.items()]}
+    return got
+
+
+def runless(wf_ci, gh: Path) -> None:
+    """The cases of a tip gh reads no checks on: events, starts, ready and poll (the module text)."""
+    past, other = [run(3, 9000)], run(4, 9000, sha="b" * 40)
+    clock, real = {"now": NOW}, wf_ci.time
+
+    def read(look=False, updated=120, ready_at=None, seen=None, mergeable="MERGEABLE", after=None, dry=False, **answers):
+        """`(the answer, the gh calls, what it printed, the seconds slept)`, pr_ci's; after `after[0]` sleeps the stub
+        answers with `after[1]` as well. Nothing sleeps for real: the clock is this test's."""
+        a = dict({"checks": "none", "runs": [], "past": past, "trees": trees(), "rules": []}, **answers)
+        (gh / "answers.json").write_text(json.dumps(a), encoding="utf-8")
+        (gh / "gh.log").write_text("", encoding="utf-8")
+        slept, out = [], StringIO()
+
+        def sleep(s):
+            slept.append(s)
+            clock["now"] += s
+            if after and len(slept) == after[0]:
+                (gh / "answers.json").write_text(json.dumps(dict(a, **after[1])), encoding="utf-8")
+        wf_ci.time = types.SimpleNamespace(time=lambda: clock["now"], monotonic=lambda: clock["now"], sleep=sleep)
+        entry = {"url": URL, "branch": "feat/x", "head": HEAD, "state": "ready", "opened_at": iso(7200)}
+        entry.update({k: iso(v) for k, v in (("updated_at", updated), ("ready_at", ready_at)) if v is not None})
+        view = {"headRefOid": HEAD, "baseRefName": "main", "mergeable": mergeable}
+        if seen is not None:
+            view["updatedAt"] = iso(seen)
+        clock["now"] = NOW
+        try:
+            with redirect_stdout(out):
+                got = wf_ci.pr_ci(entry, {}, view, wf_ci.Look("ci") if look else None)
+        finally:
+            wf_ci.time = real
+        return got, (gh / "gh.log").read_text(encoding="utf-8").splitlines(), out.getvalue().splitlines(), sum(slept)
+
+    wrong = [(name, want, wf_ci._events(text)) for name, text, want in FORMS if wf_ci._events(text) is not want]
+    check(f"events: {len(FORMS)} hand-made on: forms, each told as it is or not told at all", not wrong, wrong)
+    waits = lambda got: got[0] == "pending" and got[1].startswith(f"no run on its tip {HEAD[:7]} yet (the repo has pull_request "
+                                                                  f"runs): this stop clears at {clears(120)} (10 min after")
+    got, calls, _o, _s = read()
+    check("starts: a repo with past pull_request runs whose three trees' files start only by hand or on a schedule: none "
+          "at once, saying no workflow starts on a pull request; every added call a read",
+          got[0] == "none" and got[1].startswith("no workflow starts on a pull request")
+          and [c.split(" ")[0:2] for c in calls] == [["pr", "checks"], ["run", "list"], ["run", "list"], ["api", "graphql"],
+                                                     ["api", "repos/o/r/rules/branches/main?per_page=100"]], f"{got} {calls}")
+    got, *_ = read(runs=[other])
+    check("starts: the same on a branch whose earlier tips had runs", got[0] == "none" and "no workflow starts" in got[1], got)
+    got, *_ = read(trees=trees(None, None, None))
+    check("starts: no workflow folder in any of the three trees: none", got[0] == "none", got)
+    got, *_ = read(trees=trees({"a.yml": HAND, "README.md": "on: push"}))
+    check("starts: a file that is no .yml or .yaml is not a workflow: none", got[0] == "none", got)
+    upgrade = "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)"
+    got, *_ = read(rules=upgrade)
+    check("starts: the 403 of a plan with no rulesets is an answer: none", got[0] == "none", got)
+    dynamic = dict(other, event="dynamic")
+    gone = dict(trees(), base=None, basew=None)
+    for name, answers in (
+            ("one file of many that names push", {"trees": trees({"a.yml": HAND, "b.yaml": "on: push\n", "c.yml": HAND})}),
+            ("a pull_request file in the tip's tree alone", {"trees": trees(tip=PR)}),
+            ("a pull_request file in the base's tree alone", {"trees": trees(base=PR)}),
+            ("a pull_request_target file on the default branch alone", {"trees": trees(head="on: pull_request_target\n")}),
+            ("a file that cannot be told", {"trees": trees(tip="on: {workflow_dispatch: }\n")}),
+            ("a file GitHub cut", {"trees": trees({"a.yml": {"text": HAND, "isTruncated": True}})}),
+            ("a file with no text", {"trees": trees({"a.yml": {"text": None, "isTruncated": False}})}),
+            ("a file entry with no object", {"trees": trees({"a.yml": None})}),
+            ("a base that does not resolve", {"trees": gone}), ("an answer with no trees", {"trees": {}}),
+            ("the workflow read failing", {"trees": "HTTP 502: Bad Gateway"}),
+            ("a ruleset's required workflow", {"rules": [{"type": "deletion"}, {"type": "workflows"}]}),
+            ("the rules read failing", {"rules": "HTTP 502: Bad Gateway"}),
+            ("a 403 that is no plan's", {"rules": "gh: Resource not accessible by personal access token (HTTP 403)"}),
+            ("a full page of rules", {"rules": [{"type": "deletion"}] * 100})):
+        got, *_ = read(**answers)
+        check(f"starts: {name}: pending, naming when it clears, as before the read", waits(got), got)
+    got, calls, *_ = read(runs=[dynamic])
+    check("starts: a dynamic run of GitHub's own on the branch: pending, no file read",
+          got[0] == "pending" and not any(c.startswith("api") for c in calls), f"{got} {calls}")
+    got, calls, *_ = read(mergeable="CONFLICTING")
+    check("starts: a conflicting PR keeps its own stop, no file read",
+          got == ("pending", wf_ci.CONFLICT) and not any(c.startswith("api") for c in calls), f"{got} {calls}")
+    got, calls, *_ = read(updated=700)
+    check("starts: past the 10 min bound: none as before, no file read",
+          got == ("none", "no run started in 10 min") and not any(c.startswith("api") for c in calls), f"{got} {calls}")
+
+    got, *_ = read(updated=700, ready_at=30, trees=trees(tip=PR))
+    check("ready: a PR runless 10 min before its flip, no workflow naming ready_for_review: none at once",
+          got == ("none", "no run started in 10 min"), got)
+    got, *_ = read(updated=180, ready_at=30, trees=trees(tip=PR))
+    check("ready: opened 3 min ago, it still waits the other 7, the flip not in its clock",
+          got[0] == "pending" and f"clears at {clears(180)} (10 min after the latest of its committer date and updated_at as pr "
+          "record read it; its Ready flip starts no run" in got[1], got)
+    for name, keys in (("one in the base's tree names it", {"updated": 700, "trees": trees(tip=PR, base=READY)}),
+                       ("the entry has no updated_at", {"updated": None, "trees": trees(tip=PR)}),
+                       ("one file cannot be told", {"updated": 700, "trees": trees(tip=PR, base="on: {push: }\n")}),
+                       ("the files do not read", {"updated": 700, "trees": "HTTP 502: Bad Gateway"}),
+                       ("a required workflow", {"updated": 700, "trees": trees(tip=PR), "rules": [{"type": "workflows"}]})):
+        got, *_ = read(ready_at=30, **keys)
+        check(f"ready: {name}: the flip counts, as before", got[0] == "pending"
+              and f"clears at {clears(30)} (10 min after the latest of its committer date, updated_at as pr record read it and "
+              "ready_at)" in got[1], got)
+
+    flip = dict(updated=700, ready_at=1, seen=4, trees=trees(tip=READY))
+    line = [f"ci: GitHub lists no run yet on {URL}'s tip {HEAD[:7]}: looking again, for at most a minute"]
+    fresh = run(9, 2, "in_progress")
+    got, calls, out, slept = read(look=True, after=(1, {"runs": [fresh]}), **flip)
+    check("poll: a run listed seconds after the flip is found by the same read, one line saying it looks again; it is still a "
+          "stop, naming that run's watch; the files are read once",
+          got == ("pending", f"sikstack in_progress on its tip {HEAD[:7]} (run 9): gh run watch 9 --exit-status") and out == line
+          and slept == 5 and sum("tipw=" in c for c in calls) == 1, f"{got} {out} {slept} {calls}")
+    got, _c, out, slept = read(look=True, after=(2, {"checks": checks("pending")}), **flip)
+    check("poll: its checks listed: pending, naming them", got[0] == "pending" and "smoke (1)" in got[1] and slept == 10, got)
+    stop = read(**flip)
+    got, _c, out, slept = read(look=True, **flip)
+    check("poll: none listed within a minute of the flip: the stop the read gives without it, never a pass; one line",
+          got == stop[0] and got[0] == "pending" and out == line and 55 <= slept <= 56, f"{got} {out} {slept}")
+    check("poll: no Look (a dry run): no wait, no line", stop[2:] == ([], 0), stop)
+    for name, keys in (("a rerun minutes later", {"ready_at": 200, "seen": 200}),
+                       ("a flip 5 min ago that this close is the first to read", {"seen": 300})):
+        got, _c, out, slept = read(look=True, **dict(flip, **keys))
+        check(f"poll: {name}: the stop at once", got[0] == "pending" and not out and not slept, f"{got} {out} {slept}")
+    got, _c, out, slept = read(look=True, updated=-3600, trees=trees(tip=PR))
+    check("poll: a recorded push an hour ahead of this clock: a minute at most", got[0] == "pending" and slept == 60, slept)
+    draft = [run(1, 900)]
+    got, _c, out, slept = read(look=True, checks=checks(), runs=draft, flip=iso(4), updated=700, ready_at=1, seen=4,
+                               after=(1, {"runs": draft + [fresh]}))
+    check("poll: the draft run's checks listed, the Ready run seconds later: found, its watch named",
+          got[0] == "pending" and "gh run watch 9 --exit-status" in got[1] and out == line and slept == 5, f"{got} {out} {slept}")
+    got, _c, out, slept = read(look=True, checks=checks(), runs=draft, flip=iso(4), updated=700, ready_at=1, seen=4)
+    check("poll: the draft run's checks only, for a minute: the flip's own stop, never green",
+          got[0] == "pending" and "since its Ready flip at" in got[1] and 55 <= slept <= 56, f"{got} {slept}")
 
 
 def main() -> int:
@@ -209,6 +398,7 @@ def main() -> int:
         got, _ = read({"checks": checks(), "runs": [draft], "flip": "junk"}, 30, None)
         check("unread: a timeline answer that holds none reads unknown, never green",
               got == ("unknown", "gh api graphql answered no Ready-flip timeline"), got)
+        runless(wf_ci, gh)
         doc = wf_ci.__doc__ or ""
         check("doc: wf_ci's module docstring names both Ready-flip reads (gh run list --commit <tip> with createdAt and "
               "ReadyForReviewEvent via gh api graphql)",

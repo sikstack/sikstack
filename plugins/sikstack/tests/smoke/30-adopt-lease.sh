@@ -266,10 +266,11 @@ rm -f "$LPH/alpha/wip.txt" "$LPT/alpha/wip.txt"
   && [ "$lp_r2" = 0 ] && [ "$lp_r3" = 0 ] && [ "$lp_cd2" = "commits_waiting=none" ] && [ "$lp_cp2" = "commits_waiting=none" ] \
   && ok "commits_waiting= per checkout: the default checkout lists P2.S1 only, the phase checkout P1.S1 only; mark-committed P2.S1 from the phase checkout is refused in one line with nothing written, and each list clears by its own checkout's mark-committed" \
   || bad "commits_waiting across checkouts -- default [$lp_cd] phase [$lp_cp] mc rc=$lp_r1/$lp_r2/$lp_r3 [$(head -1 "$LPW/mc1.txt")] after: [$lp_cd2] [$lp_cp2]"
+LPR=".sikstack/works/phases/active/P1/slices/P1.REVIEW/result.md"
 # P1 to done in its own checkout: the gate waived, the PR waived, DECOMP cut, the REVIEW passed; a Decisions line to move.
 { lp "$LPT" gate P1 waive --note toy && lp "$LPT" pr record P1 --waive --note "toy: no PR" && lp "$LPT" slice start P1.DECOMP \
   && lp "$LPT" slice finish P1.DECOMP --outcome cut && printf -- '- **A decision:** the toy phase keeps its one notebook line here, long enough to move to a topic\n' | lp "$LPT" section P1 Decisions --append \
-  && lp "$LPT" slice status P1.REVIEW in_progress && : > "$LPT/.sikstack/works/phases/active/P1/slices/P1.REVIEW/result.md" \
+  && lp "$LPT" slice status P1.REVIEW in_progress && printf -- '- status: done\n\n## Gate sections (written at merge)\n\n- [ ] the owed check\n' > "$LPT/$LPR" \
   && lp "$LPT" review P1 --verdict pass && lp "$LPH" next; } > "$LPW/p1done.txt" 2>&1 || bad "lease protocol probe: P1 to done failed -- $(tail -3 "$LPW/p1done.txt")"
 # (finding 2) the reads, from the default checkout: each exits 0, and nothing is written here or in sikstack.
 lp_t1=$(truth_tree "$LPH/.sikstack"); lp_h1=$(fake_head "$LPS"); lp_reads=""
@@ -333,14 +334,36 @@ lp_sent=$(fake_commits "$LPW" "$lp_m" | grep '^200 ' | grep -c 'works/phases/act
 lp "$LPH" sync --keep cloud $(cd "$LPT/.sikstack" && find works/phases/active/P1 -type f | LC_ALL=C sort) > "$LPW/hd3.txt" 2>&1
 lp "$LPH" next > /dev/null; [ -f "$LPH/.sikstack/works/phases/active/P1/phase.json" ] || bad "lease protocol probe: sync --keep cloud did not put P1 back -- $(tail -2 "$LPW/hd3.txt")"
 # (finding 2, the close) the close of the leased, done P1: its checkout up to the teardown, then the default checkout.
+# First the waived PR's unmerged branch: both checkouts stop at land, the default one naming the phase's checkout, where the
+# stop's own command (the note opening with `unmerged: feat/toy`) lets the close go on.
+{ printf 'x\n' > "$LPT/alpha/toy.txt" && git -C "$LPT/alpha" add toy.txt && git -C "$LPT/alpha" commit -qm "feat: toy"; } || bad "lease protocol probe: alpha's commit failed"
+lp "$LPT" close P1 > "$LPW/waived1.txt"; lp "$LPH" close P1 > "$LPW/waived2.txt"
+mv "$LPT" "$LPW/aside"; lp "$LPH" close P1 --dry-run > "$LPW/waived4.txt"; mv "$LPW/aside" "$LPT"  # the phase's folder gone: the lease first
+lp_wc() { grep '^stop=land ' "$1" | sed -n 's/.*sikstack \(pr record P1 --waive --note "[^"]*"\); then .*/\1/p'; }
+eval "lp \"\$LPT\" $(lp_wc "$LPW/waived2.txt")" > "$LPW/waived3.txt"; lp_r3=$?
+[ "$(grep -l '^stop=land do=.*alpha:feat/toy has 1 commit main lacks' "$LPW/waived1.txt" "$LPW/waived2.txt" | grep -c '')" = 2 ] \
+  && grep '^stop=land ' "$LPW/waived2.txt" | grep -qF "in this phase's worktree, $LPT: sikstack pr record" && ! grep -qF "in this phase's worktree" "$LPW/waived1.txt" \
+  && grep '^stop=land ' "$LPW/waived4.txt" | grep -qF "release its lease first (sikstack worktree teardown P1), then: sikstack pr record" \
+  && [ "$lp_r3" = 0 ] && [ -d "$LPT" ] \
+  && ok "a leased phase whose waived PR leaves alpha:feat/toy unmerged stops at land in both checkouts, before the teardown; the default one's stop names the phase's checkout, where its command runs, or, that folder gone, the teardown that releases the lease first" \
+  || bad "a waived PR's unmerged branch of a leased phase -- rc=$lp_r3 [$(grep '^stop=' "$LPW/waived1.txt")] [$(grep '^stop=' "$LPW/waived2.txt")] [$(tail -1 "$LPW/waived3.txt")]"
 lp "$LPT" close P1 > "$LPW/close1.txt"; lp_r1=$?
 lp_do=$(grep '^stop=' "$LPW/close1.txt")
 # P140: the stop names the fallback for a session that only cd'd into the checkout, with the default checkout's path; close runs from there.
 lp_home=$(printf '%s\n' "$lp_do" | sed -n 's/.*ExitWorktree (keep), or, when that is a no-op (this session cd.d in, never EnterWorktree), cd \([^;]*\); then in the default checkout .*close P1.*/\1/p')
-lp "${lp_home:-$LPW/none}" close P1 > "$LPW/close2.txt"; lp_r2=$?
+# The review's gate section is owed to the docs: after the teardown the close stops at check, on a second run too; the text
+# moved in the default checkout, now free to write the phase's folder, reaches sikstack and the close ends.
+lp "${lp_home:-$LPW/none}" close P1 > "$LPW/owed1.txt"; lp "$LPH" close P1 > "$LPW/owed2.txt"
+printf -- '- [ ] the owed check\n' >> "$LPH/.sikstack/docs/current/qa.md"; printf -- '- status: done\n' > "$LPH/$LPR"
+lp "$LPH" close P1 > "$LPW/close2.txt"; lp_r2=$?
+[ "$(grep -l "^stop=check do=.*$LPR.*docs/current/" "$LPW/owed1.txt" "$LPW/owed2.txt" | grep -c '')" = 2 ] && ! grep -q '^close=done' "$LPW/owed1.txt" "$LPW/owed2.txt" \
+  && grep -q '^step=teardown state=done' "$LPW/owed1.txt" && ! grep -q '^put back' "$LPW/close2.txt" && [ "$(cat "$LPH/$LPR")" = '- status: done' ] \
+  && [ "$(lp_get "/_fake/file?path=${LPR#.sikstack/}")" = '- status: done' ] && lp_get '/_fake/file?path=docs/current/qa.md' | grep -q 'the owed check' \
+  && ok "a leased phase's owed gate section stops the close at check on each run after the teardown, never close=done; moved into docs/current/qa.md in the default checkout, both files reach sikstack and nothing is put back" \
+  || bad "an owed gate section of a leased phase -- [$(grep '^stop=' "$LPW/owed1.txt")] [$(grep '^stop=' "$LPW/owed2.txt")] [$(grep -E '^(put back|stop=|close=)' "$LPW/close2.txt" | tr '\n' ' ')]"
 [ "$lp_r1" = 0 ] && case "$lp_do" in "stop=teardown do="*"close P1"*) true ;; *) false ;; esac && ! grep -q '^step=commit-pass state=done' "$LPW/close1.txt" \
   && [ "$lp_home" = "$LPH" ] \
-  && [ "$lp_r2" = 0 ] && grep -qx 'close=done' "$LPW/close2.txt" && grep -q '^step=teardown state=done' "$LPW/close2.txt" \
+  && [ "$lp_r2" = 0 ] && grep -qx 'close=done' "$LPW/close2.txt" && grep -q "^step=land .*left unmerged on the waive's note: alpha:feat/toy" "$LPW/close2.txt" && grep -q '^step=teardown state=done' "$LPW/owed1.txt" \
   && [ "$(lp_phase P1 lease)" = none ] && [ "$(lp_phase P1 status)" = done ] && [ ! -e "$LPT" ] \
   && ok "the close of the leased P1 runs in its checkout up to the teardown step ($lp_do), whose ExitWorktree fallback names the default checkout's path; close P1 run from that path releases the lease as its parent and ends close=done: the lease cleared, P1 done in sikstack, the worktrees gone (P140)" \
   || bad "the close of a leased phase -- rc=$lp_r1/$lp_r2 [$lp_do] home=[$lp_home] lease=$(lp_phase P1 lease) status=$(lp_phase P1 status) phase checkout: $(grep -E '^(step=(commit-pass|merge|teardown)|stop=|close=)' "$LPW/close1.txt" | tr '\n' ' ' | cut -c1-300) default: $(tail -3 "$LPW/close2.txt" | tr '\n' ' ' | cut -c1-300)"

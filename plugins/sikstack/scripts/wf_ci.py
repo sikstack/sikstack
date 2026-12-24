@@ -1,7 +1,7 @@
 """The CI reader (P148): is a tip checked yet? One rule serves the close's `ci` step (a PR's tip) and the landing (its
 base's tip): a tip with no run yet, on a ref whose earlier tips had runs, is unconfirmed, never "no CI". Every read is
-read-only through gh (`gh pr checks`, `gh run list`, and `gh api graphql` for a Ready flip's `ReadyForReviewEvent`);
-nothing here writes.
+read-only through gh (`gh pr checks`, `gh run list`, `gh api graphql` for a Ready flip's `ReadyForReviewEvent` and for
+the workflow files, and a GET of the base's rules); nothing here writes.
 
 - A PR's tip (`pr_ci`): `gh pr checks` is the verdict (a third-party check counts). Only when it reads no checks, one
   `gh run list --branch <head>` read follows: a run on the tip not completed reads pending; a tip with no run, on a
@@ -9,13 +9,17 @@ nothing here writes.
   decides; no run anywhere reads none, as before. A PR GitHub reads CONFLICTING (`mergeable` in the reread's view) gets
   no `pull_request` run until its base is taken in: CONFLICT, never a wait. A runless tip's clock is the latest of
   three recorded fields: its committer date, the entry's `updated_at` (as `pr record` read it) and its `ready_at` (as
-  the first read seeing it Ready stamped it; wf_pr_sync). The reread's live `updatedAt` is never read; a run is waited
-  on only once GitHub lists it. Within CI_BOUND it reads pending, naming the time it clears, rounded up to the minute;
-  past it, none (`no run started in 10 min`). When a PR recorded a draft was later read Ready (`ready_at` after
+  the first read seeing it Ready stamped it; wf_pr_sync). The reread's live `updatedAt` never moves it (it only ends
+  the poll below sooner); a run is waited on only once GitHub lists it. Within CI_BOUND it reads pending, naming the
+  time it clears, rounded up to the minute; past it, none (`no run started in 10 min`). Before that wait, and only
+  there, `_starts` reads the workflow files: none when no workflow can start a run on the tip, and `ready_at` leaves
+  the clock when none names `ready_for_review`; whatever it cannot tell waits. When a PR recorded a draft was later read Ready (`ready_at` after
   `opened_at`) and its checks read green, or red from cancelled checks only, `_since_flip` checks the tip's runs with
   one `gh run list --commit <tip>` (with `createdAt`) and, when needed, GitHub's `ReadyForReviewEvent` GraphQL query
   (`gh api graphql`) so a draft run's checks never mask a missing or in-progress Ready run. A gh error on any read
   reads unknown, with gh's why.
+- A run GitHub has not listed yet (it takes seconds) is looked for again for at most a minute after the flip or the
+  push, by one bounded poll (`Look`), which the landing's read of a pushed head shares; its end is the same stop.
 - A base's tip (`base_tip`, the landing's read before it settles): the workflows the base's earlier tip ran
   (MAIN_EVENTS only, never a `workflow_dispatch` deploy), plus the tip's own runs of those events, must each be
   completed and green on the tip. One read per event (`--event push`, `--event workflow_run`, filtered by GitHub), so
@@ -32,8 +36,10 @@ import math
 import re
 import time
 from datetime import datetime
+from urllib.parse import quote
 
 from wf_gitio import _git
+from wf_net import _cloud_wait
 from wf_pr import _pr_entry_path
 from wf_pr_sync import _gh, _json_or_none
 from wf_land_lock import pr_key
@@ -48,6 +54,20 @@ TIP_RUN_FIELDS = RUN_FIELDS + ",createdAt"  # _since_flip's read: when each run 
 FLIP_QUERY = ("query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest("
               "number:$number){timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on "
               "ReadyForReviewEvent{createdAt}}}}}}")  # the PR's latest Ready flip, as GitHub recorded it
+LOOK_FOR, LOOK_STEP = _cloud_wait(60), _cloud_wait(5)  # seconds: Look's whole poll, and one sleep of it
+# Every workflow file's text at the PR's tip, its base and the default branch, and whether each commit resolved: GitHub
+# runs pull_request workflows from the merge of head and base, pull_request_target ones from the default branch.
+WORKFLOWS_QUERY = (
+    "query($owner:String!,$name:String!,$tip:String!,$base:String!,$tipw:String!,$basew:String!){"
+    "repository(owner:$owner,name:$name){tip:object(expression:$tip){oid} base:object(expression:$base){oid} "
+    "head:object(expression:\"HEAD\"){oid} tipw:object(expression:$tipw){...w} basew:object(expression:$basew){...w} "
+    "headw:object(expression:\"HEAD:.github/workflows\"){...w}}} "
+    "fragment w on Tree{entries{name object{... on Blob{text isTruncated}}}}")
+ON_KEY = re.compile(r"""(['"]?)on\1[ \t]*:(?=[ \t]|$)""", re.I)  # matched at a line's start: the top-level `on:`
+TOP_KEY = re.compile(r"[^\s#,\[\]{}-].*?:(?:\s|$)")  # matched at a line's start: the next top-level key
+TIP_EVENTS = re.compile(r"\b(?:push|create|pull_request\w*|deployment\w*)\b", re.I)  # a run of these is on the tip's sha
+# What _events cannot follow: a flow map, an escape, a merge key, an alias (never cron's `*`).
+UNTOLD = re.compile(r"""[{\\]|<<|(?:^|[\s,\[:])\*(?!/\d)[^\s*,'"\]]""", re.M)
 
 
 def repo_args(url) -> list:
@@ -89,24 +109,58 @@ def _clears(start: float) -> str:
     return datetime.fromtimestamp(math.ceil((start + CI_BOUND) / 60) * 60).astimezone().isoformat(timespec="minutes")
 
 
+class Look:
+    """The one bounded poll of a stop on something GitHub shows within seconds (a run after a Ready flip or a push, a
+    PR's pushed head): `again(start, what)` prints once that it is looking again, sleeps LOOK_STEP and is True, until
+    LOOK_FOR after `start` (the flip or the push, epoch seconds) or after its own first call; then, and with no `start`
+    known, False. So a rerun minutes later polls no more, and one Look shared by several PRs waits a minute in all."""
+
+    def __init__(self, step: str):
+        self.step, self.began = step, None
+
+    def again(self, start, what: str) -> bool:
+        if start is None:
+            return False
+        now = time.monotonic()
+        left = LOOK_FOR - max(time.time() - start, 0 if self.began is None else now - self.began)
+        if left <= 0:
+            return False
+        if self.began is None:
+            self.began = now
+            print(f"{self.step}: {what}: looking again, for at most a minute", flush=True)
+        time.sleep(min(LOOK_STEP, left))
+        return True
+
+
 def _past_bound(*starts) -> bool:
     """True when the latest known clock start is CI_BOUND or more ago; False with none known (it waits)."""
     known = [s for s in starts if s is not None]
     return bool(known) and time.time() - max(known) >= CI_BOUND
 
 
-def pr_ci(entry: dict, data: dict, view=None) -> tuple:
+def pr_ci(entry: dict, data: dict, view=None, look=None) -> tuple:
     """`(ci, detail)` for a PR entry (module text): green, red (the failed or cancelled checks), pending (what runs, or
     why its tip has none yet; CONFLICT for a conflicting PR), none (no CI; `no run started in 10 min` past the bound) or
     unknown (gh could not answer: the why). `view` is the reread's `gh pr view` answer (headRefOid, mergeable,
     updatedAt). A PR the engine read as Ready after recording it a draft (_flipped) whose checks read green, or red
     from cancelled checks only, is read once more against the runs on its tip (_since_flip): `gh pr checks` lists the
     newest check per name, so right after the flip it still lists the draft run's, which may have run only the units
-    its diff selected. Any other PR (no `ready_at`, or recorded Ready: no draft run on it) reads as before."""
-    cwd = _pr_entry_path(entry, data)
+    its diff selected. Any other PR (no `ready_at`, or recorded Ready: no draft run on it) reads as before. With `look`
+    (a Look; none on a dry run) a tip with no run yet is read again until one is listed or the poll ends."""
+    cwd, memo = _pr_entry_path(entry, data), {}
+    while True:
+        memo.pop("since", None)  # set by the read when it found no run yet: when the flip or the push was
+        ci, detail = _pr_ci_read(entry, view or {}, cwd, memo)
+        tip = str((view or {}).get("headRefOid") or entry.get("head") or "?")[:7]
+        if look is None or not look.again(memo.get("since"), f"GitHub lists no run yet on {entry['url']}'s tip {tip}"):
+            return ci, detail
+
+
+def _pr_ci_read(entry: dict, view: dict, cwd, memo: dict) -> tuple:
+    """One read of pr_ci's; `memo` keeps what a second one need not read again (_fresh) and says when to look again."""
     out, why = _gh(["pr", "checks", entry["url"], "--json", "name,bucket"], cwd=cwd, ok=(0, 8))
     if why is not None:
-        return _fresh(entry, view or {}, cwd) if "no checks reported" in why.lower() else ("unknown", why)
+        return _fresh(entry, view, cwd, memo) if "no checks reported" in why.lower() else ("unknown", why)
     checks = _json_or_none(out)
     if not isinstance(checks, list):
         return "unknown", "gh pr checks answered no list"
@@ -114,12 +168,12 @@ def pr_ci(entry: dict, data: dict, view=None) -> tuple:
     flipped = _flipped(entry)
     if named(("fail", "cancel")):
         red = ("red", ", ".join(named(("fail", "cancel"))))
-        return _since_flip(entry, view or {}, cwd, red) if flipped and not named(("fail",)) else red
+        return _since_flip(entry, view, cwd, red, memo) if flipped and not named(("fail",)) else red
     if named(("pending",)):
         return "pending", ", ".join(named(("pending",)))
     if checks and flipped:
-        return _since_flip(entry, view or {}, cwd, ("green", ""))
-    return ("green", "") if checks else _fresh(entry, view or {}, cwd)
+        return _since_flip(entry, view, cwd, ("green", ""), memo)
+    return ("green", "") if checks else _fresh(entry, view, cwd, memo)
 
 
 def _flipped(entry: dict) -> bool:
@@ -131,7 +185,13 @@ def _flipped(entry: dict) -> bool:
     return ready is not None and (opened is None or ready - opened > 1)
 
 
-def _since_flip(entry: dict, view: dict, cwd, read: tuple) -> tuple:
+def _running(runs: list, tip) -> str:
+    """The runs of `runs` not completed, each with its watch command; empty when none is."""
+    return "; ".join(f"{r.get('workflowName')} {r.get('status')} on its tip {str(tip)[:7]} (run {r.get('databaseId')}): "
+                     f"gh run watch {r.get('databaseId')} --exit-status" for r in runs if r.get("status") != "completed")
+
+
+def _since_flip(entry: dict, view: dict, cwd, read: tuple, memo: dict) -> tuple:
     """pr_ci's `read` (green, or red from cancelled checks only) for a PR whose Ready flip is recorded, checked against
     the runs on its tip (one `gh run list --commit <tip>` read):
     - a run on the tip not completed reads pending, naming it: the Ready run registered while the newest check per
@@ -154,11 +214,9 @@ def _since_flip(entry: dict, view: dict, cwd, read: tuple) -> tuple:
     if why is not None:
         return "unknown", why
     own = [r for r in runs if r.get("headSha") == tip]
-    running = [r for r in own if r.get("status") != "completed"]
+    running = _running(own, tip)
     if running:
-        return "pending", "; ".join(f"{r.get('workflowName')} {r.get('status')} on its tip {str(tip)[:7]} (run "
-                                    f"{r.get('databaseId')}): gh run watch {r.get('databaseId')} --exit-status"
-                                    for r in running)
+        return "pending", running
     if read[0] == "red" or not own:
         return read
     created = [t for t in (_epoch(r.get("createdAt")) for r in own) if t is not None]
@@ -174,6 +232,7 @@ def _since_flip(entry: dict, view: dict, cwd, read: tuple) -> tuple:
     if time.time() - flip >= CI_BOUND:
         return read[0], (f"no run started on its tip {str(tip)[:7]} in {CI_BOUND // 60} min after its Ready flip: its "
                          f"checks are from runs created before it")
+    memo["since"] = flip
     at = datetime.fromtimestamp(math.ceil((flip + CI_BOUND) / 60) * 60).astimezone().isoformat(timespec="minutes")
     shown = datetime.fromtimestamp(flip).astimezone().isoformat(timespec="seconds")
     return "pending", (f"no run on its tip {str(tip)[:7]} since its Ready flip at {shown} yet (the checks listed are "
@@ -225,16 +284,91 @@ def _flip(entry: dict, cwd) -> tuple:
     return (at, None) if at is not None else (None, "gh api graphql answered a Ready flip with no time")
 
 
-def _fresh(entry: dict, view: dict, cwd) -> tuple:
-    """pr_ci when gh reads no checks: the branch's run history (one read), else the repo's `pull_request` runs."""
+def _events(text):
+    """Whether a workflow file's `on:` names an event that can start a run on a PR's tip (TIP_EVENTS; its `paths` and
+    `branches` filters not matched: a filtered workflow may run). None: cannot tell without a YAML parser."""
+    lines = text.splitlines() if isinstance(text, str) else []
+    at = [i for i, line in enumerate(lines) if ON_KEY.match(line)]
+    if len(at) != 1:
+        return None
+    block = [lines[at[0]][ON_KEY.match(lines[at[0]]).end():]]
+    for line in lines[at[0] + 1:]:
+        if TOP_KEY.match(line):
+            break
+        block.append(line)
+    body = "\n".join(re.sub(r"(^|[ \t])#.*", "", line) for line in block)
+    if not re.search(r"\w", body) or body.count("[") != body.count("]") or UNTOLD.search(body):
+        return None
+    return bool(TIP_EVENTS.search(body))
+
+
+def _workflow_texts(key, base: str, tip: str, cwd):
+    """The text of every workflow file at `tip`, at `base` and on the default branch (one `gh api graphql` read; None
+    for a text GitHub cut or does not give), else None: gh failed, or a commit or a folder of the three did not read."""
+    host, owner, repo, _n = key
+    names = {"owner": owner, "name": repo, "tip": tip, "base": f"refs/heads/{base}",
+             "tipw": f"{tip}:.github/workflows", "basew": f"refs/heads/{base}:.github/workflows"}
+    out, why = _gh(["api", "graphql", *([] if host == "github.com" else ["--hostname", host]), "-f",
+                    f"query={WORKFLOWS_QUERY}", *(a for k, v in names.items() for a in ("-f", f"{k}={v}"))], cwd=cwd)
+    try:
+        got, texts = json.loads(out)["data"]["repository"] if why is None else None, []
+        if got is None:
+            return None
+        for ref in ("tip", "base", "head"):
+            if not got[ref]["oid"]:
+                return None
+            for e in got[f"{ref}w"]["entries"] if got[f"{ref}w"] is not None else []:  # none: no workflows folder there
+                if e["name"].lower().endswith((".yml", ".yaml")):
+                    blob = e["object"] or {}
+                    texts.append(blob.get("text") if blob.get("isTruncated") is False else None)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return texts
+
+
+def _starts(entry: dict, view: dict, cwd, tip, runs: list):
+    """`(a run can start on the tip, one can start on a Ready flip)`, both True for whatever cannot be told; None when
+    a read failed. Read from the three trees' workflow files (_workflow_texts), plus what no file shows: a `dynamic`
+    run of GitHub's own among the branch's `runs`, and a ruleset's required workflow (its rule type is `workflows`;
+    the 403 of a private repo on a free plan is an answer: no ruleset is in force there)."""
+    key, base = pr_key(entry.get("url")), view.get("baseRefName") or entry.get("base")
+    if key is None or not tip or not isinstance(base, str) or not base:
+        return None
+    if any(r.get("event") == "dynamic" for r in runs):
+        return True, True
+    texts = _workflow_texts(key, base, str(tip), cwd)
+    if texts is None:
+        return None
+    told = [_events(t) for t in texts]
+    starts = any(t is not False for t in told)
+    flips = any(t is None for t in told) or any("ready_for_review" in t.lower() for t in texts)
+    if starts and flips:
+        return True, True
+    host, owner, repo, _n = key
+    out, why = _gh(["api", *([] if host == "github.com" else ["--hostname", host]),
+                    f"repos/{owner}/{repo}/rules/branches/{quote(base, safe='')}?per_page=100"], cwd=cwd)
+    if why is not None:
+        return (starts, flips) if "http 403" in why.lower() and "upgrade to github" in why.lower() else None
+    rules = _json_or_none(out)
+    if not isinstance(rules, list) or not all(isinstance(r, dict) for r in rules):
+        return None
+    if len(rules) >= 100 or any(r.get("type") == "workflows" for r in rules):  # 100: a page may follow, unread
+        return True, True
+    return starts, flips
+
+
+def _fresh(entry: dict, view: dict, cwd, memo=None) -> tuple:
+    """pr_ci when gh reads no checks: the branch's run history (one read), else the repo's `pull_request` runs; where
+    that would wait, the workflow files too (_starts, kept in `memo` once read)."""
+    memo = {} if memo is None else memo
     tip, where = view.get("headRefOid") or entry.get("head"), "its branch's earlier tips had runs"
     runs, why = _runs(["--branch", str(entry.get("branch")), *repo_args(entry.get("url"))], cwd)
     if why is not None:
         return "unknown", why
     own = [r for r in runs if tip and r.get("headSha") == tip]
-    running = [r for r in own if r.get("status") != "completed"]
+    running = _running(own, tip)
     if running:
-        return "pending", ", ".join(f"{r.get('workflowName')} {r.get('status')}" for r in running)
+        return "pending", running
     if own:  # its runs completed and gh still reads no checks: as before
         return "none", ""
     if not runs:
@@ -246,15 +380,32 @@ def _fresh(entry: dict, view: dict, cwd) -> tuple:
         where = "the repo has pull_request runs"
     if view.get("mergeable") == "CONFLICTING":
         return "pending", CONFLICT
-    clock = [s for s in (_committed(cwd, tip), _epoch(entry.get("updated_at")), _epoch(entry.get("ready_at")))
-             if s is not None]  # what the engine recorded, never the live view's updatedAt
-    if _past_bound(*clock):
-        return "none", f"no run started in {CI_BOUND // 60} min"
+    pushed = [s for s in (_committed(cwd, tip), _epoch(entry.get("updated_at"))) if s is not None]
+    ready = _epoch(entry.get("ready_at"))  # what the engine recorded, never the live view's updatedAt
+    past = ("none", f"no run started in {CI_BOUND // 60} min")
+    if _past_bound(*pushed, ready):
+        return past
+    if memo.get("starts") is None:
+        memo["starts"] = _starts(entry, view, cwd, tip, runs)
+    starts, flips = memo["starts"] or (True, True)
+    if not starts:
+        return "none", (f"no workflow starts on a pull request: no file at its tip, its base or the default branch names "
+                        f"an event that runs on it")
+    counts = "its committer date, updated_at as pr record read it and ready_at"
+    if ready is not None and not flips and _epoch(entry.get("updated_at")) is not None:
+        ready, counts = None, ("its committer date and updated_at as pr record read it; its Ready flip starts no run: no "
+                               "workflow names ready_for_review")
+        if _past_bound(*pushed):
+            return past
     runless = f"no run on its tip {str(tip or '?')[:7]} yet ({where})"
+    clock = pushed + ([] if ready is None else [ready])
     if not clock:
         return "pending", runless
+    # The poll counts from the flip itself: at or before the view's updatedAt; ready_at is when the engine first saw it.
+    flip = [] if ready is None else [min(s for s in (ready, _epoch(view.get("updatedAt"))) if s is not None)]
+    memo["since"] = max(pushed + flip)
     return "pending", (f"{runless}: this stop clears at {_clears(max(clock))} ({CI_BOUND // 60} min after the latest of "
-                       f"its committer date, updated_at as pr record read it and ready_at)")
+                       f"{counts})")
 
 
 def base_tip(path, base: str, tip: str, url) -> tuple:

@@ -10,7 +10,7 @@ from pathlib import Path
 import wf_refresh
 from wf_net import _cloud_wait
 from wf_store import ENGINE, NESTED_MARKER, ROOT, ROOT_ENV, shown
-from wf_model import GIST_PLAIN_MIN, nested_repos, now_iso, PHASE_MD_BUDGET, read_json, slice_closed, WORKS
+from wf_model import GIST_PLAIN_MIN, nested_repos, now_iso, PHASE_MD_BUDGET, slice_closed, WORKS
 from wf_stamp import DEFAULT_REFRESH_ENV, engine_stale, write_json_stamped, write_text
 from wf_host_block import refresh_host_block
 from wf_ids import all_active_phases, h2_sections, phase_execution, phase_pinned
@@ -21,7 +21,7 @@ from wf_notebook import (
     notebook_report, OQ_ENTRY, OQ_PARTS, paged_print, PHASE_SECTION_APPEND_ONLY, PHASE_SECTION_UNMOVABLE,
     refresh_phase_md_slices, resolve_entry_key, _topic_blocks_missing, TOPIC_INTRO, TOPIC_SLUG_RE,
 )
-from wf_streams import _iso_epoch, _phase_at_worktree, rebuild_backlog
+from wf_streams import rebuild_backlog
 
 
 # The names this module calls in a module above it. It never imports that module: the entry (workflow.py) binds
@@ -34,13 +34,7 @@ SEAMS = {
         'agenda_index', 'rebuild_agenda_dashboard',
     ),
     "wf_agenda": (
-        '_agenda_link_holders', 'agenda_links', 'agenda_read_all',
-    ),
-    "wf_card": (
-        'AS_IT_STANDS',
-    ),
-    "wf_cold": (
-        'readable',
+        'agenda_links', 'agenda_read_all',
     ),
     "wf_cloud_checkout": (
         'cloud_phases_leased_elsewhere',
@@ -469,47 +463,6 @@ def phase_section(args: argparse.Namespace) -> None:
         print(advice)
 
 
-HELD_BRANCHES = "held_branches"  # works/index.json's key, absent when nothing is held; hooks/guard_hold.py reads it by name
-
-
-def _phase_record(holder: dict) -> dict:
-    """The phase.json of an `_agenda_link_holders` dict: its worktree's copy while that is on this disk (the live one), an
-    evicted archive's through the cache; {} when it cannot be read."""
-    try:
-        data = read_json(readable(holder["path"]))
-    except (OSError, ValueError):
-        return {}
-    execution = phase_execution(data) if isinstance(data, dict) and holder["place"] == "active" else None
-    live = _phase_at_worktree(execution["worktree"], holder["id"]) if isinstance((execution or {}).get("worktree"), str) else None
-    return live[0] if live else data if isinstance(data, dict) else {}
-
-
-def held_branches(holders: list) -> list:
-    """The branches the guard goes on holding, by name, after `phase archive <P> --force --words`: [{phase, since, repo,
-    branch, url}] from the archived phases' AS_IT_STANDS blocks, nothing else. Left out: a phase that is active again, one
-    the hold never covered (its review had passed, or it has no `pass_record` stamp), and a branch another phase recorded
-    since, before any pass of its own: that phase's hold applies."""
-    active, rows, taken = {h["id"] for h in holders if h["place"] == "active"}, [], []
-    for holder in holders:
-        if holder["place"] == "active" or holder["status"] == "done" or holder["id"] in active:  # "done": its review passed
-            continue
-        data = _phase_record(holder)
-        block = data.get(AS_IT_STANDS) if data.get("pass_record") else None
-        branches = block.get("branches") if isinstance(block, dict) else None
-        rows += [{"phase": holder["id"], "since": block.get("at"), "repo": b.get("repo"), "branch": b["branch"], "url": b.get("url")}
-                 for b in (branches if isinstance(branches, list) else []) if isinstance(b, dict) and isinstance(b.get("branch"), str)]
-    for holder in holders if rows else []:
-        data = _phase_record(holder)
-        pr, review = (data.get(key) if isinstance(data.get(key), dict) else {} for key in ("pr", "review"))
-        passed = _iso_epoch(review.get("reviewed_at")) if review.get("status") == "pass" else None
-        for b in pr["branches"] if isinstance(pr.get("branches"), list) else []:
-            at = _iso_epoch(b.get("recorded_at")) if isinstance(b, dict) else None
-            if at is not None and (passed is None or passed >= at):
-                taken.append((holder["id"], b.get("repo"), b.get("branch"), at))
-    return [r for r in rows if not any(pid != r["phase"] and (repo, branch) == (r["repo"], r["branch"])
-                                       and at >= (_iso_epoch(r["since"]) or at + 1) for pid, repo, branch, at in taken)]
-
-
 def rebuild_index_and_state() -> None:
     if engine_stale():  # an older engine than the stamp rebuilds nothing (the command ends with one warning line)
         return
@@ -520,8 +473,7 @@ def rebuild_index_and_state() -> None:
     selectable = stream_phases(phases, stream)
     current_phase, current_slice, next_slice = resolve_current(selectable)
     waiting_on = operator_wait_target(selectable, current_phase, current_slice)
-    holders = _agenda_link_holders()  # read once per rebuild: every phase, active and archived
-    agenda_links_now, held = agenda_links(holders), held_branches(holders)
+    agenda_links_now = agenda_links()  # read once per rebuild: every item's phases
     agenda_counts, agenda_rows = agenda_index(agenda_read_all()[0], agenda_links_now)  # lenient: one bad item never stops it
     rebuilt_at = now_iso()
     index = {
@@ -539,7 +491,6 @@ def rebuild_index_and_state() -> None:
         ],
         "agenda_counts": agenda_counts,
         "agenda": agenda_rows,
-        **({HELD_BRANCHES: held} if held else {}),
         "last_rebuilt_at": rebuilt_at,
     }
     write_json_stamped(WORKS / "index.json", index, "last_rebuilt_at", rebuilt_at)

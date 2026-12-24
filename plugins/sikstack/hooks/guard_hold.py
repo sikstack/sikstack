@@ -16,10 +16,6 @@ hold nothing, but once a later review's record is written each repo in it waits 
 folder the guard cannot read, a push or a draft is judged by the branch it names, in every repo where the phase has one
 of that name.
 
-A branch of a phase the operator ended as it stood (`phase archive <P> --force --words`) stays held, by its name in its
-repo alone, until `phase restore <P>` brings the phase back or another phase records the branch: the engine lists those
-branches in works/index.json (_ended), and scripts/wf_ended_hold.py judges them.
-
 It fails open: an unreadable workspace, a missing module, a legacy phase (no stamp) and, for a push or a draft, a phase
 with no product file pass. Its limits: a held PR that `pr record` has not recorded is known by its branch alone, so a
 Ready or merge naming it by URL or number passes, as does one naming its repo by an old name; from any other checkout or
@@ -58,8 +54,6 @@ PHASES = os.path.join("works", "phases", "active")
 STARTED = ("in_progress", "in_review", "pending", "blocked")
 # A phase the hold covers: where its records are, its host and repos ({name: (host-relative path, real path)}), its _entries
 Held = collections.namedtuple("Held", "pid pdir data ws host repos entries")
-INDEX = os.path.join("works", "index.json")
-SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
 OUTSIDE = "The operator's own `!` command is outside this hook."
 
 
@@ -83,12 +77,11 @@ def _branch_at(location):
 
 
 def _workspace(start):
-    """The nearest `.sikstack/` (with works/phases/active/, which git drops when it is empty, or works/index.json) at or
-    above `start`, or None."""
+    """The nearest `.sikstack/` (with works/phases/active/) at or above `start`, or None."""
     p = os.path.realpath(start)
     while True:
         cand = os.path.join(p, ".sikstack")
-        if os.path.isdir(os.path.join(cand, PHASES)) or os.path.isfile(os.path.join(cand, INDEX)):
+        if os.path.isdir(os.path.join(cand, PHASES)):
             return cand
         parent = os.path.dirname(p)
         if parent == p:
@@ -132,7 +125,7 @@ def _held_phases(ws) -> list:
     is on this disk is read there: this checkout's copy of it is old. In a phase's worktree no other phase has its plain
     checkout. A phase.json that cannot be read is skipped."""
     out, in_set = [], False
-    for name in sorted(os.listdir(os.path.join(ws, PHASES))) if ws and os.path.isdir(os.path.join(ws, PHASES)) else []:
+    for name in sorted(os.listdir(os.path.join(ws, PHASES))) if ws else []:
         at, data = ws, _read_json(os.path.join(ws, PHASES, name, "phase.json"))
         execution = (data or {}).get("execution")
         tree = execution.get("worktree") if isinstance(execution, dict) else None
@@ -178,32 +171,12 @@ def _same_repo(at, location) -> bool:
         os.path.realpath(os.path.join(at, ours)) == os.path.realpath(os.path.join(location, theirs))
 
 
-def _ended(ws) -> list:
-    """The branches still held after their phase was ended as it stood: works/index.json's `held_branches` (scripts/
-    wf_section.py's held_branches builds it), each {phase, since, repo, branch, url, at: its repo's checkout, or None for a
-    repo not registered here}. [] with no such key."""
-    rows = (_read_json(os.path.join(ws, INDEX)) or {}).get("held_branches") if ws else None
-    if not isinstance(rows, list) or not rows:
-        return []
-    host, repos = _host_and_repos(ws)
-    return [dict(r, at=host if r.get("repo") is None else repos.get(r["repo"], (None, None))[1])
-            for r in rows if isinstance(r, dict) and isinstance(r.get("branch"), str) and r["branch"]
-            and isinstance(r.get("repo"), (str, type(None)))]
-
-
-def _ended_hold():
-    """scripts/wf_ended_hold.py, loaded only for a workspace where _ended lists a branch."""
-    sys.path.insert(0, SCRIPTS)
-    import wf_ended_hold  # noqa: E402 - a missing module fails open (decide_hold)
-    return wf_ended_hold
-
-
 def _read_refusals(held, at, tip: str, named: bool = True):
     """wf_record's refusals for the one repo a push or a draft sends, the one checked out at `at`, read at `tip`: the range
     `phase scope` reads (base = the engine's base rule, wf_record_git.resolve_base, from the phase's anchor; files = the
     product files base..tip). None when the record does not apply: no product file in it or, for a commit not `named` by
     a branch of the phase, none of the phase's own commits."""
-    sys.path.insert(0, SCRIPTS)
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
     import wf_record  # noqa: E402 - the validator; a missing module fails open (the caller's except)
     import wf_record_git  # noqa: E402
     from pathlib import Path
@@ -358,18 +331,12 @@ def _push_hits(e: dict, targets, current, here: bool) -> list:
     return out
 
 
-def _hold_push(args: list, location, session, moved: bool, changed: list):
+def _hold_push(args: list, location, session, changed: list):
     known, location = location is not None, session if location is None else location
     if not os.path.isdir(location):
         return None
-    ws = _workspace(location) or _workspace(session)
-    ended = _ended(ws) if known else []
-    if ended:
-        verdict = _ended_hold().ended_push(ended, args, location, moved, changed)
-        if verdict is not None:
-            return verdict
     targets = _push_targets(args, location)
-    phases = _held_phases(ws) if targets else []
+    phases = _held_phases(_workspace(location) or _workspace(session)) if targets else []
     if not phases:
         return None
     changed = any(_same_repo(at, location) for at in changed)
@@ -544,13 +511,7 @@ def _hold_gh(call, session, moved: bool, changed: list):
     if not opens and _gh_gives(tokens, verb_at, "--undo" if verb == "ready" else "--disable-auto"):
         return None
     inside = location is not None and os.path.isdir(location)
-    ws = (_workspace(location) if inside else None) or _workspace(session)
-    ended = _ended(ws)
-    if ended:
-        verdict = _ended_hold().ended_gh(ended, call, verb, verb_at, call.cwd if inside else None, moved)
-        if verdict is not None:
-            return verdict
-    phases = _held_phases(ws)
+    phases = _held_phases((_workspace(location) if inside else None) or _workspace(session))
     if not opens:
         for held in phases:
             pid = held.pid
@@ -610,7 +571,7 @@ def decide_hold(command: str, cwd):
             # with no folder given, only a full path passes here: never a remote's name, nor (`://`) a URL
             if args and "://" not in " ".join(args) and _temp_remote(args, None, call, os.path.realpath(cwd), False):
                 continue
-            verdict = _hold_gh(call, cwd, moved, changed) if args is None else _hold_push(args, git[3][0], cwd, moved, changed)
+            verdict = _hold_gh(call, cwd, moved, changed) if args is None else _hold_push(args, git[3][0], cwd, changed)
             if verdict is not None and verdict[0] == "deny":
                 return verdict
             advice = advice or verdict

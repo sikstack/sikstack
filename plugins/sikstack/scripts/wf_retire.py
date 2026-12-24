@@ -273,7 +273,7 @@ def _retire_archive(args: argparse.Namespace, pdir: Path) -> None:
     if why:
         print(f"record: {why}; one archive")
     print(f"archived phase {phase_id}: {archived_line(phase_id, dest)}")
-    for line in as_it_stands_lines(stands) if stands else []:
+    for line in as_it_stands_lines(phase_id, stands) if stands else []:
         print(line)
     if cloud:
         print("the execution block and its lease leave sikstack with the archive's move in this command's one batch")

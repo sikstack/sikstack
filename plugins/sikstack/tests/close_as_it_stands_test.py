@@ -15,7 +15,10 @@ linked ones (nothing leaves this machine):
 - the guard (hooks/guard_hold.py), asked for a push, a draft, a Ready and a merge in each state: refused while the phase is
   active, let go once it is ended, from a plain checkout, the main checkout of a former worktree phase and a host with
   several repos, linked too; refused again after `phase restore`; another active phase's branch stays refused throughout.
-  The archive's output says that nothing of the phase holds the work, a phase that had passed included.
+  The archive's output says that nothing of the phase holds the work, a phase that had passed included;
+- a pass, `gate open` and `check --record` in a checkout that does not hold the phase's recorded, unmerged branches (a phase
+  restored on main, switched by hand, a stack, several repos): refused in one line, nothing written, and the command it
+  names, run here, works; every other state is judged as it was; `phase restore` ends with the same line and switches nothing.
 
 Every case compares the origins' refs, the local branches and the stub `gh`'s log before and after.
 
@@ -144,9 +147,9 @@ def sends(branch: str, pr: str = "") -> list:
             f"gh pr ready {pr or branch}", f"gh pr merge {pr or branch} --squash"]
 
 
-# the archive's one line on the guard, the same in every state
+# the archive's one line on the guard, the same in every state but for the phase's id
 FREE = ("not held: with the phase archived, nothing of it refuses a push, a pull request, Ready or a merge of this work; each still "
-        "needs the operator's word; sikstack phase restore <P> brings the phase back, with any hold of its own")
+        "needs the operator's word; sikstack phase restore {pid} brings the phase back, with any hold of its own")
 
 
 def make_host(base: Path, repos=()) -> Path:
@@ -244,7 +247,7 @@ def case_local(base: Path) -> None:
     check("local: nothing else of the phase changed: no pass, no cleared gate", data == json.loads(was), str(data))
     check("local: the output holds the words, every line not done, and each branch and PR left as it is",
           all(line in out for line in [*WORDS.rstrip().splitlines(), *left]) and "no pass was recorded" in out
-          and f"left as it is: host:feat/one ({PR1}), host:feat/two (no PR opened)\n{FREE}\n" in out, out)
+          and f"left as it is: host:feat/one ({PR1}), host:feat/two (no PR opened)\n{FREE.format(pid='P1')}\n" in out, out)
     check("local: the origin, the stub gh's log and the local branches are as before",
           outside(base) == far and git(host, "branch", "--list") == branches, f"{outside(base)} {git(host, 'branch', '--list')}")
     rc_c, out_c = sik(host, "check", "--no-rebuild")
@@ -280,7 +283,7 @@ def case_unreadable(base: Path) -> None:
           rc == 0 and block.get("not_done") == [
               "slice P1.REVIEW (phase review): todo", "review: pending, not passed", "acceptance gate: never declared",
               "product files, no branch recorded for them: 1 changed product file(s) in the host: app.txt"]
-          and block.get("branches") == [] and f"no branch of its work is recorded, so none can be named\n{FREE}\n" in out,
+          and block.get("branches") == [] and f"no branch of its work is recorded, so none can be named\n{FREE.format(pid='P1')}\n" in out,
           f"rc={rc} {out} {block}")
     new_phase(host, "P2")
     edit(active(host, "P2") / "phase.json", lambda d: d.update(pr={"branches": "?"}, acceptance="?", review="?"))
@@ -368,7 +371,7 @@ def case_passed(base: Path) -> None:
         work(host, pid)
         asked(f"passed: {branch} passes before it is ended", host, "pass", sends(branch))
         out = must(host, "phase", "archive", pid, "--force", "--words", "stop here")
-        check(f"passed: {branch}: the same line", f"left as it is: host:{branch} (no PR opened)\n{FREE}\n" in out, out)
+        check(f"passed: {branch}: the same line", f"left as it is: host:{branch} (no PR opened)\n{FREE.format(pid=pid)}\n" in out, out)
         asked(f"passed: {branch} passes after it", host, "pass", sends(branch))
         commit(host / ".sikstack", f"chore: {pid} ended")
         must(host, "phase", "restore", pid)
@@ -434,10 +437,12 @@ def case_worktree(base: Path) -> None:
     kept = git(host, "branch", "--format=%(refname) %(objectname)")
     check("worktree: the set is gone, its branches and the origin as they were, no gh call",
           not wt.exists() and kept == branches and outside(base) == far and "phase/P1-" in git(host / ".sikstack", "branch", "--list"), kept)
-    check("worktree: the output says that nothing holds the work", FREE in out, out)
+    check("worktree: the output says that nothing holds the work", FREE.format(pid="P1") in out, out)
     asked("worktree: ended: its branch passes from the main checkout", host, "pass", sends("feat/one"))
     commit(host / ".sikstack", "chore: P1 closed")
-    must(host, "phase", "restore", "P1")
+    out = must(host, "phase", "restore", "P1")
+    check("worktree: restore says that main does not hold its branch, and the command that goes there", out.splitlines()[-1]
+          == f"its work is on host:feat/one, which {host} (on main) does not hold: git -C {host} switch feat/one", out)
     check("worktree: restore brings the phase back without the block",
           json.loads((active(host, "P1") / "phase.json").read_text(encoding="utf-8")) == was
           and last_event(host, "phase_restored").get(KEY) == block)
@@ -479,9 +484,211 @@ def case_set(base: Path) -> None:
     check("set: both branches kept, the origins as they were, no gh call", not wt.exists() and outside(base) == far
           and "feat/alpha" in git(host / "alpha", "branch", "--list") and "feat/gamma" in git(host / "gamma", "branch", "--list"), out)
     check("set: the output names what is left by repo, then says that nothing holds it",
-          f"left as it is: gamma:feat/gamma ({url}), alpha:feat/alpha (no PR opened)\n{FREE}\n" in out, out)
+          f"left as it is: gamma:feat/gamma ({url}), alpha:feat/alpha (no PR opened)\n{FREE.format(pid='P1')}\n" in out, out)
     for cwd, commands in calls:
         asked(f"set: ended: every one passes in {cwd.name}", cwd, "pass", commands)
+    commit(host / ".sikstack", "chore: P1 closed")
+    out = must(host, "phase", "restore", "P1")
+    lines = [f"its work is on {name}:feat/{name}, which {host}/{name} (on main) does not hold: git -C {host}/{name} switch feat/{name}"
+             for name in ("gamma", "alpha")]
+    more = "sikstack pr branch P1 --repo alpha --name feat/alpha"
+    check("set: restore names each branch with its way, the unrecorded one with the command that records it",
+          out.splitlines()[-2:] == [lines[0], f"{lines[1]}; no record names it: then {more}"], out)
+    shell(lines[1].split("does not hold: ")[1])
+    must(host, *more.split()[1:])
+    block = json.loads((active(host, "P1") / "phase.json").read_text(encoding="utf-8"))["pr"]["branches"]
+    check("set: that command records it", ("alpha", "feat/alpha") in [(e["repo"], e["branch"]) for e in block], str(block))
+
+
+def verdict(host: Path, pid: str, gate: bool = False) -> tuple:
+    """(what a pass typed in `host` gets, its text), asked in a copy so that `host` stays as it is: `elsewhere` (the checkout
+    does not hold the phase's work), `record` (judged by the review's record, which it lacks), `taken`, or the exit code. A
+    refusal that wrote anything says so. `gate`: `gate open` in place of the pass."""
+    copy = Path(tempfile.mkdtemp(dir=host.parent, prefix="copy-")) / "host"
+    shutil.copytree(host, copy, symlinks=True)
+    try:
+        if gate:
+            must(copy, "gate", pid, "require")
+        before = tree(copy / ".sikstack")
+        rc, out = sik(copy, *(("gate", pid, "open", "--walkthrough", "look") if gate else ("review", pid, "--verdict", "pass")))
+        out = out.replace(str(copy), str(host))
+        if rc and tree(copy / ".sikstack") != before:
+            return "a refusal that wrote", out
+        return "taken" if rc == 0 else "elsewhere" if "refused -- its work is on " in out else "record" if "R0: " in out else str(rc), out
+    finally:
+        shutil.rmtree(copy.parent)
+
+
+def judged(name: str, host: Path, pid: str, want: str, *says: str) -> None:
+    """A pass and `gate open` in `host` both get `want`; a refused pass is one line that holds each of `says`."""
+    (got, out), (opened, text) = verdict(host, pid), verdict(host, pid, gate=True)
+    check(f"{name}: {want}", got == opened == want and all(word in out for word in says)
+          and (want != "elsewhere" or "nothing was written" in out.splitlines()[0]), f"{got}/{opened} {out} {text}")
+
+
+def ready_to_pass(host: Path, pid: str) -> None:
+    new_phase(host, pid)
+    must(host, "gate", pid, "waive", "--note", "toy")
+    must(host, "slice", "status", f"{pid}.DECOMP", "done")
+
+
+def add(repo: Path, name: str) -> None:
+    (repo / name).write_text(f"{name}\n")
+    git(repo, "add", name)
+    git(repo, "commit", "-qm", f"feat: {name}")
+
+
+def shell(command: str) -> None:
+    subprocess.run(command, shell=True, check=True, capture_output=True, env=ENV)
+
+
+def case_checkout(base: Path) -> None:
+    """The pass reads a checkout that holds the phase's recorded, unmerged branches, or is refused with the way there."""
+    host = make_host(base)
+    ready_to_pass(host, "P1")
+    judged("checkout: no recorded branch, no product file", host, "P1", "taken")
+    must(host, "pr", "branch", "P1", "--name", "feat/low")
+    add(host, "low.txt")
+    must(host, "pr", "branch", "P1", "--name", "feat/top", "--base", "feat/low")
+    add(host, "top.txt")
+    record = active(host, "P1") / "phase.json"
+    here = f"git -C {host} "
+
+    def rows(fn) -> None:
+        edit(record, lambda d: fn(d["pr"]["branches"]))
+
+    judged("checkout: a stack, its top checked out", host, "P1", "record")
+    git(host, "switch", "-q", "--detach")
+    judged("checkout: a detached HEAD at the top", host, "P1", "record")
+    git(host, "switch", "-q", "feat/low")
+    judged("checkout: a stack, its lower branch checked out", host, "P1", "elsewhere",
+           f"its work is on host:feat/top, which {host} (on feat/low) does not hold: {here}switch feat/top -- nothing")
+    git(host, "switch", "-q", "main")
+    said = f"its work is on host:feat/low, host:feat/top, which {host} (on main) does not hold: {here}switch feat/top"
+    judged("checkout: an active phase switched to main by hand", host, "P1", "elsewhere", said + " -- nothing")
+    rc, out = sik(host, "check", "--no-rebuild", "--record", "P1")
+    check("checkout: check --record says the same", rc == 1 and said in out, out)
+
+    # ended and restored, from main and from the branch: the restore says it, switches nothing
+    commit(host / ".sikstack", "chore: P1")
+    for branch, line in (("main", said), ("feat/top", "its work is on host:feat/low, host:feat/top, which this checkout holds")):
+        git(host, "switch", "-q", branch)
+        must(host, "phase", "archive", "P1", "--force", "--words", "stop here")
+        out = must(host, "phase", "restore", "P1")
+        check(f"checkout: restored on {branch}: its last line says where the work is, and nothing is switched",
+              out.splitlines()[-1] == line and git(host, "branch", "--show-current") == branch, out)
+    git(host, "switch", "-q", "main")
+    judged("checkout: restored on main", host, "P1", "elsewhere", said)
+    asked("checkout: restored on main: Ready and the merge stay refused", host, "deny", sends("feat/top")[2:], "review has not passed")
+    git(host, "switch", "-qc", "other")
+    judged("checkout: another branch", host, "P1", "elsewhere", f"(on other) does not hold: {here}switch feat/top")
+    shell(said.split("does not hold: ")[1])
+    judged("checkout: after the command it names", host, "P1", "record")
+
+    # a lower branch that moved on: the top no longer holds it
+    git(host, "switch", "-q", "feat/low")
+    add(host, "late.txt")
+    git(host, "switch", "-q", "feat/top")
+    judged("checkout: the lower branch moved on", host, "P1", "elsewhere",
+           f"its work is on host:feat/low, which {host} (on feat/top) does not hold: {here}merge feat/low -- nothing")
+    git(host, "switch", "-q", "main")
+    out = verdict(host, "P1")[1]
+    command = out.split("does not hold: ")[-1].split(" -- nothing")[0]
+    check("checkout: from main, both steps are named", command == f"{here}switch feat/top && {here}merge feat/low", out)
+    if command.startswith(here):
+        shell(command.replace(" merge ", " merge -q --no-edit "))
+        judged("checkout: after both", host, "P1", "record")
+
+    # the top held by another worktree, live or its folder gone; then on the origin alone
+    git(host, "switch", "-q", "main")
+    side = base / "side"
+    git(host, "worktree", "add", "-q", str(side), "feat/top")
+    judged("checkout: the branch is in another worktree", host, "P1", "elsewhere",
+           f"does not hold: git -C {side} switch --detach && {here}switch feat/top -- nothing")
+    shutil.rmtree(side)
+    judged("checkout: that worktree's folder is gone", host, "P1", "elsewhere", f"{here}worktree prune; {here}switch feat/top -- nothing")
+    git(host, "worktree", "prune")
+    git(host, "push", "-q", "origin", "feat/top", "feat/low")
+    git(host, "branch", "-qD", "feat/top", "feat/low")
+    judged("checkout: the branches are on the origin alone", host, "P1", "elsewhere", f"{here}switch feat/top -- nothing")
+    shell(f"{here}switch feat/top")
+    judged("checkout: after the command", host, "P1", "record")
+    git(host, "switch", "-q", "main")
+
+    # what the record says of the pull requests
+    rows(lambda r: r[1].update(url=PR1, state="draft"))
+    judged("checkout: an open PR", host, "P1", "elsewhere", "(if its PR has merged: sikstack pr sync P1) -- nothing")
+    edit(record, lambda d: d["pr"].update(waived={"note": "toy", "at": "2026-01-01T00:00:00+00:00"}))
+    judged("checkout: a waived PR with a recorded branch", host, "P1", "elsewhere")
+    edit(record, lambda d: (d["pr"].update(waived=None), d.pop("pass_record")))
+    judged("checkout: a legacy phase", host, "P1", "elsewhere")
+    edit(record, lambda d: d.update(pass_record=True))
+    rows(lambda r: [e.update(state="closed") for e in r])
+    judged("checkout: closed PRs and no other", host, "P1", "elsewhere")
+    rows(lambda r: r[1].update(state="merged"))
+    judged("checkout: one merged, one closed", host, "P1", "taken")
+    rows(lambda r: [e.update(state="merged") for e in r])
+    judged("checkout: both recorded as merged (a squash)", host, "P1", "taken")
+    rows(lambda r: [e.pop("state") for e in r])
+
+    # merged by a merge commit, seen on the origin's main before this checkout has it
+    git(host, "switch", "-qc", "land")
+    git(host, "merge", "-q", "--no-ff", "-m", "merge", "feat/top")
+    git(host, "push", "-q", "origin", "land:main")
+    git(host, "switch", "-q", "main")
+    git(host, "branch", "-qD", "land")
+    judged("checkout: its base on the origin holds the work", host, "P1", "taken")
+    git(host, "merge", "-q", "--ff-only", "origin/main")
+    judged("checkout: this checkout's main holds the work", host, "P1", "record")
+    must(host, "phase", "archive", "P1", "--force")
+    out = must(host, "phase", "restore", "P1")
+    check("checkout: merged work is on no branch: restore names none", "its work is on" not in out, out)
+
+    # deleted everywhere; a phase that records none
+    must(host, "phase", "archive", "P1", "--force")
+    ready_to_pass(host, "P2")
+    must(host, "pr", "branch", "P2", "--name", "feat/gone")
+    add(host, "gone.txt")
+    git(host, "switch", "-q", "main")
+    judged("checkout: an unmerged branch", host, "P2", "elsewhere", f"{here}switch feat/gone")
+    git(host, "branch", "-qD", "feat/gone")
+    judged("checkout: the branch was deleted", host, "P2", "taken")
+    git(host, "switch", "-qc", "feat/unrecorded")
+    edit(active(host, "P2") / "phase.json", lambda d: d["pr"].update(branches=[]))
+    add(host, "unrecorded.txt")
+    git(host, "switch", "-q", "main")
+    judged("checkout: work on a branch the phase does not record", host, "P2", "taken")
+
+    # a pass, taken for good: refused on main, recorded on the branch with the review's record
+    git(host, "switch", "-q", "feat/unrecorded")
+    must(host, "pr", "branch", "P2", "--name", "feat/unrecorded")
+    topics = active(host, "P2") / "topics"
+    topics.mkdir(exist_ok=True)
+    (topics / "review-record.json").write_text(json.dumps(
+        {"heads": {"host": git(host, "rev-parse", "HEAD")}, "rulings": []}))
+    git(host, "switch", "-q", "main")
+    judged("checkout: a record that holds, on main", host, "P2", "elsewhere")
+    git(host, "switch", "-q", "feat/unrecorded")
+    judged("checkout: the same record, on the branch", host, "P2", "taken")
+
+
+def case_checkout_repos(base: Path) -> None:
+    """Several repos: the one off its branch is named, one not on this disk is not; and a restored set's kept branches."""
+    host = make_host(base, repos=("alpha", "beta"))
+    ready_to_pass(host, "P1")
+    for name in ("alpha", "beta"):
+        must(host, "pr", "branch", "P1", "--repo", name, "--name", f"feat/{name}")
+        add(host / name, "one.txt")
+    judged("repos: each on its branch", host, "P1", "record")
+    git(host / "beta", "switch", "-q", "main")
+    judged("repos: one of two is not", host, "P1", "elsewhere",
+           f"refused -- its work is on beta:feat/beta, which {host}/beta (on main) does not hold: git -C {host}/beta switch feat/beta -- nothing")
+    (host / "beta").rename(base / "beta-away")
+    judged("repos: that repo is not on this disk", host, "P1", "record")
+    (base / "beta-away").rename(host / "beta")
+    git(host / "alpha", "switch", "-q", "main")
+    out = verdict(host, "P1")[1]
+    check("repos: both are named in one line", "alpha switch feat/alpha; its work is on beta:feat/beta" in out.splitlines()[0], out)
 
 
 def start_fake(base: Path) -> tuple:
@@ -539,9 +746,12 @@ def case_linked(base: Path) -> None:
             check(f"linked {pid}: the origin, gh and the branch as they were, check holds, find finds it by the words",
                   outside(base) == far and branch in git(host, "branch", "--list") and sik(host, "check")[0] == 0
                   and must(host, "find", "zanzibar", branch).startswith(f"{pid}  phase"), out)
-            check(f"linked {pid}: the output says that nothing holds the work", FREE in out, out)
+            check(f"linked {pid}: the output says that nothing holds the work", FREE.format(pid=pid) in out, out)
             asked(f"linked {pid}: ended: its branch passes", host, "pass", sends(branch))
-            must(host, "phase", "restore", pid)
+            git(host, "switch", "-q", "main")
+            out = must(host, "phase", "restore", pid)
+            check(f"linked {pid}: restore names the branch main does not hold, and the command",
+                  f"its work is on host:{branch}, which {host} (on main) does not hold: git -C {host} switch {branch}" in out, out)
             asked(f"linked {pid}: restored: refused again", host, "deny", sends(branch), pid, "review has not passed")
             event = last_event(host, "phase_restored", held_text(server, "works/events.jsonl"))
             check(f"linked {pid}: restore puts the phase back in sikstack without the block",
@@ -567,7 +777,8 @@ def main() -> int:
                    XDG_CONFIG_HOME=str(tmp / "xdg"), CLAUDE_CONFIG_DIR=str(home / "claude"), PYTHONDONTWRITEBYTECODE="1",
                    SIKSTACK_REFRESH_SYNC="1",  # the default checkout's refresh in the foreground: nothing writes between two steps
                    PATH=f"{bin_}{os.pathsep}{os.environ.get('PATH', '')}", GH_LOG=str(tmp / "gh.log"))
-        for case in (case_local, case_unreadable, case_guard, case_passed, case_agenda, case_worktree, case_set, case_linked):
+        for case in (case_local, case_unreadable, case_guard, case_passed, case_agenda, case_worktree, case_set,
+                     case_checkout, case_checkout_repos, case_linked):
             base = tmp / case.__name__
             base.mkdir()
             try:

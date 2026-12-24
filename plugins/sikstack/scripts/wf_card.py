@@ -431,7 +431,7 @@ def as_it_stands(pdir: Path, words: str, set_branches=None) -> dict:
     return {"at": now_iso(), "words": words, "not_done": left, "branches": rows}
 
 
-def as_it_stands_lines(block: dict) -> list:
+def as_it_stands_lines(phase_id: str, block: dict) -> list:
     """What `phase archive --words` prints of the block it stored. The guard reads active phases alone, so an archived one,
     its review passed or not, refuses nothing (another active phase that recorded the branch still may)."""
     lines = ["closed as it stands, in the operator's words:", *(f"  {line}" for line in block["words"].splitlines())]
@@ -440,7 +440,7 @@ def as_it_stands_lines(block: dict) -> list:
     named = ", ".join(f"{_pr_label(row)} ({row['url'] or 'no PR opened'})" for row in block["branches"])
     lines.append(f"left as it is: {named}" if named else "left as it is: no branch of its work is recorded, so none can be named")
     lines.append("not held: with the phase archived, nothing of it refuses a push, a pull request, Ready or a merge of this work; each "
-                 f"still needs the operator's word; {WORKFLOW_CMD} phase restore <P> brings the phase back, with any hold of its own")
+                 f"still needs the operator's word; {WORKFLOW_CMD} phase restore {phase_id} brings the phase back, with any hold of its own")
     lines.append("no pass was recorded and no gate cleared; nothing was pushed, marked Ready, merged or closed")
     code = sys.stdout.encoding or "utf-8"  # their words never stop the command on a terminal that cannot show them
     return [line.encode(code, "backslashreplace").decode(code) for line in lines]
@@ -547,7 +547,7 @@ def cmd_phase_archive(args: argparse.Namespace) -> None:
         print(line)
     if not args.all_phases:
         print(f"archived phase {args.phase}: {archived_line(args.phase, archived[0][1])}")
-        for line in as_it_stands_lines(stands) if stands else []:
+        for line in as_it_stands_lines(args.phase, stands) if stands else []:
             print(line)
         return
     print(f"archived {len(archived)} phase(s):")

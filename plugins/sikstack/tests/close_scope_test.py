@@ -579,7 +579,9 @@ def case_waived_unmerged(base: Path) -> None:
     git(one, "switch", "-q", "main")
     _prep_review(one, git(one, "rev-parse", "feat/x"), repo="host")
     _ok(one, "pr", "record", "P1", "--waive", "--note", "no PR")
+    git(one, "switch", "-q", "feat/x")  # a pass is taken only where the recorded branch's work is
     _ok(one, "review", "P1", "--verdict", "pass")
+    git(one, "switch", "-q", "main")
     _commit_if_dirty(one / ".sikstack", "chore: pass")
     out0 = run(one, ENV, "close", "P1")[1]
     peer = base / "waived-one-peer"

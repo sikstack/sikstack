@@ -11,7 +11,11 @@ linked ones (nothing leaves this machine):
 - a worktree phase, typed in the set and in the main checkout: the same record, the set removed, each branch with
   commits kept; a refusal leaves the set, and the rerun line it prints gives the shell the same words back;
 - linked, on the default stream and in a worktree phase: sikstack holds the same record;
-- the agenda: only a phase archived after a pass reads done, and an archived one never makes it In progress.
+- the agenda: only a phase archived after a pass reads done, and an archived one never makes it In progress;
+- the guard (hooks/guard_hold.py), asked for a push, a draft, a Ready and a merge in each state: an ended phase's branch
+  stays held by its name in its repo, from a plain checkout, the main checkout of a former worktree phase and a host with
+  several repos, linked too (a second checkout as well); `phase restore` or another phase that records the branch since
+  lifts it; no other branch, repo or phase is held, nor a phase archived by a plain `--force` or after its pass.
 
 Every case compares the origins' refs, the local branches and the stub `gh`'s log before and after.
 
@@ -116,6 +120,37 @@ def shell_words(text: str, start: str) -> list:
     proc = subprocess.run(["sh", "-c", "sikstack() { printf '%s\\0' \"$@\"; exit; }\n" + text[at:]], capture_output=True,
                           encoding="utf-8", env=ENV)
     return proc.stdout.split("\0")[:-1]
+
+
+def guard(cwd: Path, command: str) -> tuple:
+    """(deny | advice | pass, the guard's text) for a Bash call of the main session in `cwd`."""
+    hook = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(cwd), "tool_input": {"command": command}}
+    out = subprocess.run([sys.executable, str(PLUGIN / "hooks/guard.py")], input=json.dumps(hook), capture_output=True,
+                         encoding="utf-8", env=ENV, cwd=str(cwd)).stdout.strip()
+    said = json.loads(out)["hookSpecificOutput"] if out else {}
+    return said.get("permissionDecision") or ("advice" if said else "pass"), said.get("permissionDecisionReason") or ""
+
+
+def asked(name: str, cwd: Path, want: str, commands, *says: str) -> None:
+    """Each of `commands` gets the decision `want` in `cwd`, its text holding every one of `says`."""
+    got = {command: guard(cwd, command) for command in commands}
+    wrong = {c: g for c, g in got.items() if g[0] != want or not all(word in g[1] for word in says)}
+    check(name, not wrong, str(wrong))
+
+
+def held_rows(host: Path) -> list:
+    """[(phase, repo, branch, url)] of works/index.json's held branches."""
+    rows = json.loads((host / ".sikstack/works/index.json").read_text(encoding="utf-8")).get("held_branches", [])
+    return [(r["phase"], r["repo"], r["branch"], r["url"]) for r in rows]
+
+
+def sends(branch: str, pr: str = "") -> list:
+    """A push, a draft, a Ready and a merge that name `branch` (or, the last two, its pull request `pr`)."""
+    return [f"git push -u origin {branch}", f"gh pr create --draft --base main --head {branch}",
+            f"gh pr ready {pr or branch}", f"gh pr merge {pr or branch} --squash"]
+
+
+ENDED = ("ended as it stood on 20", "was not reviewed", "sikstack phase restore", "a new phase that records the branch", "`!`")
 
 
 def make_host(base: Path, repos=()) -> Path:
@@ -249,7 +284,8 @@ def case_unreadable(base: Path) -> None:
           rc == 0 and block.get("not_done") == [
               "slice P1.REVIEW (phase review): todo", "review: pending, not passed", "acceptance gate: never declared",
               "product files, no branch recorded for them: 1 changed product file(s) in the host: app.txt"]
-          and block.get("branches") == [] and "no branch of its work is recorded" in out, f"rc={rc} {out} {block}")
+          and block.get("branches") == [] and "no branch of its work is recorded" in out and "nothing holds it" in out
+          and "still held" not in out and held_rows(host) == [], f"rc={rc} {out} {block}")
     new_phase(host, "P2")
     edit(active(host, "P2") / "phase.json", lambda d: d.update(pr={"branches": "?"}, acceptance="?", review="?"))
     (active(host, "P2") / "slices/P2.DECOMP/slice.json").write_text("{ not json")
@@ -263,6 +299,120 @@ def case_unreadable(base: Path) -> None:
               "slice P2.S9: its slice.json could not be read", "review: its record could not be read",
               "acceptance gate: its record could not be read",
               "pull requests: the record of its branches could not be read"], f"rc={rc} {out} {block}")
+
+
+def case_guard(base: Path) -> None:
+    host = make_host(base)
+    new_phase(host, "P1")
+    half_done(host, "P1")
+    must(host, "pr", "branch", "P1", "--name", "feat/one")
+    work(host, "one")
+    must(host, "pr", "branch", "P1", "--name", "feat/two")
+    work(host, "two")
+    edit(active(host, "P1") / "phase.json", lambda d: d["pr"]["branches"][0].update(url=PR1, opened_at="2026-01-01T00:00:00+00:00"))
+    git(host, "branch", "mine", "main")
+    git(host, "branch", "feat/one-more", "main")
+    git(host, "switch", "-q", "main")
+    mine = ["git push origin main", "git push -u origin mine", "git push", "git push origin feat/one-more", "git push origin mine:other",
+            "gh pr create --draft --head mine", "gh pr create --fill", "gh pr ready 2", "gh pr merge mine", "gh pr merge",
+            "gh pr ready https://github.com/acme/toy/pull/2"]
+    one, two = [*sends("feat/one", PR1), "gh pr merge 1", "gh pr ready feat/one"], sends("feat/two")
+    asked("guard: active and not reviewed: a push, a draft, a Ready and a merge of its branches are refused", host, "deny",
+          one + two, "review has not passed")
+    out = must(host, "phase", "archive", "P1", "--force", "--words", "stop here")
+    rows = [("P1", None, "feat/one", PR1), ("P1", None, "feat/two", None)]
+    check("guard: the archive lists both branches as held, and says so with the ways on", held_rows(host) == rows
+          and "still held, by name: host:feat/one, host:feat/two:" in out and "phase restore P1 and a review" in out
+          and "work on any other branch is not held" in out and "not held:" not in out, f"{held_rows(host)} {out}")
+    asked("guard: ended as it stood: the same calls stay refused, each naming why and the ways on", host, "deny", one + two, *ENDED)
+    asked("guard: every way to name the branch, its commit's push onto the base and its PR", host, "deny", [
+        "git push origin feat/one:refs/heads/feat/one", "git push origin feat/one:main", "git push origin feat/two:feat/one",
+        "git push --all origin", "git push origin 'refs/heads/*:refs/heads/*'", f"git -C {host} push origin feat/one",
+        "b=feat/one; git push origin $b", "git push $REMOTE feat/one", "git push origin $SHA:feat/one", "true && git push origin feat/one | tail -2",
+        "git switch feat/one && git push origin feat/one", "gh pr new -d -H feat/one", 'gh pr create --title "$T" --head feat/one',
+        "gh pr ready '#1'", "gh pr merge 1 -R acme/toy", f"cd /tmp && gh pr merge {PR1}", f'gh pr merge {PR1} --body "$B"'], *ENDED)
+    asked("guard: nothing else is held: the operator's branches and PRs, another repo's, and a word it cannot read", host, "pass", [
+        *mine, "git push origin $b", 'cd "$D" && git push origin feat/one', "gh pr merge $PR", "gh pr merge 1 -R acme/other",
+        "gh pr merge feat/one -R acme/other", "gh pr merge 1 -R $R", "gh pr ready https://github.com/acme/other/pull/1",
+        "gh pr merge bob:feat/one", "gh pr merge 2 --body feat/one", "git push --dry-run origin feat/one", "git push origin :feat/one",
+        "gh pr ready --undo 1", "gh pr merge 1 --disable-auto", "gh pr view 1", "git fetch origin feat/one", "git push --help"])
+    git(host, "switch", "-q", "feat/one")
+    asked("guard: checked out, the calls that name no branch are its own", host, "deny", [
+        "git push", "git push origin HEAD", "git push origin HEAD:other", "git commit -qam x && git push", "gh pr create --draft --title t",
+        'gh pr create -d --title "$T" --body "$B"', "gh pr ready", "gh pr merge --squash"], *ENDED)
+    asked("guard: checked out, a call that names another branch or PR passes, and one after a switch", host, "pass", [
+        "git push origin mine", "gh pr merge 2", "gh pr create --draft --head mine", "git switch mine && git push", "git push origin $b",
+        "gh pr merge $PR", "gh pr create $ARGS", "gh pr create --draft $ARGS"])
+    git(host, "switch", "-q", "main")
+
+    index = host / ".sikstack/works/index.json"
+    was = index.read_bytes()
+    key = json.loads(was)["held_branches"]
+    index.unlink()
+    must(host, "check")
+    check("guard: check rebuilds the same list from the archived records", json.loads(index.read_text())["held_branches"] == key)
+    index.write_text("{ not json")
+    asked("guard: an unreadable index holds nothing", host, "pass", one)
+    index.write_text(json.dumps({"held_branches": [7, {"branch": 3}, {"branch": "feat/one", "repo": ["x"]}, {"branch": "feat/one", "repo": "gone"}]}))
+    asked("guard: a malformed list, or a repo not registered here, holds nothing", host, "pass", one)
+    index.write_bytes(was)
+    (host / ".sikstack/works/phases/active").rmdir()  # as git leaves it in a checkout that took in the archive
+    asked("guard: held with no active/ folder", host, "deny", one, *ENDED)
+    (host / ".sikstack/works/phases/active").mkdir()
+
+    must(host, "phase", "restore", "P1")
+    asked("guard: restored: the phase's own hold applies again, and the list is empty", host, "deny", one + two, "review has not passed")
+    check("guard: restored: no held branch is listed, the key gone", "held_branches" not in json.loads(index.read_text()))
+    out = must(host, "phase", "archive", "P1", "--force")
+    check("guard: a plain --force lists nothing and says nothing of a hold", held_rows(host) == [] and "held" not in out, out)
+    asked("guard: a plain --force holds nothing, as before", host, "pass", one + two)
+
+    must(host, "phase", "restore", "P1")
+    new_phase(host, "P0")  # a phase that has passed cannot take the branch over
+    must(host, "gate", "P0", "waive", "--note", "toy")
+    must(host, "slice", "status", "P0.DECOMP", "done")
+    must(host, "review", "P0", "--verdict", "pass")
+    must(host, "phase", "archive", "P1", "--force", "--words", "stop here")
+    git(host, "switch", "-q", "feat/one")
+    time.sleep(1.1)  # the stamps are whole seconds
+    must(host, "pr", "branch", "P0", "--name", "feat/one")
+    check("guard: a phase that had passed before it recorded the branch lifts nothing", held_rows(host) == rows, str(held_rows(host)))
+    new_phase(host, "P2")
+    must(host, "slice", "start", "P2.DECOMP")
+    must(host, "pr", "branch", "P2", "--name", "feat/one")
+    check("guard: a new phase that records the branch lifts that one alone", held_rows(host) == rows[1:], str(held_rows(host)))
+    work(host, "one more")
+    asked("guard: the new phase's own hold applies to it", host, "deny", sends("feat/one"), "P2", "review has not passed")
+    asked("guard: the other branch stays held", host, "deny", two, *ENDED)
+    must(host, "phase", "archive", "P2", "--force")
+    check("guard: still lifted once that phase is archived too", held_rows(host) == rows[1:], str(held_rows(host)))
+
+    git(host, "push", "-q", "origin", "feat/two:main")  # the operator's own merge, outside the hook
+    git(host, "fetch", "-q", "origin")
+    asked("guard: commits already on the repo's default branch may be pushed", host, "pass", ["git push origin feat/two"])
+    asked("guard: and not with a commit made in the same command", host, "deny",
+          ["git switch feat/two && git commit -qam more && git push origin feat/two"], *ENDED)
+
+
+def case_not_held(base: Path) -> None:
+    """A phase the hold did not cover before it was ended is not held after: a passed one, and one with no stamp."""
+    host = make_host(base)
+    for pid, branch in (("P1", "feat/passed"), ("P2", "feat/legacy")):
+        git(host, "switch", "-q", "main")
+        new_phase(host, pid)
+        must(host, "gate", pid, "waive", "--note", "toy")
+        must(host, "slice", "status", f"{pid}.DECOMP", "done")
+        must(host, "pr", "branch", pid, "--name", branch)
+        if pid == "P1":
+            must(host, "review", pid, "--verdict", "pass")
+        else:
+            edit(active(host, pid) / "phase.json", lambda d: d.pop("pass_record"))
+        work(host, pid)
+        asked(f"not held: {branch} passes before it is ended", host, "pass", sends(branch))
+        out = must(host, "phase", "archive", pid, "--force", "--words", "stop here")
+        check(f"not held: {branch}: no hold is listed, and the output says it is not held",
+              held_rows(host) == [] and f"not held: host:{branch}" in out and "still held" not in out, out)
+        asked(f"not held: {branch} passes after it", host, "pass", sends(branch))
 
 
 def case_agenda(base: Path) -> None:
@@ -322,7 +472,21 @@ def case_worktree(base: Path) -> None:
     kept = git(host, "branch", "--format=%(refname) %(objectname)")
     check("worktree: the set is gone, its branches and the origin as they were, no gh call",
           not wt.exists() and kept == branches and outside(base) == far and "phase/P1-" in git(host / ".sikstack", "branch", "--list"), kept)
+    asked("worktree: from the main checkout, its branch stays held, and the operator's do not", host, "deny", sends("feat/one"), *ENDED)
+    asked("worktree: the operator's own push from there passes", host, "pass", ["git push origin main", "git push", "gh pr merge"])
     commit(host / ".sikstack", "chore: P1 closed")
+    new_phase(host, "P2")
+    must(host, "worktree", "start", "P2", "--host-branch", "feat/one")
+    wt2 = Path(json.loads((active(host, "P2") / "phase.json").read_text())["execution"]["host_worktree"])
+    asked("worktree: held in a later phase's worktree until that phase records the branch", wt2, "deny", ["git push origin feat/one"], *ENDED)
+    must(wt2, "pr", "branch", "P2", "--name", "feat/one")
+    must(host, "check")
+    check("worktree: recorded by a phase in its own worktree, the branch is lifted there and in the main checkout",
+          held_rows(wt2) == [] and held_rows(host) == [], f"{held_rows(wt2)} {held_rows(host)}")
+    commit(wt2 / ".sikstack", "chore: P2")
+    commit(host / ".sikstack", "chore: P2 under way")
+    must(host, "phase", "archive", "P2", "--force")
+    commit(host / ".sikstack", "chore: P2 gone")
     must(host, "phase", "restore", "P1")
     check("worktree: restore brings the phase back without the block",
           json.loads((active(host, "P1") / "phase.json").read_text(encoding="utf-8")) == was
@@ -354,6 +518,17 @@ def case_set(base: Path) -> None:
                                         {"repo": "alpha", "branch": "feat/alpha", "url": None}], f"rc={rc} {out} {block}")
     check("set: both branches kept, the origins as they were, no gh call", not wt.exists() and outside(base) == far
           and "feat/alpha" in git(host / "alpha", "branch", "--list") and "feat/gamma" in git(host / "gamma", "branch", "--list"), out)
+    check("set: the output and the list name the held branches by repo", "still held, by name: gamma:feat/gamma, alpha:feat/alpha:" in out
+          and held_rows(host) == [("P1", "gamma", "feat/gamma", url), ("P1", "alpha", "feat/alpha", None)], f"{out} {held_rows(host)}")
+    for name in ("alpha", "gamma"):
+        git(host / "beta", "branch", f"feat/{name}")
+    git(host / "alpha", "branch", "feat/gamma")
+    asked("set: each is held in its own repo", host / "alpha", "deny", [*sends("feat/alpha"), f"git -C {host}/gamma push origin feat/gamma"], *ENDED)
+    asked("set: its PR by number in its repo, or by URL from anywhere", host / "gamma", "deny", [*sends("feat/gamma", "4"), *sends("feat/gamma", url)], *ENDED)
+    asked("set: from the host, by folder and by URL", host, "deny", ["cd alpha && git push origin feat/alpha", f"gh pr ready {url}",
+                                                                 "git -C gamma push origin feat/gamma"], *ENDED)
+    asked("set: another repo's branch of the same name, and its PR of the same number, are free", host / "beta", "pass",
+          [*sends("feat/alpha"), *sends("feat/gamma"), "gh pr merge 4", f"git -C {host}/alpha push origin feat/gamma"])
 
 
 def start_fake(base: Path) -> tuple:
@@ -411,7 +586,27 @@ def case_linked(base: Path) -> None:
             check(f"linked {pid}: the origin, gh and the branch as they were, check holds, find finds it by the words",
                   outside(base) == far and branch in git(host, "branch", "--list") and sik(host, "check")[0] == 0
                   and must(host, "find", "zanzibar", branch).startswith(f"{pid}  phase"), out)
+            index, rows = host / ".sikstack/works/index.json", [(pid, None, branch, None)]
+            check(f"linked {pid}: the main checkout's list holds the branch", held_rows(host) == rows and "still held" in out, f"{held_rows(host)} {out}")
+            index.unlink()
+            shutil.rmtree(host / ".sikstack/cache", ignore_errors=True)
+            must(host, "check")
+            check(f"linked {pid}: with the archived record in sikstack alone, check rebuilds the list",
+                  held_rows(host) == rows and not list((host / ".sikstack/works/phases/archived").glob("*/phase.json")), str(held_rows(host)))
+            asked(f"linked {pid}: the guard refuses its push, its PR, Ready and a merge", host, "deny", sends(branch), *ENDED)
+            if pid == "P1":
+                second = make_host(base / "second")
+                must(second, "link", f"{server}/projects/proj-1", "--paste-key", stdin=key + "\n")
+                was_there = held_rows(second)  # link and sync only copy files; any other command, the session's `next` too, rebuilds
+                out = must(second, "next")
+                check("linked: a second checkout lists it from its first command after the link", was_there == [] and held_rows(second) == rows,
+                      f"{was_there} {held_rows(second)} {out}")
+                git(second, "branch", branch)
+                git(second, "commit", "-q", "--allow-empty", "-m", "feat: theirs")
+                git(second, "branch", "-f", branch)
+                asked("linked: and its guard refuses the push", second, "deny", [f"git push origin {branch}"], *ENDED)
             must(host, "phase", "restore", pid)
+            check(f"linked {pid}: restored, nothing is listed", held_rows(host) == [], str(held_rows(host)))
             event = last_event(host, "phase_restored", held_text(server, "works/events.jsonl"))
             check(f"linked {pid}: restore puts the phase back in sikstack without the block",
                   held(server, f"works/phases/active/{pid}/phase.json") == was and event.get(KEY) == block, f"was={was} event={event}")
@@ -434,8 +629,9 @@ def main() -> int:
                     if not k.startswith(("CLAUDE", "ANTHROPIC_", "SIKSTACK_")) and k not in ("WORKFLOW_CMD", "GIT_DIR", "GIT_WORK_TREE")})
         ENV.update(GIT_CONFIG_GLOBAL=str(home / "gitconfig"), GIT_CONFIG_NOSYSTEM="1", SIKSTACK_NO_OFFER="1",
                    XDG_CONFIG_HOME=str(tmp / "xdg"), CLAUDE_CONFIG_DIR=str(home / "claude"), PYTHONDONTWRITEBYTECODE="1",
+                   SIKSTACK_REFRESH_SYNC="1",  # the default checkout's refresh in the foreground: nothing writes between two steps
                    PATH=f"{bin_}{os.pathsep}{os.environ.get('PATH', '')}", GH_LOG=str(tmp / "gh.log"))
-        for case in (case_local, case_unreadable, case_agenda, case_worktree, case_set, case_linked):
+        for case in (case_local, case_unreadable, case_guard, case_not_held, case_agenda, case_worktree, case_set, case_linked):
             base = tmp / case.__name__
             base.mkdir()
             try:

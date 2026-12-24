@@ -33,6 +33,10 @@ The end of a phase takes the answer you give, and records nothing you did not sa
   opened or not merged. It records no pass and no cleared gate, pushes, merges and closes nothing, and names each branch
   and pull request it leaves as it is. `find` finds the phase by your words, and `phase restore <P>` brings it back. A
   plain `--force` stays for cleanup.
+- **The branch of a phase ended that way stays held.** The guard goes on refusing a push, a pull request, Ready and a merge
+  of each branch the archive named, by its name in its repo, until `phase restore <P>` and a review, or until a new phase
+  records the branch. The archive says which branches are held, or that nothing holds the work: a branch no phase recorded
+  is not known. A phase that had passed its review, and one archived by a plain `--force`, hold nothing.
 - **An agenda no longer calls an unfinished phase done.** A phase archived with no review passed, in the past too, reads
   "archived, not finished" (or "archived while still planned"), is not counted as done, and does not keep its agenda In
   progress.

@@ -5,7 +5,7 @@ import shutil
 import sys
 
 from wf_store import NESTED, NESTED_PROBLEMS, ROOT, shown, WORKFLOW_CMD
-from wf_model import ACTIVE, ARCHIVED, now_iso, _one_line, PHASE_MD_BUDGET, read_json, slice_closed, slugify, timestamp
+from wf_model import ACTIVE, ARCHIVED, now_iso, _one_line, PHASE_MD_BUDGET, read_json, slice_closed, slugify, timestamp, WORKS
 from wf_stamp import engine_mutation, engine_stale, write_json
 from wf_ids import all_active_phases, append_event, phase_dirs, phase_execution, slice_dirs
 from wf_gitio import _branch_exists, _git, _git_available
@@ -14,7 +14,7 @@ from wf_select import (
     STOP_STATUSES, stream_phases, wave_held,
 )
 from wf_notebook import notebook_step
-from wf_section import rebuild_index_and_state
+from wf_section import HELD_BRANCHES, rebuild_index_and_state
 from wf_validate import validate
 from wf_phases import require_phase
 from wf_review import _left_to_close_holds, no_product_file
@@ -432,12 +432,23 @@ def as_it_stands(pdir: Path, words: str, set_branches=None) -> dict:
 
 
 def as_it_stands_lines(block: dict) -> list:
-    """What `phase archive --words` prints of the block it stored."""
+    """What `phase archive --words` prints of the block it stored, after the rebuild: which of its branches the guard still
+    holds is read back from works/index.json, the list the guard reads, so no hold is named that is not there."""
     lines = ["closed as it stands, in the operator's words:", *(f"  {line}" for line in block["words"].splitlines())]
     lines += [f"not done ({len(block['not_done'])}):", *(f"  - {line}" for line in block["not_done"])] if block["not_done"] else [
         "not done: nothing found open in its record"]
     named = ", ".join(f"{_pr_label(row)} ({row['url'] or 'no PR opened'})" for row in block["branches"])
-    lines.append(f"left as it is: {named}" if named else "left as it is: no branch of its work is recorded, so none can be named")
+    lines.append(f"left as it is: {named}" if named else "left as it is: no branch of its work is recorded, so none can be named and "
+                 "nothing holds it: a push of it is not refused")
+    rows = [row for row in read_json(WORKS / "index.json").get(HELD_BRANCHES, []) if row["since"] == block["at"]]
+    held = [_pr_label(row) for row in rows]
+    free = [label for label in map(_pr_label, block["branches"]) if label not in held]
+    if held:
+        lines.append(f"still held, by name: {', '.join(held)}: the guard refuses a push, a pull request, Ready and a merge of it "
+                     f"until {WORKFLOW_CMD} phase restore {rows[0]['phase']} and a review, or a new phase that records the branch; "
+                     "work on any other branch is not held")
+    if free:
+        lines.append(f"not held: {', '.join(free)}: the phase's review had passed, or the phase is older than the hold")
     lines.append("no pass was recorded and no gate cleared; nothing was pushed, marked Ready, merged or closed")
     code = sys.stdout.encoding or "utf-8"  # their words never stop the command on a terminal that cannot show them
     return [line.encode(code, "backslashreplace").decode(code) for line in lines]

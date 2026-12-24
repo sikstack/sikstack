@@ -917,7 +917,10 @@ def main() -> int:
                if not k.startswith(("CLAUDE", "ANTHROPIC_", "SIKSTACK_")) and k not in ("WORKFLOW_CMD", "GIT_DIR", "GIT_WORK_TREE")}
         ENV.update(GIT_CONFIG_GLOBAL=str(home / "gitconfig"), GIT_CONFIG_NOSYSTEM="1", SIKSTACK_NO_OFFER="1",
                    XDG_CONFIG_HOME=str(tmp / "xdg"), CLAUDE_CONFIG_DIR=str(home / "claude"),
-                   PYTHONDONTWRITEBYTECODE="1")
+                   PYTHONDONTWRITEBYTECODE="1",
+                   # the default checkout's refresh in the foreground: detached, it rewrites the dashboards between
+                   # merge_phase_branch's commit and its merge, which git then refuses to start
+                   SIKSTACK_REFRESH_SYNC="1")
         case_closed_pr_reopen(tmp)
         case_change_before_a_pr(tmp)
         case_host_branch_after_teardown(tmp)

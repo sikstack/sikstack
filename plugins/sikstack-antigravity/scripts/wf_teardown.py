@@ -13,7 +13,7 @@ from wf_ids import append_event
 from wf_gitio import _git, _git_available, _parse_worktree_list, _phase_json_at_ref, _worktree_entries
 from wf_section import rebuild_index_and_state
 from wf_discard import (_discardable_ignored, _ignored_worktree_files, _worktree_dirt, DISCARDABLE_CACHE_DIRS,
-                        GENERATED_CLASSES, PLAYWRIGHT_OUTPUT, untracked_discard_step)
+                        discard_counts, GENERATED_CLASSES, PLAYWRIGHT_OUTPUT, untracked_discard_step)
 
 from wf_repos import _repo_git
 
@@ -282,10 +282,10 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
        deletes them silently, so they are listed and refused unless `--discard-ignored`; P105, P140: known caches
        (DISCARDABLE_CACHE_DIRS), Playwright's output by what it holds (PLAYWRIGHT_OUTPUT), generated build output,
        empty folders and symlinks (`_discardable_ignored`) are
-       discarded without the flag and listed as discarded); uncommitted
+       discarded without the flag, one line counting them by kind); uncommitted
        work in the host worktree (P156: in any worktree, an untracked entry wholly of known caches and generated
-       output is no uncommitted work: `git clean` deletes it just before that worktree's remove, listed as
-       discarded); a detached host worktree holding commits no ref keeps (orphaned at removal);
+       output is no uncommitted work: `git clean` deletes it just before that worktree's remove, counted
+       in that line); a detached host worktree holding commits no ref keeps (orphaned at removal);
     2. the nested worktree, ALWAYS first -- removing the host worktree first exits 0 and silently
        deletes the nested worktree inside it, untracked state included;
     3. the host worktree;
@@ -382,6 +382,7 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
     discarded = [(where, entry) for where, entry in ignored if _discardable_ignored(where, entry)]
     ignored = [(where, entry) for where, entry in ignored if (where, entry) not in discarded]
     discarded += [(where, entry) for where, entries in untracked.items() for entry in entries]  # P156: git clean, then the remove
+    discarded_total, discarded_kinds = discard_counts(discarded)  # read from the disk, so before anything is removed
     if ignored and not discard_ignored and retire is None:
         problems.append("ignored, worktree-only files would be deleted with the worktrees (git worktree remove does not ask); "
                         f"teardown discards known caches ({', '.join(DISCARDABLE_CACHE_DIRS)}), Playwright's "
@@ -531,9 +532,7 @@ def _parallel_teardown_nested(args: argparse.Namespace, pdir: Path, data: dict, 
     for repo in pruned:
         print(f"pruned a stale worktree registration in {repo}")
     if discarded:
-        print(f"discarded {len(discarded)} known cache(s), generated output(s), empty folder(s) and symlink(s) with the worktrees "
-              "(a symlink is unlinked, its target kept): "
-              + ", ".join(os.path.join(where, entry) for where, entry in discarded))
+        print(f"discarded {discarded_total} cache(s) and generated path(s) with the worktrees: {discarded_kinds}")
     if saved:  # (folder, [each path inside it])
         print(f"saved {len(ignored)} ignored, worktree-only path(s) to {saved[0]}, each at its path in the set: {', '.join(saved[1])}")
     elif ignored:

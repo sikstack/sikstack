@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
-"""Multi-repo close scope, unrecorded-PR guards, and pre-merge solo landing verification on scratch repos
-and stub `gh`: unrecorded-pr, merge-first-solo.
+"""Multi-repo close scope, unrecorded-PR guards, pre-merge solo landing verification, and what a close still owes
+(wf_close_owed) on scratch repos and stub `gh`: unrecorded-pr, merge-first-solo, waived-unmerged, gate-owed.
+
+- waived-unmerged: a waived PR's recorded branch its base lacks stops the close at `land`, before the teardown, naming the
+  branch and its commit count; a merge, a squash or a rebase landing goes on, and so does the stop's own command, the
+  waive's note naming the branch; a branch gone, or with no commit of its own, is no stop; a repo that cannot be read, an
+  origin that cannot be fetched and a git with no `merge-tree --write-tree` never read merged by it;
+- gate-owed: text under a review's `## Gate sections (written at merge)` stops the close at `check`, after the teardown,
+  on every run until the section leaves result.md; "None", an empty one and none at all do not.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh Test 109, or alone:
 
@@ -9,6 +16,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -503,9 +513,230 @@ def case_merge_first_solo(base: Path) -> None:
           f"close:\n{out_3w}\npr3({pr3.returncode}): {pr3.stderr}")
 
 
+def _step(out: str, name: str) -> str:
+    return next((ln[len(f"step={name} state="):] for ln in out.splitlines() if ln.startswith(f"step={name} state=")), "")
+
+
+def _stop_command(out: str) -> list:
+    """The stop's own `sikstack pr record ... --waive --note "..."`, as a shell would split it."""
+    return shlex.split(re.search(r'sikstack (pr record \S+ --waive --note "[^"]*")', stop_line(out)).group(1))
+
+
+def _to_end(host: Path, env: dict = ENV) -> str:
+    """`close` in `host`, past its one commit stop: the last run's output."""
+    out = run(host, env, "close", "P1")[1]
+    if stop_line(out).startswith("stop=commit"):
+        _commit_if_dirty(host / ".sikstack", "chore: close P1")
+        out = run(host, env, "close", "P1")[1]
+    return out
+
+
+def case_waived_unmerged(base: Path) -> None:
+    # (a) A worktree phase of a multi-repo host, 3 commits on app's branch, the PR waived.
+    host, _app, _origin = _make_multi(base / "waived-wt", with_origin=True)
+    wt = _start_wt(host, "Waived", "--repo", "app=feat/app")
+    for n in (1, 2, 3):
+        write(wt / "app", f"f{n}.txt", f"{n}\n")
+        commit(wt / "app", f"feat: {n}")
+    _ok(wt, "pr", "branch", "P1", "--repo", "app", "--name", "feat/app")
+    _prep_review(wt, git(wt / "app", "rev-parse", "HEAD"))
+    _ok(wt, "pr", "record", "P1", "--waive", "--note", "no PR for feat/app-2")
+    _ok(wt, "review", "P1", "--verdict", "pass")
+    out_dry = run(wt, ENV, "close", "P1", "--dry-run")[1]
+    out = run(wt, ENV, "close", "P1")[1]
+    check("waived-unmerged (worktree phase): close, and its dry run, stop at land before the teardown, naming app:feat/app "
+          "and its 3 commits; a note naming feat/app-2 is no word on feat/app, and the host's branch with no commit is not named",
+          all(_step(o, "land") == "stop" and _step(o, "teardown") == "due" and "close=done" not in o
+              and "app:feat/app has 3 commits origin/main lacks" in stop_line(o) and "host:feat/p1" not in o
+              for o in (out, out_dry)), out + "\n--\n" + out_dry)
+    words = _stop_command(out)
+    rc = sik(wt, *words)[0]
+    out_wt = run(wt, ENV, "close", "P1")[1]
+    out_end = _to_end(host)
+    check("waived-unmerged (the stop's own command): the waive's note naming feat/app lets the close go on to close=done, the "
+          "land step saying what stays unmerged",
+          rc == 0 and words[-1].endswith("naming feat/app>") and _step(out_wt, "merge") == "stop"
+          and "left unmerged on the waive's note: app:feat/app has 3 commits" in _step(out_wt, "land")
+          and "close=done" in out_end.splitlines() and not wt.exists(), out_wt + "\n--\n" + out_end)
+
+    # (b) No worktree, a one-repo host with an origin: each landing, and the branches that are no stop.
+    one = _make_single(base / "waived-one", "One")
+    origin = base / "waived-one.git"
+    git(base, "clone", "-q", "--bare", str(one), str(origin))
+    git(one, "remote", "add", "origin", str(origin))
+    git(one, "fetch", "-q", "origin")
+    start = git(one, "rev-parse", "main")
+    _ok(one, "pr", "branch", "P1", "--name", "feat/x")
+    for n in (1, 2, 3):
+        write(one, f"f{n}.txt", f"{n}\n")
+        commit(one, f"feat: {n}")
+    git(one, "switch", "-qc", "feat/y")
+    git(one, "switch", "-q", "main")
+    _prep_review(one, git(one, "rev-parse", "feat/x"), repo="host")
+    _ok(one, "pr", "record", "P1", "--waive", "--note", "no PR")
+    _ok(one, "review", "P1", "--verdict", "pass")
+    _commit_if_dirty(one / ".sikstack", "chore: pass")
+    out0 = run(one, ENV, "close", "P1")[1]
+    peer = base / "waived-one-peer"
+    git(base, "clone", "-q", str(origin), str(peer))
+    git(peer, "fetch", "-q", str(one), "feat/x:feat/x")
+
+    def landing(kind: str) -> None:
+        git(peer, "switch", "-qC", "main", start)
+        write(peer, "other.txt", f"{kind}\n")
+        commit(peer, "feat: another change")
+        if kind == "merge":
+            git(peer, "merge", "-q", "--no-ff", "-m", "merge feat/x", "feat/x")
+        elif kind == "squash":
+            git(peer, "merge", "-q", "--squash", "feat/x")
+            commit(peer, "feat: all three")
+        else:
+            git(peer, "cherry-pick", *git(peer, "rev-list", "--reverse", f"{start}..feat/x").split())
+        write(peer, "after.txt", "later work\n")
+        commit(peer, "feat: later")
+        git(peer, "push", "-qf", "origin", "main")
+
+    ends = {}
+    for kind in ("merge", "squash", "rebase"):
+        landing(kind)
+        before = git(one, "rev-parse", "origin/main")
+        dry = run(one, ENV, "close", "P1", "--dry-run")[1]
+        ends[kind] = (git(one, "rev-parse", "origin/main") == before, _step(dry, "land"), _to_end(one))
+        git(peer, "push", "-qf", "origin", f"{start}:main")
+        git(one, "fetch", "-q", "origin")
+    check("waived-unmerged (no worktree): stopped with 3 commits, then a merge, a squash and a rebase landing each fetched and "
+          "read merged (close=done); the dry run fetches nothing and still stops",
+          "host:feat/x has 3 commits origin/main lacks" in stop_line(out0)
+          and all(kept and dry == "stop" and "close=done" in end.splitlines() for kept, dry, end in ends.values()),
+          f"{out0}\n--\n{ends}")
+
+    # (c) A git older than 2.38: the ancestor test alone. A merge reads merged, a squash does not.
+    real, old = shutil.which("git"), base / "old-git"
+    old.mkdir()
+    (old / "git").write_text(f'#!/bin/sh\n[ "$1" = merge-tree ] && {{ echo "usage: git merge-tree" >&2; exit 129; }}\nexec "{real}" "$@"\n')
+    (old / "git").chmod(0o755)
+    env = {**ENV, "PATH": f"{old}{os.pathsep}{ENV.get('PATH') or os.environ['PATH']}"}
+    landing("squash")
+    out_sq = run(one, env, "close", "P1")[1]
+    landing("merge")
+    out_mg = run(one, env, "close", "P1")[1]
+    check("waived-unmerged (an older git): with no merge-tree --write-tree a squash stops and a merge commit goes on",
+          _step(out_sq, "land") == "stop" and "close=done" in out_mg.splitlines(), out_sq + "\n--\n" + out_mg)
+
+    # (d) An origin that cannot be fetched says so; a stacked branch is named beside its lower one; gone or empty: no stop.
+    git(peer, "push", "-qf", "origin", f"{start}:main")
+    git(one, "fetch", "-q", "origin")
+    git(one, "remote", "set-url", "origin", str(base / "nowhere.git"))
+    out_off = run(one, ENV, "close", "P1")[1]
+    git(one, "remote", "set-url", "origin", str(origin))
+    git(one, "push", "-q", "origin", "feat/x")
+    write(one, "y.txt", "y\n")
+    git(one, "switch", "-q", "feat/y")
+    commit(one, "feat: y")
+    _ok(one, "pr", "branch", "P1", "--name", "feat/y", "--base", "feat/x")
+    git(one, "switch", "-q", "main")
+    out_st = run(one, ENV, "close", "P1")[1]
+    git(peer, "push", "-q", "origin", ":feat/x")  # deleted on GitHub: this checkout's origin/feat/x is stale
+    git(one, "branch", "-qD", "feat/x")
+    git(one, "branch", "-qf", "feat/y", start)
+    stale = subprocess.run(["git", "rev-parse", "-q", "--verify", "refs/remotes/origin/feat/x"], cwd=one, capture_output=True).returncode
+    out_gone = _to_end(one)
+    check("waived-unmerged (edges): a failed fetch is named in the stop; a stacked branch counts its own commit over its "
+          "base; a branch deleted here and on origin, its stale origin copy left, and one with no commit of its own are no stop",
+          "as last fetched; git fetch origin failed" in stop_line(out_off) and _step(out_off, "land") == "stop"
+          and "host:feat/x has 3 commits origin/main lacks" in stop_line(out_st)
+          and "host:feat/y has 1 commit origin/feat/x lacks" in stop_line(out_st) and "naming feat/x and feat/y" in out_st
+          and stale == 0 and "close=done" in out_gone.splitlines(), "\n--\n".join((out_off, out_st, out_gone)))
+
+    names = _py("from wf_close_owed import _names as n\n"
+                "assert all(n(t, 'feat/x') for t in ('feat/x', 'keep feat/x.', 'app:feat/x, unmerged', '`feat/x`는 그대로 둬', 'feat/x는 머지 안 함'))\n"
+                "assert not any(n(t, 'feat/x') for t in ('', 'no PR', 'feat/x-2', 'old/feat/x', 'feat/x/y', 'feat/x.1', 'feat/xy'))\n", one)
+    check("waived-unmerged (the note): it names a branch whole, in any language, never a longer branch's part",
+          names.returncode == 0, names.stderr)
+
+    # (e) A repo whose checkout is gone never reads merged, and the stop's own command still goes on.
+    host3, app3, _ = _make_multi(base / "waived-gone")
+    _ok(host3, "phase", "new", "--phase", "P1", "--name", "Gone", "--objective", "toy")
+    _ok(host3, "pr", "branch", "P1", "--repo", "app", "--name", "feat/app")
+    write(app3, "a.txt", "a\n")
+    commit(app3, "feat: a")
+    _prep_review(host3, git(app3, "rev-parse", "HEAD"))
+    _ok(host3, "pr", "record", "P1", "--waive", "--note", "no PR")
+    _ok(host3, "review", "P1", "--verdict", "pass")
+    app3.rename(base / "moved-app")
+    out_un = run(host3, ENV, "close", "P1")[1]
+    rc_un = sik(host3, *_stop_command(out_un))[0] if _step(out_un, "land") == "stop" else 1
+    out_un2 = run(host3, ENV, "close", "P1")[1]
+    check("waived-unmerged (unreadable repo): the stop says app:feat/app could not be read, never that it is merged; the note "
+          "naming it takes the close past land",
+          "app:feat/app could not be read" in stop_line(out_un) and rc_un == 0 and _step(out_un2, "land").startswith("skipped"),
+          out_un + "\n--\n" + out_un2)
+
+
+GATE = "## Gate sections (written at merge)"
+GATE_FORMS = (  # (what, result.md's end, owed)
+    ("text", f"{GATE}\n\n- [ ] a check\n", True),
+    ("text under headings of its own", f"{GATE}\n\n### qa.md\nNone.\n\n### operations.md\n- a line\n", True),
+    ("the doc's own heading under it", f"{GATE}\n\n## Regression Checklist\n- [ ] a check\n", True),
+    ("a fenced block", f"{GATE}\n```\n## Operator Runtime\n- a line\n```\n", True),
+    ("a level-3 title", "### Gate sections (written at merge)\n- a line\n", True),
+    ("no section", "## Findings\n- text\n", False),
+    ("an empty one", f"{GATE}\n\n## Findings\n- text\n", False),
+    ("None", f"{GATE}\n\nNone: the gate is waived.\n\n## Regression checklist run\n- pass\n", False),
+    ("None under each heading", f"{GATE}\n### qa.md\n- None.\n### operations.md\n**None**\n", False),
+    ("a title quoted in a fence", f"```\n{GATE}\n- a line\n```\n", False),
+)
+
+
+def case_gate_owed(base: Path) -> None:
+    host = _make_single(base / "gate", "Gate")
+    _commit_if_dirty(host / ".sikstack", "chore: P1")
+    got = _py("import json, wf_close_owed\n"
+              f"print(json.dumps([wf_close_owed._gate_owed(t) for _n, t, _o in {GATE_FORMS!r}]))", host)
+    read = json.loads(got.stdout) if got.returncode == 0 else []
+    wrong = [n for (n, _t, owed), one in zip(GATE_FORMS, read) if one is not owed]
+    check(f"gate-owed (forms): each of {len(GATE_FORMS)} result.md endings reads as owed or not", len(read) == len(GATE_FORMS)
+          and not wrong, f"{wrong} {got.stderr}")
+
+    # A worktree phase in local mode: the stop comes after the teardown and before the one commit, on every run.
+    _ok(host, "worktree", "start", "P1", "--host-branch", "feat/p1")
+    wt = Path(_rjson(host / ".sikstack/works/phases/active/P1/phase.json")["execution"]["host_worktree"])
+    pdir = _prep_review(wt)
+    rel = "works/phases/active/P1/slices/P1.REVIEW/result.md"
+    text = "- status: done\n\n"
+    (pdir / "slices/P1.REVIEW/result.md").write_text(f"{text}{GATE}\n\n### qa.md\n- [ ] the check\n", encoding="utf-8")
+    _ok(wt, "pr", "record", "P1", "--waive", "--note", "no PR")
+    _ok(wt, "review", "P1", "--verdict", "pass")
+    out_wt = run(wt, ENV, "close", "P1")[1]
+    out_dry = run(host, ENV, "close", "P1", "--dry-run")[1]
+    out1 = run(host, ENV, "close", "P1")[1]
+    out2 = run(host, ENV, "close", "P1")[1]
+    out_dry2 = run(host, ENV, "close", "P1", "--dry-run")[1]
+    check("gate-owed (local mode): after the merge and the teardown the close stops at check, naming the result.md and "
+          "docs/current, on each run (a dry run says it would), never close=done",
+          _step(out_wt, "merge") == "stop" and _step(out_dry, "merge").startswith("due")
+          and _step(out1, "teardown").startswith("done") and not wt.exists()
+          and all(_step(o, "check") == "stop" and _step(o, "commit") == "due" and f".sikstack/{rel}" in stop_line(o)
+                  and ".sikstack/docs/current/" in stop_line(o) for o in (out1, out2))
+          and "would stop: " in _step(out_dry2, "check"), "\n--\n".join((out_wt, out_dry, out1, out2, out_dry2)))
+    with (host / ".sikstack/docs/current/qa.md").open("a", encoding="utf-8") as f:
+        f.write("- [ ] the check\n")
+    (host / ".sikstack" / rel).write_text(text, encoding="utf-8")
+    out3 = run(host, ENV, "close", "P1")[1]
+    dirty = git(host / ".sikstack", "status", "--porcelain")
+    out4 = _to_end(host)
+    check("gate-owed (local mode): the text moved into the docs and the section out of result.md, the close stops for its one "
+          "commit, which holds both, then reads close=done",
+          _step(out3, "check").startswith("done") and stop_line(out3).startswith("stop=commit")
+          and "docs/current/qa.md" in dirty and rel in dirty and "close=done" in out4.splitlines(),
+          "\n--\n".join((out3, dirty, out4)))
+
+
 CASES = (
     ("unrecorded-pr", case_unrecorded_pr),
     ("merge-first-solo", case_merge_first_solo),
+    ("waived-unmerged", case_waived_unmerged),
+    ("gate-owed", case_gate_owed),
 )
 
 if __name__ == "__main__":

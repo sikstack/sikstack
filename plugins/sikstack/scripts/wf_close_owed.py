@@ -1,0 +1,245 @@
+"""What a close still owes before it may read done, and the order a series lands in: the reads behind wf_close's stops.
+
+- `waived_branches`: a waived PR leaves its recorded branches with no landing step, so each is read against its base
+  here. Merged is an ancestor of the base, or a merge that changes nothing (`git merge-tree --write-tree`, git 2.38: a
+  squash or a rebase; an older git has the ancestor test alone). The waive's note naming a branch is the operator's word
+  that it stays unmerged.
+- `gate_text`: a review in a phase worktree edits no doc and leaves the text in its result.md under `## Gate sections
+  (written at merge)`. The section with text in it is the whole test: moving the text into the docs takes it out there.
+- `series`: the order PR bodies state in their opening line (`> Part k/n of <feature>`, the pr skill's body.md)."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from wf_store import NESTED, ROOT, shown, WORKFLOW_CMD
+from wf_model import _one_line, nested_repos, read_json
+from wf_ids import phase_execution
+from wf_gitio import _git, _git_available, _rev_parse
+from wf_cold import linked as cold_linked
+from wf_repo_base import _is_ancestor, _repo_default_branch
+from wf_select import git_current_branch
+from wf_pr import phase_pr, _pr_diff_ref, _pr_entry_path, _pr_label, _pr_read_base, _pr_ref_exists, _pr_remotes
+from wf_pr_sync import _gh, _json_or_none
+
+
+# --- a waived PR's branches ---------------------------------------------------------------------------------------
+
+
+def _recorded_branches(data: dict) -> dict:
+    """`{(repo, branch): (bases, base sha)}`: every product branch the phase recorded, as a PR branch or in its worktree
+    set. In a root install the phase's own branch is left out: the close's merge step lands it."""
+    out, execution = {}, phase_execution(data) or {}
+
+    def add(repo, branch, base, sha=None):
+        if isinstance(branch, str) and branch:
+            bases, had = out.get((repo, branch), ([], None))
+            out[(repo, branch)] = (bases + ([base] if isinstance(base, str) and base and base not in bases else []), had or sha)
+
+    for e in (phase_pr(data) or {}).get("branches") or []:
+        add(e.get("repo"), e.get("branch"), e.get("base"))
+    add(None, execution.get("host_branch"), execution.get("host_base"), execution.get("host_base_sha"))
+    repos = execution.get("repos")
+    for name, r in (repos.items() if isinstance(repos, dict) else ()):
+        if isinstance(r, dict):
+            add(name, r.get("branch"), r.get("base"), r.get("base_sha"))
+    if NESTED is None and not cold_linked():
+        out.pop((None, execution.get("branch")), None)
+    return out
+
+
+def _merged(path, base: str, tip: str) -> bool:
+    if _is_ancestor(path, tip, base):
+        return True
+    got = _git(["merge-tree", "--write-tree", base, tip], cwd=path, check=False)
+    tree = _git(["rev-parse", f"{base}^{{tree}}"], cwd=path, check=False).stdout.strip()
+    return got.returncode == 0 and bool(tree) and got.stdout.split("\n", 1)[0].strip() == tree
+
+
+def _bases(path, repo, branch: str, recorded: list, dry: bool) -> tuple:
+    """`(refs, why)`: the refs a branch may be merged into, as `[(full ref, shown)]`, the recorded base before the
+    default branch, each fetched first unless `dry`; `why`: the fetch that failed. A base the fetch does not find on
+    origin is dropped, the default branch alone kept as last fetched."""
+    configured = next((r.get("default_branch") for r in nested_repos() if r.get("name") == repo), None) if repo else None
+    default = _repo_default_branch(path, configured)
+    names = list(dict.fromkeys([_pr_read_base(path, b) for b in recorded] + ([default] if default else [])))
+    refs, why, origin = [], "", "origin" in _pr_remotes(path)
+    for name in (n for n in names if n != branch):  # a branch recorded on itself shows nothing
+        if origin and not dry:
+            got = _git(["fetch", "-q", "origin", name], cwd=path, check=False)
+            if got.returncode != 0:
+                if name != default:
+                    continue
+                why = _one_line((got.stderr or got.stdout).strip())[:160]
+        full, said = _pr_diff_ref(path, name)
+        if full:
+            refs.append((full, said))
+    return refs, why
+
+
+def _tips(path, branch: str, dry: bool) -> list:
+    """The refs holding `branch`: the local one, and origin's copy when it holds a commit the local one lacks. An
+    origin copy alone counts only while origin still has the branch."""
+    local, remote = f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"
+    has_local, has_remote = _pr_ref_exists(path, local), _pr_ref_exists(path, remote)
+    if has_remote and not has_local and not dry:
+        has_remote = _git(["ls-remote", "--exit-code", "origin", local], cwd=path, check=False).returncode != 2
+    if has_local and has_remote and _is_ancestor(path, remote, local):
+        has_remote = False
+    return [ref for ref, has in ((local, has_local), (remote, has_remote)) if has]
+
+
+def _branch_owed(repo, branch: str, bases: list, sha, data: dict, dry: bool) -> str:
+    """What is unmerged of one recorded branch, or "" when nothing is: merged, gone, or with no commit of its own."""
+    path = _pr_entry_path({"repo": repo}, data)
+    if path is None or not path.is_dir() or not _git_available(cwd=path):
+        return "could not be read (its repo's checkout is missing), so nothing shows it merged"
+    tips = _tips(path, branch, dry)
+    if sha and _rev_parse(sha, cwd=path):
+        tips = [t for t in tips if not _is_ancestor(path, t, sha)]
+    if not tips:
+        return ""
+    refs, why = _bases(path, repo, branch, bases, dry)
+    if not refs:
+        return "could not be read (its repo has no base branch to compare with), so nothing shows it merged"
+    left = [t for t in tips if not any(_merged(path, full, t) for full, _said in refs)]
+    if not left:
+        return ""
+    full, said = refs[0]
+    n = _git(["rev-list", "--count", *left, "--not", full], cwd=path, check=False).stdout.strip() or "?"
+    return (f"has {n} commit{'' if n == '1' else 's'} {said} lacks"
+            + (f" (as last fetched; git fetch origin failed: {why})" if why else ""))
+
+
+def _names(note: str, branch: str) -> bool:
+    """True when `note` names `branch` whole: never `feat/x` inside `feat/x-2` or `old/feat/x`; a word of
+    another script may touch it (`feat/x는`)."""
+    return re.search(rf"(?<![\w./-]){re.escape(branch)}(?![\w/-]|\.\w)", note, re.ASCII) is not None
+
+
+def waived_branches(P: str, data: dict, dry: bool) -> tuple:
+    """`(stop, kept)` for a phase whose PR is waived: what the land step stops with ("" when nothing is owed), and the
+    line for the branches the waive's note names. ("", "") when it is not waived."""
+    waived = (phase_pr(data) or {}).get("waived")
+    if not isinstance(waived, dict):
+        return "", ""
+    owed, kept, note = [], [], str(waived.get("note") or "")
+    for (repo, branch), (bases, sha) in _recorded_branches(data).items():
+        said = _branch_owed(repo, branch, bases, sha, data, dry)
+        if said:
+            (kept if _names(note, branch) else owed).append((branch, f"{_pr_label({'repo': repo, 'branch': branch})} {said}"))
+    line = f"left unmerged on the waive's note: {'; '.join(t for _b, t in kept)}" if kept else ""
+    if not owed:
+        return "", line
+    execution, where = phase_execution(data) or {}, ""
+    if cold_linked() and execution and git_current_branch() != execution.get("branch"):
+        # a leased phase is written only in its own checkout
+        at = execution.get("host_worktree") or execution.get("worktree") or ""
+        where = (f"in this phase's worktree, {at}: " if at and Path(at).is_dir() else
+                 f"its worktree is gone, so release its lease first ({WORKFLOW_CMD} worktree teardown {P}), then: ")
+    names = " and ".join(dict.fromkeys(b for b, _t in [*owed, *kept]))
+    return (f"the PR is waived, but {'; '.join(t for _b, t in owed)}. Merge it by its repo's custom; or, when the operator "
+            f"says it stays unmerged, put their words in the waive's note, which this replaces: {where}{WORKFLOW_CMD} pr "
+            f"record {P} --waive --note \"<their words, naming {names}>\""), line
+
+
+# --- a review's gate sections -------------------------------------------------------------------------------------
+
+_HEADING = re.compile(r"(#{1,6})\s+(.*)")
+_DOC_HEADINGS = ("regression checklist", "operator runtime")  # the docs' own headings
+
+
+def _gate_owed(text: str) -> bool:
+    """True when a gate section of `text` holds text under any of its headings that does not open with "None". A doc's
+    own `## <heading>` right under the section's title belongs to it."""
+    level, bare, own, fence, parts = 0, False, False, "", []  # level: the open section's heading depth, 0 outside one
+    for line in text.splitlines():
+        s = line.strip()
+        mark = re.match(r"`{3,}|~{3,}", s)
+        head = None if fence or mark else _HEADING.match(line)
+        if mark and not fence:
+            fence = mark.group(0)
+        elif mark and s.startswith(fence) and not s.strip(fence[0]):
+            fence = ""
+        if head:
+            depth, title = len(head.group(1)), head.group(2).lower()
+            if "gate sections" in title and "written at merge" in title:
+                level, bare, own = depth, True, True  # bare: no text right under the title itself
+            else:
+                own = False
+                if level and depth <= level and not (bare and title.startswith(_DOC_HEADINGS)):
+                    level = 0
+            parts.append("")
+        elif level and s:
+            bare = bare and not own
+            parts[-1] += s + "\n"
+    return any(p and not re.match(r"[\W_]*none\b", p, re.I) for p in parts)
+
+
+def gate_text(pdir) -> str:
+    """What the check step stops with while a review's gate sections are owed to the docs, else ""."""
+    files = []
+    for path in sorted((pdir / "slices").glob("*/result.md")):
+        try:
+            if read_json(path.parent / "slice.json").get("kind") == "review" and \
+                    _gate_owed(path.read_text(encoding="utf-8", errors="replace")):
+                files.append(shown(path))
+        except (OSError, ValueError, AttributeError):
+            continue
+    if not files:
+        return ""
+    return (f"the docs lack what the review left for them, under Gate sections (written at merge) in {', '.join(files)}: "
+            f"write its text into {shown(ROOT / 'docs' / 'current')}/ (the file and heading it names), then take the "
+            f"section out of that result.md")
+
+
+# --- a series' order ----------------------------------------------------------------------------------------------
+
+_PART = re.compile(r"\W*Part\s+(\d+)\s*/\s*(\d+)\b", re.I)
+
+
+class Series:
+    """The PRs left to land (`live`) in the order their bodies state. `parts`: `{id(entry): "Part k/n"}`, read from each
+    body's first line; `rank`: `{id(entry): k}`, 0 with none stated. An entry stacked on another (`lower_of`) ranks no
+    lower than it, so the two orders never wait on each other. `why`: a body that could not be read. With one PR left
+    nothing is read."""
+
+    def __init__(self, live: list, data: dict, lower_of):
+        self.live, self.parts, self.rank, self.why, self.gone = live, {}, {}, "", set()
+        own = {}
+        for e in live if len(live) > 1 else ():
+            out, why = _gh(["pr", "view", e["url"], "--json", "body"], cwd=_pr_entry_path(e, data))
+            view = _json_or_none(out) if why is None else None
+            if not isinstance(view, dict):
+                self.why = (f"{_pr_label(e)}'s body, which may state its place in a series, could not be read "
+                            f"({why or 'no answer'}): fix gh")
+                return
+            m = _PART.match(next((ln for ln in str(view.get("body") or "").splitlines() if ln.strip()), ""))
+            if m:
+                self.parts[id(e)], own[id(e)] = f"Part {m.group(1)}/{m.group(2)}", int(m.group(1))
+
+        def rank(e, seen):
+            low, mine = lower_of(e), own.get(id(e), 0)
+            return mine if low is None or id(low) in seen else max(mine, rank(low, seen | {id(low)}))
+
+        self.rank = {id(e): rank(e, {id(e)}) for e in live}
+
+    def key(self, e: dict) -> int:
+        return self.rank.get(id(e), 0)
+
+    def holds(self, e: dict, hand: list) -> str:
+        """Why `e` cannot land yet, or "": a lower part is open. `hand`: the lower parts that may be open, since the stop
+        lists them before `e` ([] when the engine itself would land `e`)."""
+        below = [o for o in self.live if self.key(o) < self.key(e) and o.get("state") != "merged"
+                 and id(o) not in self.gone and not any(o is h for h in hand)]
+        return (f"{_pr_label(e)} is {self.parts.get(id(e), 'stacked on a later part')}: it waits for "
+                f"{', '.join(map(_pr_label, below))} to land") if below else ""
+
+    def said(self, hand: list) -> str:
+        """The order line of a stop that names more than one PR to land by hand, else ""."""
+        if len(hand) < 2:
+            return ""
+        if all(id(e) in self.parts for e in hand):
+            return "; land them in this order, each once the one before it reads merged"
+        return ("; their bodies do not all open with a `Part k/n` line: read the order in the bodies before you land "
+                "more than one")

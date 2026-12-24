@@ -71,7 +71,7 @@ def _merged(path, base: str, tip: str) -> bool:
     return False
 
 
-def _fetch(path, branch: str) -> str:
+def _fetch_branch(path, branch: str) -> str:
     """Fetch origin's `branch` into its origin/ ref, whatever the clone's own refspec takes: why it failed, or ""."""
     got = _git(["fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"], cwd=path, check=False)
     return "" if got.returncode == 0 else f"git fetch origin failed: {_one_line(got.stderr or got.stdout)[:160]}"
@@ -87,7 +87,7 @@ def _bases(path, repo, branch: str, recorded: list, dry: bool) -> tuple:
     refs, why, origin = [], "", "origin" in _pr_remotes(path)
     for name in (n for n in names if n != branch):  # a branch recorded on itself shows nothing
         if origin and not dry:
-            failed = _fetch(path, name)
+            failed = _fetch_branch(path, name)
             if failed and name != default:
                 continue
             why = failed or why
@@ -103,7 +103,8 @@ def _tips(path, branch: str, dry: bool) -> tuple:
     has, or may have, commits that are not here. A branch gone from origin leaves no `why`, and its stale copy alone no
     ref."""
     local, remote = f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"
-    why = "" if "origin" not in _pr_remotes(path) else "a dry run fetches nothing" if dry else _fetch(path, branch)
+    why = ("" if "origin" not in _pr_remotes(path) else "a dry run fetches nothing" if dry
+           else _fetch_branch(path, branch))
     tips = [ref for ref in (local, remote) if _pr_ref_exists(path, ref)]
     if why:
         asked = _git(["ls-remote", "--exit-code", "origin", local], cwd=path, check=False)

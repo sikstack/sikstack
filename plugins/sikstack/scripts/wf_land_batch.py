@@ -38,8 +38,10 @@ the settle, the merge commit, the roll, the verify) and the module text of each.
    heads, settles, merges and releases, the tip and every head pushed per PR) and the carrier's run on that tip is
    read (wf_ci.pr_ci), the batch's only CI read (a member's own run is not read): green or none (no run anywhere, or
    none started on it in 10 min, as the close's `ci` step reads a PR) goes on; red stops naming the run and every
-   member; pending stops (a stop, never a wait). A rerun of any member's close, or `pr land`, on an unchanged batch
-   and base tip reads the carrier's run again; a member arriving meanwhile extends the batch; a moved base rebuilds it.
+   member; pending stops (a stop, never a wait on a run: only GitHub's own lag, its old head or a run not listed yet,
+   is looked at again, for at most a minute after the push, wf_ci.Look; checks read green after such a lag count only
+   with the tip's own runs listed and green). A rerun of any member's close, or `pr land`, on an unchanged batch and
+   base tip reads the carrier's run again; a member arriving meanwhile extends the batch; a moved base rebuilds it.
 5. Land: each member's pending record (wf_land step 3) is written, then the base moves to the combined tip by one
    non-force push (`--porcelain`, a compare-and-swap: a fast-forward, no new merge). Refused because the base moved:
    the records are dropped and the batch is rebuilt on the new tip (at most LAND_TRIES tries); refused otherwise:
@@ -372,9 +374,10 @@ def unlanded(path, view: dict, url: str, branch=None, base=None) -> None:
 
 def _checked(members: list, base: str, said: str) -> None:
     """Step 4's lone rule: the member's own tip (as queued, its head on GitHub) reads green or none, else a stop."""
+    look = wf_ci.Look("land")
     for m in members:
         ci, detail = (m.get("ci"), "") if m.get("ci") in CHECKED else \
-            wf_ci.pr_ci({"url": m["url"], "branch": m["branch"], "head": m["head"]}, {}, m["view"])
+            wf_ci.pr_ci({"url": m["url"], "branch": m["branch"], "head": m["head"]}, {}, m["view"], look)
         if ci not in CHECKED:
             raise LandStop(f"{m['url']}'s own tip {m['head'][:7]} reads {ci} ({detail or 'no verdict'}): a batch lands only "
                            f"tips a run checked, so {said}; gh pr checks {m['url']} --watch --fail-fast, then rerun")
@@ -450,14 +453,29 @@ def _batch_build(path, repo, label: str, base: str, main_read: str, members: lis
 
 
 def _carrier_read(path, base: str, carrier: dict, tip: str, chain: list, at: str) -> None:
-    """Step 4's read of the carrier's run on the combined tip: returns when green or none, else a LandStop."""
-    view = wf_land._view(carrier["url"], path)
+    """Step 4's read of the carrier's run on the combined tip, pushed at `at`: returns when green or none, else a
+    LandStop. GitHub's lag behind the push (its old head, no run listed) is looked at again, a minute in all."""
+    view, look = wf_land._view(carrier["url"], path), wf_ci.Look("land")
+    while view.get("headRefOid") != tip and look.again(
+            wf_ci._epoch(at), f"GitHub does not read {carrier['url']}'s head at the pushed {tip[:7]} yet"):
+        view = wf_land._view(carrier["url"], path)
     them = ", ".join(m["url"] for m in chain)
     if view.get("headRefOid") != tip:
         raise LandStop(f"the batch ({them}) waits on {carrier['url']}: GitHub reads its head at "
                        f"{str(view.get('headRefOid'))[:7]}, not the combined tip {tip[:7]} pushed to it; nothing was "
                        f"pushed to {base}; rerun once it does (a head pushed by hand leaves it out and the batch rebuilds)")
-    ci, detail = wf_ci.pr_ci({"url": carrier["url"], "branch": carrier["branch"], "head": tip, "updated_at": at}, {}, view)
+    entry = {"url": carrier["url"], "branch": carrier["branch"], "head": tip, "updated_at": at}
+    ci, detail = wf_ci.pr_ci(entry, {}, view, look)
+    while ci == "green" and look.began is not None:  # GitHub lagged on this call: these may still be the old head's checks
+        runs, why = wf_ci._runs(["--commit", tip, *wf_ci.repo_args(carrier["url"])], path)
+        if runs:
+            if not all(r.get("conclusion") in wf_ci.GREEN for r in runs):
+                ci, detail = "pending", wf_ci._running(runs, tip) or "its checks read green but a run on it does not"
+            break
+        if not look.again(wf_ci._epoch(at), "no run is listed on it yet"):
+            ci, detail = "pending", why or "its checks read green with no run listed on it: they may be the old head's"
+            break
+        ci, detail = wf_ci.pr_ci(entry, {}, view, look)
     if ci in CHECKED:
         return
     if ci == "red":

@@ -12,6 +12,10 @@ machine; `gh run list` answers the stub's `runs`, a headSha `refs/heads/<b>` rea
   does one whose view's `updatedAt` moved just now with no push (a comment, a review: only what the engine recorded
   counts); the flip just read stops, and the rerun 10 min later lands; a gh error (`gh run list` on the no-checks
   path, or `gh pr checks` itself) stops at `ci` naming gh's why and `fix gh`, no watch command;
+- hand: the repo has past `pull_request` runs but its workflow files start only by hand: the close reads none at once,
+  saying so, and lands; with one that names `pull_request` it stops as above;
+- again: right after the Ready flip, and right after the landing's push of the combined tip (GitHub still serving the
+  old head, then listing no run), one close finds the run seconds later and stops naming its watch;
 - main: the land's read of main's tip against the set main's earlier tip ran (`push`, `workflow_run`): one queued, in
   progress, not started yet or failed on the tip stops `pr land` and the close at `land` naming the run and `gh run
   watch <id> --exit-status` (`gh run list --commit <sha>` for one not started, with the `paths:` / `[skip ci]` note and
@@ -50,6 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from land_test import bump, closable, land_line, pending, run, run_cases, solo, stub, URL  # noqa: E402
 from base_in_check import check, commit, ENV, git, make, write  # noqa: E402
 
+os.environ["SIKSTACK_TEST_TIME_SCALE"] = "0.01"  # the poll of a stop (wf_ci.Look): 0.6 s here; case_again sets its own
 OLD = "2026-12-01T00:00:00+00:00"  # a committer date long past the 10 min bound
 EARLIER = "e" * 40  # main's (or a branch's) earlier tip
 
@@ -68,6 +73,12 @@ def set_cfg(env, runs=None, **pr) -> None:
         data["runs"] = runs
     data["prs"][f"{URL}1"].update(pr)
     path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def set_keys(env, **keys) -> None:
+    """The stub's own prs.json keys (`api`, `late`)."""
+    path = Path(env["PATH"].split(os.pathsep, 1)[0]) / "prs.json"
+    path.write_text(json.dumps(dict(json.loads(path.read_text(encoding="utf-8")), **keys)), encoding="utf-8")
 
 
 def origin_main(base) -> str:
@@ -190,6 +201,74 @@ def case_pr(base):
         check(f"pr (gh error, {name}): the ci stop names gh's why and fix gh, never a watch that cannot wait",
               f"stop=ci do=host:feat/x: its CI could not be read ({why}): fix gh; then sikstack close P1" in out.splitlines()
               and land_line(out) == "step=land state=due", out)
+
+
+def workflow(repo, on: str) -> None:
+    """feat/x takes a workflow file starting on `on`, pushed."""
+    write(repo, ".github/workflows/ci.yml", f"name: smoke\non:\n  {on}:\njobs:\n  a:\n    runs-on: x\n")
+    commit(repo, f"ci: on {on}")
+    git(repo, "push", "-q", "origin", "HEAD")
+
+
+def forget(env) -> None:
+    """The stub's log so far gone, so its `late` runs count from the next call."""
+    (Path(env["PATH"].split(os.pathsep, 1)[0]) / "gh.log").unlink()
+
+
+def case_hand(base):
+    past = runs_of((2, "b" * 40, "smoke", "pull_request", "completed", "success", "feat/other"))
+    for on in ("workflow_dispatch", "pull_request"):
+        repo, env = ready(base / on, past)
+        set_keys(env, api={})
+        workflow(repo, on)
+        assert run(repo, env, "pr", "record", "P1", "--url", f"{URL}1")[0] == 0
+        rc, out = run(repo, env, "close", "P1")
+        if on == "pull_request":
+            check("hand (pull_request): a workflow that names pull_request still stops at ci, naming when it clears",
+                  "step=ci state=stop" in out.splitlines() and "this stop clears at" in out, out)
+            continue
+        check("hand (workflow_dispatch): past pull_request runs, no workflow that starts on a pull request: ci is done at once, "
+              "saying so, and the close lands", "step=ci state=done -- host:feat/x none (no workflow starts on a pull request: "
+              in out and land_line(out).startswith("step=land state=done -- landed host:feat/x as 0.44.0"), out)
+
+
+def case_again(base):
+    os.environ["SIKSTACK_TEST_TIME_SCALE"] = ENV["SIKSTACK_TEST_TIME_SCALE"] = "0.5"  # 30 s to find it in, 2.5 s a look
+    elsewhere = runs_of((2, "b" * 40, "smoke", "pull_request", "completed", "success", "feat/other"))
+    repo, env = ready(base / "flip", elsewhere, {"updatedAt": ago(0)}, old=True)
+    entry_set(repo, state="draft", ready_at=None)
+    set_keys(env, late=runs_of((9, "refs/heads/feat/x", "smoke", "pull_request", "in_progress", None, "feat/x")))
+    forget(env)
+    rc, dry = run(repo, env, "close", "P1", "--dry-run")
+    check("again (dry run): it looks once, no wait and no line", "step=ci state=stop" in dry.splitlines()
+          and "no run on its tip" in dry and "looking again" not in dry, dry)
+    forget(env)
+    rc, out = run(repo, env, "close", "P1")
+    tip = git(repo, "rev-parse", "HEAD")
+    check("again (flip): a run listed seconds after the Ready flip is found by the same close: one ci: line, then the stop "
+          "naming that run's watch", sum(ln.startswith("ci: ") and "looking again" in ln for ln in out.splitlines()) == 1
+          and f"stop=ci do=host:feat/x: smoke in_progress on its tip {tip[:7]} (run 9): gh run watch 9 --exit-status; " in out
+          and "no run on its tip" not in out, out)
+
+    b = base / "push"
+    repo, env = ready(b, [])
+    main_commit(b / "other", "web.txt", True)
+    head = git(repo, "rev-parse", "HEAD")
+    prs = f"{URL}1"
+    cfg = json.loads((b / "gh/prs.json").read_text(encoding="utf-8"))
+    cfg["prs"][prs]["stale"] = {"head": head, "views": 1}
+    cfg["runs"] = runs_of((2, "b" * 40, "smoke", "pull_request", "completed", "success", "feat/other"))
+    cfg["late"] = runs_of((9, "refs/heads/feat/x", "smoke", "pull_request", "in_progress", None, "feat/x"))
+    (b / "gh/prs.json").write_text(json.dumps(cfg), encoding="utf-8")
+    entry_set(repo, updated_at=ago(700), ready_at=ago(700), ci="none")
+    forget(env)
+    rc, out = run(repo, env, "pr", "land", prs)
+    tip = git(b / "origin.git", "rev-parse", "feat/x")
+    looks = [ln for ln in out.splitlines() if "looking again" in ln]
+    check("again (push): GitHub serving the old head after the landing's push, then listing no run, is looked at again: one "
+          "land: line, then the stop naming the pushed tip's run; main untouched", rc == 1 and tip != head and len(looks) == 1
+          and looks[0].startswith(f"land: GitHub does not read {prs}'s head at the pushed {tip[:7]} yet")
+          and f"(run 9): gh run watch 9 --exit-status" in out and "GitHub reads its head at" not in out, out)
 
 
 def main_runs(*tip) -> list:
@@ -389,7 +468,8 @@ def case_window(base):
               and git(b / "origin.git", "rev-parse", "main^1") == moved and all(s in fp for s in [*before, m1, moved]), out)
 
 
-CASES = (("pr", case_pr), ("main", case_main), ("push", case_push), ("window", case_window))
+CASES = (("pr", case_pr), ("hand", case_hand), ("again", case_again), ("main", case_main),
+         ("push", case_push), ("window", case_window))
 
 if __name__ == "__main__":
     raise SystemExit(run_cases(CASES))

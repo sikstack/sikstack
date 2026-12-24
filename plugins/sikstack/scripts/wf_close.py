@@ -176,9 +176,9 @@ def _ff_default_checkouts(entries: list, done_repos: set) -> None:
 # --- close <P> (v102): the close's fixed order, step by step ----------------------------------------
 #
 # Each run computes every step's state from disk, git and gh (read-only: `gh pr view`, `gh pr checks`, and wf_ci's
-# `gh run list` when a tip reads no checks), records what it read on the PR entries, runs the engine's own steps (the
-# pass, merge-finish, teardown, check) and stops at the first step that needs the agent or the operator. It never flips
-# a PR Ready. Its one landing (wf_land_batch): a solo repo's PR whose branch moved a detected release joins the PRs
+# `gh run list` and workflow files when a tip reads no checks), records what it read on the PR entries, runs the
+# engine's own steps (the pass, merge-finish, teardown, check) and stops at the first step that needs the agent or the
+# operator. It never flips a PR Ready. Its one landing (wf_land_batch): a solo repo's PR whose branch moved a detected release joins the PRs
 # queued with it, each numbered above the one before on main's confirmed tip; the combined tip, checked by the last
 # one's run, is pushed to main (a fast-forward), then verified. Every other PR lands by the repo's custom.
 # Never `--delete-branch`, `--admin` or a force-push.
@@ -410,14 +410,19 @@ def cmd_close(args: argparse.Namespace) -> int:
                           + "\n".join(f"gh pr ready {e['url']}" for e in drafts) + f"\n{rerun}")
         done("ready", "done" if entries else "skipped")
         live, before, detail = [e for e in entries if e.get("state") != "merged"], mark(data), {}
+        look = None if dry else wf_ci.Look("ci")  # a run GitHub lists seconds after a flip or a push: a minute in all
         for e in live:  # wf_ci: a fresh tip on a branch with runs reads pending, never "no CI"
             view = views.get((e.get("repo"), e.get("branch")))
-            e["ci"], detail[id(e)] = wf_land_batch.carrier_ci(e, _pr_entry_path(e, data), view) or wf_ci.pr_ci(e, data, view)
+            e["ci"], detail[id(e)] = (wf_land_batch.carrier_ci(e, _pr_entry_path(e, data), view)
+                                      or wf_ci.pr_ci(e, data, view, look))
         save(data, before)
         red = [e for e in live if e["ci"] == "red"]
         if red:
-            stop("ci", f"CI is red on {', '.join(map(_pr_label, red))}: the phase is done, so on the operator's word: {WORKFLOW_CMD} "
-                       f"phase reopen {P} --note \"operator-reported: CI red: <checks>\" (gh pr checks <url> names them)")
+            stop("ci", f"CI is red on {', '.join(map(_pr_label, red))}: read the failed job's log first (gh pr checks <url> names the "
+                       f"checks and links each run; gh run view <id> --log-failed). Then, on the operator's word, one of two: the "
+                       f"job failed before it tested the change (its runner, the network): gh run rerun <id> --failed, {rerun} "
+                       f"once it is green; a real failure, the phase being done: {WORKFLOW_CMD} phase reopen {P} --note "
+                       f"\"operator-reported: CI red: <checks>\"")
         torn = [e for e in live if detail[id(e)] == wf_ci.CONFLICT]
         if torn:  # GitHub starts no pull_request run on a conflicting PR: waiting would never end
             stop("ci", "; ".join(f"{_pr_label(e)} conflicts with its base, so GitHub starts no pull_request run on its tip and "

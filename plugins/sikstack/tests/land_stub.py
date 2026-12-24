@@ -5,8 +5,10 @@ base reached it by a fast-forward, as a batch's carrier does), `mergeable` MERGE
 served as origin's `refs/pull/<n>/head` once viewed (a head only a bare repo beside origin holds, a fork, fetched into
 origin first); a PR's `checks: none` reads as
 gh's "no checks reported", `"fail"` as a gh error, a list as those checks (exit 8 with one pending), else one passing;
-`gh run list` answers prs.json's `runs`, none by default (`"fail"`: a gh error); it logs
-every call, and an unknown call exits 9) and their in-process engine driver, split from tests/land_test.py (whose `stub`
+`gh run list` answers prs.json's `runs`, none by default (`"fail"`: a gh error), and also its `late` runs from the
+second `gh run list --branch` read of a PR's branch on; a PR's `stale` {head, views} answers that old head for so many
+views once origin's moved; with an `api` key, `gh api` answers the workflow files as origin holds them and `api.rules`
+for the base's rules; it logs every call, and an unknown call exits 9) and their in-process engine driver, split from tests/land_test.py (whose `stub`
 and `run` use them, as do land_merged_test.py, land_roll_test.py and land_ci_test.py through it).
 
 `--drive <plugin> <patch> <arg> -- <engine args>` (the cases' own use) runs the engine in-process with one function
@@ -27,6 +29,9 @@ import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+
+# The engine's bounded poll (wf_ci.Look) runs on the suite's clock in a landing test run alone too.
+os.environ.setdefault("SIKSTACK_TEST_TIME_SCALE", "0.1")
 
 DRIVER = str(Path(__file__).resolve())  # `python3 <DRIVER> --drive ...`
 
@@ -54,8 +59,10 @@ elif args[:2] == ["run", "list"] and cfg.get("runs") == "fail":
     print("HTTP 502: Bad Gateway", file=sys.stderr); sys.exit(1)
 elif args[:2] == ["run", "list"]:  # cfg "runs" (default none): a headSha "refs/..." reads that ref of origin now
     opt = lambda k: args[args.index(k) + 1] if k in args else None
+    late = opt("--branch") and "late" in cfg and \
+        open(os.path.join(D, "gh.log")).read().count("run list --branch %s " % opt("--branch")) > 1
     runs = [dict(r, headSha=sha(r["headSha"]) if r["headSha"].startswith("refs/") else r["headSha"])
-            for r in cfg.get("runs", [])]
+            for r in cfg.get("runs", []) + (cfg["late"] if late else [])]
     runs = [r for r in runs if opt("--branch") in (None, r.get("headBranch")) and opt("--event") in (None, r.get("event"))
             and opt("--commit") in (None, r["headSha"])][:int(opt("--limit") or 20)]
     print(json.dumps([{k: r.get(k) for k in opt("--json").split(",")} for r in runs]))
@@ -72,6 +79,10 @@ elif args[:2] == ["pr", "view"] and pr:
             "mergedAt": "2026-12-11T10:00:00Z" if merged else None, "updatedAt": "2026-12-11T09:00:00Z",
             "comments": [], "reviewDecision": None, "mergeable": "MERGEABLE"}
     view.update(pr.get("view") or {})
+    old = pr.get("stale")
+    if old and old["views"] > 0 and head != old["head"]:
+        view["headRefOid"], old["views"] = old["head"], old["views"] - 1
+        json.dump(cfg, open(os.path.join(D, "prs.json"), "w"))
     h = view.get("headRefOid")  # GitHub serves the head as refs/pull/<n>/head, a fork's too (its objects shared)
     if isinstance(h, str) and not sha(h):
         for fork in sorted(os.path.join(os.path.dirname(cfg["origin"]), x) for x in os.listdir(os.path.dirname(cfg["origin"]))):
@@ -83,6 +94,16 @@ elif args[:2] == ["pr", "view"] and pr:
         g("update-ref", "refs/pull/%d/head" % pr["number"], h)
     fields = args[args.index("--json") + 1].split(",") if "--json" in args else list(view)
     print(json.dumps({k: view.get(k) for k in fields}))
+elif args[:1] == ["api"] and "api" in cfg and args[1] != "graphql":
+    print(json.dumps(cfg["api"].get("rules", [])))
+elif args[:1] == ["api"] and "api" in cfg:
+    var, got = dict(a.split("=", 1) for a in args if "=" in a), {}
+    for k, ref in (("tip", var["tip"]), ("base", var["base"]), ("head", "HEAD")):
+        got[k] = {"oid": sha(ref)} if sha(ref) else None
+        names = g("ls-tree", "--name-only", ref, ".github/workflows/").stdout.split()
+        got[k + "w"] = {"entries": [{"name": os.path.basename(n), "object": {
+            "text": g("show", ref + ":" + n).stdout, "isTruncated": False}} for n in names]} if names else None
+    print(json.dumps({"data": {"repository": got}}))
 elif args[:2] == ["pr", "merge"] and pr and cfg.get("merge"):
     head, tip = sha("refs/heads/" + pr["branch"]), sha("refs/heads/" + pr["base"])
     if "--match-head-commit" not in args or args[args.index("--match-head-commit") + 1] != head:

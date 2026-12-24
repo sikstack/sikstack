@@ -4,7 +4,7 @@
 
 - pending-ci: `close --help` names both Ready-flip reads (`gh run list --commit <tip>` with `createdAt`,
   `ReadyForReviewEvent`), and `close`'s `ci` stop prints every non-empty pending detail (registered Ready runs with
-  `gh run watch <id> --exit-status`, pending check names, `_fresh` running runs, and `no run on its tip`);
+  `gh run watch <id> --exit-status`, pending check names, `_fresh` running runs (their watch too), and `no run on its tip`);
 - land-stops: every `land` stop in `close` (`hand` stops, both real and `--dry-run`, and mid-loop `LandStop`s after
   an earlier PR landed) lists the PRs landed (or that would land) in the same run;
 - unopened: `close` on a cleared gate with a branch that has no PR stops at `reread` with the draft's push, create and
@@ -176,9 +176,10 @@ def case_pending_ci(base: Path) -> None:
     ])
     rc_c, out_c = run(repo, env, "close", "P1")
     do_c = stop_line(out_c)
-    want_c = (f"stop=ci do=host:feat/x: sikstack in_progress; gh pr checks {URL}1 --watch --fail-fast "
+    want_c = (f"stop=ci do=host:feat/x: sikstack in_progress on its tip {tip[:7]} (run 55): "
+              f"gh run watch 55 --exit-status; gh pr checks {URL}1 --watch --fail-fast "
               f"(pending or unread); then sikstack close P1")
-    check("pending-ci (fresh running run): close's ci stop prints the running workflow detail before gh pr checks --watch",
+    check("pending-ci (fresh running run): close's ci stop prints the running run and its gh run watch before gh pr checks --watch",
           rc_c == 0 and "step=ci state=stop" in out_c.splitlines() and do_c == want_c, out_c)
 
     # (d) `no run on its tip` keeps the exact existing `a run GitHub lists before then is waited on:` phrasing.

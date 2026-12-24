@@ -17,6 +17,11 @@ made with `sikstack init` (nothing leaves this machine).
   open. The accept stop; "fix them": one fix slice of the orchestrator's, the REVIEW with no reader, the accept asked
   again; the pass records.
 - case audit_alone: the operator skipped the blind read: the audit's file alone is read, its major unruled refused.
+- case carried, on a required and a waived gate: "fix 1 and 3, then accept". The words go in the changes_requested note;
+  while a named fix is open the pass is refused, naming it, nothing written; after both, the record holding at the new
+  tip with the unnamed minor and a new one open, the gate takes the words as said (or the pass's note does), with no
+  second stop. Case carried_ends: a named fix that cannot be made leaves no pass, no cleared gate and the question asked
+  again. Case drop: "drop 2, accept" passes with the words kept and no agenda made.
 - case failed: a failed fix slice's result.md moved aside, so the card dispatches it from its plan.md again, never
   `slice finish`.
 - case ladder: a notebook replacement's command; the re-plan commands (`phase rounds` prints `R1 -> DECOMP2 -> REVIEW`,
@@ -72,9 +77,18 @@ RECIPE = {
     "read_name": ("skill", "<tmp>/code-read-<sha7>.md"),
     "record": ("skill", "check --no-rebuild --record <P>"),
     "shrink": ("rounds", "shrink: <what it removes on purpose>"),
-    "accept": ("rounds", 'sikstack slice status <P>.REVIEW pending --stop-kind decision --on-words "fix them: one fix and its '
-                         'check, ask again; accept: the minors filed, the pass, close"'),
+    "accept": ("rounds", 'sikstack slice status <P>.REVIEW pending --stop-kind decision --on-words "fix them: each fix and its '
+                         'check, then ask again; fix some, then accept: the same, then your words are the accept, unless a fix '
+                         'fails or a blocker or major turns up; drop some: neither fixed nor filed; accept: the other minors '
+                         'filed, the pass, close"'),
     "fix_them": ("rounds", 'sikstack review <P> --verdict changes_requested --note "operator-reported: <what>"'),
+    # An answer that also accepts: its words become the accept after the fixes.
+    "carried_open": ("rounds", 'sikstack gate <P> open --walkthrough "<what was fixed, as checked>"'),
+    "carried_clear": ("rounds", 'sikstack gate <P> clear --words "<their literal words>"'),
+    "carried_pass": ("rounds", 'sikstack review <P> --verdict pass --note "operator: <their literal words>"'),
+    "carried_ends": ("rounds", "**What ends it**"),
+    "drop": ("rounds", '**"Drop 2, accept":**'),
+    "drop_slice": ("rounds", 'sikstack slice status <id> dropped --note "<why>"'),
     # The notebook replacements.
     "notes_named": ("playbook", "## Notebook replacements"),
     "notes_applied": ("review", "## Notebook replacements"),
@@ -397,6 +411,127 @@ def case_round(base: Path):
     check("on the accept, review --verdict pass records", rc == 0 and "review: pass" in out, out)
 
 
+MINORS = [("app.py", "line2 = 2\n", "line2 = parse(raw)\n"), ("app.py", "line5 = 5\n", "line5 = guess(raw)\n"),
+          ("app.py", "line7 = 7\n", "line7 = open(path).read()\n")]
+
+
+def reviewed(base: Path, name: str, gate: str):
+    """A phase whose review would pass with three minors open, its accept question asked on a `gate` gate."""
+    repo = base / name
+    pdir, h = toy(repo, {"app.py": APP}, MINORS, [("gate", "P1", "require")] if gate == "required" else ())
+    found = fill("read_name", {"<tmp>/": "", "<sha7>": h[:7]})
+    finding_file(pdir, found, [(f"C0{n}", "minor", f"app.py:{line}") for n, line in ((1, 2), (2, 5), (3, 7))])
+    rulings = [ruled(found, f"C0{n}") for n in (1, 2, 3)]
+    record(pdir, h, rulings)
+    if gate == "required":
+        rc, out = sik(repo, "gate", "P1", "open", "--walkthrough", "open app.py; three minors: fix, drop or file each")
+    else:
+        rc, out, _ = run(repo, "accept", {"<P>": "P1"})
+    assert rc == 0, out
+    return repo, pdir, rulings
+
+
+def phase_json(pdir: Path) -> dict:
+    return json.loads((pdir / "phase.json").read_text(encoding="utf-8"))
+
+
+def no_pass(repo, pdir, label, names, unnamed=()):
+    """`review --verdict pass` is refused naming the open slices and both ways on, and writes nothing."""
+    files = [pdir / "phase.json", repo / ".sikstack/works/events.jsonl"]
+    before = [f.read_bytes() for f in files]
+    rc, out = sik(repo, "review", "P1", "--verdict", "pass", "--note", "early")
+    check(f"{label}: the pass is refused, naming the open slices and the ways on, nothing written",
+          rc != 0 and all(f"{n} (" in out for n in names) and not any(n in out for n in unnamed) and "slice status <id> dropped --note" in out
+          and "nothing was written" in out and [f.read_bytes() for f in files] == before, out)
+    for more in ([], ["--dry-run"]):
+        rc, out = sik(repo, "close", "P1", *more)
+        check(f"{label}: close{' --dry-run' if more else ''} names the open slices first, never the gate or the pass, nothing written",
+              rc != 0 and out.startswith("close P1: refused -- not every slice is finished: ") and all(f"{n} (" in out for n in names)
+              and not any(n in out for n in unnamed) and "gate P1" not in out and "--verdict pass" not in out
+              and [f.read_bytes() for f in files] == before, out)
+
+
+def waits(repo):
+    return "WAITING ON OPERATOR" in sik(repo, "next")[1]
+
+
+def case_carried(base: Path):
+    """"Fix 1 and 3, then accept" on each gate: the words wait in the note and are the accept only after both fixes."""
+    words = "fix 1 and 3, then accept - it's fine"
+    for gate in ("required", "waived"):
+        repo, pdir, rulings = reviewed(base, f"carried-{gate}", gate)
+        rc, out, _ = run(repo, "fix_them", {"<P>": "P1", "<what>": words})
+        block = phase_json(pdir)
+        check(f"carried, {gate}: their words go in the changes_requested note at once, no gate cleared",
+              rc == 0 and block["review"] == dict(block["review"], status="changes_requested", note=f"operator-reported: {words}")
+              and not block["acceptance"].get("cleared_at"), out)
+        for sid, name in (("P1.F1", "parse fails open"), ("P1.F2", "unclosed file")):
+            cut(repo, pdir, sid, name, ["app.py"], mine=True)
+        no_pass(repo, pdir, f"carried, {gate}, both fixes to do", ["P1.F1", "P1.F2"], ["P1.REVIEW ("])
+        run_fix(repo, pdir, "P1.F1", ["app.py"], [("app.py", "parse(raw)", "parse(raw) or 0")])
+        no_pass(repo, pdir, f"carried, {gate}, one fix to do", ["P1.F2"], ["P1.F1"])
+        tip = run_fix(repo, pdir, "P1.F2", ["app.py"], [("app.py", "open(path).read()", "read_closed(path)")])
+        review_again(repo)
+        by = {"C01": "P1.F1", "C03": "P1.F2"}
+        # a new minor, found while checking: the record holds with it open, so it does not end the carried accept
+        again = fill("read_name", {"<tmp>/": "", "<sha7>": tip[:7]})
+        finding_file(pdir, again, [("C01", "minor", "app.py:2")])
+        record(pdir, tip, [dict(r, outcome="fix", by=by[r["id"]]) if r["id"] in by else r for r in rulings] + [ruled(again, "C01")])
+        ok, out = holds(repo)
+        check(f"carried, {gate}: the record holds at the new tip, the unnamed minor and a new one open", ok, out)
+        check(f"carried, {gate}: no stop was set between their words and the accept", not waits(repo))
+        if gate == "required":
+            rc, out, _ = run(repo, "carried_open", {"<P>": "P1", "<what was fixed, as checked>": "1 and 3, each run passes"})
+            rc2, out2, _ = run(repo, "carried_clear", {"<P>": "P1", "<their literal words>": words})
+            shown = sik(repo, "gate", "P1")[1]
+            check("carried, required: gate open and clear in one step, the gate printing the words as said",
+                  rc == rc2 == 0 and f"words={words}" in shown.splitlines() and not waits(repo), out + out2 + shown)
+            rc, out = sik(repo, "review", "P1", "--verdict", "pass")
+        else:
+            rc, out, _ = run(repo, "carried_pass", {"<P>": "P1", "<their literal words>": words})
+            check("carried, waived: the pass's note holds the words as said", phase_json(pdir)["review"].get("note") == f"operator: {words}")
+        check(f"carried, {gate}: the pass records and check passes",
+              rc == 0 and phase_json(pdir)["review"]["status"] == "pass" and sik(repo, "check")[0] == 0, out)
+
+
+def case_carried_ends(base: Path):
+    """A named fix that cannot be made ends it: following the text leaves no pass, no cleared gate, and a stop."""
+    for gate in ("required", "waived"):
+        repo, pdir, rulings = reviewed(base, f"ends-{gate}", gate)
+        run(repo, "fix_them", {"<P>": "P1", "<what>": "fix 1, then accept"})
+        cut(repo, pdir, "P1.F1", "parse fails open", ["app.py"], mine=True)
+        rc, out, _ = run(repo, "drop_slice", {"<id>": "P1.F1", "<why>": "cannot be made as named: raw is not ours"})
+        check(f"ends, {gate}: the fix that cannot be made ends dropped with its reason", rc == 0, out)
+        review_again(repo)
+        record(pdir, git(repo, "rev-parse", "HEAD"), rulings)
+        if gate == "required":
+            rc, out, _ = run(repo, "carried_open", {"<P>": "P1", "<what was fixed, as checked>": "1 cannot be made as named"})
+        else:
+            rc, out, _ = run(repo, "accept", {"<P>": "P1"})
+        block = phase_json(pdir)
+        check(f"ends, {gate}: the accept is asked again: next waits, no pass, no cleared gate",
+              rc == 0 and waits(repo) and block["review"]["status"] == "changes_requested" and not block["acceptance"].get("cleared_at"), out)
+
+
+def case_drop(base: Path):
+    """"Drop 2, accept": neither fixed nor filed; their words are on the gate or in the pass's note."""
+    words = "drop 2, accept"
+    for gate in ("required", "waived"):
+        repo, pdir, rulings = reviewed(base, f"drop-{gate}", gate)
+        record(pdir, git(repo, "rev-parse", "HEAD"), [dict(r, outcome="drop") if r["id"] == "C02" else r for r in rulings])
+        ok, out = holds(repo)
+        check(f"drop, {gate}: the record holds with the minor ruled drop, or with no outcome", ok, out)
+        if gate == "required":
+            rc, out, _ = run(repo, "carried_clear", {"<P>": "P1", "<their literal words>": words})
+            rc2, out2 = sik(repo, "review", "P1", "--verdict", "pass")
+            said = phase_json(pdir)["acceptance"].get("words")
+        else:
+            rc, out, _ = run(repo, "carried_pass", {"<P>": "P1", "<their literal words>": words})
+            rc2, out2, said = 0, "", phase_json(pdir)["review"].get("note", "")[len("operator: "):]
+        check(f"drop, {gate}: the pass records with their words, and no agenda was made",
+              rc == rc2 == 0 and said == words and not list((repo / ".sikstack/works").glob("agenda/*/agenda.json")), (out, out2, said))
+
+
 def case_audit_alone(base: Path):
     """The operator skipped the blind read: the audit still runs, and its file alone is read."""
     repo = base / "alone"
@@ -502,7 +637,8 @@ def main() -> int:
     for src, words in GONE.items():
         left = [w for w in words if w in texts[src]]
         check(f"{TEXTS[src].relative_to(PLUGIN / 'skills')} keeps nothing of an older flow", not left, left)
-    return sandbox((case_round, case_audit_alone, case_failed, case_ladder), "review-fix-split-test-")
+    return sandbox((case_round, case_carried, case_carried_ends, case_drop, case_audit_alone, case_failed, case_ladder),
+                   "review-fix-split-test-")
 
 
 def sandbox(cases, prefix) -> int:

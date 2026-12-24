@@ -18,10 +18,11 @@ printf '%s\n' "$seed_er" | grep -qE '^mid +sikstack:slice-executor +opus +medium
 # v32 operator acceptance gate, probed once against a real engine (throwaway workspace).
 ( cd "$F" && python3 "$ENG" phase new --phase P1 --name "Gate probe" --objective "probe the gate" >/dev/null 2>&1 ) \
   && grep -q '"acceptance"' "$F/works/phases/active/P1/phase.json" && ok "phase new stamps the acceptance gate block" || bad "phase new did not stamp the acceptance block"
+( cd "$F" && python3 "$ENG" slice status P1.DECOMP done >/dev/null 2>&1 )  # an open slice refuses the pass first (Test 100)
 echo x > "$F/../gate-probe.txt"   # a product file, not committed: with none the pass needs no gate (Test 109's no-product)
 ( cd "$F" && python3 "$ENG" review P1 --verdict pass 2>&1 | grep -q 'gate P1 require' ) \
   && ok "review --verdict pass refuses an undeclared acceptance gate on a phase with a product file" || bad "an undeclared acceptance gate did not refuse the pass"
-rm "$F/../gate-probe.txt"
+rm "$F/../gate-probe.txt"; ( cd "$F" && python3 "$ENG" slice status P1.DECOMP todo >/dev/null 2>&1 )
 ( cd "$F" && python3 "$ENG" gate P1 waive >/dev/null 2>&1 ) && bad "gate waive should require --note" || ok "gate waive without --note is rejected"
 # The v34 kind set, probed against the same throwaway engine. slice new makes an unknown kind with one
 # advice: line naming the set (exit 0); validate() only WARNS of it.

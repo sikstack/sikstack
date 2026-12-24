@@ -29,10 +29,10 @@ from wf_gitio import _branch_exists, _git, _git_dir, _repo_prefix
 from wf_select import normalize_id_args
 from wf_section import rebuild_index_and_state
 from wf_phases import require_phase
-from wf_card import _archive_one, _phase_blocker_kinds, archived_line
+from wf_card import _archive_one, _phase_blocker_kinds, archived_line, as_it_stands, as_it_stands_lines
 from wf_cold import linked as cold_linked
 from wf_repo_base import _in_worktree_set
-from wf_teardown import _parallel_teardown_nested, leave_worktree
+from wf_teardown import _parallel_teardown_nested, _teardown_set_repos, leave_worktree
 
 
 RETIRED_DIR = Path(".claude") / "retired"  # under the main host checkout: outside every repo's tree and .sikstack/
@@ -176,7 +176,37 @@ def _tip(main, branch: str):
     return proc.stdout.strip() or None
 
 
+def set_branches(execution: dict) -> list:
+    """Each product branch the phase's worktree set stamped and its repo still has, before the retire: `repo` (None: the
+    host), `branch`, `ahead` (its commits beyond the base it was cut from; None when they cannot be counted) and
+    `dropped`: the retire deletes it, since the set made it and it holds no commit."""
+    rows = [(None, HOST_ROOT, execution.get("host_branch"), execution.get("host_base_sha"), execution.get("host_branch_created") is True)]
+    rows += [(repo["name"], repo["main"], repo["branch"], repo["base_sha"], repo["created"]) for repo in _teardown_set_repos(execution)]
+    out = []
+    for name, main, branch, base, created in rows:
+        if not isinstance(branch, str) or not branch or (main is not None and _tip(main, branch) is None):
+            continue
+        count = _git(["rev-list", "--count", f"{base}..refs/heads/{branch}"], cwd=main, check=False) if main is not None and base else None
+        ahead = int(count.stdout) if count is not None and count.returncode == 0 else None
+        out.append({"repo": name, "branch": branch, "ahead": ahead, "dropped": created and ahead == 0})
+    return out
+
+
 def phase_retire_archive(args: argparse.Namespace, pdir: Path) -> None:
+    """The retire (_retire_archive). Given the operator's words, every refusal's rerun line carries them, quoted for the
+    shell, so a second run never ends the phase without them."""
+    try:
+        _retire_archive(args, pdir)
+    except SystemExit as stop:
+        if args.words is None or not isinstance(stop.code, str):
+            raise
+        bare = f"{WORKFLOW_CMD} phase archive {args.phase} --force"
+        full = f"{bare} --words={shlex.quote(args.words)}"
+        raise SystemExit(stop.code.replace(bare, full) if bare in stop.code
+                         else f"{stop.code}\nthen run it again, with the operator's words: {full}") from None
+
+
+def _retire_archive(args: argparse.Namespace, pdir: Path) -> None:
     """`phase archive <P>` on a phase with an execution block: its blockers read on the record it archives (`--force`
     skips them; a recorded open PR is advice, as for any archive), the retire, then that one record archived with what
     the retire kept in its manifest (`retired`: the record's source, the saved folder relative to the main host checkout,
@@ -213,6 +243,7 @@ def phase_retire_archive(args: argparse.Namespace, pdir: Path) -> None:
         stamp = phase_execution(read_json(record / "phase.json")) or execution  # a repo add-repo stamped on the branch counts
         slug = slugify(data.get("name", phase_id))
         folders = _saved_folders(phase_id, slug)  # read before anything is removed; after it, only strings
+        stands = as_it_stands(record, args.words, set_branches(stamp)) if args.words is not None else None  # so is this
         result = _parallel_teardown_nested(args, pdir, data, stamp, branch, branch_exists, False, cloud=cloud,
                                            retire={"save": lambda ignored: _save_ignored(phase_id, slug, stamp.get("host_worktree"), ignored)})
         if tmp:
@@ -232,7 +263,7 @@ def phase_retire_archive(args: argparse.Namespace, pdir: Path) -> None:
     retired = {"record": f"phase branch {branch}" if tmp else "this checkout",
                "saved_files": os.path.relpath(saved, str(MAIN_HOST)) if saved else None,
                "kept_branches": [{"repo": label, "branch": name, "tip": _tip(main, name)} for label, main, name in result["kept"]]}
-    dest = _archive_one(pdir, forced=args.force, retired=retired)
+    dest = _archive_one(pdir, forced=args.force, retired=retired, stands=stands)
     rebuild_index_and_state()
     for kind, text in kinds:
         if kind == "pr":
@@ -242,6 +273,8 @@ def phase_retire_archive(args: argparse.Namespace, pdir: Path) -> None:
     if why:
         print(f"record: {why}; one archive")
     print(f"archived phase {phase_id}: {archived_line(phase_id, dest)}")
+    for line in as_it_stands_lines(phase_id, stands) if stands else []:
+        print(line)
     if cloud:
         print("the execution block and its lease leave sikstack with the archive's move in this command's one batch")
     else:

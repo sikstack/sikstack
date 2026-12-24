@@ -20,6 +20,10 @@ for linked/cloud checkouts; nothing leaves this machine):
    with an unopened recorded PR branch (no URL), an unrecorded product-file scope, or an unmerged PR back from
    `phase rotate`, `phase rotate --include-open-prs` (except synced `draft`/`ready` PRs with URLs), and
    `phase archive --all`, while explicit `phase archive <P>` keeps its advice-and-archive contract.
+5. No PR opened: on a passed phase whose branch is not opened (an earlier PR of it merged or not) or whose PR is waived,
+   `phase reopen` refuses, naming the `review --verdict changes_requested` that takes the change, which then works; from
+   the default checkout of a live worktree phase no refusal names it without the way into that worktree, and one whose
+   own copy is behind answers by the worktree's: the command it names is then taken where it says.
 
 Run by smoke.sh's Test 108, or alone:
 
@@ -30,6 +34,8 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -265,6 +271,153 @@ def case_closed_pr_reopen(base: Path) -> None:
     rc_mo, out_mo = sik(mhost, "phase", "reopen", "P2", "--host-branch", "host/p2", "--note", "operator-reported: api")
     check("mw5g: reopening mixed phase without --branch picks only the open PR (excludes closed)",
           rc_mo == 0 and "reopened=P2 branch=api:feat/api-open " in out_mo and "web:feat/web-closed" not in out_mo, out_mo)
+
+
+def named_command(out: str) -> list[str]:
+    """The `review ... changes_requested` command a refusal names, as the words a shell gives the engine; [] for none."""
+    hit = re.search(r"sikstack (review \S+ --verdict changes_requested --note \"[^\"]*\")", out)
+    return shlex.split(hit.group(1).replace("<what>", "say C")) if hit else []
+
+
+def reopened_by(cwd: Path, pid: str, label: str, out: str) -> None:
+    """The command the refusal in `out` names, run in `cwd`: the phase takes a fix, a new pass, and `check` holds."""
+    cmd = named_command(out)
+    rc, got = sik(cwd, *cmd) if cmd else (1, "no command named")
+    data = read_phase(cwd, pid)
+    check(f"no-pr: {label}: the command it names reopens the phase, their words in review.note",
+          rc == 0 and data["status"] == "in_progress" and data["review"]["status"] == "changes_requested"
+          and data["review"]["note"] == "operator-reported: say C", got)
+
+
+def case_change_before_a_pr(base: Path) -> None:
+    """A change asked for after the pass, before a PR: phase reopen refuses, naming the command that takes it."""
+    host = init_single_host(base / "no-pr")
+    for pid, waived in (("P1", False), ("P2", True)):
+        must(host, "phase", "new", "--phase", pid, "--name", f"No PR {pid}", "--objective", "toy")
+        must(host, "gate", pid, "waive", "--note", "toy")
+        must(host, "slice", "status", f"{pid}.DECOMP", "done")
+        if waived:
+            must(host, "pr", "record", pid, "--waive", "--note", "toy")
+        else:
+            must(host, "pr", "branch", pid, "--name", "feat/no-pr")
+        (host / "app.txt").write_text(f"base\n{pid}\n")
+        git(host, "commit", "-qam", f"feat: {pid}")
+        write_pass_record(host, pid, {"host": git(host, "rev-parse", "HEAD")})
+        must(host, "review", pid, "--verdict", "pass")
+        sig = ws_sig(host)
+        rc, out = sik(host, "phase", "reopen", pid, "--note", "operator-reported: say C")
+        check(f"no-pr: phase reopen of a passed phase {'whose PR is waived' if waived else 'with no PR opened'} refuses, nothing written",
+              rc != 0 and "nothing was written" in out and "own checkout" in out and ws_sig(host) == sig, out)
+        reopened_by(host, pid, "waived" if waived else "not opened", out)
+    # an earlier PR of the phase merged, the last branch not opened: still a change before that branch's PR
+    edit_phase(host, "P1", lambda d: (d.update(status="done"), d["review"].update(status="pass"), d["pr"]["branches"].insert(0, {
+        "repo": None, "branch": "feat/early", "base": "main", "url": "https://github.com/acme/toy/pull/9", "state": "merged"})))
+    rc, out = sik(host, "phase", "reopen", "P1", "--note", "operator-reported: say C")
+    check("no-pr: with an earlier PR merged and the last branch not opened, the same command is named",
+          rc != 0 and bool(named_command(out)) and "is a new phase" not in out, out)
+
+    # A worktree phase: the command is for its own checkout, and no refusal elsewhere sends anyone to run it there.
+    whost = init_single_host(base / "no-pr-wt")
+    must(whost, "phase", "new", "--phase", "P1", "--name", "Live", "--objective", "toy")
+    commit_if_dirty(whost / ".sikstack", "chore: P1")
+    must(whost, "worktree", "start", "P1", "--host-branch", "feat/live")
+    wt = Path(read_phase(whost, "P1")["execution"]["host_worktree"])
+    must(wt, "gate", "P1", "waive", "--note", "toy")
+    must(wt, "slice", "status", "P1.DECOMP", "done")
+    must(wt, "pr", "branch", "P1", "--name", "feat/live")
+    (wt / "app.txt").write_text("base\nlive\n")
+    git(wt, "commit", "-qam", "feat: live")
+    write_pass_record(wt, "P1", {"host": git(wt, "rev-parse", "HEAD")})
+    must(wt, "review", "P1", "--verdict", "pass")
+    commit_if_dirty(wt / ".sikstack", "chore: P1 passed")
+    rc_d, out_d = sik(whost, "phase", "reopen", "P1", "--note", "operator-reported: say C")
+    check("no-pr: from the default checkout, its copy stale, the command it names starts in the worktree",
+          rc_d != 0 and f"cd {wt} && sikstack review P1 --verdict changes_requested" in out_d, out_d)
+    merge_phase_branch(whost / ".sikstack", read_phase(wt, "P1")["execution"]["branch"])
+    must(whost, "worktree", "merge-finish")
+    commit_if_dirty(whost / ".sikstack", "chore: integrated")
+    sig_d = ws_sig(whost)
+    rc_m, out_m = sik(whost, "phase", "reopen", "P1", "--note", "operator-reported: say C")
+    check("no-pr: from the default checkout, its copy merged, the command it names starts in the worktree",
+          rc_m != 0 and f"cd {wt} && sikstack review P1 --verdict changes_requested" in out_m and ws_sig(whost) == sig_d,
+          f"{sig_diff(sig_d, ws_sig(whost))} {out_m}")
+    rc_w, out_w = sik(wt, "phase", "reopen", "P1", "--note", "operator-reported: say C")
+    check("no-pr: in the worktree the refusal names the command with no cd", rc_w != 0 and "cd " not in out_w, out_w)
+    reopened_by(wt, "P1", "worktree", out_w)
+    must(wt, "slice", "new", "--phase", "P1", "--slice", "P1.F1", "--name", "say C", "--kind", "fix")
+    (wt / "app.txt").write_text("base\nC\n")
+    git(wt, "commit", "-qam", "fix: say C")
+    write_pass_record(wt, "P1", {"host": git(wt, "rev-parse", "HEAD")})
+    rc_o, out_o = sik(wt, "review", "P1", "--verdict", "pass")
+    must(wt, "slice", "status", "P1.F1", "done")
+    rc_p, out_p = sik(wt, "review", "P1", "--verdict", "pass")
+    rc_k, out_k = sik(wt, "check")
+    check("no-pr: worktree: no pass while its fix is open, then the pass, and check holds",
+          rc_o != 0 and "P1.F1 (todo)" in out_o and rc_p == rc_k == 0 and "review: pass" in out_p, out_o + out_p + out_k)
+
+
+def as_named(cwd: Path, command: str) -> tuple[int, str]:
+    """A command line a refusal printed, run by a shell in `cwd` exactly as printed, its placeholder filled."""
+    line = command.replace("<what>", "say C").replace('"..."', '"operator-reported: say C"')
+    proc = subprocess.run(["bash", "-c", f'sikstack() {{ {shlex.quote(sys.executable)} {shlex.quote(str(ENG))} "$@"; }}; {line}'],
+                          cwd=str(cwd), capture_output=True, text=True, env=ENV)
+    return proc.returncode, (proc.stdout + proc.stderr).strip()
+
+
+def case_stale_copy_before_a_pr(base: Path) -> None:
+    """From a checkout whose copy of a live worktree phase is behind, the refusal answers by the worktree's own copy."""
+    host = init_single_host(base / "stale")
+    trees = {}
+    for pid in ("P1", "P2", "P3", "P4", "P5"):
+        must(host, "phase", "new", "--phase", pid, "--name", f"Stale {pid}", "--objective", "toy")
+        commit_if_dirty(host / ".sikstack", f"chore: {pid}")
+        must(host, "worktree", "start", pid, "--host-branch", f"feat/{pid.lower()}")
+        wt = trees[pid] = Path(read_phase(host, pid)["execution"]["host_worktree"])
+        must(wt, "gate", pid, "waive", "--note", "toy")
+        must(wt, "slice", "status", f"{pid}.DECOMP", "done")
+        must(wt, *(("pr", "record", pid, "--waive", "--note", "toy") if pid == "P2" else ("pr", "branch", pid, "--name", f"feat/{pid.lower()}")))
+        (wt / "app.txt").write_text(f"base\n{pid}\n")
+        git(wt, "commit", "-qam", f"feat: {pid}")
+        write_pass_record(wt, pid, {"host": git(wt, "rev-parse", "HEAD")})
+        if pid == "P4":
+            must(wt, "pr", "record", pid, "--url", "https://github.com/acme/toy/pull/44")
+        if pid != "P5":
+            must(wt, "review", pid, "--verdict", "pass")
+    early = {"repo": None, "branch": "feat/early", "base": "main", "url": "https://github.com/acme/toy/pull/9", "state": "merged"}
+    edit_phase(trees["P3"], "P3", lambda d: d["pr"]["branches"].insert(0, early))
+
+    def refusal(pid: str, label: str, takes_review: bool, cwd: Path = host) -> str:
+        """The command the refusal names after `cd`, checked to be the review's or phase reopen's."""
+        sig, wt = ws_sig(cwd), trees[pid]
+        rc, out = sik(cwd, "phase", "reopen", pid, "--note", "operator-reported: say C")
+        review = f'cd {wt} && sikstack review {pid} --verdict changes_requested --note "operator-reported: <what>"'
+        reopen = f'cd {wt} && sikstack phase reopen {pid} --note "..."'
+        want, other = (review, reopen) if takes_review else (reopen, review)
+        check(f"stale: {label}: names {'the review command' if takes_review else 'phase reopen'} in its worktree, nothing written",
+              rc != 0 and want in out and other not in out and "nothing was written" in out and ws_sig(cwd) == sig, out)
+        return want
+
+    refusal("P1", "passed, no PR opened, from another phase's worktree", True, trees["P5"])
+    own = trees["P1"] / ".sikstack/works/phases/active/P1/phase.json"
+    kept = own.read_bytes()
+    for label, content in (("cut short", kept[:40]), ("not UTF-8", b"\xff\xfe{"), ("no object", b"[]\n"), ("missing", None)):
+        own.unlink()
+        if content is not None:
+            own.write_bytes(content)
+        refusal("P1", f"the worktree's phase.json {label}", False)
+        own.write_bytes(kept)
+    edit_phase(trees["P1"], "P1", lambda d: d["pr"].update(branches=[early]))
+    refusal("P1", "passed, every PR merged", False)
+    own.write_bytes(kept)
+    refusal("P5", "still in flight", False)
+    for pid, label, takes_review in (("P1", "passed, no PR opened", True), ("P2", "passed, its PR waived", True),
+                                     ("P3", "passed, an earlier PR merged and the last branch unopened", True),
+                                     ("P4", "passed, a PR open", False)):
+        rc, out = as_named(host, refusal(pid, label, takes_review))
+        data = read_phase(trees[pid], pid)
+        check(f"stale: {label}: the command it names is accepted as printed, and reopens the phase in its worktree",
+              rc == 0 and data["status"] == "in_progress" and data["review"]["status"] == "changes_requested"
+              and data["review"]["note"] == "operator-reported: say C" and read_phase(host, pid)["status"] == "planned", out)
 
 
 def case_host_branch_after_teardown(base: Path) -> None:
@@ -829,8 +982,13 @@ def main() -> int:
                if not k.startswith(("CLAUDE", "ANTHROPIC_", "SIKSTACK_")) and k not in ("WORKFLOW_CMD", "GIT_DIR", "GIT_WORK_TREE")}
         ENV.update(GIT_CONFIG_GLOBAL=str(home / "gitconfig"), GIT_CONFIG_NOSYSTEM="1", SIKSTACK_NO_OFFER="1",
                    XDG_CONFIG_HOME=str(tmp / "xdg"), CLAUDE_CONFIG_DIR=str(home / "claude"),
-                   PYTHONDONTWRITEBYTECODE="1")
+                   PYTHONDONTWRITEBYTECODE="1",
+                   # the default checkout's refresh in the foreground: detached, it rewrites the dashboards between
+                   # merge_phase_branch's commit and its merge, which git then refuses to start
+                   SIKSTACK_REFRESH_SYNC="1")
         case_closed_pr_reopen(tmp)
+        case_change_before_a_pr(tmp)
+        case_stale_copy_before_a_pr(tmp)
         case_host_branch_after_teardown(tmp)
         case_in_place_worktree_reopen(tmp)
         case_shared_left_to_close(tmp)

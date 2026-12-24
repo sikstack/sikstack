@@ -40,6 +40,7 @@ def case_removed_wt_r0(base: Path) -> None:
     git(app, "worktree", "remove", str(wt / "app"))
     wt_pdir = _prep_review(wt)
     _ok(host, "gate", "P1", "waive", "--note", "toy")
+    _ok(host, "slice", "status", "P1.DECOMP", "done")
 
     rc_wt_rev, out_wt_rev = sik(wt, "review", "P1", "--verdict", "pass")
     rc_host_rev, out_host_rev = sik(host, "review", "P1", "--verdict", "pass")

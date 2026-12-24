@@ -298,8 +298,8 @@ lp_t2=$(truth_tree "$LPH/.sikstack")
 # (finding 1 c) a phase reopen that loses the lease race (409) sends nothing else and leaves the disk as it was.
 { lp "$LPH" phase new --phase P4 --name Shipped --objective shipped && lp "$LPH" gate P4 waive --note toy && lp "$LPH" slice status P4.DECOMP done \
   && lp "$LPH" pr branch P4 --repo alpha --name feat/p4 && echo p4 > "$LPH/alpha/p4.txt" && git -C "$LPH/alpha" add -A && git -C "$LPH/alpha" commit -qm "feat: p4" \
-  && git -C "$LPH/alpha" switch -q main && lp "$LPH" pr record P4 --repo alpha --url https://github.com/acme/alpha/pull/4 \
-  && lp "$LPH" slice status P4.REVIEW in_progress && : > "$LPH/.sikstack/works/phases/active/P4/slices/P4.REVIEW/result.md" && lp "$LPH" review P4 --verdict pass; } > "$LPW/p4.txt" 2>&1 \
+  && XDG_CONFIG_HOME="$LPX" mkrev "$LPH" P4 && lp "$LPH" pr record P4 --repo alpha --url https://github.com/acme/alpha/pull/4 \
+  && : > "$LPH/.sikstack/works/phases/active/P4/slices/P4.REVIEW/result.md" && lp "$LPH" review P4 --verdict pass && git -C "$LPH/alpha" switch -q main; } > "$LPW/p4.txt" 2>&1 \
   || bad "lease protocol probe: the done phase P4 failed -- $(tail -3 "$LPW/p4.txt")"
 fake_post "$LPS" /_fake/control "$(lp_race P4 elsewhere-0000.P4)"
 lp_m=$(fake_mark "$LPW"); lp_t1=$(truth_tree "$LPH/.sikstack"); lp_rs1=$(lp_slice P4.REVIEW)

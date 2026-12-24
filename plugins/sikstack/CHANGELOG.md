@@ -12,6 +12,39 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.85.0 — 2026-12-24
+
+The end of a phase takes the answer you give, and records nothing you did not say.
+
+- **"Fix 1 and 3, then accept" is one answer.** The fixes you name are made and checked, then your words, as you wrote
+  them, are the accept, with no second question. You are asked again only when a named fix fails or cannot be made as you
+  named it, or when a blocker or a major turns up first. A new minor finding is filed, and the report names it. "Fix them"
+  with no accept in it still asks again.
+- **"Drop 2" settles a minor finding.** It is neither fixed nor filed on an agenda. A blocker or a major still needs its
+  fix, or, where no acceptance gate is required, your words to file it.
+- **No pass while a slice is open.** `review <P> --verdict pass`, and so `close <P>`, refuses while any slice of the phase
+  other than its review is neither done nor dropped, and names them. Before, a phase could read passed with a fix you had
+  asked for still to do.
+- **No pass where the work is not checked out.** `review <P> --verdict pass` and `gate <P> open` refuse in a checkout that
+  holds none of the unmerged branches the phase records in that repo, and name the one to switch to; `phase restore <P>`
+  names them too. Where one of them is checked out, the review's record decides, as before. Before, a phase restored on
+  `main`, or whose checkout was switched to `main` by hand, could pass with no review of its commits.
+- **A change you ask for after the pass, before a pull request is open,** has its command named: `phase reopen` still
+  refuses, and now prints the `review <P> --verdict changes_requested` that takes the change and the checkout to run it
+  in.
+- **"Close it as it stands" ends a phase whose work or review is not done.** `phase archive <P> --force --words "<your
+  words>"` records your words and what was not done: open slices, the review, the acceptance gate, pull requests not
+  opened or not merged. It records no pass and no cleared gate, pushes, merges and closes nothing, and names each branch
+  and pull request it leaves as it is. `find` finds the phase by your words, and `phase restore <P>` brings it back. Once
+  the phase is archived, nothing of it makes the guard refuse a push, a pull request, Ready or a merge of that work: each
+  still needs your word, and the archive says so. A plain `--force` stays for cleanup.
+- **An agenda no longer calls an unfinished phase done.** A phase archived with no review passed, in the past too, reads
+  "archived, not finished" (or "archived while still planned"), is not counted as done, and does not keep its agenda In
+  progress.
+
+Nothing to do on an update. A phase under way with a slice left open is refused its pass until that slice is finished, or
+dropped with `slice status <id> dropped --note "<why>"`.
+
 ## 0.84.0 — 2026-12-24
 
 After you accept, the close runs through with fewer stops, and it reads done only when everything is merged and written.

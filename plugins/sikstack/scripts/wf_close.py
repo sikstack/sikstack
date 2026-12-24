@@ -17,7 +17,7 @@ from wf_select import git_current_branch, phase_acceptance
 from wf_section import rebuild_index_and_state
 from wf_validate import validate
 from wf_phases import require_phase
-from wf_review import _left_to_close_holds, no_product_file, review_phase
+from wf_review import _left_to_close_holds, _require_slices_closed, no_product_file, review_phase
 from wf_card import _parallel_branch_merged
 from wf_cold import archived_phase_files as cold_archived_phase_files, linked as cold_linked
 
@@ -288,7 +288,7 @@ def cmd_close(args: argparse.Namespace) -> int:
     `step=<name> state=done|due|skipped|stop` line each, then `stop=<name> do=<what>` or `close=done`; a real
     `close=done` (not --dry-run) follows one `rework=` line (wf_record.rework_line), then one `feedback=on|send|off` line
     (close_feedback_line). Refused (exit 1, nothing
-    written): a required gate not cleared with the operator's words, an undeclared one unless `no_product_file` finds none,
+    written): a slice still open before the pass, a required gate not cleared with the operator's words, an undeclared one unless `no_product_file` finds none,
     or any other phase whose review has not passed. --dry-run reads and prints, and writes nothing (the engine's own steps print due)."""
     P, dry = args.phase, args.dry_run
     pdir = require_phase(P)
@@ -322,6 +322,8 @@ def cmd_close(args: argparse.Namespace) -> int:
     steps = CLOSE_STEPS_WORKTREE if phase_execution(data) else CLOSE_STEPS
     acceptance = phase_acceptance(data)
     passed = (data.get("review") or {}).get("status") == "pass" and data.get("status") == "done"
+    if not passed:  # before the gate: a carried accept is recorded only once its fixes are closed
+        _require_slices_closed(P, pdir, data, f"close {P}")
     words = ((acceptance or {}).get("words") or "").strip()
     undeclared = acceptance is not None and acceptance.get("required") is None
     if undeclared and not passed:  # a pass over an undeclared gate found no product file where it read (wf_review)

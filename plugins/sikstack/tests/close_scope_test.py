@@ -393,6 +393,7 @@ def case_unrecorded_pr(base: Path) -> None:
     pj_iso.pop("pass_record", None)
     _wjson(pj_iso_path, pj_iso)
     _ok(mh_iso, "gate", "P1", "waive", "--note", "toy")
+    _ok(mh_iso, "slice", "status", "P1.DECOMP", "done")
     _ok(mh_iso, "review", "P1", "--verdict", "pass")
     rp_iso = ((_rjson(pj_iso_path).get("repo_anchors") or {}).get("app") or {}).get("review_pass")
     check("removed in-set repo worktree isolation: default-checkout scope, pr branch and _freeze_repo_anchors "
@@ -578,7 +579,9 @@ def case_waived_unmerged(base: Path) -> None:
     git(one, "switch", "-q", "main")
     _prep_review(one, git(one, "rev-parse", "feat/x"), repo="host")
     _ok(one, "pr", "record", "P1", "--waive", "--note", "no PR")
+    git(one, "switch", "-q", "feat/x")  # a pass is taken only where the recorded branch's work is
     _ok(one, "review", "P1", "--verdict", "pass")
+    git(one, "switch", "-q", "main")
     _commit_if_dirty(one / ".sikstack", "chore: pass")
     out0 = run(one, ENV, "close", "P1")[1]
     peer = base / "waived-one-peer"

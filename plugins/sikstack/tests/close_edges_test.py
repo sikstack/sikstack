@@ -636,6 +636,7 @@ def _research(root: Path, app: bool = False) -> Path:
     assert sik(root, "init")[0] == 0
     assert not app or (sik(root, "repo", "add", "app")[0] == 0 and sik(root, "init")[0] == 0)  # init excludes app/
     assert sik(root, "phase", "new", "--phase", "P1", "--name", "Research", "--objective", "answer")[0] == 0
+    assert sik(root, "slice", "status", "P1.DECOMP", "done")[0] == 0
     commit(root / ".sikstack", "chore: p1")
     return root / ".sikstack/works/phases/active/P1/phase.json"
 
@@ -658,7 +659,6 @@ def case_no_product(base: Path) -> None:
     write(repo, "new.txt", "x\n")
     commit(repo, "feat: by hand")
     git(repo, "switch", "-q", "main")
-    sik(repo, "slice", "finish", "P1.DECOMP", "--outcome", "cut")
     early = sik(repo, "close", "P1")
     rc, out = sik(repo, "review", "P1", "--verdict", "pass")
     first = sik(repo, "close", "P1")[1]
@@ -686,7 +686,6 @@ def case_no_product(base: Path) -> None:
     write(repo, "app/a.txt", "another stream's edit\n")
     from_main = sik(repo, "review", "P1", "--verdict", "pass")
     wt = next((repo / ".claude/worktrees").glob("P1-*"))
-    sik(wt, "slice", "finish", "P1.DECOMP", "--outcome", "cut")
     rc, out = sik(wt, "review", "P1", "--verdict", "pass")
     in_wt = sik(wt, "close", "P1")[1]
     merged = sik(repo, "close", "P1")[1]
@@ -752,7 +751,6 @@ def case_no_product(base: Path) -> None:
     # An outside write's gate: declared, it binds though the phase holds no product file.
     repo = base / "gated"
     _research(repo)
-    sik(repo, "slice", "finish", "P1.DECOMP", "--outcome", "cut")
     assert sik(repo, "gate", "P1", "require")[0] == 0
     r1 = sik(repo, "review", "P1", "--verdict", "pass")
     o = sik(repo, "gate", "P1", "open", "--walkthrough", "send to the thread: hello")

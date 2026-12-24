@@ -236,8 +236,8 @@ pw "$PWH" worktree start P3 --host-branch feat/three --repo alpha=feat/three --r
 # (C10) phase reopen in cloud mode: a done phase whose PR is open on alpha gets a leased pair.
 { pw "$PWH" phase new --phase P4 --name Shipped --objective shipped && pw "$PWH" gate P4 waive --note toy && pw "$PWH" slice status P4.DECOMP done \
   && pw "$PWH" pr branch P4 --repo alpha --name feat/p4 && echo p4 > "$PWH/alpha/p4.txt" && git -C "$PWH/alpha" add -A && git -C "$PWH/alpha" commit -qm "feat: p4" \
-  && git -C "$PWH/alpha" switch -q main && pw "$PWH" pr record P4 --repo alpha --url https://github.com/acme/alpha/pull/4 \
-  && pw "$PWH" slice status P4.REVIEW in_progress && : > "$PWH/.sikstack/works/phases/active/P4/slices/P4.REVIEW/result.md" && pw "$PWH" review P4 --verdict pass; } > "$PWW/p4.txt" 2>&1 \
+  && XDG_CONFIG_HOME="$PWX" mkrev "$PWH" P4 && pw "$PWH" pr record P4 --repo alpha --url https://github.com/acme/alpha/pull/4 \
+  && : > "$PWH/.sikstack/works/phases/active/P4/slices/P4.REVIEW/result.md" && pw "$PWH" review P4 --verdict pass && git -C "$PWH/alpha" switch -q main; } > "$PWW/p4.txt" 2>&1 \
   || bad "linked worktree probe: the done phase P4 failed -- $(tail -3 "$PWW/p4.txt")"
 pw "$PWH" phase reopen P4 --note "team-reported: rename the flag" --host-branch hostfix > "$PWW/reopen.txt"; pw_rc=$?
 PWR="$PWH/.claude/worktrees/P4-shipped"

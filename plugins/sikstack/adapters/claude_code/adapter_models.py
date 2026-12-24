@@ -25,10 +25,13 @@ OFF = "off"  # the critic's and the cross-reviewer's
 # in bold or as a list item, in any case, and never in a `>` quote or a code fence: intent.md quotes the operator.
 # What tells a mistyped setting from prose is its words (_reads_as_setting): only a line made of nothing but the words
 # a setting is written with is refused. Every other one is passed over with a warning= line, and so is a choice in a
-# quote, a fence or another form (OTHER_RE: `Drafter = opus`, `| Drafter | opus |`).
+# quote, a fence or another form (OTHER_RE: `Drafter = opus`, `| Drafter | opus |`). A `Models:` line passed over that
+# holds a word starting with `cross` keeps the cross-review off, prose about something else too: a wrong guess must send
+# nothing to the other provider.
 LABEL_RE = re.compile(r"(Models|Drafter):\s*(.*)$", re.IGNORECASE)
 OTHER_RE = re.compile(r"(?:[\W_]|\d+[.)])*(Models|Drafter)(?:\s+models?)?\s*[:=|\uff1a]\s*(.*)$", re.IGNORECASE)
 WORDS = {"role": (*ROLE_ROW, "cross"), "model": (*NAMED, OFF, "haiku")}  # haiku: a model, though no role takes it
+CROSS_RE = re.compile(r"\bcross", re.IGNORECASE)
 ITEM_RE = re.compile(r"^(?:[-+*]\s+|\d+[.)]\s+)")
 FENCE_RE = re.compile(r"(`{3,}(?=[^`]*$)|~{3,})")
 HOW = ('; write one line such as "Models: reader neon; critic off; drafter sonnet; cross off", naming only what departs '
@@ -37,7 +40,7 @@ HOW = ('; write one line such as "Models: reader neon; critic off; drafter sonne
 
 def _label_lines(text: str):
     """(line number, label, value, why it is not read or None) of each `Models:` / `Drafter:` line, and of each line in
-    a quote, a fence or another form that has such a label and a word of a setting."""
+    a quote, a fence or another form that has such a label and a word of a setting, or one starting with `cross`."""
     fence, quote = None, False
     for n, line in enumerate(text.splitlines(), start=1):
         raw = line.strip()
@@ -63,7 +66,7 @@ def _label_lines(text: str):
                        "stands right under a quoted line, so it was read as part of the quote" if quote else None)
                 continue
         found = OTHER_RE.match(bare)
-        if found and any(_kinds(found.group(2))):
+        if found and (any(_kinds(found.group(2))) or CROSS_RE.search(found.group(2))):
             yield n, found.group(1).capitalize(), found.group(2).strip(), ignored
 
 
@@ -107,7 +110,11 @@ def phase_choice(pdir: Path, role: str) -> tuple:
         where = f"{pdir.name}'s intent.md line {n}:"
         if not ignored and not _reads_as_setting(label, value):
             ignored = "was read as prose, not as a setting"
-        if ignored:
+        if ignored and role == "cross" and CROSS_RE.search(value):
+            found.append((OFF, f"phase {pdir.name} intent.md line {n} names the cross-review and {ignored}"))
+            warnings.append(f"warning={where} {label}: {ignored}, but it names the cross-review, which stays off; to run "
+                            "it, reword the line without a word that starts with `cross`, or delete the line")
+        elif ignored:
             warnings.append(f"warning={where} {label}: {ignored}, and sets nothing; to set a model,{HOW[1:]}")
         elif label == "Models":
             model = _models_line(value, where).get(role)

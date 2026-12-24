@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """`sikstack-adapter run-agent` on toy repos, against a fake `agy` and a fake `claude` first on PATH: what a reader's
-clone holds and lacks (at a head, and of the working tree), what the tool is told and given, a finished file and its
-probes handed over (and kept by keep-read) or, for every way a run cannot work, one reason= line naming the model and
+clone holds and lacks (at a head, and of the working tree), the repos it can be made of, what the tool is told and
+given, a finished file and its probes handed over (and kept by keep-read) or, for every way a run cannot work, one reason= line naming the model and
 nothing at --out; a design agent in its real folder; the time limit, SIGTERM and a normal end each leaving no child and
 no folder, and the user's own process alone; a finished file kept whatever lies beside it; the cross-reviewer's tools
 from both adapters, its fallback and its skips. Each check prints PASS or FAIL; the exit is 1 when any failed. Run by
@@ -288,6 +288,45 @@ def reads(base):
     check("from the shared engine the pages come from the calling harness's own plugin", rc == 0 and "first hostile reader" in d.seen()["text"], said)
 
 
+def clones(base):
+    """The repos git works in and a plain fetch of every ref does not."""
+    d = Desk(base, "clones")
+    plain = d.repo()
+
+    def read(repo, brief="Read it."):
+        put(d.root, {"brief.md": brief})
+        return d.run("code-reader", "--model", "helium", "--brief", d.root / "brief.md", "--out", d.out(), "--repo", repo, "--head", "HEAD")
+
+    for key in ("uploadpack.allowFilter", "uploadpack.allowAnySHA1InWant"):
+        sh("git", "config", key, "true", cwd=plain)
+    for kind in ("blob:none", "tree:0"):
+        part = d.root / kind[:4]
+        sh("git", "-c", "advice.detachedHead=false", "clone", "-q", f"--filter={kind}", plain.as_uri(), part)
+        sh("git", "config", "remote.origin.url", "file:///gone", cwd=part)
+        rc, said = read(part)
+        check(f"a partial clone ({kind}) whose remote is gone: one line, the git step and the remote", rc == 1
+              and said.startswith("reason=error gemini-helium-high: git fetch: ") and "'/gone'" in said and len(said.splitlines()) == 1, said)
+        sh("git", "config", "remote.origin.url", plain.as_uri(), cwd=part)
+        rc, said = read(part)
+        check(f"a partial clone ({kind}) is read whole", rc == 0 and d.seen()["git"]["head"] == d.head and d.seen()["tree"]["a.py"] == "two\n", said)
+    sha256 = d.root / "sha256"
+    sh("git", "init", "-q", "--object-format=sha256", sha256)
+    put(sha256, {"a.py": "one\n"})
+    sh("git", "add", "-A", cwd=sha256)
+    sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one", cwd=sha256)
+    rc, said = read(sha256)
+    check("a sha256 repo is read", rc == 0 and len(d.seen()["git"]["head"]) == 64, said)
+    # refs as a fetch may pack them
+    (plain / ".git" / "packed-refs").write_text("".join(f"{sha} refs/remotes/origin/{name}\n" for sha, name in (
+        (d.head, "Feat/x"), (d.first, "feat"), ("1" * 40, "lost"))))
+    rc, said = read(plain)
+    check("a ref whose commit is missing, and two that a Mac's disk cannot hold side by side, stop no read; the base is there", rc == 0
+          and d.seen()["git"]["main"] == d.first, said)
+    rc, said = read(plain, "base origin/lost.")
+    check("... but a base the brief names must be there", rc == 1 and said.startswith("reason=error gemini-helium-high: git fetch: ")
+          and "1" * 40 in said, said)
+
+
 def designs(base):
     d = Desk(base, "design", mode="design")
     folder, slice_ = d.root / "web" / "design", d.root / "slice"
@@ -481,7 +520,7 @@ def skips_recorded(base):
 def main() -> int:
     base = Path(os.path.realpath(tempfile.mkdtemp(prefix="run-agent-test-")))
     try:
-        for part in (reads, designs, failures, ends, crosses, skips_recorded):
+        for part in (reads, clones, designs, failures, ends, crosses, skips_recorded):
             part(base)
     finally:
         shutil.rmtree(str(base), ignore_errors=True)

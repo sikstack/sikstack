@@ -68,6 +68,10 @@ class RunFail(Exception):
         self.reason, self.unusable = reason, unusable
 
 
+class GitFail(RunFail):
+    """A git step that failed; apart from the RunFail of a stop signal, which no step may swallow."""
+
+
 def run_agent_add_args(p) -> None:
     p.add_argument("agent", help="code-reader, cross-reviewer, design-critic or design-drafter (a sikstack: prefix is fine)")
     p.add_argument("--model", metavar="NAME", help=f"{MODELS_SAID}; the cross-reviewer takes none")
@@ -188,11 +192,14 @@ def _command(tool: str, exe: str, model: str, a, run: Path, limit: int):
 # --- the run's folder ------------------------------------------------------------------------------------------------
 
 def _git(at: Path, *argv: str) -> bytes:
-    env = {**_env(), "GIT_LFS_SKIP_SMUDGE": "1"}
+    # a partial clone fetches what it lacks from its remote, with the user's ssh; nobody is there to type a password
+    env = {**_env(), **{k: os.environ[k] for k in ("SSH_AUTH_SOCK", "GIT_SSH_COMMAND") if k in os.environ},
+           "GIT_LFS_SKIP_SMUDGE": "1", "GIT_NO_LAZY_FETCH": "0", "GIT_TERMINAL_PROMPT": "0"}
     p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+                        "-c", "protocol.version=2", "-c", "protocol.file.allow=always", "-c", "init.defaultRefFormat=files",
                         "-C", str(at), *argv], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     if p.returncode != 0:
-        raise RunFail("error", f"git {argv[0]}: {writer._writer_oneline(p.stderr.decode(errors='replace'))}")
+        raise GitFail("error", f"git {argv[0]}: {writer._writer_oneline(p.stderr.decode(errors='replace'))}")
     return p.stdout
 
 
@@ -200,18 +207,45 @@ def _left_out(path: str) -> bool:
     return any(part == ".sikstack" or part.startswith(".env") for part in path.split("/"))
 
 
-def _clone(src: Path, head, dst: Path) -> str:
+def _clone(src: Path, head, dst: Path, brief: str) -> str:
     """A clone of `src` at `head`, or (None) at HEAD with its working tree laid on; the commit it is at. Every branch,
-    remote branch and tag comes along (a brief's base may be any of them), a stash does not."""
+    remote branch and tag git can read comes along, a stash does not. The head and each commit, branch or tag the brief
+    names must."""
+    def commit(name):
+        return _git(src, "rev-parse", "-q", "--verify", f"{name}^{{commit}}").decode().strip()
+
+    def fetch(shas, *more):
+        _git(dst, "fetch", "-q", "--update-shallow", "--no-tags", "--no-recurse-submodules", *more, str(src), *shas)
+        return shas
+
+    def fetch_what_can(shas):
+        """Those of `shas` that came: one whose objects are missing keeps no other back."""
+        try:
+            return fetch(shas, f"--negotiation-tip={want}")
+        except (GitFail, OSError):  # OSError: more names than one command line holds
+            half = len(shas) // 2
+            return fetch_what_can(shas[:half]) + fetch_what_can(shas[half:]) if half else []
+
     try:
-        want = _git(src, "rev-parse", "--verify", f"{head or 'HEAD'}^{{commit}}").decode().strip()
-    except RunFail:
+        want = commit(head or "HEAD")
+    except GitFail:
         raise RunFail("usage", f"{src} holds no commit {head or 'yet'}")
+    refs = [line.split(" ", 1) for line in os.fsdecode(_git(
+        src, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes", "refs/tags")).splitlines()]
+    words = {w.strip(".") for w in re.split(r"[^\w./-]+|\.{2,}", brief)}
+    must = {want, *(sha for sha, ref in refs if words & {ref, ref.split("/", 2)[2]})}
+    for word in words:
+        if re.fullmatch(r"[0-9a-f]{7,64}", word):
+            try:
+                must.add(commit(word))
+            except GitFail:
+                pass
     dst.mkdir()
-    _git(dst, "init", "-q", "--template=")
-    _git(dst, "-c", "protocol.version=2", "-c", "protocol.file.allow=always", "fetch", "-q", "--update-head-ok",
-         "--update-shallow", "--no-tags", "--no-recurse-submodules", str(src), want, "+refs/heads/*:refs/heads/*",
-         "+refs/remotes/*:refs/remotes/*", "+refs/tags/*:refs/tags/*")
+    _git(dst, "init", "-q", "--template=", "--object-format=" + _git(src, "rev-parse", "--show-object-format").decode().strip())
+    fetch(must)
+    came = must.union(fetch_what_can(sorted({sha for sha, _ in refs} - must)))
+    # one file, as git's own clone writes it: on macOS two loose refs that differ only in case are one
+    (dst / ".git" / "packed-refs").write_bytes(os.fsencode("".join(f"{sha} {ref}\n" for sha, ref in refs if sha in came)))
     (dst / ".git" / "FETCH_HEAD").unlink()  # it names the original
     (dst / ".git" / "info").mkdir(exist_ok=True)
     (dst / ".git" / "info" / "sparse-checkout").write_text("/*\n!.sikstack\n!.env*\n", encoding="utf-8")
@@ -490,7 +524,7 @@ def _run(tool: str, name: str, exe: str, model: str, a) -> str:
     try:
         run = Path(os.path.realpath(tempfile.mkdtemp(prefix="sikstack-run-")))
         (run / "out" / "repro").mkdir(parents=True)
-        sha = _clone(a.repo, a.head, run / "repo") if a.repo else None
+        sha = _clone(a.repo, a.head, run / "repo", a.brief.read_text(encoding="utf-8")) if a.repo else None
         page, text = _lay_pages(run, a.agent)
         laid = _lay_files(run, a.file)
         if a.agent == "design-drafter" and a.out.is_file():

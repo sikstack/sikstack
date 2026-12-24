@@ -69,7 +69,7 @@ def end(rc=0, **kw):
         print(json.dumps({"is_error": rc != 0, "result": kw.get("error", ""), "num_turns": kw.get("num_turns", 5),
                           "total_cost_usd": 0.5, "usage": {"input_tokens": 7}, "modelUsage": {"claude-opus-5-6": {}}}))
     else:
-        print(json.dumps({"event": "result", "result": {"status": "ERROR" if rc else "SUCCESS", "response": "", **kw,
+        print(json.dumps({"event": "result", "result": {"status": "ERROR" if rc else "SUCCESS", "response": "", **kw, **conf.get("ended", {}),
                           "usage": {"input_tokens": 11, "output_tokens": 3}}}))
     sys.exit(rc)
 def write(last="**END OF FILE**\n"):
@@ -370,6 +370,9 @@ def failures(base):
     fails("a model agy lists and refuses", "model-refused gemini-helium-high: ", mode="refused", ran=1)
     fails("a run that wrote no file, though agy says SUCCESS", "unfinished gemini-helium-high: ", mode="no-file", says="refused: read_file", ran=1)
     fails("a file cut before its end line", "unfinished gemini-helium-high: ", mode="no-end-line", ran=1)
+    for finished, reason in (("print_timeout", "timeout"), ("interrupted", "cut")):
+        fails(f"a run agy ended itself ({finished}), its status SUCCESS", f"{reason} gemini-helium-high: ", mode="no-file",
+              ended={"finished_reason": finished}, ran=1)
     fails("a run the quota cut off", "no-quota gemini-helium-high: the run was cut off", mode="quota-cut", ran=1)
     fails("a head that is no commit", "usage gemini-helium-high: ", "--head", "0" * 40, says="holds no commit 000")
     said = fails("a model that is not one of ours", "usage fable: ", model="fable")
@@ -485,7 +488,9 @@ def crosses(base):
     rc, said, text, checked, runs = cross(AG, quota={"gemini": 1, "3p": 0}, mode="limit")
     check("Claude Code at its own limit before any work: a skip", rc == 0 and said.startswith("cross=skipped") and "weekly limit" in said and text == said + "\n", said)
     for name, conf, starts in (("fails", {"mode": "no-file"}, "reason=unfinished gemini-4-neon-high"),
-                               ("is cut off by the quota", {"mode": "quota-cut"}, "reason=no-quota gemini-4-neon-high")):
+                               ("is cut off by the quota", {"mode": "quota-cut"}, "reason=no-quota gemini-4-neon-high"),
+                               ("is ended by agy at its limit", {"mode": "no-file", "ended": {"finished_reason": "print_timeout"}},
+                                "reason=timeout gemini-4-neon-high")):
         rc, said, text, checked, runs = cross(CC, **conf)
         check(f"a cross run that starts and {name}: exit 1, no file, no second run", rc == 1 and said.startswith(starts) and text is None and runs == ["agy"], said)
     (d.bin / "agy").unlink()

@@ -506,7 +506,8 @@ def _why(tool: str, model: str, rc, out: str, err: str, a) -> RunFail:
         denied = {d.get("tool_name") for d in r.get("permission_denials") or [] if isinstance(d, dict)}
     else:
         r = writer._writer_result(out)
-        if rc != 0 or not r or r.get("status") != "SUCCESS":
+        # agy ends a run at its own limit with exit 0 and SUCCESS: finished_reason alone says that it was cut
+        if rc != 0 or not r or r.get("status") != "SUCCESS" or r.get("finished_reason"):
             f = writer.writer_fail_reason(rc, out, err, r, model)
             return RunFail(f.reason, str(f).partition(" -- ")[0], unusable=f.reason == "model-refused")
         said = writer._writer_oneline(r.get("response") or "nothing")

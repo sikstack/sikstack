@@ -38,6 +38,7 @@ from wf_discard import teardown_stop
 from wf_teardown import leave_worktree
 from wf_reopen import parallel_teardown
 import wf_ci
+import wf_close_owed
 import wf_land
 import wf_land_batch
 import wf_scratch
@@ -176,9 +177,9 @@ def _ff_default_checkouts(entries: list, done_repos: set) -> None:
 # --- close <P> (v102): the close's fixed order, step by step ----------------------------------------
 #
 # Each run computes every step's state from disk, git and gh (read-only: `gh pr view`, `gh pr checks`, and wf_ci's
-# `gh run list` when a tip reads no checks), records what it read on the PR entries, runs the engine's own steps (the
-# pass, merge-finish, teardown, check) and stops at the first step that needs the agent or the operator. It never flips
-# a PR Ready. Its one landing (wf_land_batch): a solo repo's PR whose branch moved a detected release joins the PRs
+# `gh run list` and workflow files when a tip reads no checks), records what it read on the PR entries, runs the
+# engine's own steps (the pass, merge-finish, teardown, check) and stops at the first step that needs the agent or the
+# operator. It never flips a PR Ready. Its one landing (wf_land_batch): a solo repo's PR whose branch moved a detected release joins the PRs
 # queued with it, each numbered above the one before on main's confirmed tip; the combined tip, checked by the last
 # one's run, is pushed to main (a fast-forward), then verified. Every other PR lands by the repo's custom.
 # Never `--delete-branch`, `--admin` or a force-push.
@@ -412,14 +413,19 @@ def cmd_close(args: argparse.Namespace) -> int:
                           + "\n".join(f"gh pr ready {e['url']}" for e in drafts) + f"\n{rerun}")
         done("ready", "done" if entries else "skipped")
         live, before, detail = [e for e in entries if e.get("state") != "merged"], mark(data), {}
+        look = None if dry else wf_ci.Look("ci")  # a run GitHub lists seconds after a flip or a push: a minute in all
         for e in live:  # wf_ci: a fresh tip on a branch with runs reads pending, never "no CI"
             view = views.get((e.get("repo"), e.get("branch")))
-            e["ci"], detail[id(e)] = wf_land_batch.carrier_ci(e, _pr_entry_path(e, data), view) or wf_ci.pr_ci(e, data, view)
+            e["ci"], detail[id(e)] = (wf_land_batch.carrier_ci(e, _pr_entry_path(e, data), view)
+                                      or wf_ci.pr_ci(e, data, view, look))
         save(data, before)
         red = [e for e in live if e["ci"] == "red"]
         if red:
-            stop("ci", f"CI is red on {', '.join(map(_pr_label, red))}: the phase is done, so on the operator's word: {WORKFLOW_CMD} "
-                       f"phase reopen {P} --note \"operator-reported: CI red: <checks>\" (gh pr checks <url> names them)")
+            stop("ci", f"CI is red on {', '.join(map(_pr_label, red))}: read the failed job's log first (gh pr checks <url> names the "
+                       f"checks and links each run; gh run view <id> --log-failed). Then, on the operator's word, one of two: the "
+                       f"job failed before it tested the change (its runner, the network): gh run rerun <id> --failed, {rerun} "
+                       f"once it is green; a real failure, the phase being done: {WORKFLOW_CMD} phase reopen {P} --note "
+                       f"\"operator-reported: CI red: <checks>\"")
         torn = [e for e in live if detail[id(e)] == wf_ci.CONFLICT]
         if torn:  # GitHub starts no pull_request run on a conflicting PR: waiting would never end
             stop("ci", "; ".join(f"{_pr_label(e)} conflicts with its base, so GitHub starts no pull_request run on its tip and "
@@ -449,7 +455,7 @@ def cmd_close(args: argparse.Namespace) -> int:
             stop("land", "; ".join(f"record whether {e.get('repo') or _pr_one_repo()} is solo or team: {WORKFLOW_CMD} pr team"
                                    f"{' --repo ' + e['repo'] if e.get('repo') else ''}, then --record solo|team --evidence \"...\" "
                                    f"as the walkthrough's accepted detection line says (nothing signed: ask)" for e in unknown))
-        landed, hand, waits, solo_landed, ff_done = list(verified_landed), [], [], False, set()
+        landed, hand, waits, later, solo_landed, ff_done = list(verified_landed), [], [], [], False, set()
 
         def land_stop(msg: str) -> None:
             if not dry and solo_landed:
@@ -467,13 +473,21 @@ def cmd_close(args: argparse.Namespace) -> int:
                 land_stop(f"{exc.do}; {rerun}")
             if held:
                 landed.append(f"{_pr_label(e)} holds {', '.join(p['new'] for p in held)} once on its base")
-        for e in (e for e in live if modes[id(e)] == "solo"):  # 0.51.0: a moved release lands by the engine (wf_land)
+        order = wf_close_owed.Series(live if "solo" in modes.values() else [], data,
+                                     lambda e: _stack_lower(e, live, data, views.get((e.get("repo"), e.get("branch")))))
+        if order.why:
+            land_stop(f"{order.why}; {rerun}")
+        for e in sorted((e for e in live if modes[id(e)] == "solo"), key=order.key):  # a moved release: the engine lands it
             lower = _stack_lower(e, entries, data, views.get((e.get("repo"), e.get("branch"))))
             if lower is not None:  # P144: bottom-up -- an upper entry of this phase's stack waits for its retarget
                 waits.append((e, lower))
                 continue
             at = _pr_entry_path(e, data)
             moved = wf_land.moved_releases(at, e.get("branch"), e.get("base"))
+            why = order.holds(e, [] if moved else hand)
+            if why:
+                later.append(why)
+                continue
             if not moved:  # the engine does not land it: the close stops here, and so does a dry run
                 if not dry:  # the head rule first (wf_land_batch step 2); a dry run fetches nothing, so reads it not
                     try:
@@ -483,6 +497,7 @@ def cmd_close(args: argparse.Namespace) -> int:
                         land_stop(f"{exc.do}; {rerun}")
                 hand.append(e)
             elif dry:
+                order.gone.add(id(e))
                 landed.append(f"would land {_pr_label(e)} (its branch moved a release), numbered above its base")
             else:
                 def pushed(sha, e=e):  # the engine's own push re-records the head, so a rerun's reread reads it unchanged
@@ -503,12 +518,14 @@ def cmd_close(args: argparse.Namespace) -> int:
                 landed.append(f"landed {_pr_label(e)} as {got['version']} (merge {got['merge'][:7]} on {got['base']})")
         if not dry and solo_landed:
             _ff_default_checkouts(entries, ff_done)
-        if hand or waits:
+        if hand or waits or later:
             told, steps = list(landed) + [
                 f"would read the head rule for {_pr_label(e)} on a fetched origin/{e.get('base')} (its head fetched as "
                 f"pull/<n>/head when missing), then land it by its repo's custom" if dry else
                 f"land {_pr_label(e)} by its repo's custom (its CLAUDE.md, AGENTS.md or CONTRIBUTING; none stated: "
                 f"gh pr merge {e['url']} with the repo's one allowed method)" for e in hand], []
+            told[-1:] = [t + order.said(hand) for t in told[-1:]]
+            told += later
             for e, lower in waits:
                 what, todo = _stack_wait(P, e, lower, data)
                 told.append(what)
@@ -516,12 +533,15 @@ def cmd_close(args: argparse.Namespace) -> int:
             if steps:
                 stop("land", "; ".join(told) + "; run the lines below, in order:\n" + "\n".join(steps) + f"\n{rerun}")
             stop("land", "; ".join(told) + f"; {rerun}")
+        owed, kept = wf_close_owed.waived_branches(P, data, dry)  # `entries` holds none of a waived PR's
+        if owed:
+            land_stop(f"{owed}; {rerun}")
         live = [e for e in entries if e.get("state") != "merged"]
         if dry and landed:
             done("land", "due", "; ".join(landed))
         else:
             done("land", "done" if entries and not live else "skipped",
-                 "; ".join(landed + (["the team merges"] if live else [])) or ("" if entries else "no PR"))
+                 "; ".join(landed + (["the team merges"] if live else []) + ([kept] if kept else [])) or ("" if entries else "no PR"))
         done("sync", "done" if entries else "skipped", "recorded what gh read" if entries else "")
         execution = phase_execution(data)
         if not execution:
@@ -586,13 +606,16 @@ def cmd_close(args: argparse.Namespace) -> int:
         if not dry and entries:
             _ff_default_checkouts(entries, ff_done)
         swept = wf_scratch.sweep(P, dry)  # P156: the phase's leftover scratch worktrees under the temp root
+        owed = wf_close_owed.gate_text(pdir)  # after the teardown, which frees a leased phase's folder
         if dry:
-            done("check", "due", swept)
+            done("check", "due", "; ".join(x for x in (swept, owed and f"would stop: {owed}") if x))
         else:
             rebuild_index_and_state()
             code, out = _captured(validate)
             if code:
                 stop("check", f"fix what check names: {' '.join(out)[:600]}; {rerun}")
+            if owed:
+                stop("check", f"{owed}; {rerun}")
             done("check", note=swept)
         dirty = None if cloud_linked() or not _git_available() else \
             _git(["status", "--porcelain", "--", "works"], check=False).stdout.strip()

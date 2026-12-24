@@ -13,13 +13,15 @@ scripts/wf_discard.py `_worktree_dirt`), each case through the engine in a scrat
   changed (every file, both worktree lists, the stamp);
 - close's teardown stop (wf_discard.teardown_stop) shows a long refusal's lines whole, then how many it left out and
   the command printing them all;
-- with those moved out: `worktree teardown` with no flag exits 0, removes both worktrees and lists as discarded the
+- with those moved out: `worktree teardown` with no flag exits 0, removes both worktrees and discards the
   host worktree's untracked `test-results/` (Playwright's `.last-run.json`), `playwright-report/` (its `index.html`
   alone), `e2e/` (a report's `index.html`, `data/`, `trace/` and Finder's `.DS_Store`) and `blob-report/` (its unsharded `report.zip`), its
   untracked `node_modules/` of only
   `.vite`/`.vitest-cache`, its wholly untracked `site/` (a Next export `out/` with `_next/` and no `next.config.*`, a
   `next-env.d.ts`), the repo worktree's ignored `test-results/` and its untracked `web/design/out/`, `web/next-env.d.ts`
-  and `web/tsconfig.tsbuildinfo` beside tracked `web/` source; the symlink's target outside survives.
+  and `web/tsconfig.tsbuildinfo` beside tracked `web/` source, and 100 `__pycache__` folders
+  in one untracked `py/`: one line, the total then a count per kind, and no path of a discarded thing anywhere in the
+  output; the git clean step's args still name each entry; the symlink's target outside survives.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh's Test 95, or alone:
 
@@ -192,13 +194,20 @@ def main() -> int:
         for path in (aw / "tools", hw / "my notes.txt", hw / "mix", hw / "results", hw / "reports", hw / "linked", hw / "link",
                      aw / "web" / "test-results"):
             os.rename(str(path), str(base / f"moved-{path.parent.name}-{path.name}"))
+        for n in range(100):
+            write(aw / "py" / f"pkg{n}" / "__pycache__" / "m.pyc")
+        from wf_discard import untracked_discard_step
+        label, clean, _cwd = untracked_discard_step(str(aw), ["py/", "web/next-env.d.ts"])
+        check("the git clean step's label counts by kind, its args (a failed step's by-hand command) name each entry",
+              label.endswith("(git clean: 100 __pycache__, 1 generated file)") and clean[-2:] == [":(literal)py/", ":(literal)web/next-env.d.ts"],
+              f"{label} {clean}")
         rc, out = sik(host, "worktree", "teardown", "P1")
         discarded = next((line for line in out.splitlines() if line.startswith("discarded ")), "")
-        wanted = [f"{hw}/test-results/", f"{hw}/playwright-report/", f"{hw}/e2e/", f"{hw}/blob-report/", f"{hw}/node_modules/", f"{hw}/site/",
-                  f"{aw}/test-results/", f"{aw}/web/design/out/", f"{aw}/web/next-env.d.ts", f"{aw}/web/tsconfig.tsbuildinfo"]
         check("teardown with no flag exits 0 and removes both worktrees", rc == 0 and not hw.exists() and not aw.exists(), out)
-        check("it lists each untracked and ignored cache and generated output as discarded",
-              all(item in discarded for item in wanted) and discarded.startswith(f"discarded {len(wanted)} "), f"{discarded} -- {out}")
+        check("it counts what it discarded in one line, the total then each kind, and names no discarded path",
+              discarded == "discarded 111 cache(s) and generated path(s) with the worktrees: 100 __pycache__, 3 generated files, 2 out, "
+                           "2 playwright-report, 2 test-results, 1 blob-report, 1 node_modules"
+              and not any(name in out for name in ("pkg", "py/", "e2e", "site/", "next-env.d.ts", "tsbuildinfo")), out)
         check("no --discard-ignored was needed or advised", "--discard-ignored" not in out, out)
         check("the symlink's target outside survives", (outside / "keep.txt").read_text(encoding="utf-8") == "keep\n")
         check("the stamp's execution block is cleared", "execution" not in json.loads(pj.read_text(encoding="utf-8")), pj.read_text())

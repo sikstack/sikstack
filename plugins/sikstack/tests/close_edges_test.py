@@ -4,7 +4,7 @@
 
 - pending-ci: `close --help` names both Ready-flip reads (`gh run list --commit <tip>` with `createdAt`,
   `ReadyForReviewEvent`), and `close`'s `ci` stop prints every non-empty pending detail (registered Ready runs with
-  `gh run watch <id> --exit-status`, pending check names, `_fresh` running runs, and `no run on its tip`);
+  `gh run watch <id> --exit-status`, pending check names, `_fresh` running runs (their watch too), and `no run on its tip`);
 - land-stops: every `land` stop in `close` (`hand` stops, both real and `--dry-run`, and mid-loop `LandStop`s after
   an earlier PR landed) lists the PRs landed (or that would land) in the same run;
 - unopened: `close` on a cleared gate with a branch that has no PR stops at `reread` with the draft's push, create and
@@ -15,6 +15,10 @@
   `close` fast-forwards a clean default checkout on `<default>` to `origin/<default>` (`--ff-only`) after solo landing /
   teardown (so `git branch -d` succeeds), leaves `--dry-run` untouched, and skips with a note when dirty or on another
   branch;
+- series: with more than one PR left to land, `close` reads `Part k/n` in each body's first line: it lists the lower part
+  first whatever the recorded order, across repos too, and lands no part, by the engine or by hand, while a lower one is
+  open (a team's included); bodies stating no order are said to hold it, a body that cannot be read stops, and a stack
+  whose bodies contradict it never waits on itself;
 - no-product: a phase whose repos hold no product file passes over an undeclared gate and closes to `close=done`, on this
   checkout and in a worktree; the pass's one line names each repo and branch read and each registered repo not read, so a
   commit on a branch not checked out, or in a repo outside the set, is never denied; a product file, committed or not, a recorded PR branch,
@@ -176,9 +180,10 @@ def case_pending_ci(base: Path) -> None:
     ])
     rc_c, out_c = run(repo, env, "close", "P1")
     do_c = stop_line(out_c)
-    want_c = (f"stop=ci do=host:feat/x: sikstack in_progress; gh pr checks {URL}1 --watch --fail-fast "
+    want_c = (f"stop=ci do=host:feat/x: sikstack in_progress on its tip {tip[:7]} (run 55): "
+              f"gh run watch 55 --exit-status; gh pr checks {URL}1 --watch --fail-fast "
               f"(pending or unread); then sikstack close P1")
-    check("pending-ci (fresh running run): close's ci stop prints the running workflow detail before gh pr checks --watch",
+    check("pending-ci (fresh running run): close's ci stop prints the running run and its gh run watch before gh pr checks --watch",
           rc_c == 0 and "step=ci state=stop" in out_c.splitlines() and do_c == want_c, out_c)
 
     # (d) `no run on its tip` keeps the exact existing `a run GitHub lists before then is waited on:` phrasing.
@@ -478,6 +483,145 @@ def case_cleanup_ff(base: Path) -> None:
           and git(repo_e, "rev-parse", "main") == main_e0, out_e)
 
 
+def _series(base: Path, name: str, parts: dict):
+    """A solo repo with P1 done and two PRs recorded, the release one (feat/x, #1) first, then feat/hand (#2), each body
+    opening with `parts[n]`."""
+    repo, other = make(base / name, start="0.43.0")
+    bump(repo, "0.44.0", "Release PR.")
+    git(repo, "switch", "-q", "main")
+    assert sik(repo, "pr", "branch", "P1", "--name", "feat/hand")[0] == 0
+    write(repo, "hand.txt", "no release bump\n")
+    commit(repo, "chore: hand change")
+    git(repo, "push", "-q", "-u", "origin", "feat/hand")
+    git(repo, "switch", "-q", "main")
+    env = stub(base / name, base / name / "origin.git", {1: ("feat/x", "feat: rel"), 2: ("feat/hand", "chore: hand")})
+    cfg = json.loads(_gh_cfg(env).read_text(encoding="utf-8"))
+    for n, first in parts.items():
+        cfg["prs"][f"{URL}{n}"]["view"] = {"body": f"\n{first}\r\n\n**Asked:** x"}
+    _gh_cfg(env).write_text(json.dumps(cfg), encoding="utf-8")
+    solo(repo, env)
+    assert sik(repo, "gate", "P1", "waive", "--note", "toy")[0] == 0
+    pj = repo / ".sikstack/works/phases/active/P1/phase.json"
+    d = json.loads(pj.read_text(encoding="utf-8"))
+    d.update(status="done", review=dict(d.get("review") or {}, status="pass"))
+    pj.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")
+    for n, b in ((1, "feat/x"), (2, "feat/hand")):
+        assert run(repo, env, "pr", "record", "P1", "--branch", b, "--url", f"{URL}{n}")[0] == 0
+    return repo, other, env
+
+
+def case_series(base: Path) -> None:
+    # (a) The release PR is part 2 and recorded first: the engine holds it back while part 1, a hand landing, is open.
+    repo, other, env = _series(base, "held", {1: "> Part 2/2 of toy · merges after rel#2", 2: "> **Part 1/2** of toy"})
+    dry, out = run(repo, env, "close", "P1", "--dry-run")[1], run(repo, env, "close", "P1")[1]
+    want = "host:feat/x is Part 2/2: it waits for host:feat/hand to land"
+    held = main_version(repo)
+    git(other, "fetch", "-q", "origin")
+    git(other, "switch", "-qC", "main", "origin/main")
+    git(other, "merge", "-q", "--no-ff", "-m", "Merge pull request #2 from acme/feat/hand", "origin/feat/hand")
+    git(other, "push", "-q", "origin", "main")
+    after = run(repo, env, "close", "P1")[1]
+    check("series (engine landing): part 2, recorded first, is never landed while part 1 is open, on a dry run too; once part "
+          "1 reads merged the same close lands it",
+          all(stop_line(o).startswith("stop=land do=") and want in stop_line(o) and "landed host:feat/x" not in o
+              and "would land host:feat/x" not in o for o in (dry, out)) and "do=land host:feat/hand by" in stop_line(out)
+          and held == "0.43.0" and "landed host:feat/x as 0.44.0" in after and main_version(repo) == "0.44.0",
+          "\n--\n".join((dry, out, held, after)))
+
+    # (b) The release PR is part 1: the engine lands it, then part 2 is the one left.
+    repo, _other, env = _series(base, "first", {1: "> Part 1/2 of toy", 2: "> Part 2/2 of toy"})
+    dry, out = run(repo, env, "close", "P1", "--dry-run")[1], run(repo, env, "close", "P1")[1]
+    check("series (part 1 by the engine): it lands, then the stop names part 2 to land by hand; the dry run says the same",
+          stop_line(out).startswith("stop=land do=landed host:feat/x as 0.44.0") and "; land host:feat/hand by" in stop_line(out)
+          and "it waits for" not in out + dry and stop_line(dry).startswith("stop=land do=would land host:feat/x"),
+          dry + "\n--\n" + out)
+
+    # (c) Two hand landings in two repos, the first a later part; no order stated; a team's part 1; an unread body.
+    host = base / "two"
+    host.mkdir()
+    git(host, "init", "-q", "-b", "main")
+    git(host, "commit", "-q", "--allow-empty", "-m", "chore: host")
+    assert sik(host, "init")[0] == 0
+    views, heads = {}, {}
+    with (host / ".git/info/exclude").open("a", encoding="utf-8") as fh:
+        fh.write("\n/web/\n/api/\n")
+    for n, name in ((1, "web"), (2, "api")):
+        at, url = host / name, f"https://github.com/acme/{name}/pull/{n}"
+        git(base, "init", "-q", "--bare", "-b", "main", str(base / f"{name}.git"))
+        at.mkdir()
+        git(at, "init", "-q", "-b", "main")
+        write(at, "a.txt", "a\n")
+        commit(at, "chore: init")
+        git(at, "remote", "add", "origin", str(base / f"{name}.git"))
+        git(at, "push", "-qu", "origin", "main")
+        assert sik(host, "repo", "add", name, "--name", name, "--default-branch", "main")[0] == 0
+        git(at, "switch", "-qc", f"feat/{name}")
+        write(at, "b.txt", "b\n")
+        commit(at, "feat: b")
+        git(at, "push", "-qu", "origin", f"feat/{name}")
+        heads[name] = git(at, "rev-parse", "HEAD")
+        views[url] = {"state": "OPEN", "isDraft": False, "number": n, "url": url, "title": name, "headRefName": f"feat/{name}",
+                      "headRefOid": heads[name], "updatedAt": "2026-12-11T09:00:00Z", "comments": [], "mergeCommit": None,
+                      "mergedAt": None, "baseRefName": "main", "mergeable": "MERGEABLE", "reviewDecision": None}
+    gh = base / "two-gh"
+    gh.mkdir()
+    (gh / "gh").write_text("#!/usr/bin/env python3\nimport json, os, sys\n"
+                           "a, v = sys.argv[1:], json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'v.json')))\n"
+                           "if a[:2] == ['pr', 'view'] and not (a[-1] == 'body' and v[a[2]].get('body') == 'fail'):\n"
+                           "    print(json.dumps({k: v[a[2]].get(k) for k in a[a.index('--json') + 1].split(',')}))\n"
+                           "elif a[:2] == ['pr', 'checks']:\n    print('[{\"name\": \"ci\", \"bucket\": \"pass\"}]')\n"
+                           "elif a[:2] == ['run', 'list']:\n    print('[]')\n"
+                           "else:\n    print('HTTP 502', file=sys.stderr); sys.exit(1)\n", encoding="utf-8")
+    (gh / "gh").chmod(0o755)
+    env = dict(ENV, PATH=f"{gh}{os.pathsep}{ENV.get('PATH', '')}")
+
+    def bodies(web: str, api: str) -> None:
+        for (url, view), body in zip(views.items(), (web, api)):
+            view["body"] = body
+        (gh / "v.json").write_text(json.dumps(views), encoding="utf-8")
+
+    bodies("", "")
+    assert sik(host, "phase", "new", "--phase", "P1", "--name", "Two", "--objective", "toy")[0] == 0
+    for name in ("web", "api"):
+        assert run(host, env, "pr", "team", "--repo", name, "--record", "solo", "--evidence", "one")[0] == 0
+        assert sik(host, "pr", "branch", "P1", "--repo", name, "--name", f"feat/{name}")[0] == 0
+    assert sik(host, "gate", "P1", "waive", "--note", "toy")[0] == 0
+    pj = host / ".sikstack/works/phases/active/P1/phase.json"
+    d = json.loads(pj.read_text(encoding="utf-8"))
+    d.update(status="done", review=dict(d.get("review") or {}, status="pass"))
+    pj.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")
+    for (url, _v), name in zip(views.items(), ("web", "api")):
+        assert run(host, env, "pr", "record", "P1", "--repo", name, "--branch", f"feat/{name}", "--url", url)[0] == 0
+    none = stop_line(run(host, env, "close", "P1")[1])
+    bodies("> Part 2/2 of toy · merges after api#2", "> Part 1/2 of toy")
+    both = stop_line(run(host, env, "close", "P1")[1])
+    assert run(host, env, "pr", "team", "--repo", "api", "--record", "team", "--evidence", "many")[0] == 0
+    team = stop_line(run(host, env, "close", "P1")[1])
+    bodies("fail", "> Part 1/2 of toy")
+    unread = stop_line(run(host, env, "close", "P1")[1])
+    check("series (two repos, recorded in the other order): the land stop lists part 1 (api) first and says to land them in "
+          "this order; with no order stated it says to read it in the bodies",
+          0 < both.find("land api:feat/api by") < both.find("land web:feat/web by") and "land them in this order" in both
+          and none.startswith("stop=land do=land web:feat/web") and "read the order in the bodies" in none, f"{none}\n{both}")
+    check("series (a team's part 1 open): part 2 waits for it; a body that cannot be read stops the land step",
+          team == "stop=land do=web:feat/web is Part 2/2: it waits for api:feat/api to land; then sikstack close P1"
+          and unread.startswith("stop=land do=web:feat/web's body") and "could not be read" in unread, f"{team}\n{unread}")
+
+    # (d) A stack whose bodies contradict it: the lower branch says part 3, the upper part 1, another repo's part 2.
+    code = ("import wf_close_owed as o\n"
+            "low, up, web = ({'url': u, 'branch': u} for u in ('low', 'up', 'web'))\n"
+            "body = {'low': 'Part 3/3', 'up': 'Part 1/3', 'web': 'Part 2/3'}\n"
+            "o._pr_entry_path = lambda e, d: None\n"
+            "o._gh = lambda argv, cwd=None: ('{\"body\": \"> %s\"}' % body[argv[2]], None)\n"
+            "s = o.Series([low, up, web], {}, lambda e: low if e is up else None)\n"
+            "assert [s.key(e) for e in (low, up, web)] == [3, 3, 2] and not s.holds(web, []) and s.holds(low, []) and s.holds(up, [])\n"
+            "assert o.Series([low], {}, lambda e: None).parts == {}\n")
+    got = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(PLUGIN / 'scripts')!r})\n{code}"],
+                         cwd=str(host), env=env, capture_output=True, text=True)
+    check("series (contradicted by a stack): an upper branch ranks no lower than the one it is stacked on, so something can "
+          "always land; one PR left reads no body", got.returncode == 0, got.stderr)
+
+
 def _research(root: Path, app: bool = False) -> Path:
     """A host with a workspace and the phase P1, all committed, and P1's phase.json: a product repo with one file, or
     (`app`) a multi-repo host, which tracks nothing, with that file in its registered repo app."""
@@ -625,6 +769,7 @@ CASES = (
     ("land-stops", case_land_stops),
     ("unopened", case_unopened),
     ("cleanup-ff", case_cleanup_ff),
+    ("series", case_series),
     ("no-product", case_no_product),
 )
 

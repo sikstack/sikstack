@@ -175,7 +175,7 @@ def case_removed_wt_r0(base: Path) -> None:
           and rc_mw == 0 and "--repo app --head refs/heads/main-worktree/HEAD" in out_mw,
           f"sr:{out_sr}\nrf:{out_rf}\nrh:{out_rh}\nsn:{out_sn}\nnh:{out_nh}\nam:{out_am}\nrm:{out_rm}\ncf:{out_cf}\nmw:{out_mw}")
 
-    _ok(wt, "pr", "record", "P1", "--waive", "--note", "local")
+    _ok(wt, "pr", "record", "P1", "--waive", "--note", "unmerged: feat/app. local")
     assert run(wt, ENV, "close", "P1")[0] == 0
     git(host / ".sikstack", "checkout", "--", ".")
     rc_td, out_td = run(host, ENV, "close", "P1")

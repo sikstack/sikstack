@@ -12,7 +12,7 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
-## 0.84.0 — 2026-12-24
+## 0.85.0 — 2026-12-24
 
 The end of a phase takes the answer you give, and records nothing you did not say.
 
@@ -44,6 +44,31 @@ The end of a phase takes the answer you give, and records nothing you did not sa
 
 Nothing to do on an update. A phase under way with a slice left open is refused its pass until that slice is finished, or
 dropped with `slice status <id> dropped --note "<why>"`.
+
+## 0.84.0 — 2026-12-24
+
+After you accept, the close runs through with fewer stops, and it reads done only when everything is merged and written.
+
+- **No wait for CI that cannot start.** `close` reads the repo's workflow files and goes on at once when none of them names
+  a push or a pull request, where it used to wait 10 minutes. Right after a Ready flip or its own push it looks again for
+  up to a minute for the run, so one `close` is enough where it took two.
+- **A red check names both ways on.** The stop says to read the failed job's log first, then, on your word, to rerun a job
+  that failed before it tested the change, or to reopen the phase for a real failure.
+- **A waived pull request no longer hides an unmerged branch.** `close` stops before it removes the worktree and names the
+  branch and how many commits its base lacks. A merge, a squash or a rebase counts as merged, also when the base has
+  changed the same lines since. To leave a branch unmerged, say so: the stop prints the command that records your words,
+  its note opening with `unmerged: <branch>`. No other wording of a waive's note counts.
+- **Text a review left for the docs is not lost.** While a review's result still holds "Gate sections (written at merge)",
+  `close` stops after the teardown and names the file, until the text is in the docs and the section is gone.
+- **A series lands in its order.** With more than one pull request left, `close` reads the `Part k/n` line that opens each
+  body, lists the lowest part first and lands no part while a lower one is open. When the bodies state no order, it says to
+  read it there.
+- **Shorter, quicker steps.** A teardown prints one line of counts by kind for the caches it discards, not every path;
+  `pr base-in` lets the engine's lock go before it runs the repo's fast check.
+
+**Migration notes:** a phase you already accepted that waits for its close may now stop on an unmerged branch or on text
+left for the docs, also when the waive's note already names the branch. Each stop says what to do; nothing else needs a
+step.
 
 ## 0.83.0 — 2026-12-23
 

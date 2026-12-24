@@ -1,7 +1,8 @@
 """The discard rule (P105, P140): which ignored, worktree-only paths the paired teardown deletes without
 --discard-ignored -- known caches, generated build output, empty folders and symlinks -- and the listing it judges
 (`_ignored_worktree_files`); P156: an untracked entry wholly of caches and generated output is discarded by the same
-rule (`_worktree_dirt`). Imported by wf_teardown and wf_close; it imports nothing above wf_gitio."""
+rule (`_worktree_dirt`); `discard_counts` words what is discarded, a count per kind. Imported by wf_teardown and
+wf_close; it imports nothing above wf_gitio."""
 from __future__ import annotations
 
 import fnmatch
@@ -167,13 +168,45 @@ def _worktree_dirt(where) -> tuple:
     return lines, discardable
 
 
+def _discarded_things(where, entry: str) -> set:
+    """The `(kind, path)` pairs one discardable `entry` of the checkout at `where` stands for: the outermost known folder
+    it is or lies in, by its name; else a symlink, a generated file or an empty folder; an untracked folder of several
+    (`_discardable_untracked`) gives each one it holds."""
+    full = os.path.join(str(where), entry.rstrip("/"))
+    parts = Path(entry.rstrip("/")).parts
+    for i in range(len(parts)):
+        folder = os.path.join(str(where), *parts[:i + 1])
+        if _real_dir(folder) and _known_dir(where, parts, i):
+            return {(parts[i], folder)}
+    if os.path.islink(full):
+        return {("symlink", full)}
+    if not _real_dir(full):
+        return {("generated file", full)}
+    if _empty_tree(full):
+        return {("empty folder", full)}
+    proc = _git(["ls-files", "-z", "--others", "--exclude-standard", "--", f":(literal){entry}"], cwd=where, check=False)
+    return {thing for name in proc.stdout.split("\0") if name and name.rstrip("/") != entry.rstrip("/")
+            for thing in _discarded_things(where, name)}
+
+
+def discard_counts(entries) -> tuple:
+    """`(total, words)` for discardable `(where, entry)` pairs, read before they are removed: `98 __pycache__, 1 .venv,
+    2 symlinks`, the most first, each cache counted once however many entries name it, never a path."""
+    kinds = {}
+    for kind, _path in {thing for where, entry in entries for thing in _discarded_things(where, entry)}:
+        kinds[kind] = kinds.get(kind, 0) + 1
+    words = [f"{n} {kind}{'s' if n > 1 and kind in ('symlink', 'generated file', 'empty folder') else ''}"
+             for kind, n in sorted(kinds.items(), key=lambda item: (-item[1], item[0]))]
+    return sum(kinds.values()), ", ".join(words)
+
+
 def untracked_discard_step(where, entries: list) -> tuple:
     """The teardown step deleting `_worktree_dirt`'s discardable untracked `entries` of the checkout at `where`, run just
     before its `git worktree remove` (which refuses any untracked file): `(label, git args, cwd)`. `git clean -f -d`
     on exactly those literal paths, so nothing else untracked goes and the ignored files inside stay for the remove (they
     passed the ignored rule); a repository of its own inside one is left (no second -f), and the remove then fails
-    loudly."""
-    return (f"the untracked caches and generated output in {where} (git clean: {', '.join(entries)})",
+    loudly. The label counts them by kind; the args, printed only as a failed step's by-hand command, name each."""
+    return (f"the untracked caches and generated output in {where} (git clean: {discard_counts([(where, entry) for entry in entries])[1]})",
             ["clean", "-f", "-d", "-q", "--", *(f":(literal){entry}" for entry in entries)], where)
 
 

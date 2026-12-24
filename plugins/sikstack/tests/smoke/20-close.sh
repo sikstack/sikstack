@@ -98,11 +98,11 @@ if [ "$(printf '%s\n' "$c_two" | grep -c '^stop=ready do=run the lines below, in
   ok "close: two drafts print one gh pr ready per line, then the rerun; beside a held phase each line passes the guard, joined too, and only the held phase's own PR waits"
 else bad "close: the two-draft ready stop wrong -- $c_two / guard: $(clk "gh pr ready $CLU/2") $(clk "gh pr ready $CLU/3")"; fi
 rm -rf "$CLA/P9" "$CLG/pr-2.json" "$CLG/pr-3.json"; clp cut
-# (5) a red check stops at the CI step, naming the reopen.
+# (5) a red check stops at the CI step: the log first, then the rerun of a job that never tested the change, or the reopen.
 cck fail; c_red=$(cl close P1)
-printf '%s\n' "$c_red" | grep -qx 'step=ci state=stop' && printf '%s\n' "$c_red" | grep -q '^stop=ci do=CI is red on host:feat/close: the phase is done' \
+printf '%s\n' "$c_red" | grep -qx 'step=ci state=stop' && printf '%s\n' "$c_red" | grep -q "^stop=ci do=CI is red on host:feat/close: read the failed job's log first .*Then, on the operator's word, one of two: .*gh run rerun <id> --failed, then sikstack close P1 once it is green; a real failure.*sikstack phase reopen P1 --note" \
   && printf '%s\n' "$c_red" | grep -qx 'step=land state=due' && [ "$(clj pr.branches.0.ci)" = '"red"' ] \
-  && ok "close: a red check stops at the CI step (recorded ci=red) and names the reopen on the operator's word" || bad "close: a red check did not stop at CI -- $c_red"
+  && ok "close: a red check stops at the CI step (recorded ci=red): the log first, then on the operator's word the rerun or the reopen" || bad "close: a red check did not stop at CI -- $c_red"
 # (5b) no checks on the tip (wf_ci): no run anywhere reads none and goes on to land; runs on the branch's earlier tips
 # read pending while the Ready flip (4) recorded is fresh (CI on ready_for_review); with the clock (the latest of the
 # entry's updated_at and ready_at) long past, none past the 10 min bound, and it goes on; with updated_at fresh (a push
@@ -117,7 +117,7 @@ if sys.argv[2] == "at":
     print(datetime.fromtimestamp(math.ceil((t + 600) / 60) * 60).astimezone().isoformat(timespec="minutes")); sys.exit()
 e[sys.argv[2]]=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - int(sys.argv[3])))
 json.dump(d, open(p, "w"), indent=2)' "$CLW/works/phases/active/P1/phase.json" "$@"; }
-c_flip=$(cl close P1); c_ent ready_at 660; c_old=$(cl close P1); c_ent updated_at 0; c_new=$(cl close P1); c_at=$(c_ent at); rm -f "$CLG/runs.json" "$CLG/checks.rc"
+c_flip=$(cl close P1); c_ent ready_at 660; c_old=$(cl close P1); c_ent updated_at 30; c_new=$(cl close P1); c_at=$(c_ent at); rm -f "$CLG/runs.json" "$CLG/checks.rc"
 if printf '%s\n' "$c_none" | grep -qx 'step=ci state=done -- host:feat/close none' && printf '%s\n' "$c_none" | grep -qx 'step=land state=stop' \
     && printf '%s\n' "$c_flip" | grep -qx 'step=ci state=stop' \
     && printf '%s\n' "$c_old" | grep -qx 'step=ci state=done -- host:feat/close none (no run started in 10 min)' \
@@ -172,8 +172,8 @@ if [ "$rw_none" = rework=none ] && [ "$rw_seed" = yes ] && [ "$rw_ok" = yes ] &&
   ok "close: a real close=done prints one rework= line before its feedback= line -- rework=none with no fix slice; the fix slices F1, F3 (a fractional order), F2, F10 in the phase's order, the dropped F11 left out, under at_close on, false (its off line keeps the ## Rework tagging) and \"send\"; none at a stop= or on --dry-run"
 else bad "close: the rework line wrong -- none: $rw_none / seed $rw_seed / $rw_ok / dry: $rw_dry"; fi
 # (7) zero GitHub writes: every call the stub saw is a read.
-c_w=$(grep -cvE '^(pr view https://github\.com/[^ ]+ --json [a-zA-Z,]+|pr checks https://github\.com/[^ ]+ --json name,bucket|run list (--branch [^ ]+|--event pull_request --limit 1|--commit [0-9a-f]{40}) --repo [^ ]+ --json databaseId,headSha,status,conclusion,event,workflowName(,createdAt)?)$' "$CLG/gh.log")
-[ "$c_w" = 0 ] && [ "$(grep -c '' "$CLG/gh.log")" -ge 5 ] && grep -q '^run list --branch feat/close ' "$CLG/gh.log" && ok "close: zero GitHub writes -- every one of the $(grep -c '' "$CLG/gh.log") calls the stub gh saw is a read (pr view --json, pr checks --json, run list --json)" \
+c_w=$(grep -cvE '^(pr view https://github\.com/[^ ]+ --json [a-zA-Z,]+|pr checks https://github\.com/[^ ]+ --json name,bucket|run list (--branch [^ ]+|--event pull_request --limit 1|--commit [0-9a-f]{40}) --repo [^ ]+ --json databaseId,headSha,status,conclusion,event,workflowName(,createdAt)?|api graphql -f query=query\(.*|api repos/[^ ]+/rules/branches/[^ ]+)$' "$CLG/gh.log")
+[ "$c_w" = 0 ] && [ "$(grep -c '' "$CLG/gh.log")" -ge 5 ] && grep -q '^run list --branch feat/close ' "$CLG/gh.log" && ok "close: zero GitHub writes -- every one of the $(grep -c '' "$CLG/gh.log") calls the stub gh saw is a read (pr view --json, pr checks --json, run list --json, a graphql query)" \
   || bad "close: the stub gh saw a call that is not a read -- $(grep -vE '^pr (view|checks) ' "$CLG/gh.log" | head -3)"
 # (8) a worktree phase: close in the worktree commits the pass on the branch itself (commit-pass: `--only` the phase folder
 # and the generated works/ files; the operator's tracked edit, staged file and untracked file stay as they were), so

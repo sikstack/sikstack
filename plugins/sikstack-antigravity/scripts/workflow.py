@@ -423,6 +423,8 @@ def run(args: argparse.Namespace, tokens: list) -> int:
         if args.cmd == "design-publish":
             design_publish(args, prepare_only=True)  # pure CLI checks always; folder/manifest when no cloud repo fold needed
         result = _warned(cloud_run, args, tokens)  # the ids are resolved inside, against the pulled tree
+    if callable(result):  # what a command leaves to run outside the boundary, its batch sent and the lock let go: base-in's fast check
+        result = result()
     if isinstance(result, tuple):
         return 0
     return 0 if result is None else int(result or 0)

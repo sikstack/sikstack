@@ -190,14 +190,16 @@ td_out=$(nw worktree teardown P1 2>&1); td_rc=$?
   && [ -d "$HWT/.sikstack" ] && git -C "$NH" worktree list | grep -qF "$HWT" \
   && ok "paired worktree teardown refuses first on the ignored worktree-only temp/ and removes nothing" \
   || bad "the teardown guard did not refuse (rc=$td_rc) -- $td_out"
+for d in a b c; do mkdir -p "$HWT/.sikstack/tools/$d/__pycache__" && printf 'c\n' > "$HWT/.sikstack/tools/$d/__pycache__/m.pyc"; done
 td_out=$(nw worktree teardown P1 --discard-ignored 2>&1); td_rc=$?
 nested_at=$(printf '%s\n' "$td_out" | grep -n '^removed nested worktree' | head -1 | cut -d: -f1); host_at=$(printf '%s\n' "$td_out" | grep -n '^removed host worktree' | head -1 | cut -d: -f1)
 if [ "$td_rc" -eq 0 ] && [ -n "$nested_at" ] && [ -n "$host_at" ] && [ "$nested_at" -lt "$host_at" ] && printf '%s\n' "$td_out" | grep -q "^kept host branch feat/side:" \
+    && printf '%s\n' "$td_out" | grep -qxF 'discarded 3 cache(s) and generated path(s) with the worktrees: 3 __pycache__' && ! printf '%s\n' "$td_out" | grep -qF '/__pycache__' \
     && [ -n "$(git -C "$NH" branch --list feat/side)" ] && [ ! -e "$HWT" ] \
     && ! git -C "$NH" worktree list | grep -qF "$HWT" && ! git -C "$NW" worktree list | grep -qF "$HWT" \
     && ! git -C "$NH" worktree list --porcelain | grep -q '^prunable' && ! git -C "$NW" worktree list --porcelain | grep -q '^prunable' \
     && ! grep -q '"execution"' "$NW/works/phases/active/P1/phase.json" && ! nw worktree status 2>&1 | grep -q '^== P1'; then
-  ok "paired worktree teardown --discard-ignored removes the nested worktree before the host worktree and keeps the host branch feat/side; it clears the execution block, so worktree status stops listing P1"
+  ok "paired worktree teardown --discard-ignored removes the nested worktree before the host worktree, counts the 3 caches it discarded in one line with no path, and keeps the host branch feat/side; it clears the execution block, so worktree status stops listing P1"
 else bad "paired teardown wrong (rc=$td_rc) -- $td_out"; fi
 # 0.10.0: the explain route is gone, so a phase whose intent.md still carries `## Explain` gets no detached pair:
 # worktree start with no --host-branch is refused like any phase's, and writes nothing.
@@ -303,7 +305,7 @@ st_out=$(hw worktree status 2>&1); st_rc=$?
 # (e) P105: teardown discards known caches and symlinks itself. A merged set whose host and repo worktrees hold only
 # ignored .pytest_cache/, .ruff_cache/, .venv/, a __pycache__/ deeper down and a `data` symlink to a folder outside, plus
 # an ignored notes.local: teardown refuses naming only notes.local and changes nothing; with notes.local moved out it
-# retires the set without --discard-ignored, lists each discarded path, and the symlink's target and its file survive.
+# retires the set without --discard-ignored, counts what it discarded by kind and names no path, and the symlink's target and its file survive.
 # P140: P135-dt's set joins them (two next-env.d.ts, tsconfig.tsbuildinfo, web/design/out/ beside web/design/next.config.ts,
 # an empty site/, a site2/ of empty folders), discarded too; an out/ with no next.config.* beside it (tools/out/) and a
 # folder holding only a symlink (lonely/) are unknown and refused beside notes.local.
@@ -340,15 +342,12 @@ td_out=$(tcw worktree teardown P1); td_rc=$?; td_listed=$(printf '%s\n' "$td_out
   && ok "teardown with an ignored notes.local, an out/ with no next.config.* beside it and a folder holding only a symlink, beside known caches, a symlink, Next.js output and empty folders, refuses naming only those three, and changes nothing: every file, worktree list, branch and the stamp (P105, P140)" \
   || bad "teardown did not refuse on exactly notes.local, tools/out/ and lonely/ (rc=$td_rc) -- $td_out"
 mv "$TCW/alpha/notes.local" "$TCD/notes.local"; mv "$TCW/alpha/tools/out" "$TCD/tools-out"; mv "$TCW/lonely" "$TCD/lonely"
-tc_disc() { local p; for p in "$@"; do printf '%s\n' "$td_out" | grep '^discarded ' | grep -qF "$TCW/$p" || return 1; done; }
 td_out=$(tcw worktree teardown P1); td_rc=$?
 if [ "$td_rc" -eq 0 ] && [ ! -e "$TCW" ] && [ "$(cat "$TCD/outside/keep.txt" 2>/dev/null)" = keep ] && [ ! -L "$TCD/outside" ] \
-    && printf '%s\n' "$td_out" | grep -q '^discarded 15 known cache(s), generated output(s), empty folder(s) and symlink(s) with the worktrees' \
-    && printf '%s\n' "$td_out" | grep '^discarded ' | grep -qF '/alpha/src/__pycache__/' && printf '%s\n' "$td_out" | grep '^discarded ' | grep -qF '/alpha/data' \
-    && tc_disc alpha/web/next-env.d.ts alpha/web/design/next-env.d.ts alpha/web/tsconfig.tsbuildinfo alpha/web/design/out/ alpha/site/ site2/ \
+    && printf '%s\n' "$td_out" | grep -qxF 'discarded 15 cache(s) and generated path(s) with the worktrees: 3 generated files, 2 .pytest_cache, 2 .ruff_cache, 2 .venv, 2 empty folders, 2 symlinks, 1 __pycache__, 1 out' \
     && ! printf '%s\n' "$td_out" | grep -q -- '--discard-ignored' && ! pjget "$TCJ" execution >/dev/null 2>&1 \
     && [ "$(git -C "$TCH/alpha" worktree list | wc -l | tr -d ' ')" = 1 ]; then
-  ok "teardown without --discard-ignored retires a set whose worktrees hold only known caches, symlinks, Next.js output (two next-env.d.ts, tsconfig.tsbuildinfo, web/design/out/ beside next.config.ts) and empty folders, lists the 15 it discarded, and the symlink's target folder and its file survive (P105, P140)"
+  ok "teardown without --discard-ignored retires a set whose worktrees hold only known caches, symlinks, Next.js output (two next-env.d.ts, tsconfig.tsbuildinfo, web/design/out/ beside next.config.ts) and empty folders, counts the 15 it discarded in one line by kind, and the symlink's target folder and its file survive (P105, P140)"
 else bad "teardown did not discard the caches, symlinks, Next.js output and empty folders itself (rc=$td_rc) -- $td_out"; fi
 
 # ---------------------------------------------------------------------------

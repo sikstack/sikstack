@@ -17,14 +17,14 @@ from wf_notebook import notebook_step
 from wf_section import rebuild_index_and_state
 from wf_validate import validate
 from wf_phases import require_phase
-from wf_review import _left_to_close_holds
+from wf_review import _left_to_close_holds, no_product_file
 
 
 # The names this module calls in a module above it. It never imports that module: the entry (workflow.py) binds
 # each name here before any command runs.
 SEAMS = {
     "wf_pr": (
-        '_pr_label',
+        '_pr_label', 'phase_pr',
     ),
     "wf_pr_record": (
         'pr_lines',
@@ -335,6 +335,117 @@ def _phase_blockers(pdir: Path) -> list:
     return [text for _, text in _phase_blocker_kinds(pdir)]
 
 
+# "Close it as it stands": `phase archive <P> --force --words` ends an unfinished phase on the operator's words. The block
+# is written on the archived phase.json alone: {at, words, not_done: [line], branches: [{repo, branch, url}]}. It is no
+# pass and no accept: `status`, `review` and the gate stay as they were. `phase restore` moves it into its event.
+AS_IT_STANDS = "closed_as_it_stands"
+
+
+def _slice_records(pdir: Path) -> list:
+    """[(folder name, slice.json's data, or None when it is missing or cannot be read)] of each slice folder, in order."""
+    found, top = [], pdir / "slices"
+    for sdir in top.iterdir() if top.is_dir() else []:
+        if sdir.is_dir():
+            try:
+                data = read_json(sdir / "slice.json")
+            except (OSError, ValueError):
+                data = None
+            found.append((sdir.name, data if isinstance(data, dict) else None))
+    order = lambda data: data["order"] if data and isinstance(data.get("order"), (int, float)) else 999999  # noqa: E731
+    return sorted(found, key=lambda row: (order(row[1]), row[0]))
+
+
+def _require_closing_words(args: argparse.Namespace) -> None:
+    """Refuse `--words` where it cannot stand for the operator's word to end one phase, before anything is written."""
+    why = None
+    if args.all_phases:
+        why = "--words ends one phase, by its id, never --all"
+    elif not args.force:
+        why = "--words ends a phase as it stands and goes with --force; a phase that is done is archived without either"
+    elif not args.words.strip():
+        why = "--words needs the operator's literal words: ending a phase as it stands is their decision"
+    else:
+        try:
+            args.words.encode("utf-8")
+        except UnicodeEncodeError:
+            why = "--words is not UTF-8 text, so it cannot be recorded as they wrote it"
+    if why:
+        raise SystemExit(f"phase archive: refused -- {why} -- nothing was written")
+
+
+def as_it_stands(pdir: Path, words: str, set_branches=None) -> dict:
+    """The AS_IT_STANDS block of the phase folder `pdir`, read before anything is removed or written: the words as given,
+    what was not done, and each branch that may hold its unmerged work (its recorded PR branches not read as merged, and
+    those of its worktree set with commits). What cannot be read is a line of its own, never left out. `set_branches`:
+    wf_retire.set_branches; None for a phase with no worktree set."""
+    phase = read_json(pdir / "phase.json")
+    left = []
+    for name, data in _slice_records(pdir):
+        if data is None:
+            left.append(f"slice {name}: its slice.json could not be read")
+        elif not slice_closed(data):
+            left.append(f"slice {data.get('id') or name} ({_one_line(str(data.get('name') or ''))}): {data.get('status')}")
+    review = phase.get("review")
+    if not isinstance(review, dict):
+        left.append("review: its record could not be read")
+    elif review.get("status") != "pass":
+        left.append(f"review: {review.get('status')}, not passed")
+    gate = phase_acceptance(phase)
+    if gate is None and "acceptance" in phase:
+        left.append("acceptance gate: its record could not be read")
+    elif gate is not None and gate.get("required") is None:
+        left.append("acceptance gate: never declared")
+    elif gate is not None and gate["required"] and not gate.get("cleared_at"):
+        left.append("acceptance gate: required, not cleared")
+
+    block, rows = phase_pr(phase), []
+    recorded = block["branches"] if block else []
+    waived = bool(block and block.get("waived"))
+    if block is None and "pr" in phase:
+        left.append("pull requests: the record of its branches could not be read")
+    in_set = {(row["repo"], row["branch"]): row for row in set_branches or []}
+    for entry in recorded:
+        if entry.get("state") == "merged":
+            continue
+        own, url = in_set.get((entry.get("repo"), entry.get("branch"))), entry.get("url")
+        if url:
+            left.append(f"PR {_pr_label(entry)} ({url}): " + (
+                f"{entry['state']}, not merged, when last read {entry.get('synced_at')}" if entry.get("state")
+                else "never read since it was recorded, so not known to be merged"))
+        elif not waived:
+            left.append(f"branch {_pr_label(entry)}: no PR opened")
+        if url or not (own and own["dropped"]):
+            rows.append({"repo": entry.get("repo"), "branch": entry.get("branch"), "url": url or None})
+    known = {(entry.get("repo"), entry.get("branch")) for entry in recorded}
+    for key, row in in_set.items():
+        if key in known or row["ahead"] == 0:
+            continue
+        rows.append({"repo": row["repo"], "branch": row["branch"], "url": None})
+        if not waived:
+            held = "commits that could not be counted" if row["ahead"] is None else f"{row['ahead']} commit(s)"
+            left.append(f"branch {_pr_label(row)}: {held}, no PR recorded")
+    if set_branches is None and not recorded and not waived and not (block is None and "pr" in phase):
+        free, why = no_product_file(phase["id"], phase)
+        if not free:
+            left.append(f"product files, no branch recorded for them: {why}")
+    return {"at": now_iso(), "words": words, "not_done": left, "branches": rows}
+
+
+def as_it_stands_lines(phase_id: str, block: dict) -> list:
+    """What `phase archive --words` prints of the block it stored. The guard reads active phases alone, so an archived one,
+    its review passed or not, refuses nothing (another active phase that recorded the branch still may)."""
+    lines = ["closed as it stands, in the operator's words:", *(f"  {line}" for line in block["words"].splitlines())]
+    lines += [f"not done ({len(block['not_done'])}):", *(f"  - {line}" for line in block["not_done"])] if block["not_done"] else [
+        "not done: nothing found open in its record"]
+    named = ", ".join(f"{_pr_label(row)} ({row['url'] or 'no PR opened'})" for row in block["branches"])
+    lines.append(f"left as it is: {named}" if named else "left as it is: no branch of its work is recorded, so none can be named")
+    lines.append("not held: with the phase archived, nothing of it refuses a push, a pull request, Ready or a merge of this work; each "
+                 f"still needs the operator's word; {WORKFLOW_CMD} phase restore {phase_id} brings the phase back, with any hold of its own")
+    lines.append("no pass was recorded and no gate cleared; nothing was pushed, marked Ready, merged or closed")
+    code = sys.stdout.encoding or "utf-8"  # their words never stop the command on a terminal that cannot show them
+    return [line.encode(code, "backslashreplace").decode(code) for line in lines]
+
+
 def _parallel_branch_merged(execution: dict, git_ok: bool = None) -> bool:
     """True when a parallel phase's branch is merged into HEAD. No branch, a deleted branch (merged
     and torn down) and a workspace without git all count as merged; otherwise the branch must be an
@@ -346,13 +457,14 @@ def _parallel_branch_merged(execution: dict, git_ok: bool = None) -> bool:
     return True
 
 
-def _archive_one(pdir: Path, forced: bool, retired=None) -> Path:
+def _archive_one(pdir: Path, forced: bool, retired=None, stands=None) -> Path:
     """Move a single phase folder to archived/, writing its manifest (with `retired`, what the retire of its worktree set
-    kept: wf_retire). No rebuild."""
+    kept: wf_retire) and, with `stands`, the AS_IT_STANDS block. No rebuild."""
     phase = read_json(pdir / "phase.json")
     phase_id = phase["id"]
-    slices = [read_json(s / "slice.json") for s in slice_dirs(pdir)]
-    review_status = phase.get("review", {}).get("status")
+    review_status = phase["review"].get("status") if isinstance(phase.get("review"), dict) else None
+    # an engine older than the block restores a phase with it still on: that archive's words are never this one's
+    earlier = phase.pop(AS_IT_STANDS, None)
     base_name = f"{timestamp()}_{phase_id}_{slugify(phase.get('name', phase_id))}"
     archive_name = base_name
     suffix = 1
@@ -366,14 +478,19 @@ def _archive_one(pdir: Path, forced: bool, retired=None) -> Path:
         "archive_reason": "forced" if forced else "phase_review_passed",
         "review_verdict": review_status,
         "source_path": str(pdir.relative_to(ROOT)), "archive_path": str(dest.relative_to(ROOT)),
-        "slices": [s["id"] for s in slices],
+        "slices": [(data or {}).get("id") or name for name, data in _slice_records(pdir)],
     }
     if retired is not None:
         manifest["retired"] = retired
+    if stands is not None:
+        phase[AS_IT_STANDS] = stands
+    if stands is not None or earlier is not None:
+        write_json(pdir / "phase.json", phase)
     write_json(pdir / "archive_manifest.json", manifest)
     engine_mutation(dest)
     shutil.move(str(pdir), str(dest))
-    append_event("phase_archived", phase=phase_id, archive_path=str(dest.relative_to(ROOT)), **({"retired": True} if retired else {}))
+    append_event("phase_archived", phase=phase_id, archive_path=str(dest.relative_to(ROOT)), **({"retired": True} if retired else {}),
+                 **({f"earlier_{AS_IT_STANDS}": earlier} if earlier is not None else {}))
     return dest
 
 
@@ -388,10 +505,13 @@ def archived_line(phase_id: str, dest: Path) -> str:
 
 def cmd_phase_archive(args: argparse.Namespace) -> None:
     """`phase archive <P>`: one review-passed phase. `--all`: every active phase, only once every one is done
-    (`phase rotate` is the partial sweep). `--force` is for exceptional cleanup of an unfinished phase only.
+    (`phase rotate` is the partial sweep). `--force` is for exceptional cleanup of an unfinished phase only; with
+    `--words`, the operator's literal words, it ends the phase as it stands (as_it_stands).
     P130-3g: a phase with its own worktree set is retired first (wf_retire.phase_retire_archive); `--all` never moves one."""
     if bool(args.all_phases) == bool(args.phase):
         raise SystemExit("phase archive: name one phase, or --all for every active phase")
+    if args.words is not None:
+        _require_closing_words(args)
     pdirs = phase_dirs() if args.all_phases else [require_phase(args.phase)]
     if not pdirs:
         print("no active phases to archive")
@@ -420,12 +540,15 @@ def cmd_phase_archive(args: argparse.Namespace) -> None:
         for pdir, reasons in blockers:
             print(f"- {read_json(pdir / 'phase.json')['id']}: {'; '.join(reasons)}")
         raise SystemExit("Finish or close the active phases first, or use --force for exceptional cleanup.")
-    archived = [(read_json(pdir / "phase.json")["id"], _archive_one(pdir, forced=args.force)) for pdir in pdirs]
+    stands = as_it_stands(pdirs[0], args.words) if args.words is not None else None
+    archived = [(read_json(pdir / "phase.json")["id"], _archive_one(pdir, forced=args.force, stands=stands)) for pdir in pdirs]
     rebuild_index_and_state()
     for line in advice:
         print(line)
     if not args.all_phases:
         print(f"archived phase {args.phase}: {archived_line(args.phase, archived[0][1])}")
+        for line in as_it_stands_lines(args.phase, stands) if stands else []:
+            print(line)
         return
     print(f"archived {len(archived)} phase(s):")
     for phase_id, dest in archived:

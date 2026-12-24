@@ -5,7 +5,7 @@ description: "Archive every done phase, after syncing the open PRs; a phase with
 
 # rotate-backlog
 
-Archiving is whole-phase only and never `--force` on the operator's behalf.
+Archiving is whole-phase only and never `--force` on the operator's behalf; a phase they ask to end as it stands goes by `pr`'s `reference/close.md`.
 
 1. **Sync the open PRs.** For each phase on a `pr_open=` line of `next`, `sikstack pr sync <P>` (read-only on GitHub; it updates that phase's `pr` record). A failure writes nothing: relay its line, the phase stays held. Commit the changed `phase.json` files, naming each path.
 2. **Archive:** `sikstack phase rotate` (with the word `archive-only`: `--archive-only`), and relay its report. Open-PR phases too, only on the operator's ask: add `--include-open-prs`.

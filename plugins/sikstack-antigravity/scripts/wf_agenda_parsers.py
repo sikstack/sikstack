@@ -20,7 +20,7 @@ def add_agenda_parsers(sub) -> None:
     # The agenda (P66): works/agenda/<AID>/agenda.json, one folder per agenda, never moved, and its items in
     # entries/ (P72; items since 0.6.0). Every agenda command applies and prints one line per agenda or item changed,
     # or exits non-zero with one line and writes nothing.
-    p = sub.add_parser("agenda", help="List the agendas: every agenda in the listing order (Proposed first, then the open part in its order, then Solved and Dropped, newest first), one line each: id, status (Proposed: an agent opened it, or someone proposed it back, and no one accepted it yet; In progress derived: an Open agenda with a linked phase not done), title, then its counts when it has any (1 of 4 phases done, 3 items, 2 open). Writes nothing")
+    p = sub.add_parser("agenda", help="List the agendas: every agenda in the listing order (Proposed first, then the open part in its order, then Solved and Dropped, newest first), one line each: id, status (Proposed: an agent opened it, or someone proposed it back, and no one accepted it yet; In progress derived: an Open agenda with a linked active phase not done; an archived one, finished or not, no longer counts), title, then its counts when it has any (1 of 4 phases done, 3 items, 2 open). Writes nothing")
     p.add_argument("--json", action="store_true", help="print the same list as JSON: each agenda's stored fields plus phases (ids), phases_done, entries (its item count), items_open, latest_entry and shown_status")
     _one_line_usage_errors(p)
     p.set_defaults(func=agenda_list)

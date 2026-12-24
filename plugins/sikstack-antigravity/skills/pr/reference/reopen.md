@@ -8,6 +8,8 @@ At the fix round's next would-pass: `git push`; rewrite the body where the fix c
 
 **One rule.** A change request on a phase whose pass is recorded (`done`, its PR open) always reopens it, its note saying whose: `team-reported: <what>` or `operator-reported: <what>`.
 
+**No PR opened yet:** `phase reopen` refuses. In the phase's own checkout (its worktree while that lives: the default checkout's copy is stale) run `sikstack review <P> --verdict changes_requested --note "operator-reported: <what>"`, then step 3, the pass again and the close.
+
 On the operator's word, the orchestrator:
 
 1. **Goes to the right checkout.**

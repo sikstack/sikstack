@@ -12,7 +12,8 @@ edits it between:
     rulings      [{file, id, ruling: upheld|rejected, why, outcome, by, words, lines, run}], one per finding of
                  every findings file, the earlier files' carried over:
                  - `why`: needed when rejected;
-                 - upheld, its heading tagged exactly `minor`: no `outcome` needed;
+                 - upheld, its heading tagged exactly `minor`: no `outcome` needed (`drop` may say the operator
+                   dropped it, neither fixed nor filed: their words are on the gate or in the pass's note);
                  - upheld, any other tag or none: `outcome: fix`, `by` a done slice of this phase, never its
                    decomposition, and, unless that slice's kind is `fix`, begun since the commit the read saw; or, one
                    the operator leaves, `outcome: decision` on a required gate (their words live on the gate) and
@@ -34,8 +35,8 @@ loses its `run`, and its `why` names that slice. Nothing here reads `run` beyond
 replaces that read whole: its findings file, its `topics/repro/<stem>/` folder and its rulings.
 
 Accepted from older records, taught nowhere: a ruling's `lines: changed`, `class`, `model` and `change`, the outcomes
-`drop` and `out-of-model` where `agenda` alone holds, `by: <P>.REVIEW`, `code_reader` (`files`: [path or {path, repo,
-head, full}]; or `skipped`: `operator: "<words>"`), and the unread `surfaces`, `unchanged` and `claims`.
+`drop` (but on a minor) and `out-of-model` where `agenda` alone holds, `by: <P>.REVIEW`, `code_reader` (`files`: [path
+or {path, repo, head, full}]; or `skipped`: `operator: "<words>"`), and the unread `surfaces`, `unchanged` and `claims`.
 
 The findings files are every `topics/code-read*.md` of the phase and each ruling's `file`; under a `code_reader`, only
 the files it lists (none when skipped) and every audit's, `topics/code-read-*-audit.md`. Each is classified against

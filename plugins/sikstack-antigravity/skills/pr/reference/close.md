@@ -35,7 +35,9 @@ In the body, each file name then becomes its link, `![<surface>, after](../blob/
 
 The word is the operator's `accept`: `gate <P> clear --words "<their words>"`; on a waived gate, by `review-phase`'s `reference/rounds.md`, *The accept question*; then `do-whole-phase`'s `reference/review.md`, *Record it*. A `<base>` that moved since waits for `land`: `close` records the pass at the reviewed tip first.
 
-**A change request is not an accept:** before the pass, `review <P> --verdict changes_requested --note "operator-reported: <what>"` (the gate resets; the fix round runs on the same branch); after it, on their word, `phase reopen` (`reopen.md`), never a second PR.
+**A change request is not an accept;** one that also accepts ("fix 1, then accept") goes by *The accept question*. Before the pass, and after it while no PR is opened: `review <P> --verdict changes_requested --note "operator-reported: <what>"`, in the phase's own checkout (the gate resets; the fix round runs on the same branch). After the pass with a PR open: `phase reopen` (`reopen.md`), never a second PR.
+
+**"Close it as it stands" is not an accept either:** the operator asks to end the phase before its work or its review is done. Only on that ask, in place of `close <P>`: `sikstack phase archive <P> --force --words "<their literal words>"`, a local worktree phase's workflow state committed first. It records their words and what was not done, never a pass or a cleared gate, and pushes, merges and closes nothing. Tell them what it prints: what was not done, and each branch and PR left as it is. Nothing of the phase holds that work any more: say so, and push, open, make Ready or merge none of it on this answer. `phase restore <P>` brings the phase back and names each branch its work is on: go to one first, since no pass and no `gate open` is taken in a checkout that holds none of them.
 
 Run `sikstack close <P>`, again after each stop, until `close=done` (then *Look back*, below). Each `stop=… do=` line says what to do; these judgments are yours:
 

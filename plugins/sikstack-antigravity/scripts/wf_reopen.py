@@ -15,6 +15,7 @@ from wf_gitio import (
 )
 from wf_select import current_stream, git_current_branch, phase_acceptance
 from wf_section import rebuild_index_and_state
+from wf_streams import _phase_at_worktree
 from wf_phases import require_phase
 from wf_review import _drive_review_slice
 from wf_cold import linked as cold_linked, logged_events
@@ -85,6 +86,30 @@ def _previous_host_branch(phase_id: str, old):
 
 def _reopen_refuse(phase_id: str, why: str) -> None:
     raise SystemExit(f"phase reopen {phase_id}: refused -- {why} -- {REOPEN_REFUSED}")
+
+
+def _live_set_elsewhere(execution):
+    """The folder of the phase's own worktree when it is on disk and this checkout is not it, else None."""
+    execution = execution or {}
+    host_wt, wt = execution.get("host_worktree"), execution.get("worktree")
+    where = host_wt or wt
+    if NESTED is None or not where or not Path(where).is_dir():
+        return None
+    here = (not host_wt or (HOST_ROOT is not None and _same_path(host_wt, HOST_ROOT))) and (not wt or _same_path(wt, ROOT))
+    return None if here else where
+
+
+def _no_pr_to_reopen(phase_id: str, data: dict, wt):
+    """Why passed `phase_id`, as `data` records it, has no PR to reopen, naming the review command that takes the change in
+    the phase's own checkout (`wt` when that is another one); None when a PR of it is open, or each was merged."""
+    block = phase_pr(data)
+    waived = block is not None and isinstance(block.get("waived"), dict)
+    if _pr_open_entries(data) or (not waived and block is not None and block["branches"] and all(e.get("url") for e in block["branches"])):
+        return None
+    return (f"{'its PR is waived' if waived else 'it has no opened PR (a pr branch entry with no URL, or none)'}, so there is no PR to "
+            f"reopen; the change takes a fix round of its own, in the phase's own checkout: "
+            f"{f'cd {shlex.quote(str(wt))} && ' if wt else ''}{WORKFLOW_CMD} review {phase_id} --verdict changes_requested "
+            f"--note \"operator-reported: <what>\"")
 
 
 def _reopen_pick(phase_id: str, entries: list, branch_arg) -> list:
@@ -172,8 +197,8 @@ def cmd_reopen_phase(args: argparse.Namespace) -> None:
     a change request after the pass, the team's or the operator's.
 
     Guards, all before any write, each naming itself: the phase is active (an archived one is refused as
-    archived), `done`, has an open PR (`_pr_open_entries`: every PR merged is refused, naming pr sync),
-    a non-empty note, runs from the default stream with no git operation in progress, and its PR branch is
+    archived), `done`, has an open PR (`_pr_open_entries`: every PR merged is refused, naming pr sync; none
+    opened, naming the `review --verdict changes_requested` that takes the change), a non-empty note, runs from the default stream with no git operation in progress, and its PR branch is
     free (checked out in no worktree; the host's main checkout holding it is told how to switch off it).
 
     Nested (the main case): `_parallel_start_nested` on the recorded host branch (reused, anchored at the
@@ -197,37 +222,29 @@ def cmd_reopen_phase(args: argparse.Namespace) -> None:
     old = data.get("execution")
     execution = phase_execution(data)
     if data.get("status") != "done":
-        if NESTED is not None and execution is not None:
-            wt = execution.get("host_worktree") or execution.get("worktree")
-            in_own_wt = (
-                (execution.get("host_worktree") is not None or execution.get("worktree") is not None)
-                and (HOST_ROOT is not None and _same_path(execution.get("host_worktree"), HOST_ROOT) if execution.get("host_worktree") else True)
-                and (_same_path(execution.get("worktree"), ROOT) if execution.get("worktree") else True)
+        wt = _live_set_elsewhere(execution)
+        if wt:
+            tree = execution.get("worktree")
+            live = _phase_at_worktree(tree, phase_id) if isinstance(tree, str) else None  # this checkout's copy is behind
+            why = _no_pr_to_reopen(phase_id, live[0], wt) if live and live[0].get("status") == "done" else None
+            _reopen_refuse(
+                phase_id,
+                why or
+                f"{phase_id}'s live worktree is still active (worktree={wt}) and this checkout's copy is "
+                f"{data.get('status')!r} (not merged yet); run phase reopen inside that live worktree "
+                f"(cd {shlex.quote(str(wt))} && {WORKFLOW_CMD} phase reopen {phase_id} --note \"...\"), "
+                f"or finish its integration and {WORKFLOW_CMD} worktree teardown {phase_id} first",
             )
-            if wt and Path(wt).is_dir() and not in_own_wt:
-                _reopen_refuse(
-                    phase_id,
-                    f"{phase_id}'s live worktree is still active (worktree={wt}) and this checkout's copy is "
-                    f"{data.get('status')!r} (not merged yet); run phase reopen inside that live worktree "
-                    f"(cd {shlex.quote(str(wt))} && {WORKFLOW_CMD} phase reopen {phase_id} --note \"...\"), "
-                    f"or finish its integration and {WORKFLOW_CMD} worktree teardown {phase_id} first",
-                )
         _reopen_refuse(phase_id, f"{phase_id} is {data.get('status')!r}, not 'done'; a phase still in flight takes the change request in its "
                                  f"own fix round ({WORKFLOW_CMD} review {phase_id} --verdict changes_requested)"
                        + ("" if NESTED is not None else f" -- at root a phase's record is only as current as this checkout's branch: if {phase_id} "
                                                         f"is done on its PR branch, run phase reopen where that branch is checked out"))
     entries = _pr_open_entries(data)
     if not entries:
-        block = phase_pr(data)
-        if block is not None and isinstance(block.get("waived"), dict):
-            why = "its PR is waived, so there is no PR to reopen"
-        elif block is not None and any(e.get("url") for e in block["branches"]):
-            why = (f"every recorded PR reads state=merged ({', '.join(_pr_label(e) for e in block['branches'] if e.get('url'))}); "
-                   f"merged state is only as fresh as the last sync -- refresh it with {WORKFLOW_CMD} pr sync {phase_id}, and a change "
-                   f"request on merged work is a new phase")
-        else:
-            why = "it records no opened PR (no pr branch entry with a URL)"
-        _reopen_refuse(phase_id, why)
+        _reopen_refuse(phase_id, _no_pr_to_reopen(phase_id, data, _live_set_elsewhere(execution)) or (
+            f"every recorded PR reads state=merged ({', '.join(_pr_label(e) for e in phase_pr(data)['branches'])}); "
+            f"merged state is only as fresh as the last sync -- refresh it with {WORKFLOW_CMD} pr sync {phase_id}, and a change "
+            f"request on merged work is a new phase"))
     closed = [e for e in entries if e.get("state") == "closed"]
     open_entries = [e for e in entries if e.get("state") != "closed"]
     branch_arg = getattr(args, "branch", None)

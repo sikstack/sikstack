@@ -3,16 +3,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 import wf_release
 from wf_store import HOST_ROOT, NESTED, ROOT, WORKFLOW_CMD
 from wf_model import _one_line, ACTIVE, nested_repos, now_iso, read_json
 from wf_stamp import engine_mutation, write_json
 from wf_ids import append_event
-from wf_gitio import _git, _git_operation_in_progress, _rev_parse
+from wf_gitio import _git, _git_operation_in_progress, _rev_parse, _worktree_entries
 from wf_select import acceptance_gate_is_open, phase_acceptance
 from wf_section import rebuild_index_and_state
 from wf_phases import require_phase
@@ -21,7 +23,7 @@ import wf_record_git
 import wf_fast_check
 import wf_tmp_checkout
 
-from wf_repo_base import _is_ancestor, _phase_repo_store, _repo_current_branch
+from wf_repo_base import _is_ancestor, _phase_repo_path, _phase_repo_store, _repo_current_branch, _repo_default_branch
 from wf_scope import phase_scope
 from wf_pr import (
     _ensure_pr, phase_pr, PR_BRANCH_OPTIONAL_KEYS, _pr_diff_ref, PR_DRAFT_DUE, _pr_entry_path, _pr_label,
@@ -430,7 +432,8 @@ def _phase_scope_product_files(phase_id: str):
 # P125: the pass record (`topics/review-record.json`, validated by wf_record). A phase `phase new` stamped
 # `pass_record` with product files in `phase scope` passes (`review --verdict pass`, so the close's pass step),
 # opens its gate and records a PR before its pass only on a record that holds; a legacy phase passes as before,
-# with one line; a phase with no product file is exempt.
+# with one line; a phase with no product file is exempt. Before any of it, a pass and the gate are refused in a checkout
+# that holds none of the unmerged branches the phase records there, a legacy phase's too (_work_elsewhere).
 
 PASS_RECORD_LEGACY = "pass_record: legacy phase -- pass recorded without the record"
 
@@ -478,11 +481,77 @@ def _pass_record_ranges(phase_id: str, data: dict, repo=None):
     return wf_record_git.scope_ranges([e for e in entries if repo in (None, e["name"])]), None
 
 
+def work_branches(phase_id: str, data: dict) -> list:
+    """Where phase `phase_id`'s unmerged work is, one {repo, branches, held, text} per repo it records a branch in: `held` when
+    the checkout the phase is read in there holds every commit of one of those branches, else `text` ends with the command
+    that goes to one. Not counted: a branch recorded as merged, one whose commits its base or the default branch holds, one
+    that is gone, one whose PR was closed when the repo records another, and a repo not read here. No git call when no
+    branch is recorded."""
+    block, out = phase_pr(data), []
+    entries = block["branches"] if block else []
+    for repo in dict.fromkeys(e.get("repo") for e in entries):
+        mine = [e for e in entries if e.get("repo") == repo]
+        mine = [e for e in mine if e.get("state") != "closed"] or mine
+        reg = next((r for r in nested_repos() if r["name"] == repo), None)
+        path = (HOST_ROOT or ROOT) if repo is None else _phase_repo_path(reg, data)[0] if reg else None
+        tips = {}  # branch: its sha
+        for e in mine if path is not None else []:
+            name = e.get("branch")
+            tip = None if e.get("state") == "merged" else (
+                _rev_parse(f"refs/heads/{name}", cwd=path) or _rev_parse(f"refs/remotes/origin/{name}", cwd=path))
+            bases = {_pr_read_base(path, e.get("base")), _repo_default_branch(path, (reg or {}).get("default_branch"))} if tip else ()
+            if tip and not any(_is_ancestor(path, tip, f"refs/{at}/{base}") for base in bases for at in ("remotes/origin", "heads")):
+                tips[name] = tip
+        if not tips:
+            continue
+        here, away = [], []
+        for name, tip in tips.items():
+            (here if _is_ancestor(path, tip, "HEAD") else away).append(_pr_label({"repo": repo, "branch": name}))
+        text = f"its work is on {', '.join(here or away)}, which "
+        text += (f"{path} (on {_repo_current_branch(path) or 'a detached HEAD'}) does not hold: {_way_to(phase_id, path, tips)}"
+                 if not here else "this checkout holds" + (f", and on {', '.join(away)}, which it does not" if away else ""))
+        out.append({"repo": repo, "branches": list(tips), "held": bool(here), "text": text})
+    return out
+
+
+def _way_to(phase_id: str, path, tips: dict) -> str:
+    """The command that switches the checkout `path`, which holds none of the branches `tips`, to one of them: the last
+    recorded that no other goes beyond (a stack's top, a restart's fresh branch); or the other checkout that has that
+    branch and this phase."""
+    q, steps = shlex.quote, ""
+    top = next(name for name in reversed(list(tips)) if not any(
+        tip != tips[name] and _is_ancestor(path, tips[name], tip) for tip in tips.values()))
+    where = next((Path(at) for at, ref in _worktree_entries(cwd=path) if ref == f"refs/heads/{top}"), None)
+    if where is not None and (where / os.path.relpath(ROOT, path) / "works/phases/active" / phase_id / "phase.json").is_file():
+        return f"{top} is checked out in {where}, with this phase: run it there"
+    if where is not None:  # git lets a branch out in one worktree only
+        steps = wf_tmp_checkout._stale_worktree_prune(path, where) or f"git -C {q(str(where))} switch --detach && "
+    return f"{steps}git -C {q(str(path))} switch {q(top)}"
+
+
+def _work_elsewhere(phase_id: str, data: dict):
+    """The one line that refuses a pass and `gate open` here, a legacy phase's too, or None: a checkout that holds none of
+    the unmerged branches the phase records in a repo is not where its work was reviewed (work_branches)."""
+    away = [row for row in work_branches(phase_id, data) if not row["held"]]
+    if not away:
+        return None
+    opened = any(e.get("url") and any(e.get("repo") == row["repo"] and e.get("branch") in row["branches"] for row in away)
+                 for e in phase_pr(data)["branches"])
+    return "; ".join(row["text"] for row in away) + (f" (if its PR has merged: {WORKFLOW_CMD} pr sync {phase_id})" if opened else "")
+
+
 def pass_record_refusals(phase_id: str, data: dict, mode: str = "pass", repo=None):
-    """None when the record does not apply (a legacy phase, or no product file in phase scope); else
+    """In mode pass, first the one line of a checkout that holds none of the phase's work (_work_elsewhere). Then
+    None when the record does not apply (a legacy phase, or no product file in phase scope); else
     wf_record.check's refusal lines (empty: it holds). `mode` pass: R0 and R1 (review --verdict pass, gate open, the
     close's pass step), on every repo of the phase; `pr`: what a draft of `repo`'s branch needs, on that repo alone, R2
     too (pr record before the pass)."""
+    elsewhere = _work_elsewhere(phase_id, data) if mode == "pass" else None
+    return [elsewhere] if elsewhere else _record_refusals(phase_id, data, mode, repo)
+
+
+def _record_refusals(phase_id: str, data: dict, mode: str, repo=None):
+    """pass_record_refusals, the record's own part."""
     if not data.get("pass_record"):
         return None
     pdir = require_phase(phase_id)
@@ -510,11 +579,14 @@ def pass_record_shape_problems(pdir: Path) -> list:
 
 
 def require_pass_record(phase_id: str, data: dict, what: str, legacy_line: bool = False) -> None:
-    """Refuse `what` (nothing written yet) unless the pass record holds: one line per broken rule. `legacy_line`:
-    a legacy phase prints its one line (the pass)."""
+    """Refuse `what` (nothing written yet) in a checkout that holds none of the phase's work (_work_elsewhere), and unless
+    the pass record holds: one line per broken rule. `legacy_line`: a legacy phase prints its one line (the pass)."""
+    elsewhere = _work_elsewhere(phase_id, data)
+    if elsewhere:
+        raise SystemExit(f"{what}: refused -- {elsewhere} -- nothing was written")
     if legacy_line and not data.get("pass_record"):
         print(PASS_RECORD_LEGACY)
-    refusals = pass_record_refusals(phase_id, data, "pass")
+    refusals = _record_refusals(phase_id, data, "pass")
     if refusals:
         raise SystemExit(f"{what}: refused -- the pass record ({wf_record.RECORD_REL}) does not hold:\n"
                          + "\n".join(f"  {r}" for r in refusals) + "\nnothing was written")

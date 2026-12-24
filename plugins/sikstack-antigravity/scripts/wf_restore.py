@@ -1,11 +1,13 @@
 """`phase restore <P>` (P130-3g): bring an archived phase back to works/phases/active/<P>/ as it was archived.
 
 The record is the archived copy, byte for byte (status, slices, review, the pr block); only an `execution` block is
-dropped (an archive pops it already, so this is for an older install's copy), and `archive_manifest.json` leaves the
-folder, its facts kept in the `phase_restored` event. In a linked checkout the archived folder is cold (kept only in
-sikstack): it is read whole into the cache (wf_cold.folder), copied to active/, and its archived paths are marked as this
-command's own deletes, so the commit step sends one move per file (archived -> active) in this command's batch. A restored
-phase runs on the default stream; putting it back in a worktree is `worktree start`'s, from `planned` only."""
+dropped (an archive pops it already, so this is for an older install's copy), and `archive_manifest.json` and the block of
+a phase closed as it stands (wf_card.AS_IT_STANDS) leave the folder, their facts kept in the `phase_restored` event. In a
+linked checkout the archived folder is cold (kept only in sikstack): it is read whole into the cache (wf_cold.folder),
+copied to active/, and its archived paths are marked as this command's own deletes, so the commit step sends one move per file (archived -> active) in this command's batch. A restored
+phase runs on the default stream; putting it back in a worktree is `worktree start`'s, from `planned` only. Its last
+lines name each branch that holds its unmerged work and, where the checkout holds none of a repo's, the switch to one
+(_work_lines)."""
 from __future__ import annotations
 
 import os
@@ -15,12 +17,15 @@ from pathlib import Path
 
 from wf_store import ROOT, shown, WORKFLOW_CMD
 from wf_gitio import _git
-from wf_model import ACTIVE, PHASE_ID_RE, _main_host_checkout, read_json
+from wf_model import ACTIVE, PHASE_ID_RE, _main_host_checkout, nested_repos, read_json
 from wf_stamp import engine_mutation, write_json
 from wf_ids import all_active_phases, append_event, archived_phase_ids
 from wf_select import current_stream
 from wf_section import rebuild_index_and_state
+from wf_card import AS_IT_STANDS
 from wf_cold import ARCHIVED_REL, CACHE, archived_phase_dir, base_files, folder, linked
+from wf_pr import phase_pr
+from wf_pr_record import work_branches
 
 
 # The names this module calls in a module above it. It never imports that module: the entry (workflow.py) binds
@@ -93,6 +98,25 @@ def _live_set_lines(execution: dict) -> list:
                 "yourself; a phase branch may hold slice progress the restored record lacks"] if branches else []))
 
 
+def _work_lines(phase_id: str, data: dict, manifest) -> list:
+    """Where the restored phase's unmerged work is (wf_pr_record.work_branches), a line per repo; and each branch the retire
+    of its worktree set kept that the phase never recorded, with the `pr branch` that records it: a pass reads only those."""
+    rows = work_branches(phase_id, data)
+    known = {(e.get("repo"), e.get("branch")) for e in (phase_pr(data) or {}).get("branches", [])}
+    retired = manifest.get("retired") if isinstance(manifest, dict) else None
+    lines, multi = [row["text"] for row in rows], bool(nested_repos())
+    for kept in (retired.get("kept_branches") or []) if isinstance(retired, dict) else []:
+        label, branch = str(kept.get("repo")), kept.get("branch")
+        repo = label[len("repo "):] if label.startswith("repo ") else None
+        if label == "workflow" or (repo, branch) in known:
+            continue
+        for row in work_branches(phase_id, {**data, "pr": {"branches": [{"repo": repo, "branch": branch}]}}):
+            flag = f" --repo {repo}" if repo else ""
+            lines.append(row["text"] + ("" if multi and not repo else
+                         f"; no record names it: then {WORKFLOW_CMD} pr branch {phase_id}{flag} --name {shlex.quote(branch)}"))
+    return lines
+
+
 def cmd_phase_restore(args: argparse.Namespace) -> None:
     """`phase restore <P>`: the archived phase back under active/, refused with nothing written when the id is already
     active, is not archived, or this is a parallel stream (a worktree phase's own checkout)."""
@@ -125,15 +149,17 @@ def cmd_phase_restore(args: argparse.Namespace) -> None:
     else:
         shutil.move(str(ROOT / rel), str(dest))
     (dest / "archive_manifest.json").unlink(missing_ok=True)
-    execution = data.pop("execution", None)
-    if execution is not None:
+    execution, stands = data.pop("execution", None), data.pop(AS_IT_STANDS, None)
+    if execution is not None or stands is not None:
         write_json(dest / "phase.json", data)
     append_event("phase_restored", phase=phase_id, archive_path=rel, manifest=manifest,
-                 **({"execution": execution} if execution is not None else {}))
+                 **({"execution": execution} if execution is not None else {}),
+                 **({AS_IT_STANDS: stands} if stands is not None else {}))
     rebuild_index_and_state()
     review = (data.get("review") or {}).get("status")
     print(f"restored phase {phase_id}: {shown(dest)}, from {rel} (status {data.get('status')}, review {review}; "
-          "its record as archived" + (", the execution block dropped" if execution is not None else "") + ")")
+          "its record as archived" + (", the execution block dropped" if execution is not None else "")
+          + (", the words it was closed on kept in the phase_restored event" if stands is not None else "") + ")")
     print(f"it runs on the default stream: {WORKFLOW_CMD} next lists it; {WORKFLOW_CMD} phase archive {phase_id} archives it again")
-    for line in _live_set_lines(execution) if isinstance(execution, dict) else []:
+    for line in _work_lines(phase_id, data, manifest) + (_live_set_lines(execution) if isinstance(execution, dict) else []):
         print(line)

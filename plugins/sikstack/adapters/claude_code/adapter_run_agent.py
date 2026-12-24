@@ -100,7 +100,8 @@ def _refuse_sandbox() -> None:
     in it would read as not installed: refused on macOS, not there on Linux."""
     home = Path.home()
     hidden = bool(os.environ.get("ANTIGRAVITY_AGENT")) and not (home / ".gemini").is_dir()
-    for d in (home / ".gemini", home / ".claude", home / ".local" / "bin"):
+    on_path = [Path(d) for d in os.environ.get("PATH", "").split(os.pathsep) if d]  # where a tool under the home is
+    for d in [home / ".gemini", home / ".claude", *(d for d in on_path if home in d.parents)]:
         try:
             os.listdir(str(d))
         except PermissionError:

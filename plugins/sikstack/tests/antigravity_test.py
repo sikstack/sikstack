@@ -353,6 +353,20 @@ def test_builder(tmp: Path) -> None:
     check("approach judge and fresh-eyes reader name the bundle's slice-executor, never self",
           "`TypeName: slice-executor`" in ground and "`slice-executor` subagent" in fresh
           and "TypeName: self" not in ground and (out / "agents" / "slice-executor.md").is_file(), ground + fresh)
+    # The cross-review's pages, read here as an Antigravity session reads them: the other provider is never named as this
+    # one (the builder writes "Antigravity" for the source harness's name), and the agents go by their names here.
+    steps = {rel: (out / "skills" / rel).read_text(encoding="utf-8") for rel in (
+        "do-whole-phase/reference/dispatch.md", "do-whole-phase/reference/decomposition.md", "do-whole-phase/reference/review.md",
+        "review-phase/SKILL.md", "review-phase/reference/rounds.md", "review-phase/reference/cross.md", "create-phase/SKILL.md")}
+    lines = [(rel, ln) for rel, text in steps.items() for ln in text.splitlines() if re.search("cross-review", ln, re.I)]
+    wrong = [(rel, ln) for rel, ln in lines if re.search(r"Antigravity|Claude|CLAUDE_|sikstack:|Gemini|agy", ln)]
+    check("the bundle's cross-review texts say `the other provider` and name neither provider", {rel for rel, _ in lines} == set(steps)
+          and not wrong and all("the other provider" in steps[f] for f in ("review-phase/SKILL.md", "create-phase/SKILL.md",
+          "review-phase/reference/cross.md")), str(wrong or [rel for rel in steps if rel not in {r for r, _ in lines}]))
+    check("the bundle's reader and its cross-review go by the same dispatch step, which is there",
+          "../do-whole-phase/reference/dispatch.md`, step 6" in steps["review-phase/SKILL.md"]
+          and "\n6. " in steps["do-whole-phase/reference/dispatch.md"]
+          and "sikstack-adapter run-agent <agent> " in steps["do-whole-phase/reference/dispatch.md"], steps["do-whole-phase/reference/dispatch.md"])
     # The bundle's route, run as a shared engine outside it runs it (a bundle entry's forward names the bundle by these
     # two variables; this source folder is a Claude Code plugin), prints Claude Code's playbook per kind and its
     # grounding doc, each a file of the bundle: research investigation.md, qa verify.md, a decomposition's advice its

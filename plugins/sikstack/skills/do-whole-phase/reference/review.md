@@ -4,7 +4,7 @@ With no product file, skip what `SKILL.md`, *A phase with no product file*, says
 
 **Base in first**, before each dispatch of the `REVIEW`, so the reviewed tip holds the base: `sikstack pr base-in <P> [--repo <name>] --branch <b>`, in a temporary worktree when `<b>` is checked out nowhere, long timeout; `result=aborted`: merge by hand; `checks=due`: run the rules' fast check; `checks=failed`: fix it if a checkout fails it too (a temporary worktree lacks `.venv`, `node_modules`).
 
-**Plan it** (`sikstack-adapter route <P>.REVIEW`) naming: `phase scope <P>`'s output, `topics/walkthrough.md`, `next`'s `pr_branch=` lines and the `pathspec=` line(s), and what the review executor dispatches: the audit, always, and the code reader, `n/a (0 product files)` or `skipped (operator: "<their words>")`. After a fix, name instead the part of `rounds.md` this run is: *The re-read* with `<h>` and the last fix commit, or no reader, with the fix and any words of the operator to rule by.
+**Plan it** (`sikstack-adapter route <P>.REVIEW`) naming: `phase scope <P>`'s output, `topics/walkthrough.md`, `next`'s `pr_branch=` lines and the `pathspec=` line(s), and what the review executor dispatches: the audit and the cross-review, always, and the code reader, `n/a (0 product files)` or `skipped (operator: "<their words>")`. Say there too if the phase touches live money or production data (a second cross-review), and if the operator made the cross-review a condition. After a fix, name instead the part of `rounds.md` this run is: *The re-read* with `<h>` and the last fix commit, or no reader, with the fix and any words of the operator to rule by.
 
 ## A PR before the last review
 

@@ -41,7 +41,7 @@ or {path, repo, head, full}]; or `skipped`: `operator: "<words>"`), and the unre
 The findings files are every `topics/code-read*.md` of the phase and each ruling's `file`; under a `code_reader`, only
 the files it lists (none when skipped) and every audit's, `topics/code-read-*-audit.md`. Each is classified against
 its own repo and the head it was read at: its `repo`, else the name in `code-read-<repo>.md`, else the one repo the
-phase changed; its `head`, else the sha in its file name (`code-read-<sha7>.md`, held exactly as a `head`), else the
+phase changed; its `head`, else the sha in its file name (`code-read-<sha7>.md`, also with `-audit` or `-cross`, held exactly as a `head`), else the
 record's head for that repo. At an older head the diff runs from the base rule's base at that head (merge-base of the
 tip's base and that head), so a read taken before a rebase or a merge of main sees only the phase's own lines. A file
 R1 cannot place (a repo with no range here, a head that is no commit there, or one outside the phase's range) is

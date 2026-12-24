@@ -97,7 +97,7 @@ STORE_KEYS = 100
 # ratio. 66's 61.2 s goes to 66, 66e and 66f by their files' Mac times alone (17, 17, 28 s).
 # The tests from 62b on in the last two rows (main's 91, 95, 96, 99-101 among them), never timed in CI: each one's Mac
 # time in one full --no-cache run (2026-12-15, 97 units, 12 at once) times that run's CI/Mac ratio over the units
-# weighed above (1045.1 / 1929.9 = 0.542); a unit of two tests split evenly. 114: its Mac time alone times that ratio.
+# weighed above (1045.1 / 1929.9 = 0.542); a unit of two tests split evenly. 114, 115: their Mac times alone times that ratio.
 WEIGHTS = {
     "0": 1.6, "0b": 3.3, "0u": 1.0, "5": 12.0, "5b": 12.1, "9": 1.2, "10": 1.3, "10b": 11.8, "10d": 6.3, "10e": 4.0,
     "10f": 2.6, "10i": 12.7, "10j": 23.2, "74": 2.6, "75": 3.3, "10k": 9.6, "10h": 3.3, "11": 1.4, "62": 23.0,
@@ -109,7 +109,7 @@ WEIGHTS = {
     "66": 16.8, "66e": 16.8, "66f": 27.6, "66b": 26.4, "66c": 4.7, "71": 1.2, "57": 8.6, "61": 31.9,
     "58": 9.6, "59": 11.4, "60": 8.2, "63": 9.2, "69": 14.6, "76": 11.8,
     "62b": 8.7, "89": 50.0, "90": 7.0, "22c": 3.3, "29c": 1.3, "93": 19.5, "94": 0.8, "91": 22.5, "95": 5.6,
-    "96": 6.3, "99": 11.0, "100": 11.6, "101": 0.6, "114": 13.4,
+    "96": 6.3, "99": 11.0, "100": 11.6, "101": 0.6, "114": 13.4, "115": 13.0,
 }
 DEFAULT_WEIGHT = 10.0
 

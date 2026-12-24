@@ -12,6 +12,39 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.86.0 — 2026-12-25
+
+You choose which model reads your code, critiques a design and drafts it, and the other provider's strong model checks
+the plan and the change.
+
+- **New defaults, all at high effort.** The code reader and the design critic run on the provider's efficient model
+  (Sonnet in Claude Code, Helium in Antigravity), the drafter on its strong one (Opus, Neon). The review's audit keeps the
+  review's own model. `sikstack-adapter route` prints them all.
+- **A choice per phase.** One line in the phase's `intent.md`, `Models: reader neon; critic off; drafter sonnet`, names only
+  what departs from the defaults: helium, neon, sonnet or opus. `/sikstack:create-phase` shows the defaults inside its
+  confirm question; to change one later, say so as the phase starts. A workspace default is a row in
+  `.sikstack/config.toml`, and the phase's line wins over it. `Drafter:` lines still work, in Antigravity too.
+- **The critic runs without being asked,** once, on a design slice's first draft: one critique, one drafter pass that
+  answers it, then you see the draft. `critic off` turns it off.
+- **A cross-review by the other provider.** From Claude Code it runs on Neon through the Antigravity CLI (`agy`); from
+  Antigravity on Opus, on `agy`'s own Claude quota or, when that is out, through Claude Code. It checks the plan once
+  before the first build slice, when the decomposition wrote a grounding, and the change once beside the review's first
+  read, one run per changed repo; once more on the final commit when the phase touches live money or production data. It
+  works in a throwaway clone and leaves a probe for each serious finding, and the review runs that probe before anything
+  is changed on it. It sends the repo's code to the other provider: `cross off` in the phase's line, or `model = "off"`
+  under `[cross]` in `config.toml`, turns it off.
+- **A run that cannot work says why in one line,** and no other model takes its place. A cross-review whose tool is
+  missing, signed out or out of quota is skipped, and the report says so; where you made it a condition, the run stops and
+  asks.
+- **`sikstack-adapter run-agent`** is the new command behind these runs: one agent, headless, on the model you name. Your
+  own `agy` and Claude settings apply to it.
+
+**Migration notes:** nothing is needed to keep working; a row you already set in `config.toml` stays as it is. Before you
+put `helium` or `neon`, or `off` for the critic, in a `config.toml` that several machines or both tools share, update the
+plugin on all of them: an older one refuses those names. In Antigravity these runs start outside its sandbox: allow
+`sikstack-adapter run-agent` to run there when it asks. A `Drafter:` line with more than one word after it is now read as
+prose, with a warning, and the default runs.
+
 ## 0.85.0 — 2026-12-24
 
 The end of a phase takes the answer you give, and records nothing you did not say.

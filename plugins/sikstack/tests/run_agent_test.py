@@ -330,6 +330,15 @@ def failures(base):
                       adapter=AG, ANTIGRAVITY_AGENT="1")
     check("inside Antigravity's sandbox, where the home is not there: run it outside, never `not installed`", fails_env[0] == 1
           and fails_env[1].startswith("reason=sandboxed") and "outside it" in fails_env[1], fails_env)
+    if os.geteuid():  # root reads every folder
+        closed = d.home / "tools"  # where agy is installed, under the home, refused by the sandbox
+        closed.mkdir(mode=0o000)
+        try:
+            shut = d.run("code-reader", "--model", "helium", "--brief", d.root / "brief.md", "--out", d.out(), "--repo", repo, "--head",
+                         d.head, PATH=f"{d.bin}{os.pathsep}{closed}{os.pathsep}/usr/bin{os.pathsep}/bin")
+        finally:
+            closed.chmod(0o700)
+        check("a folder on PATH under the home that cannot be read is a sandbox too", shut[0] == 1 and shut[1].startswith("reason=sandboxed"), shut)
 
 
 def ends(base):

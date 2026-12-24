@@ -93,8 +93,8 @@ def add_core_parsers(sub: argparse._SubParsersAction) -> None:
               "pr block; no execution block), its archive_manifest.json dropped into a phase_restored event, then rebuild; in a "
               "linked checkout the archived folder (kept only in sikstack) is fetched and moved there in this command's batch. "
               "Refused, nothing written: an id already active, an id not archived, a parallel stream. A restored phase runs on "
-              "the default stream; it names each branch that holds the phase's unmerged work and, where that is not checked "
-              "out, the command that goes there, and switches none")
+              "the default stream; it names each branch that holds the phase's unmerged work and, where the checkout holds "
+              "none of them, the command that goes to one, and switches none")
     p.add_argument("phase", help=PHASE_ARG_HELP)
     p.set_defaults(func=cmd_phase_restore)
 

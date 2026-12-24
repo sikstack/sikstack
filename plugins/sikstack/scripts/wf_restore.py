@@ -6,7 +6,8 @@ a phase closed as it stands (wf_card.AS_IT_STANDS) leave the folder, their facts
 linked checkout the archived folder is cold (kept only in sikstack): it is read whole into the cache (wf_cold.folder),
 copied to active/, and its archived paths are marked as this command's own deletes, so the commit step sends one move per file (archived -> active) in this command's batch. A restored
 phase runs on the default stream; putting it back in a worktree is `worktree start`'s, from `planned` only. Its last
-lines name each branch that holds its unmerged work and, where the checkout lacks it, the command that goes there (_work_lines)."""
+lines name each branch that holds its unmerged work and, where the checkout holds none of a repo's, the switch to one
+(_work_lines)."""
 from __future__ import annotations
 
 import os

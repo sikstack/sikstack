@@ -26,9 +26,9 @@ The end of a phase takes the answer you give, and records nothing you did not sa
   other than its review is neither done nor dropped, and names them. Before, a phase could read passed with a fix you had
   asked for still to do.
 - **No pass where the work is not checked out.** `review <P> --verdict pass` and `gate <P> open` refuse in a checkout that
-  lacks commits of an unmerged branch the phase records, and name the command that goes there; `phase restore <P>` names
-  that branch too. Before, a phase restored on `main`, or whose checkout was switched to `main` by hand, could pass with no
-  review of its commits.
+  holds none of the unmerged branches the phase records in that repo, and name the one to switch to; `phase restore <P>`
+  names them too. Where one of them is checked out, the review's record decides, as before. Before, a phase restored on
+  `main`, or whose checkout was switched to `main` by hand, could pass with no review of its commits.
 - **A change you ask for after the pass, before a pull request is open,** has its command named: `phase reopen` still
   refuses, and now prints the `review <P> --verdict changes_requested` that takes the change and the checkout to run it
   in.

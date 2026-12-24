@@ -16,9 +16,10 @@ linked ones (nothing leaves this machine):
   active, let go once it is ended, from a plain checkout, the main checkout of a former worktree phase and a host with
   several repos, linked too; refused again after `phase restore`; another active phase's branch stays refused throughout.
   The archive's output says that nothing of the phase holds the work, a phase that had passed included;
-- a pass, `gate open` and `check --record` in a checkout that does not hold the phase's recorded, unmerged branches (a phase
-  restored on main, switched by hand, a stack, several repos): refused in one line, nothing written, and the command it
-  names, run here, works; every other state is judged as it was; `phase restore` ends with the same line and switches nothing.
+- a pass, `gate open` and `check --record` in a checkout that holds none of the phase's recorded, unmerged branches (a phase
+  restored on main, switched by hand, a restart on a fresh branch, a stack, several repos): refused in one line, nothing
+  written, and the switch it names, run here, works; one that holds any of them is judged by the review's record; `phase
+  restore` ends with the same line, or says which of them this checkout holds, and switches nothing.
 
 Every case compares the origins' refs, the local branches and the stub `gh`'s log before and after.
 
@@ -543,7 +544,7 @@ def shell(command: str) -> None:
 
 
 def case_checkout(base: Path) -> None:
-    """The pass reads a checkout that holds the phase's recorded, unmerged branches, or is refused with the way there."""
+    """The pass reads a checkout that holds one of the phase's recorded, unmerged branches, or is refused with the way there."""
     host = make_host(base)
     ready_to_pass(host, "P1")
     judged("checkout: no recorded branch, no product file", host, "P1", "taken")
@@ -561,8 +562,7 @@ def case_checkout(base: Path) -> None:
     git(host, "switch", "-q", "--detach")
     judged("checkout: a detached HEAD at the top", host, "P1", "record")
     git(host, "switch", "-q", "feat/low")
-    judged("checkout: a stack, its lower branch checked out", host, "P1", "elsewhere",
-           f"its work is on host:feat/top, which {host} (on feat/low) does not hold: {here}switch feat/top -- nothing")
+    judged("checkout: a stack, its lower branch checked out", host, "P1", "record")
     git(host, "switch", "-q", "main")
     said = f"its work is on host:feat/low, host:feat/top, which {host} (on main) does not hold: {here}switch feat/top"
     judged("checkout: an active phase switched to main by hand", host, "P1", "elsewhere", said + " -- nothing")
@@ -571,7 +571,8 @@ def case_checkout(base: Path) -> None:
 
     # ended and restored, from main and from the branch: the restore says it, switches nothing
     commit(host / ".sikstack", "chore: P1")
-    for branch, line in (("main", said), ("feat/top", "its work is on host:feat/low, host:feat/top, which this checkout holds")):
+    for branch, line in (("main", said), ("feat/top", "its work is on host:feat/low, host:feat/top, which this checkout holds"),
+                         ("feat/low", "its work is on host:feat/low, which this checkout holds, and on host:feat/top, which it does not")):
         git(host, "switch", "-q", branch)
         must(host, "phase", "archive", "P1", "--force", "--words", "stop here")
         out = must(host, "phase", "restore", "P1")
@@ -589,18 +590,14 @@ def case_checkout(base: Path) -> None:
     git(host, "switch", "-q", "feat/low")
     add(host, "late.txt")
     git(host, "switch", "-q", "feat/top")
-    judged("checkout: the lower branch moved on", host, "P1", "elsewhere",
-           f"its work is on host:feat/low, which {host} (on feat/top) does not hold: {here}merge feat/low -- nothing")
+    judged("checkout: the lower branch moved on", host, "P1", "record")
     git(host, "switch", "-q", "main")
-    out = verdict(host, "P1")[1]
-    command = out.split("does not hold: ")[-1].split(" -- nothing")[0]
-    check("checkout: from main, both steps are named", command == f"{here}switch feat/top && {here}merge feat/low", out)
-    if command.startswith(here):
-        shell(command.replace(" merge ", " merge -q --no-edit "))
-        judged("checkout: after both", host, "P1", "record")
+    judged("checkout: from main, the switch to the top alone is named", host, "P1", "elsewhere", said + " -- nothing")
+    git(host, "switch", "-q", "feat/top")
+    git(host, "merge", "-q", "--no-edit", "feat/low")
+    git(host, "switch", "-q", "main")
 
     # the top held by another worktree, live or its folder gone; then on the origin alone
-    git(host, "switch", "-q", "main")
     side = base / "side"
     git(host, "worktree", "add", "-q", str(side), "feat/top")
     judged("checkout: the branch is in another worktree", host, "P1", "elsewhere",
@@ -670,6 +667,39 @@ def case_checkout(base: Path) -> None:
     judged("checkout: a record that holds, on main", host, "P2", "elsewhere")
     git(host, "switch", "-q", "feat/unrecorded")
     judged("checkout: the same record, on the branch", host, "P2", "taken")
+
+
+def case_restart(base: Path) -> None:
+    """Branches cut side by side from main, as a restart on a fresh branch with the old ones kept leaves them: the pass is
+    judged where one is checked out, and main is sent to the last one, never to a merge of the others."""
+    host = make_host(base)
+    ready_to_pass(host, "P1")
+    must(host, "pr", "branch", "P1", "--name", "feat/old")
+    add(host, "old.txt")
+    must(host, "pr", "branch", "P1", "--name", "feat/old-top", "--base", "feat/old")
+    add(host, "old-top.txt")
+    git(host, "switch", "-q", "main")
+    must(host, "pr", "branch", "P1", "--name", "feat/new")
+    add(host, "new.txt")
+    topics = active(host, "P1") / "topics"
+    topics.mkdir(exist_ok=True)
+
+    def reviewed(branch: str) -> None:
+        (topics / "review-record.json").write_text(json.dumps({"heads": {"host": git(host, "rev-parse", branch)}, "rulings": []}))
+
+    reviewed("feat/new")
+    judged("restart: on the fresh branch, its record at the tip", host, "P1", "taken")
+    git(host, "switch", "-q", "main")
+    judged("restart: on main", host, "P1", "elsewhere", f"(on main) does not hold: git -C {host} switch feat/new -- nothing")
+    git(host, "switch", "-q", "feat/old")
+    judged("restart: on the old branch, the record at the fresh one", host, "P1", "record")
+    reviewed("feat/old")
+    judged("restart: on the old branch, the record at its tip", host, "P1", "taken")
+    git(host, "switch", "-q", "feat/new")
+    judged("restart: the record at the old one, the fresh branch checked out", host, "P1", "record")
+    reviewed("feat/new")
+    must(host, "pr", "record", "P1", "--waive", "--note", "unmerged: feat/old, feat/old-top. started again")
+    judged("restart: the pull request waived, the old branches named in its note", host, "P1", "taken")
 
 
 def case_checkout_repos(base: Path) -> None:
@@ -778,7 +808,7 @@ def main() -> int:
                    SIKSTACK_REFRESH_SYNC="1",  # the default checkout's refresh in the foreground: nothing writes between two steps
                    PATH=f"{bin_}{os.pathsep}{os.environ.get('PATH', '')}", GH_LOG=str(tmp / "gh.log"))
         for case in (case_local, case_unreadable, case_guard, case_passed, case_agenda, case_worktree, case_set,
-                     case_checkout, case_checkout_repos, case_linked):
+                     case_checkout, case_restart, case_checkout_repos, case_linked):
             base = tmp / case.__name__
             base.mkdir()
             try:

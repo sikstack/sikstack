@@ -433,7 +433,7 @@ def _phase_scope_product_files(phase_id: str):
 # `pass_record` with product files in `phase scope` passes (`review --verdict pass`, so the close's pass step),
 # opens its gate and records a PR before its pass only on a record that holds; a legacy phase passes as before,
 # with one line; a phase with no product file is exempt. Before any of it, a pass and the gate are refused in a checkout
-# that lacks commits of a branch the phase records, a legacy phase's too (_work_elsewhere).
+# that holds none of the unmerged branches the phase records there, a legacy phase's too (_work_elsewhere).
 
 PASS_RECORD_LEGACY = "pass_record: legacy phase -- pass recorded without the record"
 
@@ -483,8 +483,8 @@ def _pass_record_ranges(phase_id: str, data: dict, repo=None):
 
 def work_branches(phase_id: str, data: dict) -> list:
     """Where phase `phase_id`'s unmerged work is, one {repo, branches, held, text} per repo it records a branch in: `held` when
-    the checkout the phase is read in there holds every commit of those branches, else `text` ends with the command that
-    gets one that does. Not counted: a branch recorded as merged, one whose commits its base or the default branch holds, one
+    the checkout the phase is read in there holds every commit of one of those branches, else `text` ends with the command
+    that goes to one. Not counted: a branch recorded as merged, one whose commits its base or the default branch holds, one
     that is gone, one whose PR was closed when the repo records another, and a repo not read here. No git call when no
     branch is recorded."""
     block, out = phase_pr(data), []
@@ -504,39 +504,34 @@ def work_branches(phase_id: str, data: dict) -> list:
                 tips[name] = tip
         if not tips:
             continue
-        away = [name for name, tip in tips.items() if not _is_ancestor(path, tip, "HEAD")]
-        text = "its work is on " + ", ".join(_pr_label({"repo": repo, "branch": name}) for name in away or tips) + ", "
-        text += (f"which {path} (on {_repo_current_branch(path) or 'a detached HEAD'}) does not hold: {_way_to(phase_id, path, tips)}"
-                 if away else "which this checkout holds")
-        out.append({"repo": repo, "branches": away or list(tips), "held": not away, "text": text})
+        here, away = [], []
+        for name, tip in tips.items():
+            (here if _is_ancestor(path, tip, "HEAD") else away).append(_pr_label({"repo": repo, "branch": name}))
+        text = f"its work is on {', '.join(here or away)}, which "
+        text += (f"{path} (on {_repo_current_branch(path) or 'a detached HEAD'}) does not hold: {_way_to(phase_id, path, tips)}"
+                 if not here else "this checkout holds" + (f", and on {', '.join(away)}, which it does not" if away else ""))
+        out.append({"repo": repo, "branches": list(tips), "held": bool(here), "text": text})
     return out
 
 
 def _way_to(phase_id: str, path, tips: dict) -> str:
-    """The command that makes the checkout `path` hold every branch of `tips`: a switch to the one that holds the most of
-    them (the top of a stack; else the one here, else the last recorded), then a merge of each it lacks; or the other
-    checkout that has that branch and this phase."""
-    q, current = shlex.quote, _repo_current_branch(path)
-    top = max(reversed(list(tips)), key=lambda name: (
-        sum(_is_ancestor(path, tip, tips[name]) for tip in tips.values()), name == current))
-    steps = ""
-    if top != current:
-        where = next((Path(at) for at, ref in _worktree_entries(cwd=path) if ref == f"refs/heads/{top}"), None)
-        if where is not None and (where / os.path.relpath(ROOT, path) / "works/phases/active" / phase_id / "phase.json").is_file():
-            return f"{top} is checked out in {where}, with this phase: run it there"
-        if where is not None:  # git lets a branch out in one worktree only
-            steps = wf_tmp_checkout._stale_worktree_prune(path, where) or f"git -C {q(str(where))} switch --detach && "
-        steps += f"git -C {q(str(path))} switch {q(top)}"
-    for name, tip in tips.items():
-        if not _is_ancestor(path, tip, tips[top]):
-            ref = name if _rev_parse(f"refs/heads/{name}", cwd=path) else f"origin/{name}"
-            steps += (" && " if steps else "") + f"git -C {q(str(path))} merge {q(ref)}"
-    return steps
+    """The command that switches the checkout `path`, which holds none of the branches `tips`, to one of them: the last
+    recorded that no other goes beyond (a stack's top, a restart's fresh branch); or the other checkout that has that
+    branch and this phase."""
+    q, steps = shlex.quote, ""
+    top = next(name for name in reversed(list(tips)) if not any(
+        tip != tips[name] and _is_ancestor(path, tips[name], tip) for tip in tips.values()))
+    where = next((Path(at) for at, ref in _worktree_entries(cwd=path) if ref == f"refs/heads/{top}"), None)
+    if where is not None and (where / os.path.relpath(ROOT, path) / "works/phases/active" / phase_id / "phase.json").is_file():
+        return f"{top} is checked out in {where}, with this phase: run it there"
+    if where is not None:  # git lets a branch out in one worktree only
+        steps = wf_tmp_checkout._stale_worktree_prune(path, where) or f"git -C {q(str(where))} switch --detach && "
+    return f"{steps}git -C {q(str(path))} switch {q(top)}"
 
 
 def _work_elsewhere(phase_id: str, data: dict):
-    """The one line that refuses a pass and `gate open` here, a legacy phase's too, or None: a checkout that lacks commits
-    of a branch the phase records is not where its work was reviewed (work_branches)."""
+    """The one line that refuses a pass and `gate open` here, a legacy phase's too, or None: a checkout that holds none of
+    the unmerged branches the phase records in a repo is not where its work was reviewed (work_branches)."""
     away = [row for row in work_branches(phase_id, data) if not row["held"]]
     if not away:
         return None
@@ -546,7 +541,7 @@ def _work_elsewhere(phase_id: str, data: dict):
 
 
 def pass_record_refusals(phase_id: str, data: dict, mode: str = "pass", repo=None):
-    """In mode pass, first the one line of a checkout that does not hold the phase's work (_work_elsewhere). Then
+    """In mode pass, first the one line of a checkout that holds none of the phase's work (_work_elsewhere). Then
     None when the record does not apply (a legacy phase, or no product file in phase scope); else
     wf_record.check's refusal lines (empty: it holds). `mode` pass: R0 and R1 (review --verdict pass, gate open, the
     close's pass step), on every repo of the phase; `pr`: what a draft of `repo`'s branch needs, on that repo alone, R2
@@ -584,7 +579,7 @@ def pass_record_shape_problems(pdir: Path) -> list:
 
 
 def require_pass_record(phase_id: str, data: dict, what: str, legacy_line: bool = False) -> None:
-    """Refuse `what` (nothing written yet) in a checkout that does not hold the phase's work (_work_elsewhere), and unless
+    """Refuse `what` (nothing written yet) in a checkout that holds none of the phase's work (_work_elsewhere), and unless
     the pass record holds: one line per broken rule. `legacy_line`: a legacy phase prints its one line (the pass)."""
     elsewhere = _work_elsewhere(phase_id, data)
     if elsewhere:

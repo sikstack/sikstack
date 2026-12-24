@@ -1,11 +1,11 @@
 """What a close still owes before it may read done, and the order a series lands in: the reads behind wf_close's stops.
 
 - `waived_branches`: a waived PR leaves its recorded branches with no landing step, so each is read against its base
-  here. Merged is an ancestor of the base, or a merge that changes nothing, now or at an earlier commit of the base: a
-  squash or a rebase, whatever the base did to its lines since (`git merge-tree --write-tree`, git 2.38; an older git has
-  the ancestor test alone). The operator's word that a branch stays unmerged is one fixed form, never read out of prose:
-  the waive's note opens with `unmerged: <branch>[, <branch>]`, then a period, a line's end or the note's
-  (`<repo>:<branch>` where two repos have one name unmerged).
+  here, both fetched first. Merged is an ancestor of the base, or a merge that changes nothing, now or at an earlier
+  commit of the base: a squash or a rebase, whatever the base did to its lines since (`git merge-tree --write-tree`, git
+  2.38; an older git has the ancestor test alone). The operator's word that a branch stays unmerged is one fixed form,
+  never read out of prose: the waive's note opens with `unmerged: <branch>[, <branch>]`, then a period, a line's end or
+  the note's (`<repo>:<branch>` where two repos have one name unmerged).
 - `gate_text`: a review in a phase worktree edits no doc and leaves the text in its result.md under `## Gate sections
   (written at merge)`. The section with text in it is the whole test: moving the text into the docs takes it out there.
 - `series`: the order PR bodies state in their opening line (`> Part k/n of <feature>`, the pr skill's body.md)."""
@@ -71,6 +71,12 @@ def _merged(path, base: str, tip: str) -> bool:
     return False
 
 
+def _fetch(path, branch: str) -> str:
+    """Fetch origin's `branch` into its origin/ ref, whatever the clone's own refspec takes: why it failed, or ""."""
+    got = _git(["fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"], cwd=path, check=False)
+    return "" if got.returncode == 0 else f"git fetch origin failed: {_one_line(got.stderr or got.stdout)[:160]}"
+
+
 def _bases(path, repo, branch: str, recorded: list, dry: bool) -> tuple:
     """`(refs, why)`: the refs a branch may be merged into, as `[(full ref, shown)]`, the recorded base before the
     default branch, each fetched first unless `dry`; `why`: the fetch that failed. A base the fetch does not find on
@@ -81,27 +87,34 @@ def _bases(path, repo, branch: str, recorded: list, dry: bool) -> tuple:
     refs, why, origin = [], "", "origin" in _pr_remotes(path)
     for name in (n for n in names if n != branch):  # a branch recorded on itself shows nothing
         if origin and not dry:
-            got = _git(["fetch", "-q", "origin", name], cwd=path, check=False)
-            if got.returncode != 0:
-                if name != default:
-                    continue
-                why = _one_line((got.stderr or got.stdout).strip())[:160]
+            failed = _fetch(path, name)
+            if failed and name != default:
+                continue
+            why = failed or why
         full, said = _pr_diff_ref(path, name)
         if full:
             refs.append((full, said))
     return refs, why
 
 
-def _tips(path, branch: str, dry: bool) -> list:
-    """The refs holding `branch`: the local one, and origin's copy when it holds a commit the local one lacks. An
-    origin copy alone counts only while origin still has the branch."""
+def _tips(path, branch: str, dry: bool) -> tuple:
+    """`(refs, why)`: the refs holding `branch`, the local one and origin's copy, fetched first, less one the other
+    contains. `why`: what kept origin's copy from being fetched (a dry run fetches nothing); with it, no refs when origin
+    has, or may have, commits that are not here. A branch gone from origin leaves no `why`, and its stale copy alone no
+    ref."""
     local, remote = f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"
-    has_local, has_remote = _pr_ref_exists(path, local), _pr_ref_exists(path, remote)
-    if has_remote and not has_local and not dry:
-        has_remote = _git(["ls-remote", "--exit-code", "origin", local], cwd=path, check=False).returncode != 2
-    if has_local and has_remote and _is_ancestor(path, remote, local):
-        has_remote = False
-    return [ref for ref, has in ((local, has_local), (remote, has_remote)) if has]
+    why = "" if "origin" not in _pr_remotes(path) else "a dry run fetches nothing" if dry else _fetch(path, branch)
+    tips = [ref for ref in (local, remote) if _pr_ref_exists(path, ref)]
+    if why:
+        asked = _git(["ls-remote", "--exit-code", "origin", local], cwd=path, check=False)
+        if asked.returncode == 2:  # origin answers, and has no such branch
+            tips, why = tips if local in tips else [], ""
+        elif asked.returncode == 0 and not _rev_parse(asked.stdout.split()[0], cwd=path):
+            tips = []
+    for inner, outer in ((remote, local), (local, remote)):
+        if len(tips) == 2 and _is_ancestor(path, inner, outer):
+            tips.remove(inner)
+    return tips, why
 
 
 def _branch_owed(repo, branch: str, bases: list, sha, data: dict, dry: bool) -> str:
@@ -109,7 +122,9 @@ def _branch_owed(repo, branch: str, bases: list, sha, data: dict, dry: bool) -> 
     path = _pr_entry_path({"repo": repo}, data)
     if path is None or not path.is_dir() or not _git_available(cwd=path):
         return "could not be read (its repo's checkout is missing), so nothing shows it merged"
-    tips = _tips(path, branch, dry)
+    tips, unread = _tips(path, branch, dry)
+    if unread and not tips:
+        return f"could not be read from origin ({unread}), so nothing shows it merged"
     if sha and _rev_parse(sha, cwd=path):
         tips = [t for t in tips if not _is_ancestor(path, t, sha)]
     if not tips:
@@ -123,7 +138,7 @@ def _branch_owed(repo, branch: str, bases: list, sha, data: dict, dry: bool) -> 
     full, said = refs[0]
     n = _git(["rev-list", "--count", *left, "--not", full], cwd=path, check=False).stdout.strip() or "?"
     return (f"has {n} commit{'' if n == '1' else 's'} {said} lacks"
-            + (f" (as last fetched; git fetch origin failed: {why})" if why else ""))
+            + (f" (as last fetched; {why or unread})" if why or unread else ""))
 
 
 def _left_unmerged(note: str) -> list:
@@ -165,22 +180,21 @@ def waived_branches(P: str, data: dict, dry: bool) -> tuple:
 
 _HEADING = re.compile(r" {0,3}(#{1,6})\s+(.*)")
 _FENCE = re.compile(r"(?:[\s>*+-]|\d+[.)])*(`{3,}(?!.*`)|~{3,})(.*)")  # in a list item or a quote too
-_NOTHING = re.compile(r"[\W_]*(?:none[*_]*(?::[^.,:;\[\n]*)?[\W_]*)?", re.I)  # no words, or "None", or "None: <one clause>"
+_NONE, _WORD = re.compile(r"[\W_]*none[\W_]*", re.I), re.compile(r"[^\W_]")
 
 
 def _gate_owed(text: str, quoted: bool = True) -> bool:
-    """True unless every part of a gate section of `text` (under its title, under each heading in it) matches _NOTHING.
-    With no text of its own before the next heading of its depth, the section runs to the end: another doc's `##`
-    headings belong to it. A title in a fence is a quote, unless a fence of `text` is left open: then it counts
-    (`quoted` False)."""
-    level, bare, fence, unsure, parts = 0, False, "", False, []  # level: the open section's depth, 0 outside, -1 to the end
+    """True unless a gate section of `text` holds only a bare "None" under its title and under each heading in it, or
+    nothing at all under the title. A heading with nothing under it is owed: its words may be the text. With no words
+    before the next heading of its depth, the section runs to the end: another doc's `##` headings belong to it. A title
+    in a fence is a quote, unless a fence of `text` is left open: then it counts (`quoted` False)."""
+    level, fence, unsure, parts = 0, "", False, []  # level: the open section's depth, 0 outside, -1 to the end
     for line in text.splitlines():
         head, mark = _HEADING.match(line), _FENCE.match(line)
         title = head.group(2).lower() if head else ""
         if "gate sections" in title and "written at merge" in title and not (fence and quoted):
             level, fence = len(head.group(1)), ""
-            parts.append(title.partition("written at merge")[2] + "\n")
-            bare = not re.search(r"[^\W_]", parts[-1])
+            parts.append([True, title.partition("written at merge")[2] + "\n"])
             continue
         if fence:
             if mark and mark.group(1).startswith(fence):
@@ -190,13 +204,14 @@ def _gate_owed(text: str, quoted: bool = True) -> bool:
             fence = mark.group(1)
         elif head and level:
             if len(head.group(1)) <= level:
-                level = -1 if bare else 0
-            parts.append("")
+                level = 0 if _WORD.search(parts[-1][1]) else -1
+            if level:
+                parts.append([False, ""])
             continue
         if level:
-            parts[-1] += line + "\n"
-            bare = bare and not re.search(r"[^\W_]", line)
-    return any(not _NOTHING.fullmatch(p) for p in parts) or (quoted and (unsure or bool(fence)) and _gate_owed(text, False))
+            parts[-1][1] += line + "\n"
+    owed = any(not _NONE.fullmatch(t) and (_WORD.search(t) or not top) for top, t in parts)
+    return owed or (quoted and (unsure or bool(fence)) and _gate_owed(text, False))
 
 
 def gate_text(pdir) -> str:

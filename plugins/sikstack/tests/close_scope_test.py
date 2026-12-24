@@ -5,11 +5,12 @@
 - waived-unmerged: a waived PR's recorded branch its base lacks stops the close at `land`, before the teardown, naming the
   branch and its commit count; a merge, a squash or a rebase landing goes on, the base editing its lines since or not, and
   so does the stop's own command, the waive's note opening with `unmerged: <branch>`, the one form that counts; part of
-  the work landed, or more of it after the landing, stops; a branch gone, or with no commit of its own, is no stop; a repo
-  that cannot be read, an origin that cannot be fetched and a git with no `merge-tree --write-tree` never read merged by
-  it; a set torn down by hand first is read as before it;
+  the work landed, or more of it after the landing, stops; a branch gone, or with no commit of its own, is no stop;
+  origin's copy counts, with an older one here or none; a repo or a branch that cannot be read, an origin that cannot be
+  fetched and a git with no `merge-tree --write-tree` never read merged by it; a set torn down by hand is read as before;
 - gate-owed: text under a review's `## Gate sections (written at merge)` stops the close at `check`, after the teardown,
-  on every run until the section leaves result.md; "None", an empty one and none at all do not.
+  on every run until the section leaves result.md, a heading with nothing under it being text; a bare "None" under the
+  title or under each heading, a title with nothing after it and no section do not.
 
 Each check prints PASS or FAIL; the exit is 1 when any failed. Run by smoke.sh Test 109, or alone:
 
@@ -665,8 +666,23 @@ def case_waived_unmerged(base: Path) -> None:
     _ok(one, *_stop_command(out_1of2))
     out_both = run(one, ENV, "close", "P1")[1]
     _ok(one, "pr", "record", "P1", "--waive", "--note", "no PR")
-    git(peer, "push", "-q", "origin", ":feat/x")  # deleted on GitHub: this checkout's origin/feat/x is stale
+    git(one, "branch", "-qf", "feat/x", start)  # an older copy, then none
+    git(one, "update-ref", "-d", "refs/remotes/origin/feat/x")
+    outs = [run(one, ENV, "close", "P1")[1]]
     git(one, "branch", "-qD", "feat/x")
+    git(one, "update-ref", "-d", "refs/remotes/origin/feat/x")
+    git(one, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main")  # a single-branch clone's
+    outs.append(run(one, ENV, "close", "P1", "--dry-run")[1])
+    for url in (base / "nowhere.git", origin):
+        git(one, "remote", "set-url", "origin", str(url))
+        outs.append(run(one, ENV, "close", "P1")[1])
+    unread = "could not be read from origin ("
+    check("waived-unmerged (origin's copy): with an older copy here, or none, its 3 commits stop; a dry run and an origin that "
+          "cannot be reached say it could not be read",
+          all(f"host:feat/x {said}" in stop_line(o) for o, said in zip(outs, (
+              "has 3 commits", f"{unread}a dry run fetches nothing", f"{unread}git fetch origin failed: ", "has 3 commits"))),
+          "\n--\n".join(outs))
+    git(peer, "push", "-q", "origin", ":feat/x")  # deleted on GitHub: this checkout's origin/feat/x is stale
     git(one, "branch", "-qf", "feat/y", start)
     stale = subprocess.run(["git", "rev-parse", "-q", "--verify", "refs/remotes/origin/feat/x"], cwd=one, capture_output=True).returncode
     out_gone = _to_end(one)
@@ -748,10 +764,10 @@ GATE_FORMS = (  # (what, result.md's end, owed)
     ("a fenced block", f"{GATE}\n```\n## Operator Runtime\n- a line\n```\n", True),
     ("a level-3 title", "### Gate sections (written at merge)\n- a line\n", True),
     ("None for one doc", f"{GATE}\n\nNone for operations.md. For qa.md:\n\n- [ ] a check\n", True),
-    ("None of", f"{GATE}\n\nNone of the checks change; add:\n- [ ] a check\n", True),
     ("None, then a paragraph", f"{GATE}\n\nNone.\n\n- [ ] a check\n", True),
     ("None, then an item", f"{GATE}\n\n- None: no path changed\n- [ ] a check\n", True),
-    ("None and more on its line", f"{GATE}\n\nNone: the gate is waived. Add a check\n", True),
+    ("None and a reason", f"{GATE}\n\nNone: the gate is waived.\n", True),
+    ("text in a heading", f"{GATE}\n\n### Operator Runtime: the port is 8080\n", True),
     ("a one-line span above", f"```sikstack check```\n\n{GATE}\n\n- [ ] a check\n", True),
     ("list items' fences around it", f"- ```sh\n  x\n  ```\n\n{GATE}\n- a line\n\n## F\n- ```sh\n  x\n  ```\n", True),
     ("an open fence above", f"```sh\nx\n\n{GATE}\n- a line\n", True),
@@ -760,7 +776,6 @@ GATE_FORMS = (  # (what, result.md's end, owed)
     ("no section", "## Findings\n- text\n", False),
     ("an empty one, last", f"## Findings\n- text\n\n{GATE}\n", False),
     ("None, bare", f"{GATE}\n\nNone\n\n---\n\n## Findings\n- text\n", False),
-    ("None", f"{GATE}\n\nNone: the gate is waived.\n\n## Regression checklist run\n- pass\n", False),
     ("None under each heading", f"{GATE}\n### qa.md\n- None.\n### operations.md\n**None**\n\n## Findings\n- text\n", False),
     ("a title quoted in a fence", f"```\n{GATE}\n- a line\n```\n", False),
 )

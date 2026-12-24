@@ -16,9 +16,9 @@ install on any of them updates to 0.3.0, because `claude plugin update` follows 
 
 After you accept, the close runs through with fewer stops, and it reads done only when everything is merged and written.
 
-- **No wait for CI that cannot start.** `close` reads the repo's workflow files and goes on at once when none of them runs
-  on a pull request, where it used to wait 10 minutes. Right after a Ready flip or its own push it looks again for up to a
-  minute for the run, so one `close` is enough where it took two.
+- **No wait for CI that cannot start.** `close` reads the repo's workflow files and goes on at once when none of them names
+  a push or a pull request, where it used to wait 10 minutes. Right after a Ready flip or its own push it looks again for
+  up to a minute for the run, so one `close` is enough where it took two.
 - **A red check names both ways on.** The stop says to read the failed job's log first, then, on your word, to rerun a job
   that failed before it tested the change, or to reopen the phase for a real failure.
 - **A waived pull request no longer hides an unmerged branch.** `close` stops before it removes the worktree and names the

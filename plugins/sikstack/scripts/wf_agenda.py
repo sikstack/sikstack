@@ -197,13 +197,22 @@ def agenda_items() -> list:
     return agenda_read_all(strict=True)[0]
 
 
+def _archived_status(data: dict) -> str:
+    """How an archived phase reads on its agenda: "done" only after a review passed; one archived without (`phase archive
+    --force`) reads as what it was, and never "done"."""
+    review = data.get("review")
+    if isinstance(review, dict) and review.get("status") == "pass":
+        return "done"
+    return "archived while still planned" if data.get("status") == "planned" else "archived, not finished"
+
+
 # Agenda links (P66 D4): a phase's phase.json may hold ONE item id, `"agenda": "<AID>"`. The key is present only
 # while linked (an unlinked phase has none, and unlinking removes it), so a phase made without --agenda is written
 # exactly as before. An item's phases are never stored on the item: `agenda_links` derives them. Writers of a
 # link: phase new --agenda, agenda-link, agenda-unlink, agenda-merge (moves), agenda-delete (clears).
 def _agenda_link_holders(skipped=None) -> list:
     """Every phase that can hold an agenda link, one dict each: `kind` ("phase"), `id`, `path` (its phase.json),
-    `place` ("active" | "archived"), `status` (an archived phase counts as "done"), `agenda` (the link,
+    `place` ("active" | "archived"), `status` (an archived phase's by `_archived_status`), `agenda` (the link,
     `_agenda_link_value`: None unless a non-empty string), `value` (the raw `.get("agenda")`, for validate only)
     and `linked` (the key is present, whatever its value). Active phases in selection order (`phase_dirs`, the
     backlog's), then archived ones in archive order (the folder name starts with the archive stamp). An archived
@@ -224,7 +233,7 @@ def _agenda_link_holders(skipped=None) -> list:
             data = None
         if isinstance(data, dict):
             holders.append({"kind": "phase", "id": str(data.get("id") or adir.name), "path": adir / "phase.json",
-                            "place": "archived", "status": "done", "agenda": _agenda_link_value(data),
+                            "place": "archived", "status": _archived_status(data), "agenda": _agenda_link_value(data),
                             "value": data.get("agenda"), "linked": "agenda" in data})
         elif skipped is not None and readable is not None:
             skipped.append(adir / "phase.json")
@@ -252,15 +261,17 @@ def agenda_item_links(item, links=None) -> dict:
 def agenda_shown_status(item, links=None) -> str:
     """The signed word for an agenda's status (AGENDA_SHOWN). Open, Solved and Dropped map to their words; Proposed
     and In progress are derived: Proposed while it carries `proposed` or is an older stored `deferred`
-    (`_agenda_proposed`), else In progress (D2; frame F37, F301) for a stored `open` with at least one linked phase
-    that is not `done` (a `planned` one counts; an archived one is done). Solved and Dropped never read either.
+    (`_agenda_proposed`), else In progress (D2; frame F37, F301) for a stored `open` with at least one linked active
+    phase that is not `done` (a `planned` one counts; an archived one, finished or not, runs no more). Solved and
+    Dropped never read either.
     `links` is `agenda_links()` when the caller holds it (a listing); else it is read for this one agenda."""
     status = _agenda_status(item)
     if status is None:  # an unusable stored value: shown as it is, for validate and the operator to fix
         return str(item.get("status"))
     if _agenda_proposed(item):
         status = "proposed"
-    elif status == "open" and any(phase["status"] != "done" for phase in agenda_item_links(item, links)["phases"]):
+    elif status == "open" and any(phase["place"] == "active" and phase["status"] != "done"
+                                  for phase in agenda_item_links(item, links)["phases"]):
         status = "in_progress"
     return AGENDA_SHOWN[status]
 

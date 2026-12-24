@@ -45,7 +45,7 @@ cr_reads local
 cr meter --phase P2 --json --transcripts "$CRW/projects/-fixture" > "$CRW/meter.local.json"; cr_mrc=$?
 cr cold search "quick cold fox" > "$CRW/search.local.txt"; cr_src=$?
 git -C "$CRA" add -A >/dev/null 2>&1; git -C "$CRA" commit -qm setup >/dev/null 2>&1
-[ "$(grep -c '(1 of 1 phase done)' "$CRW/local.1.txt")" = 2 ] || bad "cold reads probe: the local agenda does not count both archived links -- $(head -5 "$CRW/local.1.txt")"
+[ "$(grep -c '(0 of 1 phase done)' "$CRW/local.1.txt")" = 2 ] || bad "cold reads probe: the local agenda does not count both archived links -- $(head -5 "$CRW/local.1.txt")"
 [ "$cr_mrc" = 0 ] && [ "$cr_src" = 0 ] && grep -q 'result.md:6: \[P2\] The quick COLD fox' "$CRW/search.local.txt" \
   && ok "cold search in local mode scans the disk by sikstack's rules: an archived result.md's line, its path, line and phase ($(head -1 "$CRW/search.local.txt" | cut -c1-60)...)" \
   || bad "cold search in local mode wrong -- rc=$cr_mrc/$cr_src $(cat "$CRW/search.local.txt")"
@@ -146,7 +146,7 @@ cr meter --phase P2 --json --transcripts "$CRW/projects/-fixture" > "$CRW/meter.
 # C1, C2: the reads print what they printed on disk.
 cr_reads cloud; cr_d=$(cr_same local cloud)
 [ -z "$cr_d" ] \
-  && ok "with every archived phase evicted: agenda still counts each item's archived link ($(grep -c '(1 of 1 phase done)' "$CRW/cloud.1.txt") items at 1 of 1 phase done), agenda-show lists them, section (index, a section, a topic) and phase scope of an evicted phase and check print exactly what they printed on disk" \
+  && ok "with every archived phase evicted: agenda still counts each item's archived link ($(grep -c '(0 of 1 phase done)' "$CRW/cloud.1.txt") items at 0 of 1 phase done), agenda-show lists them, section (index, a section, a topic) and phase scope of an evicted phase and check print exactly what they printed on disk" \
   || bad "a read of an evicted phase differs from the disk's --$cr_d"
 # C6: a tampered cached copy is never read: it is fetched again (a link holder and a section's folder).
 cr_p1=$(ls "$CRA"/cache/works/phases/archived/*_P1_*/phase.json 2>/dev/null | head -1); cr_p2=$(ls "$CRA"/cache/works/phases/archived/*_P2_*/phase.md 2>/dev/null | head -1)
@@ -261,7 +261,7 @@ for c in "agenda" "agenda-show A1" "agenda-show A2"; do
   cr $c > "$CRW/u.disk.$cr_i.txt"; echo "exit=$?" >> "$CRW/u.disk.$cr_i.txt"
   cmp -s "$CRW/u.full.$cr_i.txt" "$CRW/u.disk.$cr_i.txt" || cr_d="$cr_d [$c: $(diff "$CRW/u.full.$cr_i.txt" "$CRW/u.disk.$cr_i.txt" | head -4 | tr '\n' ' ')]"
 done
-[ "$cr_rc" = 0 ] && [ "$cr_rc2" = 0 ] && [ -z "$cr_d" ] && grep -q '(1 of 1 phase done)' "$CRW/u.disk.1.txt" \
+[ "$cr_rc" = 0 ] && [ "$cr_rc2" = 0 ] && [ -z "$cr_d" ] && grep -q '(0 of 1 phase done)' "$CRW/u.disk.1.txt" \
   && ok "after unlink --from-disk offline, agenda and agenda-show still count the evicted archived phase's link, byte-equal to a full unlink of the same checkout" \
   || bad "unlink --from-disk lost an archived agenda link -- rc=$cr_rc/$cr_rc2$cr_d / $(tr '\n' '|' < "$CRW/u.disk.txt")"
 if grep -rqF "$CRK" "$CRH" "$CRW/twin" "$CR_OUT" "$CRW/fake" 2>/dev/null; then bad "the workspace key leaked into the tree, the output or the request log"; fi

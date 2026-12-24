@@ -33,6 +33,7 @@ from wf_ids import (  # noqa: E402
 from wf_agenda import (  # noqa: E402
     _agenda_instant, agenda_entries, AGENDA_SHOWN,
 )
+from wf_card import AS_IT_STANDS  # noqa: E402
 import wf_cold  # noqa: E402
 
 FIND_LIMIT = 10
@@ -157,15 +158,16 @@ def _phase_card(data: dict, place: str) -> dict:
     title = _find_str(data, "name") or ""
     status = _find_str(data, "status") or "?"
     shas = [sha[1] for sha in map(_find_sha, branches) if sha]  # the full sha the card prints a prefix of
+    closing = _find_str(data, AS_IT_STANDS, "words")  # the operator's, on a phase closed as it stands
     return {
         "id": pid, "kind": "phase", "status": status if place == "active" else f"{status}, archived",
         **_dated(_find_str(data, "completed_at"), _find_str(data, "created_at")), "title": title,
         "fields": _fields(pid, title, _find_str(data, "objective"), _find_str(data, "review", "note"),
-                          _find_str(data, "acceptance", "note"), agenda, *[b.get("url") for b in branches],
+                          _find_str(data, "acceptance", "note"), closing, agenda, *[b.get("url") for b in branches],
                           *[b.get("branch") for b in branches], *[_find_label(b) for b in branches]),
         "shas": _fields(*shas),
         "lines": [("pr", ", ".join(_find_pr(b) for b in branches)), ("agenda", agenda or ""),
-                  ("objective", _cut(_find_str(data, "objective")))],
+                  ("closed as it stands", _cut(closing)), ("objective", _cut(_find_str(data, "objective")))],
         "open": f"sikstack cold fetch {pid}", "agenda": agenda,
     }
 

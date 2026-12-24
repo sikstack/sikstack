@@ -28,6 +28,14 @@ The end of a phase takes the answer you give, and records nothing you did not sa
 - **A change you ask for after the pass, before a pull request is open,** has its command named: `phase reopen` still
   refuses, and now prints the `review <P> --verdict changes_requested` that takes the change and the checkout to run it
   in.
+- **"Close it as it stands" ends a phase whose work or review is not done.** `phase archive <P> --force --words "<your
+  words>"` records your words and what was not done: open slices, the review, the acceptance gate, pull requests not
+  opened or not merged. It records no pass and no cleared gate, pushes, merges and closes nothing, and names each branch
+  and pull request it leaves as it is. `find` finds the phase by your words, and `phase restore <P>` brings it back. A
+  plain `--force` stays for cleanup.
+- **An agenda no longer calls an unfinished phase done.** A phase archived with no review passed, in the past too, reads
+  "archived, not finished" (or "archived while still planned"), is not counted as done, and does not keep its agenda In
+  progress.
 
 Nothing to do on an update. A phase under way with a slice left open is refused its pass until that slice is finished, or
 dropped with `slice status <id> dropped --note "<why>"`.

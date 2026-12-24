@@ -1,10 +1,10 @@
 """`phase restore <P>` (P130-3g): bring an archived phase back to works/phases/active/<P>/ as it was archived.
 
 The record is the archived copy, byte for byte (status, slices, review, the pr block); only an `execution` block is
-dropped (an archive pops it already, so this is for an older install's copy), and `archive_manifest.json` leaves the
-folder, its facts kept in the `phase_restored` event. In a linked checkout the archived folder is cold (kept only in
-sikstack): it is read whole into the cache (wf_cold.folder), copied to active/, and its archived paths are marked as this
-command's own deletes, so the commit step sends one move per file (archived -> active) in this command's batch. A restored
+dropped (an archive pops it already, so this is for an older install's copy), and `archive_manifest.json` and the block of
+a phase closed as it stands (wf_card.AS_IT_STANDS) leave the folder, their facts kept in the `phase_restored` event. In a
+linked checkout the archived folder is cold (kept only in sikstack): it is read whole into the cache (wf_cold.folder),
+copied to active/, and its archived paths are marked as this command's own deletes, so the commit step sends one move per file (archived -> active) in this command's batch. A restored
 phase runs on the default stream; putting it back in a worktree is `worktree start`'s, from `planned` only."""
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from wf_stamp import engine_mutation, write_json
 from wf_ids import all_active_phases, append_event, archived_phase_ids
 from wf_select import current_stream
 from wf_section import rebuild_index_and_state
+from wf_card import AS_IT_STANDS
 from wf_cold import ARCHIVED_REL, CACHE, archived_phase_dir, base_files, folder, linked
 
 
@@ -125,15 +126,17 @@ def cmd_phase_restore(args: argparse.Namespace) -> None:
     else:
         shutil.move(str(ROOT / rel), str(dest))
     (dest / "archive_manifest.json").unlink(missing_ok=True)
-    execution = data.pop("execution", None)
-    if execution is not None:
+    execution, stands = data.pop("execution", None), data.pop(AS_IT_STANDS, None)
+    if execution is not None or stands is not None:
         write_json(dest / "phase.json", data)
     append_event("phase_restored", phase=phase_id, archive_path=rel, manifest=manifest,
-                 **({"execution": execution} if execution is not None else {}))
+                 **({"execution": execution} if execution is not None else {}),
+                 **({AS_IT_STANDS: stands} if stands is not None else {}))
     rebuild_index_and_state()
     review = (data.get("review") or {}).get("status")
     print(f"restored phase {phase_id}: {shown(dest)}, from {rel} (status {data.get('status')}, review {review}; "
-          "its record as archived" + (", the execution block dropped" if execution is not None else "") + ")")
+          "its record as archived" + (", the execution block dropped" if execution is not None else "")
+          + (", the words it was closed on kept in the phase_restored event" if stands is not None else "") + ")")
     print(f"it runs on the default stream: {WORKFLOW_CMD} next lists it; {WORKFLOW_CMD} phase archive {phase_id} archives it again")
     for line in _live_set_lines(execution) if isinstance(execution, dict) else []:
         print(line)

@@ -37,6 +37,8 @@ The word is the operator's `accept`: `gate <P> clear --words "<their words>"`; o
 
 **A change request is not an accept;** one that also accepts ("fix 1, then accept") goes by *The accept question*. Before the pass, and after it while no PR is opened: `review <P> --verdict changes_requested --note "operator-reported: <what>"`, in the phase's own checkout (the gate resets; the fix round runs on the same branch). After the pass with a PR open: `phase reopen` (`reopen.md`), never a second PR.
 
+**"Close it as it stands" is not an accept either:** the operator asks to end the phase before its work or its review is done. Only on that ask, in place of `close <P>`: `sikstack phase archive <P> --force --words "<their literal words>"`, a local worktree phase's workflow state committed first. It records their words and what was not done, never a pass or a cleared gate, and pushes, merges and closes nothing. Tell them what it prints: what was not done, and each branch and PR left as it is. `phase restore <P>` brings the phase back.
+
 Run `sikstack close <P>`, again after each stop, until `close=done` (then *Look back*, below). Each `stop=… do=` line says what to do; these judgments are yours:
 
 - **`reread`:** an unopened branch: *Open the drafts*. On an open PR, an edited title or body is the operator's version and the record: write it into the body file and run `pr check`; a problem stops (`--stop-kind decision`); never overwrite their words. Judge a comment by content, never by author. A change request stops and is routed as above; a question does not stop the close.

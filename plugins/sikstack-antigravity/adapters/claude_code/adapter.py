@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""The Claude Code adapter: `sikstack-adapter <route|meter|usage|write|keep-read|contract-patch|compact-resume> ...`
-(the plugin's bin/).
+"""The Claude Code adapter: `sikstack-adapter <route|meter|usage|write|compact-resume|a recipe> ...` (the plugin's bin/).
 
 - route: the executor route table (the adapter's defaults overlaid by the workspace's `.sikstack/config.toml`) and
-  one dispatch's row, model, effort and plugin agent (`sikstack:<agent>`);
+  one dispatch's row, model, effort, plugin agent (`sikstack:<agent>`) and who runs it (`run_with=`);
 - meter: what a phase cost, metered from Claude Code's transcripts, and each slice's verdict read from its
   result.md (its `status:` line) or slice.json;
 - usage: which shipped skills, agents and text files this install's sessions really open, from every project's
   transcripts; it needs no workspace, so it runs before the engine import;
-- keep-read and contract-patch: two recipes a skill names (adapter_recipes.py), no workspace needed, run before
-  the engine import;
+- a recipe a skill names (adapter_recipes.RECIPES: keep-read, contract-patch and the rest), no workspace needed, run
+  before the engine import;
 - compact-resume: run by the SessionStart hook after a compaction (hooks/session_start.py prints the rules card
   first), it prints the engine's resume card with the session's running spans.
 
@@ -262,7 +261,9 @@ if __name__ == "__main__" and sys.argv[1:2] == ["usage"]:  # before the engine's
     raise SystemExit(cmd_usage(_up.parse_args(sys.argv[2:])))
 
 
-from adapter_recipes import RECIPES, run_recipe  # noqa: E402 -- stdlib only: before the engine
+import adapter_recipes  # noqa: E402 -- stdlib only: before the engine
+from adapter_recipes import RECIPES, run_recipe  # noqa: E402
+adapter_recipes.CALLER = "claude_code"  # a recipe that acts for its harness reads which one called it
 
 if __name__ == "__main__" and sys.argv[1:2] and sys.argv[1] in RECIPES:  # before the engine's finder: no workspace needed
     raise SystemExit(run_recipe(sys.argv[1], sys.argv[2:]))
@@ -362,13 +363,14 @@ def build_parser() -> argparse.ArgumentParser:
     """The adapter's commands."""
     parser = argparse.ArgumentParser(prog="sikstack-adapter", description="The Claude Code adapter of the sikstack engine.")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("route", help="Print the executor routing decision, one key=value per line, writing nothing: bare, the resolved route table (high, research, design, critic, code, mid, explore) and an override= line per row .sikstack/config.toml sets (its value against the default); with a slice id, the route, subagent_type (sikstack:slice-executor for every slice row), model, effort and attribution its dispatch uses (kind first, then risk, then attempt); --drafter / --critic / --code / --explore, a non-slice agent's dispatch; plus fallback= and warning= lines for the environment. The critic may share the design row's model")
+    p = sub.add_parser("route", help="Print the executor routing decision, one key=value per line, writing nothing: bare, the resolved route table (high, research, design, critic, code, mid, explore, then the cross-reviewer) and an override= line per row .sikstack/config.toml sets (its value against the default); with a slice id, the route, subagent_type (sikstack:slice-executor for every slice row), model, effort and attribution its dispatch uses (kind first, then risk, then attempt); --drafter / --critic / --code / --explore / --cross, a non-slice agent's dispatch; run_with= says who runs it (agent: Claude Code's own subagent; run-agent: `sikstack-adapter run-agent`), an off= line that the role is off; plus fallback= and warning= lines for the environment. The critic may share the design row's model")
     p.add_argument("slice", nargs="?", help="the slice to route; omit for the table")
     p.add_argument("--retry", action="store_true", help="the slice's second attempt (an escalation, a failed or empty return, a fix of mid-row work): always the high row")
-    p.add_argument("--drafter", action="store_true", help="the design-drafter's dispatch (its own design row, [claude.design]; not a slice route)")
-    p.add_argument("--phase", help="with --drafter: the phase whose intent.md `## Design Style` may name the drafter's model (`Drafter: fable`); its effort stays the design row's, and an absent line is the design row. Behind a loopback proxy (no Fable) a Fable drafter falls back to opus")
-    p.add_argument("--critic", action="store_true", help="the design-critic's dispatch (the critic row, [claude.critic]); it may share the drafter's model")
-    p.add_argument("--code", action="store_true", help="the code-reader's dispatch (the code row, [claude.code]): the blind code reader, which reads one code change cold (the diff over the product pathspec and the files at head, never the workspace's records), reproduces each suspicion and writes the findings file its caller names (the review names it by head)")
+    p.add_argument("--drafter", action="store_true", help="the design-drafter's dispatch (its own design row, [claude.design]: opus by default; not a slice route)")
+    p.add_argument("--phase", help="with --code, --critic, --drafter or --cross: the phase whose intent.md may set it, in one line naming only what departs from the defaults (`Models: reader neon; critic off; drafter sonnet; cross off`; helium, neon, sonnet or opus, and off for the critic and the cross-reviewer); the effort stays the row's, and a role the line leaves out is its row")
+    p.add_argument("--critic", action="store_true", help="the design-critic's dispatch (the critic row, [claude.critic]: sonnet by default, model = \"off\" for no critic); it may share the drafter's model")
+    p.add_argument("--code", action="store_true", help="the code-reader's dispatch (the code row, [claude.code]: sonnet by default): the blind code reader, which reads one code change cold (the diff over the product pathspec and the files at head, never the workspace's records), reproduces each suspicion and writes the findings file its caller names (the review names it by head)")
+    p.add_argument("--cross", action="store_true", help="the cross-reviewer: the other provider's strong model, a second check of a phase's plan and change, run by `run-agent cross-reviewer`; off by config.toml's [cross] table (model = \"off\") or the phase's line")
     p.add_argument("--explore", action="store_true", help="the read-only lookup's dispatch (the explore row, Claude Code's built-in Explore)")
     p.set_defaults(func=cmd_executor_route)
 

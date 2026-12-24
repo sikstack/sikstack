@@ -11,8 +11,11 @@ adapter_recipes.py, whose CALLER names the harness that called.
   still exits 0. Only a finished file and its `repro/` reach `--out`'s folder, the end line taken off.
 - **No other model, no retry.** The one exception is the cross-reviewer called from Antigravity: Opus on agy's Claude
   quota, else Claude Code's Opus.
-- **Nothing is left running.** The tool starts in a session of its own; its group, and each group a descendant of it
-  opened (a tool's shell gets its own), ends with the run, on the limit and on a stop signal too."""
+- **What can be told to be the run's ends with it**, on the limit and on a stop signal too: the tool's own process
+  group, each group a descendant of it was seen in, and each group of a process that carries the run's mark (MARK) in
+  its environment, its parent gone or not. Nothing else is touched. The exception: a process whose environment cannot be
+  read (macOS hides it for its own tools, such as /bin/sleep and /bin/sh) or was cleared, and that lost its parent
+  between two looks, is left running."""
 from __future__ import annotations
 
 import json
@@ -37,6 +40,7 @@ END_LINE = "END OF FILE"
 TIMEOUT_MINUTES = 60
 BRIEF_CAP = 64 * 1024  # bytes: agy cut a long message without a word; the rest goes in --file
 KILL_WAIT = 5  # seconds between SIGTERM and SIGKILL
+MARK = "SIKSTACK_RUN"  # a variable every process of the run inherits: the name of the run's folder
 # A model's name: agy's id for it, its version the group. The newest listed one is taken.
 MODEL_IDS = {"helium": r"gemini-(?:([\d.-]+)-)?helium", "neon": r"gemini-(?:([\d.-]+)-)?neon",
              "carbon": r"gemini-(?:([\d.-]+)-)?carbon", "sonnet": r"claude-sonnet-(?:([\d.-]+))?",
@@ -51,7 +55,8 @@ RUN_AGENT_HELP = (
     "Run one agent headless and leave its finished output file at --out. The model runs on agy; the cross-reviewer "
     "takes none: from Claude Code it is agy's Neon, from Antigravity Opus on agy, else Claude Code's Opus. A reader "
     "works in a throwaway clone of --repo, a design agent in --cwd. A real review takes 10 to 25 minutes: start it in "
-    "the background. Exit 0 with done=<out> and a usage= line; exit 1 with one reason= line and nothing new at --out. The "
+    "the background. Exit 0 with done=<out> and a usage= line (and a not-copied= line naming each probe that could not be "
+    "handed over); exit 1 with one reason= line and nothing new at --out. The "
     "cross-reviewer alone, when its tool is absent, signed out or out of quota: exit 0, cross=skipped reason=<why>, "
     "that line as the file at --out. Run it outside a sandbox")
 
@@ -324,15 +329,35 @@ def _message(a, run: Path, page: Path, text: str, sha, laid: dict, limit: int) -
 
 # --- the process -----------------------------------------------------------------------------------------------------
 
-def _groups(leader: int, known: set) -> set:
-    """The process groups of the run that hold a process now: the tool's own, and each one a descendant opened. One
-    that emptied is dropped, so a number the system gives out again is never taken for ours."""
+def _marked(pid: int, mark: bytes) -> bool:
+    """Whether the process has `mark` as a variable of its environment, not in an argument. False when it is another
+    user's, gone, or hidden."""
     try:
-        p = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid="], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if sys.platform != "darwin":
+            return mark in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        import ctypes
+        size = ctypes.c_size_t(1 << 20)  # ARG_MAX
+        buf = ctypes.create_string_buffer(size.value)
+        # CTL_KERN, KERN_PROCARGS2: the number of arguments, the program's path, the arguments, the environment
+        if ctypes.CDLL(None).sysctl((ctypes.c_int * 3)(1, 49, pid), 3, buf, ctypes.byref(size), None, 0) != 0:
+            return False
+        raw = ctypes.string_at(buf, size.value)
+    except (OSError, ImportError):
+        return False
+    return mark in raw[4:].partition(b"\0")[2].lstrip(b"\0").split(b"\0")[int.from_bytes(raw[:4], sys.byteorder):]
+
+
+def _groups(leader, known: set, run: Path) -> set:
+    """The process groups of the run that hold a live process now: the tool's own (`leader`, None before it started),
+    each one a descendant opened, each one of a marked process. One that emptied is dropped, so a number the system
+    gives out again is never taken for ours."""
+    try:
+        p = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid=,stat="], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
-        return {leader}
-    rows = [tuple(map(int, r.split())) for r in p.stdout.decode().splitlines() if len(r.split()) == 3]
-    known = (known | {leader}) & {pgid for _, _, pgid in rows}
+        return {leader} - {None}
+    mark = f"{MARK}={run.name}".encode()
+    rows = [tuple(map(int, r[:3])) for r in map(str.split, p.stdout.decode().splitlines()) if len(r) == 4 and r[3][0] != "Z"]
+    known = (known | {leader}) & {pgid for _, _, pgid in rows} | {pgid for pid, _, pgid in rows if _marked(pid, mark)}
     ours = {leader}
     while True:
         more = {pid for pid, ppid, pgid in rows if ppid in ours or pgid in known} - ours
@@ -342,8 +367,8 @@ def _groups(leader: int, known: set) -> set:
         known |= {pgid for pid, _, pgid in rows if pid in more}
 
 
-def _end(proc, groups: set) -> None:
-    """End every group: SIGTERM, a short wait, SIGKILL."""
+def _end(proc, groups: set, run: Path) -> None:
+    """End every group: SIGTERM, a short wait, SIGKILL; then look again, for what one of them started meanwhile."""
     def send(sig):
         left = set()
         for g in groups:
@@ -353,55 +378,78 @@ def _end(proc, groups: set) -> None:
             except (ProcessLookupError, PermissionError):  # none left (macOS: only a dead one)
                 pass
         return left
-    groups = send(signal.SIGTERM)
-    until = time.monotonic() + KILL_WAIT
-    while groups and time.monotonic() < until:
-        proc.poll()
-        time.sleep(0.05)
-        groups = send(0)
-    send(signal.SIGKILL)
-    if proc.poll() is None:
-        proc.kill()
-    proc.wait()
+    for _ in range(3):
+        groups = _groups(proc and proc.pid, groups, run)
+        if not groups:
+            break
+        groups = send(signal.SIGTERM)
+        until = time.monotonic() + KILL_WAIT
+        while groups and time.monotonic() < until:
+            if proc is not None:
+                proc.poll()
+            time.sleep(0.05)
+            groups = send(0)
+        send(signal.SIGKILL)
+    if proc is not None:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
 
 
 def _remove(folder: Path) -> None:
-    def again(_fn, path, _exc):  # a folder a probe made read-only
-        for p in (os.path.dirname(path), path):
-            try:
-                os.chmod(p, stat.S_IRWXU)
-            except OSError:
-                pass
+    def ours(path):  # a folder a probe closed
         try:
-            shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.unlink(path)
+            os.path.islink(path) or os.chmod(path, stat.S_IRWXU)
         except OSError:
             pass
-    shutil.rmtree(str(folder), onerror=again)
+    ours(str(folder))
+    for at, dirs, _ in os.walk(str(folder)):  # a folder is opened before the walk goes into it
+        for d in dirs:
+            ours(os.path.join(at, d))
+    shutil.rmtree(str(folder), ignore_errors=True)
     if folder.exists():
         print(f"left={folder} (it could not be removed whole)")
 
 
+def _text(path: Path) -> str:
+    """A file of the run's, or "" when the run took it away or closed it."""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 def _finished(path: Path):
     """The output file's text without its end line, or None when it is not there or has none."""
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace").rstrip()
-    except OSError:
-        return None
-    body, _, last = text.rpartition("\n")
+    body, _, last = _text(path).rstrip().rpartition("\n")
     return body.rstrip() + "\n" if last.strip(" `*_") == END_LINE and body.strip() else None
 
 
-def _hand_over(text: str, repro: Path, out: Path) -> None:
-    """The probes, then the file, so a file at --out is always a whole result. No `.git`, and nothing but plain files."""
+def _hand_over(text: str, repro: Path, out: Path) -> str:
+    """The probes, then the file, so a file at --out is always a whole result. No `.git`, and nothing but plain files,
+    never through a link that is there. A probe that cannot be copied costs no finished file: the line naming each, or ""."""
+    to, missed = out.parent / "repro", []
+
     def skip(folder, names):
-        return [n for n in names if n in (".git", "__pycache__") or not (
+        out_of = [n for n in names if n in (".git", "__pycache__") or not (
             os.path.islink(os.path.join(folder, n)) or os.path.isdir(os.path.join(folder, n))
             or os.path.isfile(os.path.join(folder, n)))]
+        there = os.path.join(str(to), os.path.relpath(folder, str(repro)))
+        linked = [n for n in names if n not in out_of and os.path.islink(os.path.join(there, n))]
+        missed.extend(os.path.join(folder, n) for n in linked)
+        return out_of + linked
     if repro.is_dir():
-        shutil.copytree(str(repro), str(out.parent / "repro"), symlinks=True, ignore=skip, dirs_exist_ok=True)
+        try:
+            shutil.copytree(str(repro), str(to), symlinks=True, ignore=skip, dirs_exist_ok=True)
+        except shutil.Error as exc:  # raised at its end, the rest copied
+            missed += [str(e[0]) for e in exc.args[0]]
+        except OSError:
+            missed.append(str(repro))
     part = out.with_name(f".{out.name}.part")
     part.write_text(text, encoding="utf-8")
     os.replace(str(part), str(out))
+    names = ", ".join(sorted({os.path.relpath(m, str(repro.parent)) for m in missed}))
+    return writer._writer_oneline(f"not-copied={names}", 600) if names else ""
 
 
 def _claude_result(out: str):
@@ -434,7 +482,7 @@ def _why(tool: str, model: str, rc, out: str, err: str, a) -> RunFail:
 
 
 def _run(tool: str, name: str, exe: str, model: str, a) -> str:
-    """One run; the usage= line once the file is at --out, or RunFail."""
+    """One run; the usage= line (and _hand_over's) once the file is at --out, or RunFail."""
     limit = max(1, round(a.timeout * 60))
     run = proc = None
     groups = set()
@@ -454,20 +502,20 @@ def _run(tool: str, name: str, exe: str, model: str, a) -> str:
         with open(str(run / "message"), "rb") as i, open(str(run / "stdout"), "wb") as o, open(str(run / "stderr"), "wb") as e:
             try:
                 proc = subprocess.Popen(_command(tool, exe, model, a, run, limit), cwd=str(run if a.repo else a.cwd),
-                                        env=_env(), stdin=i, stdout=o, stderr=e, start_new_session=True)
+                                        env={**_env(), MARK: run.name}, stdin=i, stdout=o, stderr=e, start_new_session=True)
             except OSError as exc:
                 raise RunFail("error", f"{tool} could not start: {exc}")
         # the tool is told the limit too: past it, a little longer to end by itself
         until = time.monotonic() + limit + min(60, limit)
         while proc.poll() is None and time.monotonic() < until:
-            groups = _groups(proc.pid, groups)
+            groups = _groups(proc.pid, groups, run)
             try:
                 proc.wait(timeout=min(2, max(0.05, until - time.monotonic())))
             except subprocess.TimeoutExpired:
                 pass
         rc = proc.returncode
         done = _finished(run / "out" / a.out.name)
-        out, err = ((run / f).read_text(encoding="utf-8", errors="replace") for f in ("stdout", "stderr"))
+        out, err = _text(run / "stdout"), _text(run / "stderr")
         if done is None:
             if rc is None:
                 raise RunFail("timeout", f"no finished {a.out.name} within {limit // 60 or 1} min; it was stopped")
@@ -480,21 +528,21 @@ def _run(tool: str, name: str, exe: str, model: str, a) -> str:
                         raise RunFail("no-quota", f"the run was cut off: {now}")
             raise why
         writer._writer_hold_signals()
-        _hand_over(done, run / "out" / "repro", a.out)
+        missed = _hand_over(done, run / "out" / "repro", a.out)
         if tool == "claude":
             r = _claude_result(out) or {}
             model = next((m for m in r.get("modelUsage") or {} if name in m), model)
             spent = {**(r.get("usage") or {}), "cost_usd": r.get("total_cost_usd")}
         else:
             spent = (writer._writer_result(out) or {}).get("usage")
-        return writer._writer_usage_line({"tool": tool, "model": model}, spent if isinstance(spent, dict) else {},
-                                         time.monotonic() - t0)
+        usage = writer._writer_usage_line({"tool": tool, "model": model}, spent if isinstance(spent, dict) else {},
+                                          time.monotonic() - t0)
+        return f"{usage}\n{missed}" if missed else usage
     finally:
         held = {sig: signal.signal(sig, signal.SIG_IGN) for sig in writer.WRITER_STOP_SIGNALS}  # a second ^C cuts nothing
         try:
-            if proc is not None:
-                _end(proc, _groups(proc.pid, groups))
             if run is not None:
+                _end(proc, groups, run)
                 _remove(run)
         finally:
             for sig, handler in held.items():

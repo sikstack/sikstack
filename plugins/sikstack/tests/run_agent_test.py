@@ -3,8 +3,9 @@
 clone holds and lacks (at a head, and of the working tree), what the tool is told and given, a finished file and its
 probes handed over (and kept by keep-read) or, for every way a run cannot work, one reason= line naming the model and
 nothing at --out; a design agent in its real folder; the time limit, SIGTERM and a normal end each leaving no child and
-no folder; the cross-reviewer's tools from both adapters, its fallback and its skips. Each check prints PASS or FAIL;
-the exit is 1 when any failed. Run by smoke.sh's Test 114, or alone:
+no folder, and the user's own process alone; a finished file kept whatever lies beside it; the cross-reviewer's tools
+from both adapters, its fallback and its skips. Each check prints PASS or FAIL; the exit is 1 when any failed. Run by
+smoke.sh's Test 114, or alone:
 
     python3 plugins/sikstack/tests/run_agent_test.py [<plugin folder>]
 
@@ -76,10 +77,13 @@ def write(last="**END OF FILE**\n"):
     open(os.path.dirname(out) + "/repro/C01.py", "w").write("raise SystemExit(1)\n")
     open(os.path.dirname(out) + "/repro/.git/HEAD", "w").write("x")
     open(out, "w").write("# Findings\n\n### C01 by " + tool + "\n\n" + last)
-def child():  # a tool's shell: a session of its own, as both real tools give theirs
+def child():  # the groups of two tools' shells, each a session of its own, as both real tools give theirs
     p = subprocess.Popen(["sh", "-c", "sleep 300 & wait"], start_new_session=True)
-    time.sleep(3)  # seen by the runner's look, every 2 s, at least once
-    return p.pid
+    # one that puts a server in the background and returns: its parent is gone before any look
+    q = subprocess.run(["sh", "-c", "python3 -c 'import time; time.sleep(300)' >/dev/null 2>&1 & echo $!"],
+                       start_new_session=True, stdout=subprocess.PIPE)
+    time.sleep(3)  # the first is seen by the runner's look, every 2 s, at least once
+    return [p.pid, os.getpgid(int(q.stdout))]
 if conf.get("only") not in (None, tool):
     mode = "ok"
 if mode == "ok":
@@ -88,6 +92,15 @@ if mode == "ok":
 if mode == "design":
     open("page.html", "a").write("<button>")
     write()
+    end()
+if mode == "untidy":  # closed folders in closed folders, a probe nobody can read, its own stdout gone
+    write()
+    os.makedirs("a/b/c")
+    os.chmod("a/b", 0)
+    os.chmod("a", 0)
+    open(os.path.dirname(out) + "/repro/locked", "w").close()
+    os.chmod(os.path.dirname(out) + "/repro/locked", 0)
+    os.unlink("stdout")
     end()
 if mode == "no-file":
     end(response="I could not read it", denied_actions=[{"action": "read_file"}])
@@ -208,9 +221,11 @@ class Desk:
         return [p.name for p in self.tmp.glob("sikstack-run-*")]
 
 
-def alive(group: int) -> bool:
+def alive(groups: list) -> list:
+    """Those of the process groups that hold a live process."""
     out = subprocess.run(["ps", "-A", "-o", "pgid=,stat="], stdout=subprocess.PIPE).stdout.decode()
-    return any(r.split()[0] == str(group) and not r.split()[1].startswith("Z") for r in out.splitlines() if len(r.split()) > 1)
+    live = {int(r.split()[0]) for r in out.splitlines() if len(r.split()) > 1 and not r.split()[1].startswith("Z")}
+    return [g for g in groups if g in live]
 
 
 def reads(base):
@@ -354,16 +369,24 @@ def ends(base):
     until = time.monotonic() + 60
     while not (stopped[0].home / "child").exists() and time.monotonic() < until:
         time.sleep(0.1)
-    group = json.loads((stopped[0].home / "child").read_text())
-    was = alive(group) and len(stopped[0].left()) == 1
+    groups, folders = json.loads((stopped[0].home / "child").read_text()), stopped[0].left()
+    was = alive(groups) == groups and len(folders) == 1
+    # the user's own, started in the run's folder and naming its mark
+    own = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)", f"SIKSTACK_RUN={folders[0]}"],
+                           cwd=str(stopped[0].tmp / folders[0]))
     stopped[2].send_signal(signal.SIGTERM)
     for (d, out, p), name, starts in ((stopped, "SIGTERM", "reason=stopped gemini-helium-high: "),
                                       (limited, "the time limit", "reason=timeout gemini-helium-high: ")):
         said = p.communicate(timeout=60)[0].strip()
-        group = json.loads((d.home / "child").read_text())
-        check(f"{name}: one reason= line, the tool's own child gone, the folder gone, nothing at --out", p.returncode == 1 and was
-              and said.startswith(starts) and len(said.splitlines()) == 1 and not alive(group) and d.left() == []
-              and not list(out.parent.iterdir()), (was, said, alive(group), d.left()))
+        groups = json.loads((d.home / "child").read_text())
+        check(f"{name}: one reason= line, the tool's own children gone, the one with no parent too, the folder gone, nothing at --out", p.returncode == 1 and was
+              and said.startswith(starts) and len(said.splitlines()) == 1 and not alive(groups) and d.left() == []
+              and not list(out.parent.iterdir()), (was, said, alive(groups), d.left()))
+        if d is stopped[0]:
+            check("... and a process of the user's own, in the run's folder and with the run's mark as an argument, still runs",
+                  own.poll() is None)
+            own.kill()
+            own.wait()
     d, out, p = held
     said = p.communicate(timeout=60)[0]
     check("a finished file counts though the run then hung to its limit", p.returncode == 0 and "C01 by agy" in out.read_text() and d.left() == [], said)
@@ -371,6 +394,16 @@ def ends(base):
     said = p.communicate(timeout=60)[0]
     check("a run that ends well leaves no child of its own either", p.returncode == 0 and out.is_file()
           and not alive(json.loads((d.home / "child").read_text())), said)
+    d = Desk(base, "untidy", mode="untidy")
+    repo, out, mine = d.repo(), d.out(), d.root / "mine.py"
+    mine.write_text("mine\n")
+    (out.parent / "repro").mkdir()
+    (out.parent / "repro" / "C01.py").symlink_to(mine)
+    rc, said = d.run("code-reader", "--model", "helium", "--brief", d.root / "brief.md", "--out", out, "--repo", repo, "--head", d.head)
+    missed = "repro/C01.py" + (", repro/locked" if os.geteuid() else "")  # root reads every file
+    check("a finished file is handed over whatever lies beside it, one line names each probe that was not, no link is written "
+          "through, and the folder is gone", rc == 0 and "C01 by agy" in out.read_text() and mine.read_text() == "mine\n"
+          and said.splitlines()[0] == f"done={out}" and said.splitlines()[2:] == [f"not-copied={missed}"] and d.left() == [], (said, d.left()))
 
 
 def crosses(base):

@@ -7,6 +7,7 @@
 5. **Explore** for your own lookups: Claude Code's `subagent_type: Explore`, always with the `--explore` model and effort (unpassed, it runs on Opus), upgraded per call (`model: sonnet` or `opus`) for a lookup that needs judgment. It reads no CLAUDE.md, so a past-work question names `sikstack find <words>` or `sikstack cold fetch <target>`. Ask for paths with lines and what it could not find; its brief is input to your plan, never a plan.
 6. **The reader, the critic, the drafter and the cross-reviewer** run as `sikstack-adapter route --code`, `--critic`, `--drafter` or `--cross` prints (with `--phase <P>` in a phase):
    - `off=`: none runs.
+   - `advice=`: the orchestrator's to do before the run, or before it dispatches the executor that runs it; an executor goes on.
    - `run_with=agent`: the Agent tool, `model` and `effort` passed as in step 3, the prompt only what the page that sent you here gives it.
    - `run_with=run-agent`: put what you would tell the agent, with real absolute paths, in a file of its own, `brief-<agent>.md` (`-<repo>` with several), in the slice folder or, outside a phase, beside its output file; then, in the background and outside any sandbox, `sikstack-adapter run-agent <agent> --model <model> --effort <effort> --brief <brief> --out <output file>`, with `--repo <repo> --head <sha>` or `--repo <repo> --working-tree` for the reader and the cross-reviewer, `--cwd <repo>` for a design agent, no `--model` for the cross-reviewer, and `--file <path>` for each file to lay beside the brief.
 

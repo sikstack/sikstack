@@ -24,7 +24,7 @@ from run_agent_test import AG, CC, Desk, FAILS, NOBC, PLUGIN, check, put, sh  # 
 
 SKILLS = PLUGIN / "skills"
 PAGES = {"dispatch": "do-whole-phase/reference/dispatch.md", "decomposition": "do-whole-phase/reference/decomposition.md",
-         "scratch": "do-whole-phase/reference/scratch.md", "phase": "do-whole-phase/SKILL.md",
+         "scratch": "do-whole-phase/reference/scratch.md", "review-side": "do-whole-phase/reference/review.md", "phase": "do-whole-phase/SKILL.md",
          "review": "review-phase/SKILL.md", "rounds": "review-phase/reference/rounds.md", "read-code": "read-code/SKILL.md",
          "design": "design-cowork/SKILL.md", "create": "create-phase/SKILL.md"}
 TEXT = {k: " ".join((SKILLS / rel).read_text(encoding="utf-8").split()) for k, rel in PAGES.items()}
@@ -125,6 +125,10 @@ def reviews(base):
             check(f"{name}: the plan's cross-review, {nth} run: all four files beside its brief, its file and probe kept", rc == rc2 == 0
                   and f"probes=1 at topics/repro/plan-read-{d.head[:7]}/" in kept
                   and all(f"/in/{f.name}`" in d.seen()["text"] for f in files), (said, kept))
+        told = {line: d.models(line) or d.do(ROUTES["cross-reviewer"][1], {"<P>": "P1"})[1] for line in ("Models: cross off", "")}
+        check(f"{name}: a phase with no word on the cross-review: its route has the operator told, and how to turn it off; off says nothing",
+              re.search(r"^advice=.*tells the operator.*no stop.*the other provider.*`Models: cross off`", told[""], re.M)
+              and "advice=" not in told["Models: cross off"], told)
         d.conf(quota={"gemini": 0, "3p": 0}, claude=False)
         out = d.out(f"code-read-{d.head[:7]}-cross.md")
         _, rc, said = d.dispatch("cross-reviewer", out, "head", slice_ / "brief-cross-reviewer.md")
@@ -189,6 +193,11 @@ def texts():
     third = step("review", "3. ")
     check("the review's cross-review: beside the read and the audit, one per changed repo, none before an early PR",
           "beside steps 1 and 2" in third and "one per changed repo" in third and "None in a review slice before an early PR" in third, third)
+    plan = step("review-side", "**Plan it**")
+    check("the operator is told before the code leaves: the review's planner acts on the route's advice= before the dispatch, "
+          "and create-phase asks outside the sandbox", "before you dispatch it, run `sikstack-adapter route --cross --phase <P>`" in plan
+          and "`advice=`" in plan and "- `advice=`: the orchestrator's to do before the run" in TEXT["dispatch"]
+          and f"`{CHECK}`, run outside any sandbox (`reason=sandboxed` is no answer" in TEXT["create"], plan)
     audit = step("review", "2. ")
     check("the audit runs on the review's own model", "model and effort by your plan's `## Dispatch`" in audit, audit)
     plan = step("decomposition", "**The plan's cross-review**")

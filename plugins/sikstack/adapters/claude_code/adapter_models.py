@@ -138,13 +138,18 @@ def run_agent_lines(model: str, effort: str = "high", attribution: bool = True) 
 
 
 def print_cross(model: str, config: Path, pdir=None) -> None:
-    """`route --cross`: the cross-reviewer's lines, `model=` for display only (run-agent picks it), or `off=`."""
+    """`route --cross`: the cross-reviewer's lines, `model=` for display only (run-agent picks it), or `off=`. While it
+    is on, always the advice= line: nothing records that the operator was told, so it cannot say they were."""
     _off, source, warnings = phase_choice(pdir, "cross") if pdir else (None, None, [])
     source = source or cross_off(config)
     if source:
         print_off("cross", source)
     else:
         print("\n".join(["agent=cross-reviewer", "route=cross", "cross_source=default",
-                         *run_agent_lines(model, attribution=False)]))
+                         *run_agent_lines(model, attribution=False),
+                         "advice=before this phase's first cross-review the orchestrator tells the operator, in one "
+                         "plain line and with no stop: when it can run, it sends the phase's plan and the repo's code "
+                         f"to the other provider ({model}); `Models: cross off` in the phase's intent.md turns it off, "
+                         f'or `model = "off"` under [cross] in {config.name} for every phase']))
     for line in warnings:
         print(line)

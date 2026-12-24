@@ -260,7 +260,7 @@ printf '[claude.code]\nmodel = "off"\n' > "$F/config.toml"; er_out=$(er); er_rc=
   && ok "refused in one line: another value under [cross], a [claude.cross] row (naming [cross]), agy's models on a slice row, off on the reader's" || bad "a bad config.toml choice was accepted or unclear: $er_c / $er_d / $er_x / $er_out"
 # The lines' forms, on the module both harnesses read by: "" is no setting, a word the refusal holds is a refusal, and
 # `~` before the value says a warning= line came with it.
-python3 -B - "$PLUGIN/adapters/claude_code" "$F" <<'PY2' && ok "Models: and Drafter: are read plain, in bold and as a list item, never in a quote or a fence; prose is a warning, an unreadable line a refusal that says how to write it and offers neither model kept for an explicit ask" || bad "a Models: or Drafter: form is read wrong (above)"
+python3 -B - "$PLUGIN/adapters/claude_code" "$F" <<'PY2' && ok "Models: and Drafter: are read plain, in bold, as a list item and in small letters, never in a quote or a fence; prose and a choice in another form are a warning, a mistyped setting a refusal that says how to write it and offers neither model kept for an explicit ask" || bad "a Models: or Drafter: form is read wrong (above)"
 import pathlib, sys
 sys.path.insert(0, sys.argv[1])
 from adapter_models import phase_choice
@@ -270,21 +270,28 @@ for text, role, want in (
         ("Drafter: fable", "drafter", "fable"), ("Drafter: Opus", "drafter", "opus"), ("**Drafter:** fable", "drafter", "fable"),
         ("- **Drafter:** `fable`", "drafter", "fable"), ("- Drafter: neon", "drafter", "neon"), ("Drafter: fable", "reader", ""),
         ("Drafter: haiku", "drafter", "!'haiku'"), ("Drafter: haiku", "reader", ""), ("Drafter: fable\nDrafter: opus", "drafter", "!two models"),
-        ("- drafter: opus / neon.", "drafter", ""), ("- **Drafter:** opus or neon", "drafter", "~"), ("Drafter:", "drafter", "~"),
-        ("> Drafter: fable", "drafter", ""), ("- > Drafter: fable", "drafter", ""), ("> they said\nDrafter: fable", "drafter", "~"),
+        ("- drafter: opus / neon.", "drafter", "~"), ("- **Drafter:** opus or neon", "drafter", "~"), ("Drafter:", "drafter", "~"),
+        ("> Drafter: fable", "drafter", "~"), ("- > Drafter: fable", "drafter", "~"), ("> they said\nDrafter: fable", "drafter", "~"),
         ("> they said\n\nDrafter: fable", "drafter", "fable"), ("> they said\n- Drafter: fable", "drafter", "fable"),
-        ("```\nDrafter: fable\n```\nDrafter: opus", "drafter", "opus"), ("~~~ text\nModels: reader neon\n```\nModels: foo\n~~~", "reader", ""),
-        ("````\n```\nModels: reader neon\n````", "reader", ""), ("- ```\n  Models: reader neon\n  ```\nModels: reader opus", "reader", "opus"),
+        ("```\nDrafter: fable\n```\nDrafter: opus", "drafter", "~opus"), ("~~~ text\nModels: reader neon\n```\nModels: foo\n~~~", "reader", "~"),
+        ("````\n```\nModels: reader neon\n````", "reader", "~"), ("- ```\n  Models: reader neon\n  ```\nModels: reader opus", "reader", "~opus"),
         ("```x```\nModels: reader neon", "reader", "neon"),
         ("Models: reader neon; critic off; drafter sonnet; cross off", "critic", "off"), ("Models: Reader Neon;", "reader", "neon"),
         ("- **Models:** cross off.", "cross", "off"), ("Models: drafter carbon", "drafter", "carbon"), ("Models: critic fable", "critic", "fable"),
-        ("models: reader neon", "reader", ""), ("> Models: reader neon", "reader", ""),
+        ("models: reader neon; cross off", "cross", "off"), ("drafter: fable", "drafter", "fable"), ("> Models: reader neon", "reader", "~"),
+        ("Drafter = fable", "drafter", "~"), ("Drafter model: fable", "drafter", "~"), ("| Drafter | fable |", "drafter", "~"),
+        ("Drafter = fable", "reader", ""), ("> Models: a row per order", "reader", ""), ("The drafter runs on opus.", "drafter", ""),
+        ("Models: cross-tenant User and Account tables", "cross", "~"), ("Models: Neon Postgres schema for orders", "reader", "~"),
+        ("Models: screen reader fields on Document", "reader", "~"), ("- **Models:** carbon emission estimates", "drafter", "~"),
+        ("Models: the settings page lists Sonnet and Opus by price.", "critic", "~"), ("Models: Reader, Order", "reader", "~"),
+        ("Models: reader neom", "reader", "!cannot read"), ("Models: critic opuss", "reader", "!cannot read"), ("Drafter: opuss", "drafter", "!'opuss'"),
+        ("Drafter: undecided", "drafter", "~"),
         ("Models: critic off", "reader", ""), ("Models: critic off\nModels: reader neon", "reader", "neon"),
         ("Models: reader neon\nModels: reader opus", "reader", "!two models"), ("Models: reader neon; reader opus", "critic", "!two models"),
         ("Models: drafter neon\nDrafter: opus", "drafter", "!two models"), ("Models: drafter opus\nDrafter: opus", "drafter", "opus"),
         ("Models: reader neon, critic off", "reader", "!cannot read"), ("Models: reader haiku", "critic", "!cannot read"),
         ("Models: reader off", "reader", "!cannot read"), ("Models: cross neon", "cross", "!cannot read"), ("Models: redaer neon", "reader", "!cannot read"),
-        ("Models: reader", "reader", "!cannot read"), ("Models: User and Order get a field", "reader", "~"), ("Models:", "reader", "~")):
+        ("Models: reader", "reader", "~"), ("Models: User and Order get a field", "reader", "~"), ("Models:", "reader", "~")):
     (pdir / "intent.md").write_text(text + "\n", encoding="utf-8")
     try:
         model, source, notes = phase_choice(pdir, role)
@@ -307,8 +314,8 @@ has "$er_out" model=opus && printf '%s\n' "$er_out" | grep -q '^fallback=design 
   && ok "behind a loopback proxy a Fable drafter falls back to opus" || bad "route --drafter proxy fallback wrong: $er_out"
 intent '- drafter: opus / neon.'
 er_out=$(er --drafter --phase P1); er_rc=$?
-[ "$er_rc" = 0 ] && has "$er_out" model=opus 'drafter_source=design row' && ! printf '%s\n' "$er_out" | grep -q '^warning=' \
-  && ok "a prose bullet about the drafter is no setting" || bad "a prose bullet about the drafter stopped or changed route (rc=$er_rc): $er_out"
+[ "$er_rc" = 0 ] && has "$er_out" model=opus 'drafter_source=design row' && printf '%s\n' "$er_out" | grep -q '^warning=.*read as prose' \
+  && ok "a prose bullet about the drafter is no setting, and a warning says so" || bad "a prose bullet about the drafter stopped or changed route (rc=$er_rc): $er_out"
 intent 'Models: reader neon'
 er_out=$( cd "$F" && env -u ANTHROPIC_BASE_URL -u CLAUDE_CODE_SUBAGENT_MODEL_FORCE CLAUDE_CODE_EFFORT_LEVEL=low python3 "$ADP" route --code --phase P1 2>&1 )
 er_c=$(er --explore --phase P1); er_crc=$?

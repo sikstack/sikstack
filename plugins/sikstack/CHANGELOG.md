@@ -43,7 +43,7 @@ the plan and the change.
 put `helium` or `neon`, or `off` for the critic, in a `config.toml` that several machines or both tools share, update the
 plugin on all of them: an older one refuses those names. In Antigravity these runs start outside its sandbox: allow
 `sikstack-adapter run-agent` to run there when it asks. A `Drafter:` line with more than one word after it is now read as
-prose, with a warning, and the default runs.
+prose, and `Drafter = fable`, a table row or a quoted line no longer sets it: each gets a warning, and the default runs.
 
 ## 0.85.0 — 2026-12-24
 

@@ -275,6 +275,8 @@ def test_adapter_route_and_meter(tmp: Path) -> None:
             ("--drafter", "Models: drafter carbon", "", ["run_with=run-agent", "model=carbon"]),
             ("--drafter", "Drafter: opus", "", [f"drafter_source=phase {phase_id} Drafter: opus", "model=opus"]),
             ("--code", "Drafter: fable", "", ["model=helium"]),
+            ("--code", "Models: Neon Postgres schema for orders", "", ["model=helium"]),
+            ("--code", "models: reader neon", "", ["model=neon"]),
             ("--code", "", '[antigravity.code]\nmodel = "inherit"\n', ["run_with=agent", "model=inherit", "pass_model=no"]),
             ("--code", "", '[antigravity.code]\nmodel = "pro"\n', ["run_with=agent", "model=pro", "pass_model=yes"]),
             ("--code", "", '[antigravity.code]\nmodel = "sonnet"\n', ["run_with=run-agent", "model=sonnet"]),

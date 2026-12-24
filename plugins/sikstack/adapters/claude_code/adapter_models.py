@@ -10,6 +10,7 @@ no message, help or example lists them."""
 from __future__ import annotations
 
 import re
+from difflib import get_close_matches
 from pathlib import Path
 
 ROLE_ROW = {"reader": "code", "critic": "critic", "drafter": "design"}  # a role's name on the phase's line -> its row
@@ -21,10 +22,13 @@ OFF = "off"  # the critic's and the cross-reviewer's
 
 # One line in intent.md, `Models: reader neon; critic off; drafter sonnet; cross off`, any subset, only what departs
 # from the defaults. `Drafter: <model>` (before this line there was only that one) is still read. Both are read plain,
-# in bold or as a list item, the label's capital required, and never in a `>` quote or a code fence: intent.md quotes
-# the operator. A label line that is prose (`Drafter:` with more than one word after it, `Models:` naming no role and
-# no model) is no setting, and a warning= line says so; anything else unreadable is refused with how to write it.
-LABEL_RE = re.compile(r"(Models|Drafter):\s*(.*)$")
+# in bold or as a list item, in any case, and never in a `>` quote or a code fence: intent.md quotes the operator.
+# What tells a mistyped setting from prose is its words (_reads_as_setting): only a line made of nothing but the words
+# a setting is written with is refused. Every other one is passed over with a warning= line, and so is a choice in a
+# quote, a fence or another form (OTHER_RE: `Drafter = opus`, `| Drafter | opus |`).
+LABEL_RE = re.compile(r"(Models|Drafter):\s*(.*)$", re.IGNORECASE)
+OTHER_RE = re.compile(r"(?:[\W_]|\d+[.)])*(Models|Drafter)(?:\s+models?)?\s*[:=|\uff1a]\s*(.*)$", re.IGNORECASE)
+WORDS = {"role": (*ROLE_ROW, "cross"), "model": (*NAMED, OFF, "haiku")}  # haiku: a model, though no role takes it
 ITEM_RE = re.compile(r"^(?:[-+*]\s+|\d+[.)]\s+)")
 FENCE_RE = re.compile(r"(`{3,}(?=[^`]*$)|~{3,})")
 HOW = ('; write one line such as "Models: reader neon; critic off; drafter sonnet; cross off", naming only what departs '
@@ -32,37 +36,55 @@ HOW = ('; write one line such as "Models: reader neon; critic off; drafter sonne
 
 
 def _label_lines(text: str):
-    """(line number, label, value, quoted) of each `Models:` / `Drafter:` line outside a `>` quote and a code fence.
-    `quoted`: a plain line right under a quoted one, which Markdown shows inside that quote."""
+    """(line number, label, value, why it is not read or None) of each `Models:` / `Drafter:` line, and of each line in
+    a quote, a fence or another form that has such a label and a word of a setting."""
     fence, quote = None, False
     for n, line in enumerate(text.splitlines(), start=1):
         raw = line.strip()
         body = ITEM_RE.sub("", raw)
+        bare = re.sub(r"[*_`]", "", body).strip()
+        ignored = "is not in the form a setting is read in"
         if fence:
             if raw and not raw.strip(fence[0]) and len(raw) >= len(fence):
                 fence = None
+                continue
+            ignored = "stands in a code fence, which is not read"
+        elif FENCE_RE.match(body):
+            fence, quote = FENCE_RE.match(body).group(1), False
             continue
-        opened = FENCE_RE.match(body)
-        if opened:
-            fence, quote = opened.group(1), False
-            continue
-        if body.startswith(">"):
-            quote = True
-            continue
-        quote = quote and bool(raw) and body == raw and not raw.startswith("#")
-        found = LABEL_RE.match(body.replace("*", "").replace("`", "").strip())
-        if found:
-            yield n, found.group(1), found.group(2).strip(), quote
+        elif body.startswith(">"):
+            quote, ignored = True, "stands in a quote, which is not read"
+        else:
+            # A plain line right under a quoted one: Markdown shows it inside that quote.
+            quote = quote and bool(raw) and body == raw and not raw.startswith("#")
+            found = LABEL_RE.match(bare)
+            if found:
+                yield (n, found.group(1).capitalize(), found.group(2).strip(),
+                       "stands right under a quoted line, so it was read as part of the quote" if quote else None)
+                continue
+        found = OTHER_RE.match(bare)
+        if found and any(_kinds(found.group(2))):
+            yield n, found.group(1).capitalize(), found.group(2).strip(), ignored
+
+
+def _kinds(value: str) -> list:
+    """`role`, `model` or None for each word: what it names, a slip of a letter or two allowed."""
+    return [next((kind for kind, names in WORDS.items() if get_close_matches(word, names, 1, 0.75)), None)
+            for word in re.findall(r"\w+", value.lower())]
+
+
+def _reads_as_setting(label: str, value: str) -> bool:
+    """True for a line of nothing but a setting's words: after `Models:` roles and models (or off), at least one of
+    each, after `Drafter:` one model. One other word makes it prose, which must not stop a route."""
+    kinds = _kinds(value)
+    return kinds == ["model"] if label == "Drafter" else set(kinds) == {"role", "model"}
 
 
 def _models_line(value: str, where: str) -> dict:
-    """{role: model or off} of one `Models:` line, {} for prose; refuses what it cannot read."""
-    if not set(re.findall(r"[a-z]+", value.lower())) & {*ROLE_ROW, "cross", *NAMED}:
-        return {}
+    """{role: model or off} of one `Models:` line that reads as a setting; refuses a mistyped one."""
     out: dict = {}
     for part in filter(None, (p.strip() for p in value.rstrip(". ").split(";"))):
-        role, _, model = part.lower().partition(" ")
-        model = model.strip()
+        role, _, model = " ".join(part.lower().split()).partition(" ")
         allowed = (OFF,) if role == "cross" else NAMED + ((OFF,) if role == "critic" else ()) if role in ROLE_ROW else ()
         if model not in allowed:
             raise SystemExit(f"route: {where} Models: cannot read {part!r}{HOW}")
@@ -79,26 +101,23 @@ def phase_choice(pdir: Path, role: str) -> tuple:
     except FileNotFoundError:
         return None, None, []
     found, warnings = [], []
-    for n, label, value, quoted in _label_lines(text):
+    for n, label, value, ignored in _label_lines(text):
         if label == "Drafter" and role != "drafter":
             continue
         where = f"{pdir.name}'s intent.md line {n}:"
-        if quoted:
-            warnings.append(f"warning={where} {label}: stands right under a quoted line, so it was read as part of the "
-                            "quote; to set it, put a blank line above it")
-            continue
-        words = value.lower().split()
-        if label == "Models":
-            choice = _models_line(value, where)
-            prose, model = not choice, choice.get(role)
+        if not ignored and not _reads_as_setting(label, value):
+            ignored = "was read as prose, not as a setting"
+        if ignored:
+            warnings.append(f"warning={where} {label}: {ignored}, and sets nothing; to set a model,{HOW[1:]}")
+        elif label == "Models":
+            model = _models_line(value, where).get(role)
+            if model:
+                found.append((model, f"phase {pdir.name} Models: {role} {model}"))
         else:
-            prose, model = len(words) != 1, words[0] if words else None
-            if not prose and model not in NAMED:
+            model = value.lower().rstrip(". ")
+            if model not in NAMED:
                 raise SystemExit(f"route: {where} names the drafter {value!r}{HOW}")
-        if prose:
-            warnings.append(f"warning={where} {label}: was read as prose, not as a setting; to set a model,{HOW[1:]}")
-        elif model:
-            found.append((model, f"phase {pdir.name} {label}: {model if label == 'Drafter' else f'{role} {model}'}"))
+            found.append((model, f"phase {pdir.name} Drafter: {model}"))
     if len({model for model, _source in found}) > 1:
         raise SystemExit(f"route: {pdir.name}'s intent.md names two models for the {role} "
                          f"({', '.join(source for _model, source in found)}){HOW}")

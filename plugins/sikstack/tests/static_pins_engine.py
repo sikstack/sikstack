@@ -12,7 +12,8 @@
 # path's unlink, rmdir, write_text, write_bytes, touch; open/fdopen for writing. A git runner that takes its subcommand
 # from a variable is a known one (the workspace's own repo goes through wf_gitio._git, which guards its mutations), and a
 # literal git mutation outside _git is allowed only where no workspace exists yet.
-_ENGINE_GUARD_FREE_MODULES = {"wf_init.py", "wf_migrate.py", "wf_setup.py", "wf_shared.py", "wf_library.py", "wf_library_core.py"}  # before a workspace exists, or none at all (wf_shared: ~/.local only)
+_ENGINE_GUARD_FREE_MODULES = {"wf_init.py", "wf_migrate.py", "wf_setup.py", "wf_shared.py", "wf_library.py", "wf_library_core.py",
+                               "adapter_run_agent.py"}  # before a workspace exists, or none at all (wf_shared: ~/.local only; run-agent: a temporary folder and the caller's --out)
 _ENGINE_GUARD_ALLOW = {
     "wf_stamp.py:_write_text_raw",  # write_text's body, behind engine_write
     "wf_cloud.py:_cloud_write_bytes", "wf_cloud.py:_cloud_remove",  # sikstack's truth landing in a pull (judged after it)

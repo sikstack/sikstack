@@ -1,0 +1,606 @@
+"""The adapter's `run-agent`: one headless run of the code reader, the cross-reviewer, the design critic or the design
+drafter, on agy or (the cross-reviewer's fallback) Claude Code. Stdlib only, no workspace and no engine: a recipe of
+adapter_recipes.py, whose CALLER names the harness that called.
+
+- **The run's folder.** Everything is laid in one `sikstack-run-*` temp folder, always removed: the plugin's agents,
+  skills and templates (`plugin/`), the caller's files (`in/`), the output (`out/`) and, for the two readers, a clone
+  (`repo/`) at the named head, or of the working tree, with no remote and no `.sikstack/` or `.env*` in its tree. The
+  design agents work in the real checkout (`--cwd`). The clone is for the work's sake, not a jail: the user's own agy
+  and Claude settings apply, and nothing is added to them.
+- **Done is the output file with its end line (END_LINE), never the reply**: one refused read empties agy's reply and
+  still exits 0. Only a finished file and its `repro/` reach `--out`'s folder, the end line taken off.
+- **No other model, no retry.** The one exception is the cross-reviewer called from Antigravity: Opus on agy's Claude
+  quota, else Claude Code's Opus.
+- **Nothing is left running.** The tool starts in a session of its own; its group, and each group a descendant of it
+  opened (a tool's shell gets its own), ends with the run, on the limit and on a stop signal too."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import adapter_writer as writer
+
+READERS, DESIGNERS = ("code-reader", "cross-reviewer"), ("design-critic", "design-drafter")
+CROSS = "cross-reviewer"
+CROSS_PAGE = "skills/review-phase/reference/cross.md"
+PAGE_FOLDERS = ("agents", "skills", "templates")  # what the agents' texts name by plugin root
+END_LINE = "END OF FILE"
+TIMEOUT_MINUTES = 60
+BRIEF_CAP = 64 * 1024  # bytes: agy cut a long message without a word; the rest goes in --file
+KILL_WAIT = 5  # seconds between SIGTERM and SIGKILL
+# A model's name: agy's id for it, its version the group. The newest listed one is taken.
+MODEL_IDS = {"helium": r"gemini-(?:([\d.-]+)-)?helium", "neon": r"gemini-(?:([\d.-]+)-)?neon",
+             "carbon": r"gemini-(?:([\d.-]+)-)?carbon", "sonnet": r"claude-sonnet-(?:([\d.-]+))?",
+             "opus": r"claude-opus-(?:([\d.-]+))?"}
+MODELS_SAID = "helium, neon, sonnet or opus"
+# What a run needs of the caller's environment: who and where the user is, the way to the network, the tools' sign-in.
+ENV_KEEP = ("HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "TMPDIR", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME",
+            "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy",
+            "https_proxy", "no_proxy", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS")
+
+RUN_AGENT_HELP = (
+    "Run one agent headless and leave its finished output file at --out. The model runs on agy; the cross-reviewer "
+    "takes none: from Claude Code it is agy's Neon, from Antigravity Opus on agy, else Claude Code's Opus. A reader "
+    "works in a throwaway clone of --repo, a design agent in --cwd. A real review takes 10 to 25 minutes: start it in "
+    "the background. Exit 0 with done=<out> and a usage= line; exit 1 with one reason= line and nothing new at --out. The "
+    "cross-reviewer alone, when its tool is absent, signed out or out of quota: exit 0, cross=skipped reason=<why>, "
+    "that line as the file at --out. Run it outside a sandbox")
+
+
+class RunFail(Exception):
+    """`unusable`: the tool could not start its work, so the cross-reviewer goes to its next tool, or skips."""
+    def __init__(self, reason: str, detail: str, unusable: bool = False):
+        super().__init__(detail)
+        self.reason, self.unusable = reason, unusable
+
+
+def run_agent_add_args(p) -> None:
+    p.add_argument("agent", help="code-reader, cross-reviewer, design-critic or design-drafter (a sikstack: prefix is fine)")
+    p.add_argument("--model", metavar="NAME", help=f"{MODELS_SAID}; the cross-reviewer takes none")
+    p.add_argument("--effort", default="high", help="default high")
+    p.add_argument("--brief", metavar="F", help="what you tell the agent, in a file")
+    p.add_argument("--file", metavar="F", action="append", default=[], help="a file laid beside the brief (repeatable)")
+    p.add_argument("--out", metavar="F", help="where the finished file goes, a reader's probes in repro/ beside it")
+    p.add_argument("--repo", metavar="DIR", help="a reader's repo, cloned")
+    at = p.add_mutually_exclusive_group()
+    at.add_argument("--head", metavar="SHA", help="with --repo: the commit to read")
+    at.add_argument("--working-tree", action="store_true", help="with --repo: HEAD with the uncommitted and untracked files")
+    p.add_argument("--cwd", metavar="DIR", help="a design agent's folder, in the real checkout")
+    p.add_argument("--timeout", metavar="MINUTES", type=float, default=TIMEOUT_MINUTES, help=f"default {TIMEOUT_MINUTES}")
+    p.add_argument("--check", action="store_true", help="cross-reviewer only: can it run? No quota spent, exit 0")
+
+
+# --- the tools -------------------------------------------------------------------------------------------------------
+
+def _env() -> dict:
+    return {k: v for k, v in os.environ.items() if k in ENV_KEEP or k.startswith("LC_")}
+
+
+def _ask(cmd: list):
+    """(exit code, stdout, stderr) of one short question to a tool."""
+    try:
+        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_env(),
+                           cwd=tempfile.gettempdir(), timeout=90, encoding="utf-8", errors="replace")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 1, "", str(exc)
+    return p.returncode, p.stdout, p.stderr
+
+
+def _refuse_sandbox() -> None:
+    """Antigravity's own shell sandbox hides the home folder, where both tools and their sign-ins are, so everything
+    in it would read as not installed: refused on macOS, not there on Linux."""
+    home = Path.home()
+    hidden = bool(os.environ.get("ANTIGRAVITY_AGENT")) and not (home / ".gemini").is_dir()
+    for d in (home / ".gemini", home / ".claude", home / ".local" / "bin"):
+        try:
+            os.listdir(str(d))
+        except PermissionError:
+            hidden = True
+        except OSError:
+            pass
+    if hidden:
+        raise RunFail("sandboxed", "this shell is in a sandbox, where neither agy nor Claude Code can start: run the "
+                                   "same command outside it")
+
+
+def _tool(name: str) -> str:
+    exe = shutil.which(name)
+    if exe is None:
+        raise RunFail("tool-missing", f"{name} is not on PATH", unusable=True)
+    return exe
+
+
+def _agy_quota(exe: str, name: str) -> None:
+    """RunFail when agy is signed out or the model's quota is used up (`agy usage` is free). A bucket at 0 comes as 0,
+    or with no fraction beside its reset time; one that says neither stops nothing."""
+    rc, out, err = _ask([exe, "usage", "--json"])
+    if rc != 0:
+        said = writer._writer_oneline(err or out or "no answer")
+        reason = "signed-out" if re.search(r"sign in|log ?in|auth", said, re.I) else "quota-unreadable"
+        raise RunFail(reason, f"agy usage: {said}", unusable=True)
+    kind = "3p-" if name in ("sonnet", "opus") else "gemini-"
+    try:
+        buckets = [b for g in json.loads(out)["command"]["data"]["groups"] for b in g["buckets"]
+                   if str(b.get("id")).startswith(kind)]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return
+    for b in buckets:
+        left = b.get("remaining_fraction", 0 if b.get("reset_time") else None)
+        if isinstance(left, (int, float)) and left <= 0:
+            until = f", back at {b['reset_time']}" if b.get("reset_time") else ""
+            raise RunFail("no-quota", f"agy's quota {b['id']} is used up{until}", unusable=True)
+
+
+def _agy_model(exe: str, name: str, effort: str) -> str:
+    """The newest id `agy models` lists for the name at that effort."""
+    rc, out, err = _ask([exe, "models"])
+    if rc != 0:
+        raise RunFail("error", f"agy models: {writer._writer_oneline(err or out or 'no answer')}", unusable=True)
+    pattern = re.compile(MODEL_IDS[name] + "-" + re.escape(effort))
+    found = []
+    for line in out.splitlines():
+        m = pattern.fullmatch((line.split() or [""])[0])
+        if m:
+            found.append(([int(n) for n in re.findall(r"\d+", m.group(1) or "")], m.group(0)))
+    if not found:
+        raise RunFail("model-refused", f"agy lists no {name} at effort {effort}", unusable=True)
+    return max(found)[1]
+
+
+def _ready(tool: str, name: str, effort: str):
+    """(executable, model id) of a tool that can run the model now, or RunFail."""
+    exe = _tool(tool)
+    if tool == "claude":
+        if _ask([exe, "auth", "status"])[0] != 0:
+            raise RunFail("signed-out", "Claude Code is not signed in (claude auth login)", unusable=True)
+        return exe, name
+    _agy_quota(exe, name)
+    return exe, _agy_model(exe, name, effort)
+
+
+def _command(tool: str, exe: str, model: str, a, run: Path, limit: int):
+    """The headless command line; the message goes in on stdin."""
+    more = [] if a.repo else ["--add-dir", str(run), "--add-dir", str(a.out.parent)]
+    if tool == "claude":
+        return [exe, "-p", "--model", model, "--effort", a.effort, "--permission-mode", "auto", "--output-format", "json",
+                "--no-session-persistence", *more]
+    # The sandbox would stop a design server and a browser, so only the readers get it.
+    return [exe, "--print=", "--input-format", "stream-json", "--output-format", "stream-json", "--mode", "auto",
+            *(["--sandbox"] if a.repo else []), "--no-server", "--model", model, "--print-timeout", f"{limit}s",
+            "--log-file", str(run / "agy.log"), *more]
+
+
+# --- the run's folder ------------------------------------------------------------------------------------------------
+
+def _git(at: Path, *argv: str) -> bytes:
+    env = {**_env(), "GIT_LFS_SKIP_SMUDGE": "1"}
+    p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+                        "-C", str(at), *argv], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    if p.returncode != 0:
+        raise RunFail("error", f"git {argv[0]}: {writer._writer_oneline(p.stderr.decode(errors='replace'))}")
+    return p.stdout
+
+
+def _left_out(path: str) -> bool:
+    return any(part == ".sikstack" or part.startswith(".env") for part in path.split("/"))
+
+
+def _clone(src: Path, head, dst: Path) -> str:
+    """A clone of `src` at `head`, or (None) at HEAD with its working tree laid on; the commit it is at. Every branch,
+    remote branch and tag comes along (a brief's base may be any of them), a stash does not."""
+    try:
+        want = _git(src, "rev-parse", "--verify", f"{head or 'HEAD'}^{{commit}}").decode().strip()
+    except RunFail:
+        raise RunFail("usage", f"{src} holds no commit {head or 'yet'}")
+    dst.mkdir()
+    _git(dst, "init", "-q", "--template=")
+    _git(dst, "-c", "protocol.version=2", "-c", "protocol.file.allow=always", "fetch", "-q", "--update-head-ok",
+         "--update-shallow", "--no-tags", "--no-recurse-submodules", str(src), want, "+refs/heads/*:refs/heads/*",
+         "+refs/remotes/*:refs/remotes/*", "+refs/tags/*:refs/tags/*")
+    (dst / ".git" / "FETCH_HEAD").unlink()  # it names the original
+    (dst / ".git" / "info").mkdir(exist_ok=True)
+    (dst / ".git" / "info" / "sparse-checkout").write_text("/*\n!.sikstack\n!.env*\n", encoding="utf-8")
+    _git(dst, "config", "core.sparseCheckout", "true")
+    _git(dst, "config", "core.sparseCheckoutCone", "false")
+    _git(dst, "checkout", "-q", "--detach", want)
+    if head is None:
+        _lay_tree(src, dst)
+    return want
+
+
+def _lay_tree(src: Path, dst: Path) -> None:
+    """The working tree over a clone at its HEAD: what git says changed since HEAD, and the untracked files."""
+    names = lambda out: [n for n in os.fsdecode(out).split("\0") if n]  # noqa: E731
+    new = set(names(_git(src, "ls-files", "-z", "--others", "--exclude-standard")))
+    diff = names(_git(src, "diff", "-z", "--no-ext-diff", "--no-renames", "--name-status", "HEAD"))
+    changed = dict(zip(diff[1::2], diff[::2]))
+    paths = sorted(p for p in new | set(changed) if not _left_out(p))
+    there = [p for p in paths if os.path.lexists(str(src / p)) and (changed.get(p) != "D" or p in new)]
+    for p in set(paths) - set(there):
+        if os.path.lexists(str(dst / p)) and not _is_dir(dst / p):
+            (dst / p).unlink()
+    for p in there:
+        if _is_dir(src / p):  # a submodule, or a repo of its own
+            continue
+        if _is_dir(dst / p):
+            shutil.rmtree(str(dst / p))
+        (dst / p).parent.mkdir(parents=True, exist_ok=True)
+        if os.path.lexists(str(dst / p)):
+            (dst / p).unlink()
+        shutil.copy2(str(src / p), str(dst / p), follow_symlinks=False)
+
+
+def _is_dir(p: Path) -> bool:
+    return p.is_dir() and not p.is_symlink()
+
+
+def _plugin_root() -> Path:
+    """The plugin whose texts the run takes: the one this file is in, else (the machine's shared engine holds no
+    agents or skills) the calling harness's own."""
+    here = Path(__file__).resolve().parents[2]
+    if (here / "agents").is_dir() and (here / "skills").is_dir():
+        return here
+    import adapter_recipes
+    if str(here / "scripts") not in sys.path:
+        sys.path.append(str(here / "scripts"))
+    import wf_shared
+    return wf_shared.harness_plugin_root(adapter_recipes.CALLER)
+
+
+def _lay_pages(run: Path, agent: str):
+    """The plugin's pages in the run's folder, their plugin-root paths made to point there; (the page's path, text)."""
+    root, at = _plugin_root(), run / "plugin"
+    page = CROSS_PAGE if agent == CROSS else f"agents/{agent}.md"
+    if not (root / page).is_file():
+        raise RunFail("error", f"{root} holds no {page}: update the sikstack plugin")
+    for folder in PAGE_FOLDERS:
+        if (root / folder).is_dir():
+            shutil.copytree(str(root / folder), str(at / folder), ignore=shutil.ignore_patterns("__pycache__"))
+    for md in at.rglob("*.md"):
+        text = md.read_text(encoding="utf-8")
+        md.write_text(text.replace("${CLAUDE_PLUGIN_ROOT}", str(at)), encoding="utf-8")
+    text = (at / page).read_text(encoding="utf-8")
+    return at / page, re.sub(r"\A---\n.*?\n---\n+", "", text, flags=re.S)
+
+
+def _lay_files(run: Path, files: list) -> dict:
+    """Each --file under its own base name (a repeated one numbered): {the caller's path: the copy}."""
+    laid = {}
+    (run / "in").mkdir()
+    for f in files:
+        at, n = run / "in" / f.name, 2
+        while at.exists() or at.name == "brief.md":
+            at, n = run / "in" / f"{n}-{f.name}", n + 1
+        shutil.copyfile(str(f), str(at))
+        laid[f] = at
+    return laid
+
+
+def _message(a, run: Path, page: Path, text: str, sha, laid: dict, limit: int) -> str:
+    out = run / "out" / a.out.name
+    moved = {**laid, a.out: out}
+    if a.repo:
+        moved.update({a.out.parent / "repro": run / "out" / "repro", a.repo: run / "repo", a.repo_said: run / "repo"})
+    brief = a.brief.read_text(encoding="utf-8")
+    for old in sorted(moved, key=lambda p: -len(str(p))):
+        for said in {str(old), os.path.realpath(str(old))}:
+            brief = re.sub(r"(?<![\w./-])" + re.escape(said) + r"(?![\w-]|\.\w)", lambda _m, to=moved[old]: str(to), brief)
+    (run / "in" / "brief.md").write_text(brief, encoding="utf-8")
+    rules = [f"You run headless, once, in `{run if a.repo else a.cwd}`. Nobody answers a question, and nobody reads "
+             "your reply.", "",
+             f"- **Your result is one file, `{out}`**, wherever the page or the brief names your output file. What the page "
+             f"asks you to return goes into it too. When it is whole, add `{END_LINE}` as its last line: a file without "
+             "that line is thrown away. Never end your turn before it is there.",
+             f"- You have {max(1, limit // 60)} minutes. Write the file as you go."]
+    if a.repo:
+        laid_on = "" if a.head else ", with its uncommitted and untracked files laid on it (`git diff HEAD`, `git status`)"
+        rules += [f"- `{run / 'repo'}` is a throwaway clone of the repo at {sha}{laid_on}. It is your scratch checkout: make "
+                  "no other one. It has no remote, and `.sikstack/` and `.env*` files are left out on purpose: that is no "
+                  f"finding. Your probes go in `{run / 'out' / 'repro'}`.",
+                  f"- Stay in `{run}`: read and write nothing outside it but system tools and the temp folders you or a "
+                  "test makes."]
+    else:
+        rules += [f"- The file is put at `{a.out}` when you end; never write there yourself. Paths in it are relative to "
+                  f"`{a.out.parent}`, where any other file the page asks for goes."]
+        if out.exists():
+            rules += ["- Your result file already holds its earlier text: go on from it."]
+    rules += ["- A refused action is an answer: go on without it. Stop every process you started. If git says it cannot "
+              "read its global config, put `GIT_CONFIG_GLOBAL=/dev/null` before the command."]
+    if laid:
+        rules += ["- Files for you: " + ", ".join(f"`{p}`" for p in laid.values()) + "."]
+    return "\n".join(rules + ["", f"# The page you work by (`{page}`; a path in it that starts with `../` is read from "
+                              "there)", "", text.strip(), "", "# The brief", "", brief.strip(), ""])
+
+
+# --- the process -----------------------------------------------------------------------------------------------------
+
+def _groups(leader: int, known: set) -> set:
+    """The process groups of the run that hold a process now: the tool's own, and each one a descendant opened. One
+    that emptied is dropped, so a number the system gives out again is never taken for ours."""
+    try:
+        p = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid="], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return {leader}
+    rows = [tuple(map(int, r.split())) for r in p.stdout.decode().splitlines() if len(r.split()) == 3]
+    known = (known | {leader}) & {pgid for _, _, pgid in rows}
+    ours = {leader}
+    while True:
+        more = {pid for pid, ppid, pgid in rows if ppid in ours or pgid in known} - ours
+        if not more:
+            return known
+        ours |= more
+        known |= {pgid for pid, _, pgid in rows if pid in more}
+
+
+def _end(proc, groups: set) -> None:
+    """End every group: SIGTERM, a short wait, SIGKILL."""
+    def send(sig):
+        left = set()
+        for g in groups:
+            try:
+                os.killpg(g, sig)
+                left.add(g)
+            except (ProcessLookupError, PermissionError):  # none left (macOS: only a dead one)
+                pass
+        return left
+    groups = send(signal.SIGTERM)
+    until = time.monotonic() + KILL_WAIT
+    while groups and time.monotonic() < until:
+        proc.poll()
+        time.sleep(0.05)
+        groups = send(0)
+    send(signal.SIGKILL)
+    if proc.poll() is None:
+        proc.kill()
+    proc.wait()
+
+
+def _remove(folder: Path) -> None:
+    def again(_fn, path, _exc):  # a folder a probe made read-only
+        for p in (os.path.dirname(path), path):
+            try:
+                os.chmod(p, stat.S_IRWXU)
+            except OSError:
+                pass
+        try:
+            shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.unlink(path)
+        except OSError:
+            pass
+    shutil.rmtree(str(folder), onerror=again)
+    if folder.exists():
+        print(f"left={folder} (it could not be removed whole)")
+
+
+def _finished(path: Path):
+    """The output file's text without its end line, or None when it is not there or has none."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace").rstrip()
+    except OSError:
+        return None
+    body, _, last = text.rpartition("\n")
+    return body.rstrip() + "\n" if last.strip(" `*_") == END_LINE and body.strip() else None
+
+
+def _hand_over(text: str, repro: Path, out: Path) -> None:
+    """The probes, then the file, so a file at --out is always a whole result. No `.git`, and nothing but plain files."""
+    def skip(folder, names):
+        return [n for n in names if n in (".git", "__pycache__") or not (
+            os.path.islink(os.path.join(folder, n)) or os.path.isdir(os.path.join(folder, n))
+            or os.path.isfile(os.path.join(folder, n)))]
+    if repro.is_dir():
+        shutil.copytree(str(repro), str(out.parent / "repro"), symlinks=True, ignore=skip, dirs_exist_ok=True)
+    part = out.with_name(f".{out.name}.part")
+    part.write_text(text, encoding="utf-8")
+    os.replace(str(part), str(out))
+
+
+def _claude_result(out: str):
+    try:
+        found = json.loads(out)
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def _why(tool: str, model: str, rc, out: str, err: str, a) -> RunFail:
+    """Why a run that ended by itself left no finished file."""
+    if tool == "claude":
+        r = _claude_result(out) or {}
+        said = writer._writer_oneline(r.get("result") or err or "no answer")
+        if r.get("is_error") and re.search(r"hit your .*limit|usage limit", said, re.I):
+            return RunFail("no-quota", f"Claude Code: {said}", unusable=(r.get("num_turns") or 0) <= 1)
+        if rc != 0 or r.get("is_error") or not r:
+            return RunFail("error", f"Claude Code exit {rc}: {said}")
+        denied = {d.get("tool_name") for d in r.get("permission_denials") or [] if isinstance(d, dict)}
+    else:
+        r = writer._writer_result(out)
+        if rc != 0 or not r or r.get("status") != "SUCCESS":
+            f = writer.writer_fail_reason(rc, out, err, r, model)
+            return RunFail(f.reason, str(f).partition(" -- ")[0], unusable=f.reason == "model-refused")
+        said = writer._writer_oneline(r.get("response") or "nothing")
+        denied = {d.get("action") if isinstance(d, dict) else d for d in r.get("denied_actions") or []}
+    refused = f"; refused: {', '.join(sorted(map(str, denied)))}" if denied else ""
+    return RunFail("unfinished", f"the run ended with no finished {a.out.name}{refused}; it said: {said}")
+
+
+def _run(tool: str, name: str, exe: str, model: str, a) -> str:
+    """One run; the usage= line once the file is at --out, or RunFail."""
+    limit = max(1, round(a.timeout * 60))
+    run = proc = None
+    groups = set()
+    t0 = time.monotonic()
+    try:
+        run = Path(os.path.realpath(tempfile.mkdtemp(prefix="sikstack-run-")))
+        (run / "out" / "repro").mkdir(parents=True)
+        sha = _clone(a.repo, a.head, run / "repo") if a.repo else None
+        page, text = _lay_pages(run, a.agent)
+        laid = _lay_files(run, a.file)
+        if a.agent == "design-drafter" and a.out.is_file():
+            shutil.copyfile(str(a.out), str(run / "out" / a.out.name))
+        message = _message(a, run, page, text, sha, laid, limit)
+        if tool == "agy":
+            message = json.dumps({"event": "user", "message": {"role": "user", "content": message}}, ensure_ascii=False) + "\n"
+        (run / "message").write_text(message, encoding="utf-8")
+        with open(str(run / "message"), "rb") as i, open(str(run / "stdout"), "wb") as o, open(str(run / "stderr"), "wb") as e:
+            try:
+                proc = subprocess.Popen(_command(tool, exe, model, a, run, limit), cwd=str(run if a.repo else a.cwd),
+                                        env=_env(), stdin=i, stdout=o, stderr=e, start_new_session=True)
+            except OSError as exc:
+                raise RunFail("error", f"{tool} could not start: {exc}")
+        # the tool is told the limit too: past it, a little longer to end by itself
+        until = time.monotonic() + limit + min(60, limit)
+        while proc.poll() is None and time.monotonic() < until:
+            groups = _groups(proc.pid, groups)
+            try:
+                proc.wait(timeout=min(2, max(0.05, until - time.monotonic())))
+            except subprocess.TimeoutExpired:
+                pass
+        rc = proc.returncode
+        done = _finished(run / "out" / a.out.name)
+        out, err = ((run / f).read_text(encoding="utf-8", errors="replace") for f in ("stdout", "stderr"))
+        if done is None:
+            if rc is None:
+                raise RunFail("timeout", f"no finished {a.out.name} within {limit // 60 or 1} min; it was stopped")
+            why = _why(tool, model, rc, out, err, a)
+            if tool == "agy" and why.reason != "model-refused":
+                try:
+                    _agy_quota(exe, name)  # a run the quota cut off says so in no known words
+                except RunFail as now:
+                    if now.reason == "no-quota":
+                        raise RunFail("no-quota", f"the run was cut off: {now}")
+            raise why
+        writer._writer_hold_signals()
+        _hand_over(done, run / "out" / "repro", a.out)
+        if tool == "claude":
+            r = _claude_result(out) or {}
+            model = next((m for m in r.get("modelUsage") or {} if name in m), model)
+            spent = {**(r.get("usage") or {}), "cost_usd": r.get("total_cost_usd")}
+        else:
+            spent = (writer._writer_result(out) or {}).get("usage")
+        return writer._writer_usage_line({"tool": tool, "model": model}, spent if isinstance(spent, dict) else {},
+                                         time.monotonic() - t0)
+    finally:
+        held = {sig: signal.signal(sig, signal.SIG_IGN) for sig in writer.WRITER_STOP_SIGNALS}  # a second ^C cuts nothing
+        try:
+            if proc is not None:
+                _end(proc, _groups(proc.pid, groups))
+            if run is not None:
+                _remove(run)
+        finally:
+            for sig, handler in held.items():
+                signal.signal(sig, handler)
+
+
+# --- the command -----------------------------------------------------------------------------------------------------
+
+def _tools(a) -> list:
+    """The (tool, model name)s a run may take, in order: one, but for the cross-reviewer from Antigravity."""
+    import adapter_recipes
+    if a.agent != CROSS:
+        return [("agy", a.model)]
+    return [("agy", "opus"), ("claude", "opus")] if adapter_recipes.CALLER == "antigravity" else [("agy", "neon")]
+
+
+def _read_args(a) -> None:
+    """The arguments checked, their paths made absolute."""
+    def bad(text):
+        raise RunFail("usage", text)
+    a.agent = a.agent[len("sikstack:"):] if a.agent.startswith("sikstack:") else a.agent
+    if a.agent not in READERS + DESIGNERS:
+        bad(f"no agent {a.agent} here (code-reader, cross-reviewer, design-critic, design-drafter)")
+    if a.agent == CROSS and a.model:
+        bad("the cross-reviewer takes no --model: it runs on the other provider's strong one")
+    if a.check:
+        return None if a.agent == CROSS else bad("--check is the cross-reviewer's")
+    if a.agent != CROSS and a.model not in MODEL_IDS:
+        bad(f"--model {a.model or 'is missing'}: name {MODELS_SAID}")
+    if not (a.brief and a.out):
+        bad("--brief and --out are needed")
+    if a.agent in READERS and not (a.repo and (a.head or a.working_tree) and not a.cwd):
+        bad(f"{a.agent} takes --repo with --head or --working-tree")
+    if a.agent in DESIGNERS and (a.repo or not a.cwd):
+        bad(f"{a.agent} takes --cwd")
+    if not a.timeout > 0:
+        bad("--timeout is a number of minutes above 0")
+    full = lambda p: Path(os.path.abspath(os.path.expanduser(p)))  # noqa: E731
+    a.brief, a.out, a.file = full(a.brief), full(a.out), [full(f) for f in a.file]
+    for f in [a.brief, *a.file]:
+        if not f.is_file():
+            bad(f"no file {f}")
+    if a.brief.stat().st_size > BRIEF_CAP:
+        bad(f"the brief is over {BRIEF_CAP // 1024} KB: put its long parts in --file")
+    if not a.out.parent.is_dir():
+        bad(f"no folder {a.out.parent}")
+    if a.repo:
+        if a.out.exists():
+            bad(f"{a.out} is there already")
+        said, a.repo = full(a.repo), Path(os.fsdecode(_git(full(a.repo), "rev-parse", "--show-toplevel")).rstrip("\n"))
+        a.repo_said = said if os.path.realpath(str(said)) == os.path.realpath(str(a.repo)) else a.repo
+    else:
+        a.cwd = full(a.cwd)
+        if not a.cwd.is_dir():
+            bad(f"no folder {a.cwd}")
+
+
+def _stopped(signum, _frame):
+    raise RunFail("stopped", f"by {signal.Signals(signum).name}; the run was ended and its folder removed")
+
+
+def cmd_run_agent(a) -> int:
+    old = {sig: signal.signal(sig, _stopped) for sig in writer.WRITER_STOP_SIGNALS
+           if signal.getsignal(sig) is not signal.SIG_IGN}
+    try:
+        return _main(a)
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
+
+
+def _main(a) -> int:
+    said, why, model = "", [], a.model
+    try:
+        _read_args(a)
+        _refuse_sandbox()
+        tools = _tools(a)
+        for tool, name in tools:
+            model = name
+            try:
+                exe, model = _ready(tool, name, a.effort)
+                if a.check:
+                    said = f"cross=ready with={tool} {model}"
+                    break
+                usage = _run(tool, name, exe, model, a)
+                said = f"done={a.out}\n{usage}"
+                break
+            except RunFail as exc:
+                # a run the quota cut off is a failure, unless there is a tool after it
+                if a.agent != CROSS or not (exc.unusable or exc.reason == "no-quota" and (tool, name) != tools[-1]):
+                    raise
+                why.append(f"{exc.reason} {tool} {model}: {exc}")
+        else:
+            said = "cross=skipped reason=" + writer._writer_oneline("; then ".join(why), 600)
+            if not a.check:
+                _hand_over(said + "\n", Path(os.devnull), a.out)
+    except Exception as exc:  # noqa: BLE001 - a full disk, a file that went away: one line, never a traceback
+        writer._writer_hold_signals()
+        if not isinstance(exc, RunFail):
+            exc = RunFail("error", f"{type(exc).__name__}: {exc}")
+        line = writer._writer_oneline(f"reason={exc.reason} {model or a.agent}: {exc}", 900)
+        if a.check:
+            print("cross=skipped " + line)
+            return 0
+        begun = a.agent == "design-drafter" and not exc.unusable and exc.reason not in ("usage", "sandboxed")
+        print(line + (f" (part of its edits may be in {a.cwd})" if begun else ""))
+        return 1
+    writer._writer_hold_signals()
+    print(said)
+    return 0

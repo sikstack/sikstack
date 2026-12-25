@@ -11,7 +11,7 @@ from wf_model import (
 )
 from wf_stamp import write_text
 from wf_ids import clean_cell, h2_sections
-from wf_select import BARRIER_KINDS, slice_barrier, slice_declared
+from wf_select import BARRIER_KINDS, beside_design, slice_barrier, slice_declared
 
 
 # Declaration at the cut (v77; advice since the thin engine). A decomposition should leave every open middle
@@ -53,7 +53,8 @@ def parallel_plan(phase: dict) -> list:
 
 
 def parallel_plan_lines(phase: dict) -> list:
-    """`parallel_plan=` and `parallel_rounds=` lines for a phase's open slices (none when nothing is open)."""
+    """`parallel_plan=` and `parallel_rounds=` lines for a phase's open slices (none when nothing is open), then one
+    `design_stop=` line per open declared design: what may run while it waits for the operator, and what waits with it."""
     rounds = parallel_plan(phase)
     if not rounds:
         return []
@@ -66,7 +67,17 @@ def parallel_plan_lines(phase: dict) -> list:
         summary = f"{len(rounds)} rounds for {total} open slices; {together} run beside another (widest round: {widest})"
     else:
         summary = f"{len(rounds)} rounds for {total} open slices; a chain: no two slices run together"
-    return [f"parallel_plan={phase.get('id')}: {shown_rounds}", f"parallel_rounds={summary}"]
+    lines = [f"parallel_plan={phase.get('id')}: {shown_rounds}", f"parallel_rounds={summary}"]
+    opened = [s for batch in rounds for s in batch]
+    for s in opened:
+        if s.get("kind") != "co-work" or not slice_declared(s):
+            continue
+        beside = [x.get("id") for x in beside_design(phase, s.get("id"))]
+        later = opened[opened.index(s) + 1:]
+        may = " + ".join(short(x) for x in later if x.get("id") in beside) or "nothing"
+        held = ", ".join(short(x) for x in later if x.get("id") not in beside) or "nothing"
+        lines.append(f"design_stop={short(s)}: while it waits for the operator, {may} may run; held: {held}")
+    return lines
 
 
 SLICES_BEGIN = "<!-- slices:begin -->"

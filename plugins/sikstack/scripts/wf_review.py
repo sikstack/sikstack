@@ -11,7 +11,7 @@ from wf_model import _one_line, nested_repos, now_iso, PHASE_STATUSES, read_json
 from wf_stamp import write_json
 from wf_ids import append_event, head_commit, phase_execution, slice_dirs
 from wf_gitio import _git, _rev_parse
-from wf_select import git_current_branch, new_acceptance, phase_acceptance
+from wf_select import design_stop, git_current_branch, new_acceptance, phase_acceptance
 from wf_section import rebuild_index_and_state
 from wf_phases import require_phase, _set_phase_status, _set_slice_status, _with_host_anchors
 
@@ -356,6 +356,10 @@ def cmd_gate(args: argparse.Namespace) -> None:
                 f"  {WORKFLOW_CMD} gate {args.phase} require")
         if not (args.walkthrough or "").strip():
             raise SystemExit(f"gate {args.phase} open requires --walkthrough \"the concrete script: what to open or read, what to try; for a write outside this machine, its exact text or command and where it goes\"")
+        designs = [s["id"] for s in (read_json(d / "slice.json") for d in slice_dirs(pdir)) if design_stop(s)]
+        if designs:  # the run goes on beside a declared design's stop: a gate over it would hide what it asks
+            raise SystemExit(f"gate {args.phase} open: refused -- {', '.join(designs)} still waits for the operator's words at a "
+                             f"design stop; the gate opens once they answered it -- nothing was written")
         require_pass_record(args.phase, data, f"gate {args.phase} open")  # P125: the operator walks only what the record holds
         acceptance["walkthrough"] = args.walkthrough
         acceptance["requested_at"] = now_iso()

@@ -289,7 +289,7 @@ nb phase status P11 done >/dev/null 2>&1
   && ok "a done phase over budget prints no step in next or the card" || bad "a done phase still prints the step"
 
 # ---------------------------------------------------------------------------
-echo "== Test 10d: P42 the ready set -- an undeclared phase keeps its plain pointer, a declared dependency binds =="
+echo "== Test 10d: P42 the ready set -- an undeclared phase keeps its plain pointer, a declared dependency binds, a declared design's stop holds only what builds on it =="
 # On a copy of $F emptied of its phases: P1 is undeclared (the pointer, as before); P2 is declared and read through next once P1 is done.
 newtmp RSW; cp -R "$F/.." "$RSW/ws"; SW="$RSW/ws/.sikstack"; rm -rf "$SW/works/phases/active/"* "$SW/works/phases/archived/"*; rs() { ( cd "$SW" && python3 "$ENG" "$@" ); }
 { for n in 1 2; do rs phase new --phase "P$n" --name "Ready probe $n" --objective "ready probe" && rs slice finish "P$n.DECOMP" --outcome cut; done \
@@ -337,6 +337,55 @@ fe=$(rs slice finish P4.DECOMP --outcome cut 2>&1); fe_rc=$?
   && printf '%s\n' "$fe" | grep -qx 'advice: the acceptance gate is undeclared: sikstack gate P4 require | waive --note "why" (neither, for a phase that changes no product file and writes nothing outside this machine)' && ! printf '%s\n' "$fe" | grep -qi 'explain' \
   && ok "a decomposition finishing over an undeclared middle slice prints one advice: line naming it (beside the undeclared gate's), slice deps and gate require declare both and the finish prints no advice, only the engine's parallel plan, and a phase whose intent.md still has ## Explain gets the same advice, with no explain exemption (v77; 0.10.0; 0.24.0)" \
   || bad "declaration advice wrong (advice rc=$fr_rc, pass rc=$fp_rc, old-explain rc=$fe_rc) -- $fr / $fp / $fe"
+# A design stop holds only its own work. P1: S1 a design made with --depends-on, S2 and S5 independent of it, S3 on S1, S4 on S3, then
+# DECOMP2 and S6 behind it. P1.S1 waits as `wave`: next lists S2 alone and still says the operator is waited on; every
+# other stop, an undeclared design's and a design back in progress list nothing.
+SD="$RSW/design/.sikstack"; cp -R "$F/.." "$RSW/design"; rm -rf "$SD/works/phases/active/"* "$SD/works/phases/archived/"*; sd() { ( cd "$SD" && python3 "$ENG" "$@" 2>&1 ); }
+sd_stop() { sd slice status "$1" pending --stop-kind "$2" --on-words "$2 words"; }
+sd_ids() { sd next | sed -n "s/^$1=\([^ ]*\).*/\1/p"; }
+{ sd phase new --phase P1 --name "Design stop" --objective "design stop probe" && sd slice new --phase P1 --slice S1 --name look --kind co-work --order 10 --depends-on none > "$RSW/s1.txt" \
+  && sd slice new --phase P1 --slice S2 --name apart --order 20 --depends-on none && sd slice new --phase P1 --slice S3 --name builds --order 30 --depends-on S1 \
+  && sd slice new --phase P1 --slice S4 --name through --order 40 --depends-on S3 && sd slice new --phase P1 --slice S5 --name after --order 45 --depends-on S2 \
+  && sd slice new --phase P1 --slice DECOMP2 --name cut --kind decomposition --order 50 && sd slice new --phase P1 --slice S6 --name behind --order 60 --depends-on none \
+  && sd gate P1 require && sd slice finish P1.DECOMP --outcome cut > "$RSW/cut.txt" && sd slice start P1.S1 && sd_stop P1.S1 wave; } > "$RSW/design.txt" 2>&1 \
+  || bad "design-stop probe: setup failed -- $(tail -2 "$RSW/design.txt")"
+sd_n=$(sd next); sd_c=$(sd next --card); sd_k=$(sd check --no-rebuild)
+printf '%s\n' "$sd_n" | grep -q '^ready_slices=P1\.S2 -- beside the design stop of P1\.S1: ' && printf '%s\n' "$sd_n" | grep -qx 'waiting_on_operator=P1.S1' \
+  && printf '%s\n' "$sd_n" | grep -q '^WAITING ON OPERATOR: slice P1\.S1 is pending .* its report goes to the operator, then go on with the slices listed below$' \
+  && printf '%s\n' "$sd_n" | grep -qx 'stop_kind=wave' && printf '%s\n' "$sd_n" | grep -qx 'on_words=wave words' && ! printf '%s\n' "$sd_n" | grep -q 'advance nothing\|advance past it' \
+  && printf '%s\n' "$sd_c" | grep -q '^stop: wave ' && printf '%s\n' "$sd_c" | grep -q "^next action: the design's report goes to the operator, then go on with the wave below; " \
+  && printf '%s\n' "$sd_c" | grep -q '^wave: .*; ready=P1\.S2; stops=P1\.S1 -- .* start the ready ones: ' && ! printf '%s\n' "$sd_k" | grep -q '^warning: slice P1\.S1' \
+  && grep -q '^depends_on=none (declared design: ' "$RSW/s1.txt" && grep -qx 'design_stop=S1: while it waits for the operator, S2 + S5 may run; held: S3, S4, DECOMP2, S6, REVIEW' "$RSW/cut.txt" \
+  && ok "a declared design waiting at its stop: next says the operator is waited on and lists the independent slice alone as ready, the card says the same, check has no warning, and the decomposition's finish names what the stop holds" \
+  || bad "a declared design's stop -- $(printf '%s\n' "$sd_n" "$sd_c" | grep -E '^(WAITING|ready|next action|wave|stop)') / $(cat "$RSW/s1.txt" "$RSW/cut.txt")"
+sd_bad=""
+for k in decision operator-action limit other; do sd_stop P1.S1 "$k" >/dev/null; o=$(sd next)
+  printf '%s\n' "$o" | grep -qx 'ready_slices=none -- stopped by P1.S1 (pending): nothing new starts while a stop is on disk' \
+    && printf '%s\n' "$o" | grep -q '^WAITING ON OPERATOR: .* -- stop: start, finish or advance nothing' || sd_bad="$sd_bad [$k: $(printf '%s\n' "$o" | grep '^ready')]"; done
+sd slice status P1.S1 blocked >/dev/null; [ "$(sd_ids ready_slices)" = none ] || sd_bad="$sd_bad [blocked]"
+sd_stop P1.S1 wave >/dev/null; sd_stop P1.S2 decision >/dev/null; [ "$(sd_ids ready_slices)" = none ] || sd_bad="$sd_bad [beside a decision stop]"
+sd slice status P1.S2 todo >/dev/null; sd phase status P1 blocked >/dev/null; [ "$(sd_ids ready_slices)" = none ] || sd_bad="$sd_bad [phase blocked]"; sd phase status P1 in_progress >/dev/null
+sd slice start P1.S2 >/dev/null; sd slice status P1.S1 in_progress >/dev/null  # the operator answered while S2 runs
+[ "$(sd_ids current_slice)/$(sd_ids ready_slices)/$(sd_ids running_slices)" = P1.S1/none/P1.S2 ] \
+  && sd next --card | grep -q '^next action: .*; it goes on beside the running wave slices, never waiting for them$' || sd_bad="$sd_bad [the design back in progress]"
+sd_stop P1.S1 wave >/dev/null; sd slice finish P1.S2 --outcome x >/dev/null; [ "$(sd_ids ready_slices)" = P1.S5 ] || sd_bad="$sd_bad [S5 once S2 is done]"
+sd slice finish P1.S3 --outcome x >/dev/null; [ "$(sd_ids ready_slices)" = P1.S5 ] || sd_bad="$sd_bad [S4 through a done S3]"
+python3 - "$SD/works/phases/active/P1/slices/P1.S1/slice.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); del d["depends_declared"]; json.dump(d, open(sys.argv[1], "w"), indent=2)
+PY
+sd next | grep -qx 'ready_slices=none -- stopped by P1.S1 (pending): nothing new starts while a stop is on disk' || sd_bad="$sd_bad [an undeclared design]"
+sd slice deps P1.S1 --depends-on none | grep -qx 'declared P1.S1' && [ "$(sd_ids ready_slices)" = P1.S5 ] || sd_bad="$sd_bad [slice deps on the design]"
+sd slice deps P1.REVIEW --depends-on none >/dev/null && sd_bad="$sd_bad [slice deps took a review]"
+[ -z "$sd_bad" ] && ok "every other stop, a second stop beside it, a blocked phase, a design back in progress and an undeclared design hold everything; what names the design stays held through a done slice; slice deps declares a design, never a review" \
+  || bad "what a stop holds is wrong --$sd_bad"
+sd_w=""
+for s in S4 DECOMP2 REVIEW; do sd slice start "P1.$s" | grep -q "^warning: P1\.$s .*P1\.S1 waits for the operator at a design stop -- the ready set would not start it" || sd_w="$sd_w [$s unwarned]"; sd slice status "P1.$s" todo >/dev/null; done
+sd slice start P1.S5 | grep -q '^warning' && sd_w="$sd_w [S5 warned]"; sd slice start P1.S1 | grep -q '^warning' && sd_w="$sd_w [the design resumed beside S5 warned]"; sd_stop P1.S1 wave >/dev/null
+sd_g=$(sd gate P1 open --walkthrough probe); sd_grc=$?; sd review P1 --verdict pass >/dev/null && sd_w="$sd_w [a pass]"; sd close P1 >/dev/null && sd_w="$sd_w [a close]"
+[ -z "$sd_w" ] && [ "$sd_grc" -ne 0 ] && printf '%s\n' "$sd_g" | grep -q "^gate P1 open: refused -- P1\.S1 still waits for the operator's words at a design stop" && [ "$(sd_ids waiting_on_operator)" = P1.S1 ] \
+  && ok "slice start warns at what the waiting design holds, a barrier included, and not at an independent slice or the design itself; gate open, a pass and close refuse" \
+  || bad "beside a waiting design --$sd_w gate rc=$sd_grc $sd_g"
 
 # ---------------------------------------------------------------------------
 echo "== Test 10e: ids -- P<n>-<tail> minted with the next number beside P<n> and v73's P- tokens, an archived id is spent, two branches mint the same number and merge clean =="

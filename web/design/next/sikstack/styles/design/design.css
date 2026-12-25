@@ -1,0 +1,132 @@
+/* sikstack — the Design service's sheet (P77, next version for P170-v1): the project's Design list and a build's
+   viewer (`next/sikstack/design/list.tsx`, `next/sikstack/design/viewer.tsx`). Scoped like every system sheet:
+   it applies inside a `.ui` root and stops at `[data-ui-legacy]`. It declares no custom property. */
+@scope (.ui) to ([data-ui-legacy]) {
+
+/* the list's empty block: the command never breaks inside */
+.design-command { white-space: nowrap; }
+/* the list: a round's cell holds its title (the viewer's link), quiet commit metadata when titled, and the dirty mark */
+.design-build { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); min-width: 0; }
+.design-build > .link-strong { padding-block: var(--space-2); }
+.design-commit { flex: none; }
+.design-ver-cell { font-variant-numeric: tabular-nums; }
+/* the panel's border is the table's top edge: the heads draw none of their own (no filter bar sits over this table) */
+.design-builds thead th { border-top: 0; }
+/* tablet table range: tighten inline padding so branch names stay intact */
+@container tstack (min-width: 48em) and (max-width: 60em) {
+  .design-builds th, .design-builds td { padding-inline: var(--space-3); }
+  .design-builds th:first-child, .design-builds td:first-child { padding-left: var(--space-4); }
+  .design-builds th:last-child, .design-builds td:last-child { padding-right: var(--space-4); }
+}
+/* stacked, every round reads in one order: its title, then version, branch and recording, then (always on a line of
+   its own) sharing at the start and the date at the end; the zero-height break holds the line wherever line two ends */
+@container tstack (max-width: 48em) {
+  .table-stack .table.design-builds tbody tr { row-gap: var(--space-1); }
+  .table-stack .table.design-builds tbody tr:first-child { border-top: 0; }
+  .table-stack .table.design-builds td.is-main.has-control { margin-bottom: 0; padding-bottom: var(--space-1); }
+  .table-stack .table.design-builds .design-build { gap: var(--space-1) var(--space-3); }
+  .design-builds tbody tr::after { content: ""; flex: 1 0 100%; order: 1; height: 0; }
+  .design-builds td.design-sharing, .design-builds td.to-end { order: 2; }
+}
+
+/* the viewer's back row, one control tall, as the Workspace's */
+.design-top { display: flex; align-items: center; min-height: var(--control-h); }
+/* the viewer's version switcher, at the end of the page head */
+.page-head:has(> .design-actions) { position: relative; }
+/* the page head's end: the versions, then the one primary action, which opens the build */
+.design-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.design-ver { position: relative; display: flex; flex: none; }
+.design-ver-btn { font-variant-numeric: tabular-nums; }
+.design-ver-btn[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.design-ver-menu > .menu-list { max-height: calc(9 * var(--control-h)); }
+.design-ver-name { display: flex; align-items: baseline; gap: var(--space-2); }
+@container app (max-width: 30em) {
+  .design-ver { position: static; }
+  .design-ver-menu { right: 0; left: 0; width: auto; min-width: 0; max-width: none; }
+}
+/* viewing an earlier version: one calm inline bar with the jump back to newest */
+.design-earlier { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); align-self: stretch; margin-top: var(--space-3); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--surface); }
+.design-earlier-text { min-width: 0; }
+
+/* the build's facts, then its share link: under the title, or, with a path, under its screens */
+.design-head { display: flex; flex-direction: column; gap: var(--space-4); align-self: stretch; }
+.page-top > .design-head { padding-top: var(--space-2); }
+.design-share { flex: 1 1 100%; }
+/* a fact from the manifest (the branch, the recording) breaks anywhere rather than scroll the page sideways */
+.design-head .fact > dd { min-width: 0; overflow-wrap: anywhere; }
+.design-share > dd { display: flex; flex-direction: column; min-height: var(--control-h); justify-content: center; }
+.design-share-line { min-width: 0; }
+/* the link and its Copy, then Turn off, on one line while the link fits it */
+.design-share-on { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); max-width: 80em; }
+.design-share-on > :first-child { flex: 1 1 40em; min-width: 0; }
+
+/* the options page's directions, side by side while each has 18em, one under another below that */
+.design-directions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18em, 100%), 1fr)); align-items: start; gap: var(--space-5); }
+.design-direction { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; margin: 0; }
+.design-direction-head { display: flex; align-items: baseline; min-width: 0; }
+.design-frame { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); }
+.design-frame > iframe { display: block; width: 100%; height: 36em; border: 0; }
+
+/* the list's count and, on a version without a path, Changed or All, together at the head's end */
+.design-head-end { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-5); }
+/* Changed or All (`next/sikstack/design/shown.tsx`): each word's count of states, quieter than the word */
+.design-shown-n { margin-left: var(--space-1); color: var(--ink-2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; font-weight: 400; }
+
+/* the path: a screen a row, its place, its page and its state on shared edges, the whole of it the link */
+.design-path > .design-screen { display: flex; align-items: baseline; gap: var(--space-4); padding-block: 0; }
+.design-screen-link { display: grid; flex: 1 1 0; grid-template-columns: 2ch minmax(0, 18em) minmax(0, 1fr); align-items: baseline; gap: 0 var(--space-3); min-width: 0; min-height: var(--control-h); padding-block: var(--space-3); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.design-screen-n { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.design-screen-page { color: var(--ink-2); }
+.design-screen-state, .design-screen-page:last-child { color: var(--ink); font-weight: 500; }
+.design-screen-link:hover > :is(.design-screen-state, .design-screen-page:last-child) { text-decoration: underline; text-underline-offset: 2px; }
+/* what a version changed, beside a path: a dot with its word */
+.design-mark { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--accent); font-size: var(--fs-meta); font-weight: 500; line-height: var(--lh-meta); white-space: nowrap; }
+
+/* the manifest's pages, optionally grouped by Changed in vN vs Unchanged */
+.design-pages { container: dpages / inline-size; }
+.design-pages > .row:first-child { border-top: 0; }
+.design-pages-group { padding: var(--space-2) var(--space-4); border-top: 1px solid var(--line); background: var(--bg); color: var(--ink-2); font-size: var(--fs-meta); font-weight: 500; line-height: var(--lh-meta); }
+.design-pages-group:first-child { border-top: 0; border-radius: calc(var(--radius-m) - 1px) calc(var(--radius-m) - 1px) 0 0; }
+.design-pages-group.is-changed { color: var(--accent); }
+.design-pages-list { margin: 0; padding: 0; list-style: none; }
+.design-page { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--space-4); padding-block: 0; }
+.design-page > .mono { min-width: 0; padding-block: var(--space-3); overflow-wrap: anywhere; text-align: right; }
+.design-page.is-unchanged > .link-strong { color: var(--ink-2); }
+.design-page.is-unchanged > .link-strong:hover { color: var(--ink); }
+.design-page.has-copy { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%) auto; align-items: baseline; }
+.design-page.has-mark:not(.has-copy) > .design-mark { flex: 1 0 auto; }
+.design-page.has-copy.has-mark { grid-template-columns: fit-content(45%) max-content minmax(0, 1fr) auto; }
+.design-page-copy { flex: none; }
+.design-page.has-copy > .design-page-copy-failed { grid-column: 1 / -1; margin: 0 0 var(--space-3); }
+/* a page's states: flat list on v1, or grouped Changed in vN / Unchanged on v2+ */
+.design-page-states { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 0 var(--space-3); min-width: 0;
+  margin: 0; padding: 0 0 var(--space-2); list-style: none; }
+.design-page-states a { display: inline-flex; align-items: center; min-height: 1.5rem; }
+.design-page.has-copy > .design-page-states,
+.design-page.has-copy > .design-page-state-groups { grid-column: 1 / -1; }
+.design-page-state-groups { display: flex; flex: 1 0 100%; flex-direction: column; gap: var(--space-2); min-width: 0; padding: 0 0 var(--space-3); }
+.design-state-group { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.design-state-group-label { color: var(--ink-2); font-size: var(--fs-meta); font-weight: 500; line-height: var(--lh-meta); }
+.design-state-group-label.is-changed { color: var(--accent); }
+.design-state-group > .design-page-states { padding-bottom: 0; }
+.design-state-changed { gap: var(--space-1); font-weight: 500; }
+.design-state-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.design-state-unchanged { color: var(--ink-2); text-decoration-color: var(--edge); }
+.design-state-unchanged:hover { color: var(--accent); text-decoration-color: currentColor; }
+/* every manifest string breaks anywhere rather than scroll the page sideways */
+#design-options, .design-direction-head > .link-strong, .design-page > .link-strong, .design-page-states a {
+  overflow-wrap: anywhere; }
+@container dpages (max-width: 40em) {
+  .design-screen-link { grid-template-columns: 2ch minmax(0, 1fr); }
+  .design-screen-state { grid-column: 2; }
+  .design-screen-page:not(:last-child) { font-size: var(--fs-meta); line-height: var(--lh-meta); }
+  .design-page { flex-direction: column; align-items: flex-start; }
+  .design-page > .link-strong { padding-block: var(--space-2); }
+  .design-page > .mono { margin-top: calc(-1 * var(--space-2)); padding-block: 0 var(--space-3); text-align: left; }
+  .design-page.has-copy { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
+  .design-page.has-mark:not(.has-copy) > .design-mark { flex: none; padding-bottom: var(--space-2); }
+  .design-page.has-mark:not(.has-copy) > .mono { margin-top: 0; }
+  .design-page.has-copy.has-mark { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .design-page.has-copy > .mono { grid-column: 1 / -1; grid-row: 2; }
+}
+}

@@ -15,8 +15,20 @@ import type {
   DesignBuildVersion,
   DesignChanges,
   DesignManifest,
-} from "@/sikstack/design/model";
+  DesignManifestPage,
+} from "../next/sikstack/design/model";
+import type { PathStep } from "../next/sikstack/design/review-model";
 
+import {
+  buildVersions,
+  PATH_PAGES,
+  pathRead,
+  roundOf,
+  TWO_PATH,
+  TWO_TITLE,
+  twoScreens,
+  type PathVersion,
+} from "./path-data";
 import { NOW, RECORDING } from "./recording";
 
 /**
@@ -30,13 +42,14 @@ import { NOW, RECORDING } from "./recording";
  *   - `bl36hfnq...` (private): v1 of "Workspace agenda sync states"
  *   - `bnhcgusl...` (main, `19ba502`): untitled legacy build (`title: null` → fallback `Build 19ba502`)
  * - Made multi-version round data (`ROUND_BUILD_VERSIONS`, `ROUND_V3_CHANGES`, `ROUND_V2_CHANGES`) for the Build
- *   detail page's `round`, `round-versions`, `round-earlier`, `round-v1`, and `untitled` states.
+ *   detail page's states without a path (`round`, `round-all`); a round with one is `path-data.ts`'s.
  */
 
 export interface DesignDetail {
   build: DesignBuild;
   manifest: DesignManifest;
   versions?: readonly DesignBuildVersion[] | null;
+  path?: readonly PathStep[] | null;
 }
 
 interface DesignPart {
@@ -220,18 +233,53 @@ export function roundVersionDetail(versionN: 1 | 2 | 3): DesignDetail {
   };
 }
 
-/** Made, not recorded: untitled legacy build detail (exercises the `Build <short commit>` fallback). */
-export function untitledBuildDetail(): DesignDetail {
-  const id = "bnhcguslmzykt6ybjmxehh3nzo";
-  const base = part!.details[id] ?? part!.details[part!.builds[0].id];
+/** The recorded build whose page shows a path when its address names no state: not private, not shared, no options. */
+export const PATH_BUILD = part.builds.find((b) => kindOf(b) === "no-options")?.id ?? part.builds[0].id;
+
+/** Made: one version of a round with a path, on the recorded build's facts, over this build's own pages. */
+export function pathVersionDetail(
+  pages: DesignManifestPage[],
+  list: readonly PathVersion[],
+  n: number,
+  sharedOn = false,
+): DesignDetail {
+  const base = part!.details[PATH_BUILD].build;
+  const ids = [...new Set([...buildPageIds().filter((id) => id !== PATH_BUILD), PATH_BUILD])].slice(-list.length);
+  const versions = buildVersions(list, ids);
+  const v = versions.find((x) => x.n === n) ?? versions[versions.length - 1];
+  const path = list.find((x) => x.n === v.n)?.path ?? null;
+  const build: DesignBuild = {
+    ...base,
+    id: v.id,
+    title: v.title ?? null,
+    published_at: v.at,
+    version: { n: v.n, total: list.length },
+    changes: v.changes ?? null,
+  };
   return {
-    build: {
-      ...base.build,
-      title: null,
-      version: { n: 1, total: 1 },
-      changes: null,
-    },
-    manifest: base.manifest,
+    build: sharedOn ? { ...build, share: { on: true, url: madeShareUrl(build) } } : build,
+    manifest: { pages, round: { pages: roundOf(pages, PATH_PAGES).map((p) => p.entry) } },
+    versions: list.length > 1 ? versions : null,
+    path: path ? pathRead(pages, path) : null,
+  };
+}
+
+/** Made: a round whose path is all of its two screens. */
+export function twoScreensDetail(pages: DesignManifestPage[]): DesignDetail {
+  const listed = twoScreens(pages);
+  return {
+    build: { ...part!.details[PATH_BUILD].build, title: TWO_TITLE, version: { n: 1, total: 1 }, changes: null },
+    manifest: { pages: listed, round: { pages: listed.map((p) => p.entry) } },
+    versions: null,
+    path: pathRead(listed, TWO_PATH),
+  };
+}
+
+/** An old build, untitled, with no round and no path: every page this build has, and the `Build <short commit>` name. */
+export function oldBuildDetail(pages: DesignManifestPage[]): DesignDetail {
+  return {
+    build: { ...part!.details[PATH_BUILD].build, title: null, version: { n: 1, total: 1 }, changes: null },
+    manifest: { pages },
     versions: null,
   };
 }

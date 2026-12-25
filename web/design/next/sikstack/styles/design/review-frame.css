@@ -1,0 +1,171 @@
+/* The design review frame (`next/sikstack/design/review-frame.tsx`).
+   sikstack's own chrome around a design: the bar sits on `--bg`, one firm `--edge` border separates chrome from
+   design, every lighter `--line` is inside the frame. It declares no custom property and gives no rule to a class
+   the system or another sheet declares. */
+@scope (.ui) to ([data-ui-legacy]) {
+  /* the frame is the window: the bar, optional earlier strip, then the design in what is left */
+  .rf { height: 100dvh; overflow: hidden; }
+
+  /* 1 ── the bar: the round's title (a slim top line in a narrow window), the steps and Path or All, the screen's
+     name, versions, Hide. The steps come before the names: Next holds its place while the names change. ── */
+  .rf-bar { position: relative; z-index: 1; display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); min-height: var(--control-h); padding: 0 var(--space-2); border-bottom: 1px solid var(--edge); }
+  .rf-round { display: flex; flex: none; align-items: center; min-width: 0; max-width: 22em; padding-left: var(--space-3); color: var(--ink-2); font-weight: 500; }
+  .rf-round-name { min-width: 0; overflow: hidden; line-height: var(--lh-text); text-overflow: ellipsis; white-space: nowrap; }
+  .rf-title { display: flex; flex: 0 1 auto; min-width: 0; max-width: 100%; font: inherit; }
+  .rf-switch { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; height: var(--control-h); margin: 0; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-m); background: transparent; color: var(--ink); font-weight: 600; line-height: 1; cursor: pointer; }
+  .rf-switch:hover { background: var(--hover); }
+  .rf-switch-name { min-width: 0; overflow: hidden; line-height: var(--lh-text); text-overflow: ellipsis; white-space: nowrap; }
+  .rf-list { position: relative; flex: none; width: var(--ico); height: var(--ico); }
+  .rf-list::before { content: ""; position: absolute; top: 3px; left: 1px; width: 14px; height: 1.5px; background: currentColor; box-shadow: 0 4.5px 0 currentColor, 0 9px 0 currentColor; }
+  .rf-chev { flex: none; width: 8px; height: 8px; border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; transform: translateX(-2px) rotate(45deg); }
+  .rf-chev.is-back { transform: translateX(2px) rotate(-135deg); }
+  .rf-chev.is-down { transform: translateY(-2px) rotate(135deg); }
+  .rf-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: var(--space-2); min-width: var(--control-h); height: var(--control-h); margin: 0; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-m); background: transparent; color: var(--ink-2); font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; }
+  .rf-btn:hover { background: var(--hover); color: var(--ink); }
+  .rf-end { display: flex; flex: none; margin-left: auto; }
+  .rf-ver { position: relative; display: flex; flex: none; margin-left: auto; }
+  .rf-ver + .rf-end { margin-left: 0; }
+  .rf-ver-btn { font-variant-numeric: tabular-nums; }
+  .rf-ver-btn[data-earlier] { color: var(--ink); }
+  .rf-ver-btn[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+  .rf-ver-short { display: none; }
+  .rf-ver-menu > .menu-list { max-height: calc(9 * var(--control-h)); }
+  .rf-ver-name { display: flex; align-items: baseline; gap: var(--space-2); }
+  .rf-ver-menu .menu-item[aria-disabled="true"] { color: var(--ink-2); cursor: default; }
+  .rf-ver-menu .menu-item[aria-disabled="true"]:hover { background: transparent; }
+
+  /* earlier-version strip under the bar: always visible when viewing an earlier version */
+  .rf-earlier-bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); min-height: var(--control-h); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); border-bottom: 1px solid var(--edge); background: var(--surface); }
+  .rf-earlier-text { min-width: 0; }
+
+  /* what a version changed: an accent dot with its word (state is never colour alone) */
+  .rf-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .rf-mark { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--accent); font-size: var(--fs-meta); font-weight: 500; line-height: var(--lh-meta); white-space: nowrap; }
+
+  /* the walk: the steps around the one count, then Path or All */
+  .rf-walk { display: flex; flex: none; align-items: center; gap: var(--space-3); }
+  .rf-round + .rf-walk::before, .rf-walk + .rf-screen::before { content: ""; flex: none; width: 1px; height: var(--space-5); background: var(--line); }
+  .rf-steps { display: flex; flex: none; align-items: center; }
+  .rf-step { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--control-h); height: var(--control-h); margin: 0; padding: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--ink); cursor: pointer; }
+  .rf-step:hover { background: var(--hover); }
+  .rf-step[aria-disabled="true"] { background: transparent; color: color-mix(in srgb, var(--edge) 50%, transparent); cursor: default; }
+  .rf-step-last { color: var(--ink-2); font-size: var(--fs-meta); font-weight: 500; }
+  .rf-pos { flex: none; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; line-height: var(--lh-text); text-align: center; white-space: nowrap; }
+  .rf-shown { flex-wrap: nowrap; flex: none; }
+
+  /* the screen's name: the short line's pill (page, then state), or the pages switch and the states' pill */
+  .rf-screen { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; }
+  .rf-walk + .rf-screen::before { margin-right: var(--space-1); }
+  .rf-pick-anchor { position: relative; display: flex; flex: 0 1 auto; min-width: 0; }
+  .rf-pick-btn { display: flex; min-width: 0; max-width: 100%; height: var(--control-h); margin: 0; padding: calc((var(--control-h) - var(--pill-h)) / 2) 0; border: 0; background: transparent; color: var(--surface); font-weight: 600; cursor: pointer; }
+  .rf-pick-pill { display: flex; align-items: center; gap: var(--space-2); min-width: 0; height: 100%; padding: 0 var(--space-3); border: 1px solid var(--ink); border-radius: var(--radius-m); background: var(--ink); }
+  .rf-pick-btn:hover .rf-pick-pill, .rf-pick-btn[aria-expanded="true"] .rf-pick-pill { border-color: color-mix(in srgb, var(--ink) 86%, var(--surface)); background: color-mix(in srgb, var(--ink) 86%, var(--surface)); }
+  .rf-pick-btn:focus-visible { outline: 0; }
+  .rf-pick-btn:focus-visible .rf-pick-pill { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* the names: the page and its state on one line; on All the page is the switch's, so the pill holds the state */
+  .rf-pick-names { display: flex; align-items: center; min-width: 0; }
+  .rf-pick-page, .rf-pick-name { flex: 0 1 auto; min-width: 0; overflow: hidden; line-height: var(--lh-text); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  .rf-pick-page { font-weight: 400; }
+  .rf-pick-page:only-child { font-weight: 600; }
+  .rf-pick-page + .rf-pick-name { padding-left: var(--space-2); }
+  .rf-pick-page:not(:only-child) { padding-right: var(--space-2); border-right: 1px solid color-mix(in srgb, currentColor 50%, transparent); }
+  .rf-pick-names.is-state > .rf-pick-page { display: none; }
+  .rf-pick-names.is-state > .rf-pick-name { padding-left: 0; }
+  /* the pill's list: a page's name over its screens; a number is a screen's place on the path */
+  .rf-pick-anchor > .rf-pick-menu { max-height: calc(100dvh - var(--control-h) - var(--space-1) - var(--space-2)); }
+  .rf[data-earlier-bar] .rf-pick-anchor > .rf-pick-menu { max-height: calc(100dvh - 2 * var(--control-h) - var(--space-1) - var(--space-2)); }
+  .rf-pick-menu > .menu-list { flex: 0 1 auto; min-height: 0; max-height: none; }
+  /* a list with more than it shows fades at that end, as the Shell's rail does */
+  .rf-bar .menu-list[data-more-end] { mask-image: linear-gradient(to top, transparent, var(--ink) var(--space-7)); }
+  .rf-bar .menu-list[data-more-start] { mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--space-7)); }
+  .rf-bar .menu-list[data-more-start][data-more-end] { mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--space-7), var(--ink) calc(100% - var(--space-7)), transparent); }
+  .rf-part { display: flex; flex: none; flex-direction: column; }
+  .rf-part + .rf-part { margin-top: var(--space-1); padding-top: var(--space-1); border-top: 1px solid var(--line); }
+  .rf-part.is-rest > .menu-item { color: var(--ink-2); }
+  .rf-part.is-rest > .menu-item:is(:hover, :focus-visible, [aria-current="true"]) { color: var(--ink); }
+  .rf-item { display: flex; align-items: baseline; gap: var(--space-3); }
+  .rf-item-n { flex: none; min-width: 1ch; color: var(--ink-2); font-weight: 400; font-variant-numeric: tabular-nums; text-align: right; }
+  .rf-item-name { min-width: 0; overflow-wrap: anywhere; }
+  .rf-item-end { display: flex; align-items: baseline; gap: var(--space-3); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+
+  /* the bar hidden */
+  .rf-show { position: absolute; top: 0; left: 50%; z-index: 2; display: inline-flex; align-items: flex-start; justify-content: center; width: 56px; height: 24px; margin: 0 0 0 -28px; padding: 0; border: 0; background: transparent; color: var(--ink-2); cursor: pointer; }
+  .rf-show::before { content: ""; position: absolute; inset: 0 0 6px; border: 1px solid var(--edge); border-top: 0; border-radius: 0 0 var(--radius-m) var(--radius-m); background: var(--bg); }
+  .rf-show:hover { color: var(--ink); }
+  .rf-show > .rf-chev { position: relative; margin-top: 4px; }
+  .rf-show[data-ver] { gap: var(--space-2); width: auto; min-width: 56px; margin-left: 0; padding: 0 var(--space-3); color: var(--ink); font-size: var(--fs-meta); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; transform: translateX(-50%); }
+  .rf-show-ver { position: relative; line-height: 18px; }
+
+  /* away notice */
+  .rf-away-region { position: absolute; top: var(--space-3); right: var(--space-3); left: var(--space-3); z-index: 2; display: flex; justify-content: center; pointer-events: none; }
+  .rf-show ~ .rf-away-region { top: calc(24px + var(--space-2)); }
+  .rf-away { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; max-width: 44em; padding: 0 var(--space-1) 0 var(--space-4); border: 1px solid var(--edge); border-radius: var(--radius-m); background: var(--surface); box-shadow: var(--shadow); pointer-events: auto; }
+  .rf-away-say { flex: 1 1 auto; padding: calc((var(--control-h) - var(--lh-text) * 1em) / 2) 0; }
+  /* with a step to take: room around it, and on a phone the steps under the words */
+  .rf-away:has(> .rf-away-start) { align-items: center; padding-block: var(--space-1); }
+  .rf-away-start { flex: none; }
+  .rf-away-where { overflow-wrap: anywhere; }
+
+  /* 2 ── the design ── */
+  .rf-stage { position: relative; flex: 1 1 0; min-height: 0; background: var(--surface); }
+  .rf-design { display: block; width: 100%; height: 100%; border: 0; }
+  /* the build could not be read */
+  .rf-none { padding: var(--space-4); }
+
+  /* narrower windows (tablet 768 and below): the round's title on a slim line, then the walk and Hide, then the
+     screen's name and the versions */
+  @container app (max-width: 63.99em) {
+    .rf-round { order: -1; flex: 0 0 100%; max-width: none; padding: var(--space-1) var(--space-3) 0; font-size: var(--fs-meta); line-height: var(--lh-meta); }
+    .rf-round + .rf-walk::before, .rf-walk + .rf-screen::before { display: none; }
+    .rf-bar { gap: 0 var(--space-2); }
+    .rf-bar::before { content: ""; order: 2; flex: 0 0 100%; height: 0; }
+    .rf-ver + .rf-end, .rf-end { order: 1; margin-left: auto; }
+    .rf-screen { order: 3; flex: 1 1 0; }
+    .rf-ver { order: 4; }
+    .rf-bar:not(:has(> .rf-walk)) > .rf-screen { order: 0; }
+    .rf-bar:not(:has(> .rf-walk)) > .rf-ver { order: 0; }
+    .rf-pick-anchor > .rf-pick-menu { max-height: calc(100dvh - 2 * var(--control-h) - var(--space-1) - var(--space-2)); }
+    .rf[data-has-round] .rf-pick-anchor > .rf-pick-menu { max-height: calc(100dvh - 2 * var(--control-h) - 24px - var(--space-1) - var(--space-2)); }
+    .rf[data-earlier-bar] .rf-pick-anchor > .rf-pick-menu { max-height: calc(100dvh - 3 * var(--control-h) - 24px - var(--space-1) - var(--space-2)); }
+    .rf-bar > .rf-ver { position: static; }
+    .rf-bar > .rf-ver > .rf-ver-menu { right: var(--space-2); }
+  }
+  /* phone (375): the lists take the window's width; what is short stays whole, the names give way */
+  @container app (max-width: 30em) {
+    .rf-pick-anchor { position: static; }
+    .rf-pick-anchor > .rf-pick-menu, .rf-bar > .rf-ver > .rf-ver-menu { right: var(--space-2); left: var(--space-2); width: auto; min-width: 0; max-width: none; }
+    .rf-walk { gap: var(--space-2); }
+    .rf-screen { gap: var(--space-1); }
+    /* the names in two lines, the page over its state, in the same row height; on All the switch is its mark alone */
+    .rf-pick-btn { padding-block: 2px; }
+    .rf-pick-pill { padding-inline: var(--space-2); }
+    .rf-away:has(> .rf-away-start) { flex-wrap: wrap; padding-bottom: var(--space-2); }
+    .rf-away:has(> .rf-away-start) > .rf-away-say { flex: 1 0 100%; }
+    .rf-pick-names, .rf-pick-names.is-state { flex-direction: column; align-items: flex-start; }
+    .rf-pick-names > .rf-pick-page, .rf-pick-names.is-state > .rf-pick-page { display: block; max-width: 100%; padding: 0; border: 0; }
+    .rf-pick-page:not(:only-child) { font-size: var(--fs-meta); line-height: var(--lh-meta); }
+    .rf-pick-names > .rf-pick-name { max-width: 100%; padding: 0; }
+    .rf-title:has(+ .rf-pick-anchor) .rf-switch { justify-content: center; width: var(--control-h); padding: 0; }
+    .rf-title:has(+ .rf-pick-anchor) .rf-switch-name { display: none; }
+    .rf-changed-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .rf-ver-word { display: none; }
+    .rf-ver-short { display: inline; }
+    .rf-ver-btn { padding-inline: var(--space-2); }
+    .rf-ver-btn > .badge { display: none; }
+  }
+
+  /* 3 ── the pages sheet: the round's pages in their order, what changed marked ── */
+  .rf-sheet-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-block: var(--space-2); }
+  .rf-sheet-title > h2 { overflow-wrap: anywhere; }
+  .rf-pages { display: flex; flex-direction: column; padding: var(--space-2) var(--space-1); }
+  .rf-page { display: flex; width: 100%; min-width: 0; min-height: var(--control-h); margin: 0; padding: calc((var(--control-h) - var(--pill-h)) / 2) 0; border: 0; background: transparent; color: var(--ink); font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; }
+  .rf-page-pill { display: flex; flex: 1; align-items: baseline; gap: var(--space-3); min-width: 0; min-height: var(--pill-h); padding: calc((var(--pill-h) - var(--lh-text) * 1em) / 2) var(--space-3); border-radius: var(--radius-m); }
+  .rf-page-name { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+  .rf-page-states { flex: none; color: var(--ink-2); font-size: var(--fs-meta); font-weight: 400; white-space: nowrap; }
+  .rf-page:hover .rf-page-pill { background: var(--hover); color: var(--ink); }
+  .rf-page[aria-current] .rf-page-pill { background: var(--ink); color: var(--surface); font-weight: 600; }
+  .rf-page[aria-current] :is(.rf-mark, .rf-page-states) { color: inherit; }
+  .rf-page[aria-current] .rf-dot { background: currentColor; }
+  .rf-page:focus-visible { outline: 0; }
+  .rf-page:focus-visible .rf-page-pill { outline: 2px solid var(--accent); outline-offset: 2px; }
+}

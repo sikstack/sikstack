@@ -48,17 +48,17 @@ const WS = "src/app/(app)/projects/[projectId]/workspace";
  * and the data shapes its parts draw. The data states put a data set from `answers.ts` in the store. */
 export const AGENDA_STATES = pageStates("Agenda", [
   { order: 1, key: "recorded", label: "Recorded", from: `${WS}/page.tsx:75 (ready) · data/sample/recording.json`, data: true },
-  { order: 2, key: "many", label: "Many items", from: `${WS}/page.tsx:75 (ready) · data/sample/states/many.json`, data: true },
-  { order: 3, key: "empty", label: "Empty agenda", from: "agenda-list.tsx:853 emptyText · data/sample/states/empty.json", data: true },
-  { order: 4, key: "waiting", label: "Waiting for sync", from: "agenda-list.tsx:760 unplaced, WaitingBadge · data/sample/states/waiting.json", data: true },
-  { order: 5, key: "web-waiting", label: "Note, feedback and accept waiting", from: "agenda/agenda-list.tsx Proposed, rows WaitingBadge · data/sample/states/web-waiting.json", data: true },
-  { order: 6, key: "behind", label: "Synced long ago", from: "frame/sync-model.ts:44 behind (made: answers.ts)", data: true },
-  { order: 7, key: "loading", label: "Loading", from: `${WS}/loading.tsx` },
-  { order: 8, key: "unlinked", label: "Not linked", from: `${WS}/page.tsx:48 unlinked · data/sample/states/unlinked.json` },
-  { order: 9, key: "never", label: "Never synced", from: `${WS}/page.tsx:48 never · data/sample/states/never.json` },
+  { order: 2, key: "waiting", label: "Waiting for sync", from: "agenda-list.tsx:760 unplaced, WaitingBadge · data/sample/states/waiting.json", data: true },
+  { order: 3, key: "web-waiting", label: "Note, feedback and accept waiting", from: "agenda/agenda-list.tsx Proposed, rows WaitingBadge · data/sample/states/web-waiting.json", data: true },
+  { order: 4, key: "behind", label: "Synced long ago", from: "frame/sync-model.ts:44 behind (made: answers.ts)", data: true },
+  { order: 5, key: "many", label: "Many items", from: `${WS}/page.tsx:75 (ready) · data/sample/states/many.json`, data: true },
+  { order: 6, key: "empty", label: "Empty agenda", from: "agenda-list.tsx:853 emptyText · data/sample/states/empty.json", data: true },
+  { order: 7, key: "unlinked", label: "Not linked", from: `${WS}/page.tsx:48 unlinked · data/sample/states/unlinked.json` },
+  { order: 8, key: "never", label: "Never synced", from: `${WS}/page.tsx:48 never · data/sample/states/never.json` },
+  { order: 9, key: "loading", label: "Loading", from: `${WS}/loading.tsx` },
   { order: 10, key: "failed", label: "Read failed", from: `${WS}/page.tsx:66 error` },
-  { order: 11, key: "not-found", label: "Not found", from: `${WS}/page.tsx:46 notFound() → not-found.tsx` },
-  { order: 12, key: "error", label: "Page error", from: `${WS}/error.tsx` },
+  { order: 11, key: "error", label: "Page error", from: `${WS}/error.tsx` },
+  { order: 12, key: "not-found", label: "Not found", from: `${WS}/page.tsx:46 notFound() → not-found.tsx` },
 ]);
 const ITEM = `${WS}/agenda/[item]`;
 
@@ -66,43 +66,48 @@ const ITEM = `${WS}/agenda/[item]`;
  * and the item in each state the store can give it. The data states set this item's own fields. */
 export const ITEM_STATES = pageStates("Agenda item", [
   { order: 1, key: "open", label: "Open", from: "agenda-item/item-page.tsx (ready) · item.state open", data: true },
-  { order: 2, key: "proposed", label: "Proposed", from: "agenda-item/model.ts headActions, head.tsx HeadMarks · item.state proposed (recorded: A8-sf, A9-hb; made on another item from A9-hb's proposed)", data: true },
+  { order: 2, key: "items", label: "Items done and dismissed", from: "agenda-item/thread.tsx items · entry.state done, dismissed (made: the agenda's first item done, its second dismissed)", data: true },
   { order: 3, key: "note-waiting", label: "Note waiting for sync", from: "agenda-item/thread.tsx WaitingBadge · entry.sync waiting (made: states/web-waiting.json's pending note, put on this item)", data: true },
-  { order: 4, key: "items", label: "Items done and dismissed", from: "agenda-item/thread.tsx items · entry.state done, dismissed (made: the agenda's first item done, its second dismissed)", data: true },
-  { order: 5, key: "solved", label: "Solved", from: "agenda-item/item-page.tsx (ready) · item.state solved, its outcome", data: true },
-  { order: 6, key: "dropped", label: "Dropped", from: "agenda-item/item-page.tsx (ready) · item.state dropped, its reason", data: true },
-  { order: 7, key: "waiting", label: "Waiting for sync", from: "frame/waiting.tsx WaitingBadge · item.sync waiting (states/waiting.json)", data: true },
+  { order: 4, key: "waiting", label: "Waiting for sync", from: "frame/waiting.tsx WaitingBadge · item.sync waiting (states/waiting.json)", data: true },
+  { order: 5, key: "proposed", label: "Proposed", from: "agenda-item/model.ts headActions, head.tsx HeadMarks · item.state proposed (recorded: A8-sf, A9-hb; made on another item from A9-hb's proposed)", data: true },
+  { order: 6, key: "solved", label: "Solved", from: "agenda-item/item-page.tsx (ready) · item.state solved, its outcome", data: true },
+  { order: 7, key: "dropped", label: "Dropped", from: "agenda-item/item-page.tsx (ready) · item.state dropped, its reason", data: true },
   { order: 8, key: "loading", label: "Loading", from: `${ITEM}/loading.tsx` },
-  { order: 9, key: "not-found", label: "Not found", from: `${ITEM}/page.tsx:98 · load.ts:67 (no such item)` },
-  { order: 10, key: "project-not-found", label: "Project not found", from: `${ITEM}/page.tsx:65 notFound() → workspace/not-found.tsx` },
-  { order: 11, key: "failed", label: "Read failed", from: `${ITEM}/page.tsx:67 · load.ts:66 error` },
-  { order: 12, key: "error", label: "Page error", from: `${ITEM}/error.tsx` },
+  { order: 9, key: "failed", label: "Read failed", from: `${ITEM}/page.tsx:67 · load.ts:66 error` },
+  { order: 10, key: "error", label: "Page error", from: `${ITEM}/error.tsx` },
+  { order: 11, key: "not-found", label: "Not found", from: `${ITEM}/page.tsx:98 · load.ts:67 (no such item)` },
+  { order: 12, key: "project-not-found", label: "Project not found", from: `${ITEM}/page.tsx:65 notFound() → workspace/not-found.tsx` },
 ]);
 const LIST = "src/sikstack/design/list.tsx";
 const VIEW = "src/sikstack/design/viewer.tsx";
+/** The viewer's next version, not in production yet: its states are the answers its data can give. */
+const VIEW_NEXT = "next/sikstack/design/viewer.tsx";
 
 /** The Design list's states: grouped version chains with round titles and untitled fallback (`design-data.ts`). */
 export const DESIGN_LIST_STATES = pageStates("Design", [
   { order: 1, key: "many", label: "Many rounds (grouped)", from: `${LIST} groupBuildChains, roundTitle, Version column · design-many.json + made P170-v1 titles/chains` },
   { order: 2, key: "one", label: "One round", from: `${LIST} single titled round · design-one.json + made title` },
-  { order: 3, key: "private", label: "A private round", from: `${LIST} Private · design-private.json + made titles` },
-  { order: 4, key: "shared", label: "A shared round", from: `${LIST} Shared, multi-version · design-shared.json + made title/chain` },
+  { order: 3, key: "shared", label: "A shared round", from: `${LIST} Shared, multi-version · design-shared.json + made title/chain` },
+  { order: 4, key: "private", label: "A private round", from: `${LIST} Private · design-private.json + made titles` },
   { order: 5, key: "empty", label: "No builds yet", from: `${LIST} none · data/sample/states/design-empty.json` },
 ]);
-/** The viewer's states: round titles, version switching, earlier-version banner, per-version changes, and untitled fallback. */
+/** A build's page (its next version): a round with a path first, its versions, then the builds without one, as today. */
 export const DESIGN_BUILD_STATES = pageStates("Design build", [
-  { order: 1, key: "no-options", label: "No options", from: `${VIEW} pages · recording design.details (no manifest options)` },
-  { order: 2, key: "options", label: "Options", from: `${VIEW} options side by side · recording design.details (manifest options)` },
-  { order: 3, key: "shared", label: "Shared", from: `${VIEW} share on, Copy · recording design.details (share.on)` },
-  { order: 4, key: "private", label: "Private", from: `${VIEW} one line · recording design.shareRefused (409)` },
-  { order: 5, key: "round", label: "Round v3 (newest, changes)", from: `${VIEW} roundTitle, version switcher (v3/3), partitionPagesByChanges & partitionPageStatesByChanges · made ROUND_V3_CHANGES` },
-  { order: 6, key: "round-all", label: "Round v3: all, not only changed", from: `${VIEW} the Shown control on All: the changed groups, then Unchanged · made ROUND_V3_CHANGES` },
-  { order: 7, key: "round-versions", label: "Round v3: versions open", from: `${VIEW} design-ver-menu open · made ROUND_BUILD_VERSIONS` },
-  { order: 8, key: "round-earlier", label: "Round v2 (earlier version)", from: `${VIEW} design-earlier banner with Open version 3, Changed in v2 · made ROUND_V2_CHANGES` },
-  { order: 9, key: "round-v1", label: "Round v1 (single version)", from: `${VIEW} single version: no switcher, changes null (no diff noise) · made` },
-  { order: 10, key: "untitled", label: "Untitled legacy build", from: `${VIEW} roundTitle fallback Build 19ba502 (mono) · recording bnhcgusl` },
-  { order: 11, key: "options-only", label: "A round of the options", from: `${VIEW} optionsOnly (roundPages []) · data/sample/states/design-options-round.json` },
-  { order: 12, key: "gone", label: "Gone", from: `${VIEW} DesignBuildGone · recording design.gone (404)` },
+  { order: 1, key: "path", label: "A path of 7 in a round of 33", from: `${VIEW_NEXT} the path over the rest of the round · path-data.ts PATH_FULL (made)` },
+  { order: 2, key: "path-v2", label: "Version 2, with a path of its own", from: `${VIEW_NEXT} what changed marked, shared · path-data.ts PATH_TWO (made)` },
+  { order: 3, key: "path-two", label: "A round of 2 screens", from: `${VIEW_NEXT} the path is the whole round: no second list · path-data.ts TWO_PATH (made)` },
+  { order: 4, key: "versions", label: "Six versions, the third signed", from: `${VIEW_NEXT} the versions menu, open · path-data.ts PATH_SIX (made)` },
+  { order: 5, key: "signed", label: "The signed version, opened", from: `${VIEW_NEXT} the earlier-version bar says signed · path-data.ts PATH_SIX (made)` },
+  { order: 6, key: "long", label: "The longest names", from: `${VIEW_NEXT} the longest title, page and state, marked and shared · path-data.ts PATH_LONG (made)` },
+  { order: 7, key: "old", label: "An old build: every page, no path", from: `${VIEW_NEXT} roundTitle fallback (mono), no round, no path · this build's own pages` },
+  { order: 8, key: "round", label: "No path: what version 3 changed", from: `${VIEW} partitionPagesByChanges, partitionPageStatesByChanges · made ROUND_V3_CHANGES` },
+  { order: 9, key: "round-all", label: "No path: all of version 3", from: `${VIEW} the Shown control on All: the changed groups, then Unchanged · made ROUND_V3_CHANGES` },
+  { order: 10, key: "no-options", label: "No options", from: `${VIEW} pages · recording design.details (no manifest options)` },
+  { order: 11, key: "options", label: "Options", from: `${VIEW} options side by side · recording design.details (manifest options)` },
+  { order: 12, key: "options-only", label: "A round of the options", from: `${VIEW} optionsOnly (roundPages []) · data/sample/states/design-options-round.json` },
+  { order: 13, key: "shared", label: "Shared", from: `${VIEW} share on, Copy · recording design.details (share.on)` },
+  { order: 14, key: "private", label: "Private", from: `${VIEW} one line · recording design.shareRefused (409)` },
+  { order: 15, key: "gone", label: "Gone", from: `${VIEW} DesignBuildGone · recording design.gone (404)` },
 ]);
 
 const FB = "src/sikstack/feedback";
@@ -123,15 +128,15 @@ export const FEEDBACK_LIST_STATES = pageStates("Feedback list", [
   { order: 2, key: "filed", label: "Filed", from: `${NX_LIST}:188 holds agenda, :371 the Agenda column (made)` },
   { order: 3, key: "resolved", label: "Resolved", from: `${NX_LIST}:371 the Agenda column (resolved by its agenda item; made)` },
   { order: 4, key: "dropped", label: "Dropped", from: `${NX_LIST}:380 the Reason column, a dash without one (made)` },
-  { order: 5, key: "none", label: "No feedback yet", from: `${NX_LIST}:439 · list/model.ts:79 every count 0, no filter` },
-  { order: 6, key: "state-empty", label: "None open", from: `${NX_LIST}:447 · list/model.ts:80 the org has feedback, none Open, no filter` },
-  { order: 7, key: "no-match", label: "Search matches nothing", from: `${NX_LIST}:470 · list/model.ts:77 a search set; the counts show where it matches` },
-  { order: 8, key: "one", label: "One selected", from: `${NX_LIST}:342 is-selected, :302 the head's actions (52em), :496 the strip narrower` },
-  { order: 9, key: "several", label: "Several selected", from: `${NX_LIST}:196 the count, :211 one act for all picked` },
-  { order: 10, key: "resolving", label: "Resolving", from: `${NX_LIST}:211 Resolve acts at once, :196 the count says Resolving…` },
-  { order: 11, key: "confirm-drop", label: "Drop, with a reason", from: `${NX_STATE}/confirm.tsx:77 one reason for the selection` },
-  { order: 12, key: "confirm-delete", label: "Delete confirm (owner)", from: `${NX_STATE}/confirm.tsx:112 btn-danger · state/model.ts:47 owner only` },
-  { order: 13, key: "member", label: "A member's view", from: `${NX_STATE}/model.ts:47 no Delete (POST /app/feedback/delete answers a member 403)` },
+  { order: 5, key: "one", label: "One selected", from: `${NX_LIST}:342 is-selected, :302 the head's actions (52em), :496 the strip narrower` },
+  { order: 6, key: "several", label: "Several selected", from: `${NX_LIST}:196 the count, :211 one act for all picked` },
+  { order: 7, key: "resolving", label: "Resolving", from: `${NX_LIST}:211 Resolve acts at once, :196 the count says Resolving…` },
+  { order: 8, key: "confirm-drop", label: "Drop, with a reason", from: `${NX_STATE}/confirm.tsx:77 one reason for the selection` },
+  { order: 9, key: "confirm-delete", label: "Delete confirm (owner)", from: `${NX_STATE}/confirm.tsx:112 btn-danger · state/model.ts:47 owner only` },
+  { order: 10, key: "member", label: "A member's view", from: `${NX_STATE}/model.ts:47 no Delete (POST /app/feedback/delete answers a member 403)` },
+  { order: 11, key: "none", label: "No feedback yet", from: `${NX_LIST}:439 · list/model.ts:79 every count 0, no filter` },
+  { order: 12, key: "state-empty", label: "None open", from: `${NX_LIST}:447 · list/model.ts:80 the org has feedback, none Open, no filter` },
+  { order: 13, key: "no-match", label: "Search matches nothing", from: `${NX_LIST}:470 · list/model.ts:77 a search set; the counts show where it matches` },
   { order: 14, key: "loading", label: "Loading", from: `${FB_LIST_ROUTE}/loading.tsx · ${FB}/list/loading.tsx (the skeleton rows and counts)` },
   { order: 15, key: "failed", label: "Did not load", from: `${FB}/list/list.tsx failed · ${NX_LIST}:477` },
 ]);
@@ -142,32 +147,32 @@ export const FEEDBACK_LIST_STATES = pageStates("Feedback list", [
  */
 export const FEEDBACK_STATES = pageStates("Feedback item", [
   { order: 1, key: "offered", label: "Open, Add to agenda", from: `${FB}/item/body.tsx offered (linked, on no item) · ${FB_AGENDA}/control.tsx · recording f3, on no item`, data: true },
-  { order: 2, key: "no-workspace", label: "No workspace linked", from: `${FB}/item/body.tsx not offered · lib/feedback/agenda.ts canAdd: linked false` },
-  { order: 3, key: "confirm-new", label: "Confirm: a new item", from: `${FB_AGENDA}/control.tsx:163 isOpen, :179 the choice (A new item)` },
-  { order: 4, key: "confirm-existing", label: "Confirm: an existing item", from: `${FB_AGENDA}/control.tsx:179 the choice (A3-1z picked)` },
-  { order: 5, key: "adding", label: "Adding", from: `${FB_AGENDA}/control.tsx:163 isLocked (Adding…)` },
+  { order: 2, key: "confirm-new", label: "Confirm: a new item", from: `${FB_AGENDA}/control.tsx:163 isOpen, :179 the choice (A new item)` },
+  { order: 3, key: "confirm-existing", label: "Confirm: an existing item", from: `${FB_AGENDA}/control.tsx:179 the choice (A3-1z picked)` },
+  { order: 4, key: "adding", label: "Adding", from: `${FB_AGENDA}/control.tsx:163 isLocked (Adding…)` },
+  { order: 5, key: "waiting", label: "Added, waiting for sync", from: `${FB_AGENDA}/part.tsx:43, :87 · data/sample/states/web-waiting.json (f3 on A11-vz, waiting)`, data: true },
   { order: 6, key: "failed", label: "Add failed", from: `${FB_AGENDA}/control.tsx:174 failed notice` },
-  { order: 7, key: "waiting", label: "Added, waiting for sync", from: `${FB_AGENDA}/part.tsx:43, :87 · data/sample/states/web-waiting.json (f3 on A11-vz, waiting)`, data: true },
-  { order: 8, key: "no-project", label: "No project", from: `${FB_AGENDA}/part.tsx:38 not offered, no project (made: no recorded feedback is in no project)` },
-  { order: 9, key: "loading", label: "Loading", from: `${FB_ROUTE}/loading.tsx` },
-  { order: 10, key: "not-found", label: "Not found", from: `${FB_ROUTE}/not-found.tsx` },
-  { order: 11, key: "error", label: "Page error", from: `${FB_ROUTE}/error.tsx` },
+  { order: 7, key: "resolving", label: "Resolving", from: `${NX_STATE}/control.tsx:123 acts at once · line.tsx:60 busy word in place` },
   // P91-v3.S3's design: the state line and the state's actions (the next versions; the states are made).
-  { order: 12, key: "resolved", label: "Resolved", from: `${NX_STATE}/line.tsx:28 the badge · ${FB}/item/item.tsx:64 the state slot (made)` },
-  { order: 13, key: "dropped", label: "Dropped, with a reason", from: `${NX_STATE}/line.tsx:29 the reason · Reopen (made)` },
-  { order: 14, key: "resolving", label: "Resolving", from: `${NX_STATE}/control.tsx:123 acts at once · line.tsx:60 busy word in place` },
-  { order: 15, key: "confirm-drop", label: "Drop confirm", from: `${NX_STATE}/control.tsx:120 · confirm.tsx:77 Reason (optional)` },
-  { order: 16, key: "confirm-delete", label: "Delete confirm (owner)", from: `${NX_STATE}/confirm.tsx:46 its comments and files counted (one of each made)` },
-  { order: 17, key: "member", label: "A member's view", from: `${NX_STATE}/model.ts:47 no Delete` },
+  { order: 8, key: "resolved", label: "Resolved", from: `${NX_STATE}/line.tsx:28 the badge · ${FB}/item/item.tsx:64 the state slot (made)` },
+  { order: 9, key: "confirm-drop", label: "Drop confirm", from: `${NX_STATE}/control.tsx:120 · confirm.tsx:77 Reason (optional)` },
+  { order: 10, key: "dropped", label: "Dropped, with a reason", from: `${NX_STATE}/line.tsx:29 the reason · Reopen (made)` },
+  { order: 11, key: "confirm-delete", label: "Delete confirm (owner)", from: `${NX_STATE}/confirm.tsx:46 its comments and files counted (one of each made)` },
+  { order: 12, key: "member", label: "A member's view", from: `${NX_STATE}/model.ts:47 no Delete` },
+  { order: 13, key: "no-workspace", label: "No workspace linked", from: `${FB}/item/body.tsx not offered · lib/feedback/agenda.ts canAdd: linked false` },
+  { order: 14, key: "no-project", label: "No project", from: `${FB_AGENDA}/part.tsx:38 not offered, no project (made: no recorded feedback is in no project)` },
+  { order: 15, key: "loading", label: "Loading", from: `${FB_ROUTE}/loading.tsx` },
+  { order: 16, key: "error", label: "Page error", from: `${FB_ROUTE}/error.tsx` },
+  { order: 17, key: "not-found", label: "Not found", from: `${FB_ROUTE}/not-found.tsx` },
 ]);
 
 /** A piece of feedback already on the agenda (f1: a new item and A3-1z; f2: A3-1z): the part names each item. */
 export const FEEDBACK_FILED_STATES = pageStates("Feedback item on the agenda", [
   { order: 1, key: "filed", label: "On the agenda", from: `${FB_AGENDA}/part.tsx:43 one row an item · recording.json feedback (GET /app/feedback/{id}/agenda)`, data: true },
-  { order: 2, key: "no-workspace", label: "No workspace linked", from: `${FB}/item/body.tsx not offered · lib/feedback/agenda.ts canAdd: linked false, sent() none` },
   // P91-v3.S3's design (made states): Filed names its item; resolved by the workspace when the item is done.
-  { order: 3, key: "resolved", label: "Resolved by its agenda item", from: `${NX_STATE}/line.tsx:29 the agenda kept · by agent:sikstack (made)` },
-  { order: 4, key: "confirm-delete", label: "Delete confirm (owner)", from: `${NX_STATE}/confirm.tsx:46 · the agenda items stay` },
+  { order: 2, key: "resolved", label: "Resolved by its agenda item", from: `${NX_STATE}/line.tsx:29 the agenda kept · by agent:sikstack (made)` },
+  { order: 3, key: "confirm-delete", label: "Delete confirm (owner)", from: `${NX_STATE}/confirm.tsx:46 · the agenda items stay` },
+  { order: 4, key: "no-workspace", label: "No workspace linked", from: `${FB}/item/body.tsx not offered · lib/feedback/agenda.ts canAdd: linked false, sent() none` },
 ]);
 
 // ── The org surfaces (P78-s2.S2's design): applied by P78-s2.S4, so each `from` names production's file
@@ -189,18 +194,18 @@ export const ORG_HOME_STATES = pageStates("Org home", [
   { order: 1, key: "owner", label: "Owner, one project", from: `${HOME}/page.tsx Usage, ProjectsPanel · answers.ts ORG_HOME_RECORDED.usage.one (recorded), DASHBOARD_ONE (made)` },
   { order: 2, key: "many", label: "Owner, ten projects", from: `${HOME}/projects-panel.tsx the table past PROJECTS_CAP rows · ORG_HOME_RECORDED.usage.ten, .dashboard (recorded)` },
   { order: 3, key: "member", label: "A member's view", from: `${HOME}/page.tsx:98 owner false, :148 Keys readOnly` },
-  { order: 4, key: "several", label: "Org menu: several orgs", from: `${SHELL_P88}:237 open === "org", :256 aria-current · org-data.ts OTHER_ORGS (made)` },
-  { order: 5, key: "same-name", label: "Org menu: two orgs with the same name", from: `${SHELL_P88}:266 OrgLineText, :448 Owned by · src/sikstack/shell/model.ts:38 orgLine · org-data.ts SAME_NAME_ORG (made; production reads GET /auth/me owner_email)` },
-  { order: 6, key: "one", label: "Org menu: one org", from: `${SHELL_P88}:237 the menu for one org too, New org · recording shell.org` },
+  { order: 4, key: "one", label: "Org menu: one org", from: `${SHELL_P88}:237 the menu for one org too, New org · recording shell.org` },
+  { order: 5, key: "several", label: "Org menu: several orgs", from: `${SHELL_P88}:237 open === "org", :256 aria-current · org-data.ts OTHER_ORGS (made)` },
+  { order: 6, key: "same-name", label: "Org menu: two orgs with the same name", from: `${SHELL_P88}:266 OrgLineText, :448 Owned by · src/sikstack/shell/model.ts:38 orgLine · org-data.ts SAME_NAME_ORG (made; production reads GET /auth/me owner_email)` },
 ]);
 export type OrgHomeState = (typeof ORG_HOME_STATES.list)[number]["key"];
 
 /** New org (`/orgs/new`). */
 export const NEW_ORG_STATES = pageStates("New org", [
   { order: 1, key: "ready", label: "Ready", from: `${ORG}/new-org.tsx:100 phase ready` },
-  { order: 2, key: "empty", label: "No name", from: `${ORG}/new-org.tsx:61 phase empty (checkOrgName)` },
-  { order: 3, key: "taken", label: "Name taken", from: `${ORG}/new-org.tsx:61 phase taken (the API's answer; made: org-data.ts designCreate)` },
-  { order: 4, key: "creating", label: "Creating", from: `${ORG}/new-org.tsx:138 busy, Creating…` },
+  { order: 2, key: "creating", label: "Creating", from: `${ORG}/new-org.tsx:138 busy, Creating…` },
+  { order: 3, key: "empty", label: "No name", from: `${ORG}/new-org.tsx:61 phase empty (checkOrgName)` },
+  { order: 4, key: "taken", label: "Name taken", from: `${ORG}/new-org.tsx:61 phase taken (the API's answer; made: org-data.ts designCreate)` },
   { order: 5, key: "failed", label: "Create failed", from: `${ORG}/new-org.tsx:101 the notice (no answer)` },
 ]);
 
@@ -213,18 +218,18 @@ const N = "src/sikstack";
 export const ORG_SETTINGS_STATES = pageStates("Org settings", [
   { order: 1, key: "fresh", label: "A fresh org: one member, Invite", from: `${N}/org/settings.tsx MembersView for every org, inviting for an owner · ${N}/org/members.tsx:424 Invite primary, :544 no invites · org-data.ts OWNER alone (made)` },
   { order: 2, key: "invite-team", label: "A team and pending invites", from: `${N}/org/settings.tsx:99 inviting · ${N}/org/members.tsx:424 Invite (default, invites pending), :521 the invites · MEMBERS_MANY, INVITES_MANY (made)` },
-  { order: 3, key: "invite-open", label: "Invite form open", from: `${N}/org/members.tsx:441 the form (Email, Cancel, Send invite) · ${N}/org/members.tsx:189 Escape closes it · org-data.ts NEW_ADDRESS (made)` },
-  { order: 4, key: "invite-unverified", label: "Invite refused: address not verified", from: `${N}/org/members.tsx:448 phase unverified, Resend link · POST /app/invites 403 unverified (made)` },
-  { order: 5, key: "slug-typing", label: "Public URL: a slug off the rule, typed", from: `${N}/org/url-panel.tsx:86 the rule while typing · src/app/(app)/dashboard/org-home-model.ts:204 slugBreaksRule, :196 checkSlug` },
-  { order: 6, key: "two-owners", label: "Owner with another owner", from: `${N}/org/model.ts:106 Step down, Leave on the account's row · org-data.ts MEMBERS_TWO_OWNERS, ORG_SLUG (made)` },
-  { order: 7, key: "member", label: "A member's view", from: `${N}/org/settings.tsx:124 NameReadPanel, :129 UrlReadPanel, no Delete org · ${N}/org/members.tsx:386 no Invites` },
-  { order: 8, key: "delete-empty", label: "Delete org: empty", from: `${N}/frame/delete-dialog.tsx:157 Delete off until the name matches` },
-  { order: 9, key: "delete-wrong", label: "Delete org: name typed wrong", from: `${N}/frame/delete-dialog.tsx:84 typedNameWrong, :144 the field's error` },
-  { order: 10, key: "delete-right", label: "Delete org: name typed right", from: `${N}/frame/delete-dialog.tsx:157 Delete ready (typedNameMatches)` },
-  { order: 11, key: "deleting", label: "Deleting", from: `${N}/frame/delete-dialog.tsx:90 phase deleting, Deleting…, locked` },
-  { order: 12, key: "delete-failed", label: "Delete failed", from: `${N}/frame/delete-dialog.tsx:105 the notice (no answer)` },
-  { order: 13, key: "tenant-one", label: "Refused: the server's own org", from: `${N}/frame/delete-dialog.tsx:82 refused · DELETE /app/tenant 409 tenant_one (made)` },
-  { order: 14, key: "last-owner", label: "Step down refused: last owner", from: `${N}/org/members.tsx:89 stepDownLastOwner, the toast · POST /app/members/{id}/member 409 last_owner (made)` },
+  { order: 3, key: "two-owners", label: "Owner with another owner", from: `${N}/org/model.ts:106 Step down, Leave on the account's row · org-data.ts MEMBERS_TWO_OWNERS, ORG_SLUG (made)` },
+  { order: 4, key: "member", label: "A member's view", from: `${N}/org/settings.tsx:124 NameReadPanel, :129 UrlReadPanel, no Delete org · ${N}/org/members.tsx:386 no Invites` },
+  { order: 5, key: "invite-open", label: "Invite form open", from: `${N}/org/members.tsx:441 the form (Email, Cancel, Send invite) · ${N}/org/members.tsx:189 Escape closes it · org-data.ts NEW_ADDRESS (made)` },
+  { order: 6, key: "invite-unverified", label: "Invite refused: address not verified", from: `${N}/org/members.tsx:448 phase unverified, Resend link · POST /app/invites 403 unverified (made)` },
+  { order: 7, key: "slug-typing", label: "Public URL: a slug off the rule, typed", from: `${N}/org/url-panel.tsx:86 the rule while typing · src/app/(app)/dashboard/org-home-model.ts:204 slugBreaksRule, :196 checkSlug` },
+  { order: 8, key: "last-owner", label: "Step down refused: last owner", from: `${N}/org/members.tsx:89 stepDownLastOwner, the toast · POST /app/members/{id}/member 409 last_owner (made)` },
+  { order: 9, key: "delete-empty", label: "Delete org: empty", from: `${N}/frame/delete-dialog.tsx:157 Delete off until the name matches` },
+  { order: 10, key: "delete-wrong", label: "Delete org: name typed wrong", from: `${N}/frame/delete-dialog.tsx:84 typedNameWrong, :144 the field's error` },
+  { order: 11, key: "delete-right", label: "Delete org: name typed right", from: `${N}/frame/delete-dialog.tsx:157 Delete ready (typedNameMatches)` },
+  { order: 12, key: "deleting", label: "Deleting", from: `${N}/frame/delete-dialog.tsx:90 phase deleting, Deleting…, locked` },
+  { order: 13, key: "delete-failed", label: "Delete failed", from: `${N}/frame/delete-dialog.tsx:105 the notice (no answer)` },
+  { order: 14, key: "tenant-one", label: "Refused: the server's own org", from: `${N}/frame/delete-dialog.tsx:82 refused · DELETE /app/tenant 409 tenant_one (made)` },
 ]);
 
 /** Project settings (`/projects/<id>/settings`): who is looking, the delete dialog's phases, the API's refusals. */
@@ -233,9 +238,9 @@ export const PROJECT_SETTINGS_STATES = pageStates("Project settings", [
   { order: 2, key: "member", label: "A member's view", from: `${N}/project/settings.tsx:110 owner false: the badge alone, no Delete project · ${N}/project/settings.tsx:230 ownerOnly, :212 the sources read, no Remove` },
   // The signed settings design (applied): Feedback sources, each from `SourcesPanel`'s branches.
   { order: 3, key: "sources-none", label: "Feedback sources: none yet", from: `${N}/project/settings.tsx:203 the none line, no rows · org-data.ts (made)` },
-  { order: 4, key: "sources-all", label: "Feedback sources: every project added", from: `${N}/project/settings.tsx:234 noOther · org-data.ts ORG_PROJECTS (made)` },
-  { order: 5, key: "sources-adding", label: "Feedback sources: adding", from: `${N}/project/settings.tsx:264 busy add, Adding…, the pick and every button wait` },
-  { order: 6, key: "sources-removing", label: "Feedback sources: removing", from: `${N}/project/settings.tsx:217 busy remove, Removing…` },
+  { order: 4, key: "sources-adding", label: "Feedback sources: adding", from: `${N}/project/settings.tsx:264 busy add, Adding…, the pick and every button wait` },
+  { order: 5, key: "sources-removing", label: "Feedback sources: removing", from: `${N}/project/settings.tsx:217 busy remove, Removing…` },
+  { order: 6, key: "sources-all", label: "Feedback sources: every project added", from: `${N}/project/settings.tsx:234 noOther · org-data.ts ORG_PROJECTS (made)` },
   { order: 7, key: "sources-failed", label: "Feedback sources: refused", from: `${N}/project/settings.tsx:195 failed, the danger notice · POST /app/projects/{id}/feedback-sources refused (made)` },
   { order: 8, key: "delete-empty", label: "Delete project: empty", from: `${N}/frame/delete-dialog.tsx:157 Delete off until the name matches` },
   { order: 9, key: "delete-wrong", label: "Delete project: name typed wrong", from: `${N}/frame/delete-dialog.tsx:84 typedNameWrong, :144 the field's error` },
@@ -251,10 +256,10 @@ export const INVITE_STATES = pageStates("Invite", [
   { order: 1, key: "out", label: "Signed out", from: `${ORG}/invite.tsx:102 phase out, the sign-in pair` },
   { order: 2, key: "ready", label: "Signed in, invited address", from: `${ORG}/invite.tsx:148 phase ready, Join` },
   { order: 3, key: "joining", label: "Joining", from: `${ORG}/invite.tsx:148 phase joining, Joining…` },
-  { order: 4, key: "failed", label: "Join failed", from: `${ORG}/invite.tsx:95 phase failed, the notice` },
-  { order: 5, key: "other", label: "Another account", from: `${ORG}/invite.tsx:163 phase other (model.ts invitePhase)` },
-  { order: 6, key: "member", label: "Already a member", from: `${ORG}/invite.tsx:181 phase member` },
-  { order: 7, key: "expired", label: "Expired, revoked or used", from: `${ORG}/invite.tsx:193 phase expired (one state for the three)` },
+  { order: 4, key: "other", label: "Another account", from: `${ORG}/invite.tsx:163 phase other (model.ts invitePhase)` },
+  { order: 5, key: "member", label: "Already a member", from: `${ORG}/invite.tsx:181 phase member` },
+  { order: 6, key: "expired", label: "Expired, revoked or used", from: `${ORG}/invite.tsx:193 phase expired (one state for the three)` },
+  { order: 7, key: "failed", label: "Join failed", from: `${ORG}/invite.tsx:95 phase failed, the notice` },
 ]);
 
 // ── The landing (P87's design, applied: the "sik" mark in its header and the open-source section): production's
@@ -267,9 +272,9 @@ const LP_HEAD = "src/sikstack/landing/header.tsx";
 export const LANDING_STATES = pageStates("Landing", [
   { order: 1, key: "signed-out", label: "Signed out", from: `${MKT} signedIn false, feedback.configured true (as on sikstack.com) · ${LP} Create account, Sign in; Send feedback under Contribute and in the footer · ${LP_HEAD} Sign in, Create account` },
   { order: 2, key: "signed-in", label: "Signed in", from: `${MKT} optionalIdentity, signedIn true · ${LP} Open dashboard · ${LP_HEAD} Dashboard` },
-  { order: 3, key: "no-feedback-key", label: "No feedback key", from: `${MKT} feedback.configured false · ${LP} Contribute's three links, the footer's links alone` },
-  { order: 4, key: "menu-open", label: "Phone menu open", from: `${LP_HEAD} open, the Menu's links; under 56em only` },
-  { order: 5, key: "korean", label: "Korean (/ko)", from: `src/app/(marketing)/ko/page.tsx landingPage(LANDING_KO) · ${LP} copy; signed out` },
+  { order: 3, key: "menu-open", label: "Phone menu open", from: `${LP_HEAD} open, the Menu's links; under 56em only` },
+  { order: 4, key: "korean", label: "Korean (/ko)", from: `src/app/(marketing)/ko/page.tsx landingPage(LANDING_KO) · ${LP} copy; signed out` },
+  { order: 5, key: "no-feedback-key", label: "No feedback key", from: `${MKT} feedback.configured false · ${LP} Contribute's three links, the footer's links alone` },
 ]);
 export type LandingState = (typeof LANDING_STATES.list)[number]["key"];
 
@@ -285,17 +290,17 @@ export const CONNECT_STATES = pageStates("Connect", [
   { order: 4, key: "picking", label: "Ready, picking: a project", from: `${CX}:258 the org's projects, each synced or not; the org radios (made)` },
   { order: 5, key: "picking-synced", label: "Ready, picking: a synced project", from: `${CX}:175 does.join, the workspace synced there (made)` },
   { order: 6, key: "connecting", label: "Connecting", from: `${CX}:314 data-busy, Connecting… (made)` },
-  { order: 7, key: "error", label: "Connect failed", from: `${CX}:194 the notice; phase error (made)` },
+  { order: 7, key: "connected", label: "Connected", from: `${CX}:375 connected (made)` },
   { order: 8, key: "design", label: "Design link, ready", from: `${CX}:164 kind design: designTitle, does.design (made)` },
-  { order: 9, key: "no-access", label: "No access to the project", from: `${CX}:405 phase no-access · model.ts phaseAfterConnect 404 (made)` },
+  { order: 9, key: "connected-design", label: "Connected: design link", from: `${CX}:380 connectedDesign (made)` },
   { order: 10, key: "already", label: "Already connected", from: `${CX}:375; phase already (made)` },
   { order: 11, key: "other", label: "Another account: link", from: `${CX}:396 releaseCommand.link; phase other (made)` },
   { order: 12, key: "other-design", label: "Another account: design link", from: `${CX}:396 releaseCommand.design (made)` },
-  { order: 13, key: "declined", label: "Not connected", from: `${CX}:394; phase declined (made)` },
-  { order: 14, key: "expired", label: "Code no longer works", from: `${CX}:420; phase expired (made)` },
-  { order: 15, key: "waitlisted", label: "Still on the waitlist", from: `${CX}:360; waitlisted (made)` },
-  { order: 16, key: "connected", label: "Connected", from: `${CX}:375 connected (made)` },
-  { order: 17, key: "connected-design", label: "Connected: design link", from: `${CX}:380 connectedDesign (made)` },
+  { order: 13, key: "no-access", label: "No access to the project", from: `${CX}:405 phase no-access · model.ts phaseAfterConnect 404 (made)` },
+  { order: 14, key: "waitlisted", label: "Still on the waitlist", from: `${CX}:360; waitlisted (made)` },
+  { order: 15, key: "declined", label: "Not connected", from: `${CX}:394; phase declined (made)` },
+  { order: 16, key: "expired", label: "Code no longer works", from: `${CX}:420; phase expired (made)` },
+  { order: 17, key: "error", label: "Connect failed", from: `${CX}:194 the notice; phase error (made)` },
 ]);
 export type ConnectState = (typeof CONNECT_STATES.list)[number]["key"];
 
@@ -303,8 +308,8 @@ const PH = "src/app/(app)/projects/[projectId]";
 
 /** Project home (`/projects/<id>`), P89-v2.S1 applied: the Workspace panel not linked (the design's subject), and linked. */
 export const PROJECT_HOME_STATES = pageStates("Project home", [
-  { order: 1, key: "unlinked", label: "Not linked", from: `${PH}/parts.tsx:147 kind link: the sentence, the link command's Copy field · ${PH}/model.ts:190 read not ready · data/sample/states/unlinked.json` },
-  { order: 2, key: "linked", label: "Linked", from: `${PH}/parts.tsx:84 kind phases · ${PH}/model.ts:191 · data/sample/recording.json workspace` },
+  { order: 1, key: "linked", label: "Linked", from: `${PH}/parts.tsx:84 kind phases · ${PH}/model.ts:191 · data/sample/recording.json workspace` },
+  { order: 2, key: "unlinked", label: "Not linked", from: `${PH}/parts.tsx:147 kind link: the sentence, the link command's Copy field · ${PH}/model.ts:190 read not ready · data/sample/states/unlinked.json` },
 ]);
 export type ProjectHomeState = (typeof PROJECT_HOME_STATES.list)[number]["key"];
 
@@ -316,12 +321,12 @@ export const ACCOUNT_STATES = pageStates("Account", [
   { order: 1, key: "rest", label: "At rest", from: `${AC}/account-view.tsx:38 Sign-in, :39 Delete account · ${AC}/password-panel.tsx:125 Change password in Sign-in's head` },
   { order: 2, key: "account-menu", label: "Account menu open", from: `src/sikstack/shell/shell.tsx:376 open account: the address, Account (current), Sign out` },
   { order: 3, key: "change", label: "Change password open", from: `${AC}/password-panel.tsx:135 the form, :78 Escape closes it` },
-  { order: 4, key: "current-wrong", label: "Current password not right", from: `${AC}/password-panel.tsx:167 phase current (empty, or the API's current refusal)` },
-  { order: 5, key: "short", label: "New password too short", from: `${AC}/password-panel.tsx:191 phase short` },
-  { order: 6, key: "saving", label: "Saving", from: `${AC}/password-panel.tsx:202 busy, Saving… at Save's width` },
-  { order: 7, key: "limited", label: "Too many attempts", from: `${AC}/password-panel.tsx:68 the notice, limited` },
-  { order: 8, key: "failed", label: "Change failed", from: `${AC}/password-panel.tsx:68 the notice, failed (no answer)` },
-  { order: 9, key: "changed", label: "Changed", from: `${AC}/password-panel.tsx:101 the toast, the panel at rest` },
+  { order: 4, key: "saving", label: "Saving", from: `${AC}/password-panel.tsx:202 busy, Saving… at Save's width` },
+  { order: 5, key: "changed", label: "Changed", from: `${AC}/password-panel.tsx:101 the toast, the panel at rest` },
+  { order: 6, key: "current-wrong", label: "Current password not right", from: `${AC}/password-panel.tsx:167 phase current (empty, or the API's current refusal)` },
+  { order: 7, key: "short", label: "New password too short", from: `${AC}/password-panel.tsx:191 phase short` },
+  { order: 8, key: "limited", label: "Too many attempts", from: `${AC}/password-panel.tsx:68 the notice, limited` },
+  { order: 9, key: "failed", label: "Change failed", from: `${AC}/password-panel.tsx:68 the notice, failed (no answer)` },
   { order: 10, key: "delete-open", label: "Delete: empty", from: `${AC}/delete-panel.tsx:61 Delete, :169 the dialog, Delete off until the email matches and a password is given` },
   { order: 11, key: "delete-email-wrong", label: "Delete: email typed wrong", from: `${AC}/delete-panel.tsx:130 wrongEmail, :198 the field's error` },
   { order: 12, key: "delete-password", label: "Delete: password not right", from: `${AC}/delete-panel.tsx:131 phase password, :223 the field's error (403 password)` },
@@ -342,41 +347,42 @@ export const BACKLOG_STATES = pageStates("Backlog", [
 ]);
 
 /**
- * The design review frame (production's `src/sikstack/design/review-frame.tsx`, served by the design host at
- * `/_review/` through `web/review`; each state names that component and the data it draws). The round
- * is the recorded one (`data/sample/states/design-round.json`), over this build's own pages (`lib/pages.ts`). The
- * states control is one dropdown, its menu the Shell's `.menu`.
+ * The design review frame (`next/sikstack/design/review-frame.tsx`, the next version of production's
+ * `src/sikstack/design/review-frame.tsx`, served by the design host at `/_review/` through `web/review`), over this
+ * build's own pages (`lib/pages.ts`). Production has no path yet, so the path's states are the answers its data can
+ * give (`path-data.ts`, made); the others name the branch that draws them.
  */
 /** The review frame's own entry: the frame never lists itself among the pages it frames. */
 export const FRAME_ENTRY = "/frame/";
-const RF = "src/sikstack/design/review-frame.tsx";
-const RM = "src/sikstack/design/review-model.ts";
+const RF = "next/sikstack/design/review-frame.tsx";
+const RM = "next/sikstack/design/review-model.ts";
 export const REVIEW_FRAME_STATES = pageStates("Review frame", [
-  { order: 1, key: "states", label: "A page with states", from: `${RF} round title in bar + states dropdown closed · manifest pages[].states, a round's build` },
-  { order: 2, key: "states-open", label: "States: the list", from: `${RF} the states menu open, the Shell's .menu · the round's first page, 17 states` },
-  { order: 3, key: "states-few", label: "States: a page with a few", from: `${RF} the states menu open · the round's second page, 7 states, on its Shared state` },
-  { order: 4, key: "round-open", label: "States: the round's first, the list", from: `${RF} This round / Not in this round (v1 / no changes) · ${RM} stateTiers (made: answers.ts REVIEW_ROUND_STATES)` },
-  { order: 5, key: "round-last", label: "States: the round's last", from: `${RF} the steps and the count go through the round's states, 4 / 4 (made)` },
-  { order: 6, key: "round-out", label: "States: one not in the round", from: `${RF} the count's place says Not in this round (made)` },
-  { order: 7, key: "round-out-open", label: "States: the list, on one not in the round", from: `${RF} the state on screen checked in Not in this round (made)` },
-  // P170-v1: per-version changed vs unchanged discovery + titled bar + earlier strip + untitled fallback.
-  { order: 8, key: "v3-changes-open", label: "v3: changed alone, the list", from: `${RF} Changed on (its start): the menu lists the changed states alone · ${RM} changedSteps (made)` },
-  { order: 9, key: "v3-drawer", label: "v3: changed alone, the pages", from: `${RF} pages sheet with Changed on: the changed page alone · partitionPagesByChanges (made)` },
-  { order: 10, key: "v3-all-open", label: "v3: all, the list", from: `${RF} All: 3-tier state dropdown (Changed in v3 → Unchanged in this round → Not in this round) + bar Changed cue · ${RM} stateTiers (made)` },
-  { order: 11, key: "v3-all-drawer", label: "v3: all, the pages", from: `${RF} pages sheet on All: Changed in v3 (2 changed), then Unchanged · partitionPagesByChanges (made)` },
-  { order: 12, key: "v3-unchanged-page", label: "v3: unchanged page states", from: `${RF} unchanged page in v3: All, though Changed was on; States · Unchanged in v3, no spurious split (made)` },
-  { order: 13, key: "v-newest", label: "Versions: the newest of three", from: `${RF} titled bar, Version 3 / 3, Changed on, the steps through its changes (made: answers.ts REVIEW_VERSIONS)` },
-  { order: 14, key: "v-list", label: "Versions: the list", from: `${RF} the versions menu with change summaries (made)` },
-  { order: 15, key: "v-earlier-bar", label: "Versions: an earlier one", from: `${RF} Earlier on the control, earlier-version strip below bar with Open version 3 (made)` },
-  { order: 16, key: "v-earlier-hidden", label: "Versions: an earlier one, bar hidden", from: `${RF} Hide on an earlier version: the tab names it (made)` },
-  { order: 17, key: "v-one", label: "Versions: only one (v1)", from: `${RF} no version control, titled bar, changes null (no diff noise) (made)` },
-  { order: 18, key: "untitled", label: "Untitled legacy build", from: `${RF} fallback Build 54a2288 in mono when build has no title (made)` },
-  { order: 19, key: "no-states", label: "A page with no states", from: `${RF} no states control · a build with no round` },
-  { order: 20, key: "drawer", label: "Pages: this round (v1)", from: `${RF} the pages sheet with round title, changes null · manifest round (recorded)` },
-  { order: 21, key: "all-pages", label: "Pages: a build with no round", from: `${RF} the pages sheet · roundPages null: every page` },
-  { order: 22, key: "bar-hidden", label: "Bar hidden", from: `${RF} Hide: no bar, the tab on the design's top edge` },
-  { order: 23, key: "away", label: "Not covered: a page the build lacks", from: `${RF} the notice, lacks · the rail's Library link (answers.ts REVIEW_AWAY)` },
-  { order: 24, key: "away-round", label: "Not covered: a page outside the round", from: `${RF} the notice, round · the rail's Workspace link (answers.ts REVIEW_AWAY)` },
+  { order: 1, key: "path", label: "Path: the first screen", from: `${RF} the short line walked, 1 / 7 · ${RM} shortLine, path-data.ts PATH_FULL (made)` },
+  { order: 2, key: "path-middle", label: "Path: a screen on another page", from: `${RF} 4 / 7, the second page (made)` },
+  { order: 3, key: "path-list", label: "Path: its list", from: `${RF} the pill's list, the screens under their pages · ${RM} lineParts (made)` },
+  { order: 4, key: "path-last", label: "Path: the last screen", from: `${RF} 7 / 7, Last in Next's place, back on the first page (made)` },
+  { order: 5, key: "all", label: "All, from the path", from: `${RF} All pressed on the path's fourth screen: its place among the 33 · ${RM} allSteps (made)` },
+  { order: 6, key: "off-path", label: "All: a screen off the path", from: `${RF} Path goes back to the screen left, 4 of 7 (made)` },
+  { order: 7, key: "all-list", label: "All: a page's states", from: `${RF} the states menu, the path's screens marked (made)` },
+  { order: 8, key: "all-pages", label: "All: the round's pages", from: `${RF} the pages sheet, in the build's order (made)` },
+  { order: 9, key: "v2-path", label: "Version 2, with a path of its own", from: `${RF} what changed marked beside the name · path-data.ts PATH_TWO (made)` },
+  { order: 10, key: "v2-path-list", label: "Version 2: its path's list", from: `${RF} what changed marked in the list (made)` },
+  { order: 11, key: "v2-all-pages", label: "Version 2: the round's pages", from: `${RF} what changed marked in the pages sheet (made)` },
+  { order: 12, key: "v2-off", label: "Version 2: come from a screen its path lacks", from: `${RF} fromPath: the notice, off, and Start the path · ${RM} FROM_PATH (made)` },
+  { order: 13, key: "v4-no-path", label: "Version 4: come from a path, it has none", from: `${RF} fromPath with no path: the notice, off · path-data.ts PATH_SIX (made)` },
+  { order: 14, key: "v-list", label: "Six versions, the third signed", from: `${RF} the versions menu, open · path-data.ts PATH_SIX (made)` },
+  { order: 15, key: "v-signed", label: "The signed version, opened", from: `${RF} the earlier-version strip says signed (made)` },
+  { order: 16, key: "v-hidden", label: "An earlier version, bar hidden", from: `${RF} Hide on an earlier version: the tab names it (made)` },
+  { order: 17, key: "gone", label: "A screen the newer version lacks", from: `${RF} the notice, gone: the address named a state this version does not have (made)` },
+  { order: 18, key: "path-two", label: "A round of 2 screens", from: `${RF} the path is the whole round: no Path or All (made)` },
+  { order: 19, key: "path-long", label: "The longest names", from: `${RF} the bar and the list with the longest title, page and state (made)` },
+  { order: 20, key: "changed", label: "No path: what version 3 changed", from: `${RF} Changed walked · ${RM} changedSteps, answers.ts REVIEW_VERSIONS (made)` },
+  { order: 21, key: "changed-list", label: "No path: the changed screens, the list", from: `${RF} the pill's list on Changed (made)` },
+  { order: 22, key: "old", label: "An old build: every page, no path", from: `${RF} untitled (mono), its first page, All alone · roundPages null` },
+  { order: 23, key: "old-pages", label: "An old build: its pages", from: `${RF} the pages sheet, every page of the build` },
+  { order: 24, key: "named", label: "A stored round that names its states", from: `${RF} This round, Not in this round; on one outside it · answers.ts REVIEW_ROUND_STATES (made)` },
+  { order: 25, key: "bar-hidden", label: "Bar hidden", from: `${RF} Hide: no bar, the tab on the design's top edge` },
+  { order: 26, key: "away", label: "Not covered: a page the build lacks", from: `${RF} the notice, lacks · the rail's Library link (answers.ts REVIEW_AWAY)` },
 ]);
 export type ReviewFrameState = (typeof REVIEW_FRAME_STATES.list)[number]["key"];
 
@@ -415,8 +421,8 @@ const SK_PHASE = "src/sikstack/workspace/phase";
  */
 export const PHASE_STATES = pageStates("Phase", [
   { order: 1, key: "draft", label: "Pull request a draft", from: `${SK_PHASE}/parts.tsx BranchFact (made: #98 Draft)` },
-  { order: 2, key: "none", label: "Pull request not opened", from: `${SK_PHASE}/parts.tsx BranchFact (made: the phase mid-build)` },
-  { order: 3, key: "opened", label: "Pull request opened", from: `${SK_PHASE}/parts.tsx BranchFact (made: #102 Open)` },
-  { order: 4, key: "two-repos", label: "Two repos", from: `${SK_PHASE}/parts.tsx one BranchFact a branch (made: platform and vocky)` },
+  { order: 2, key: "opened", label: "Pull request opened", from: `${SK_PHASE}/parts.tsx BranchFact (made: #102 Open)` },
+  { order: 3, key: "two-repos", label: "Two repos", from: `${SK_PHASE}/parts.tsx one BranchFact a branch (made: platform and vocky)` },
+  { order: 4, key: "none", label: "Pull request not opened", from: `${SK_PHASE}/parts.tsx BranchFact (made: the phase mid-build)` },
 ]);
 export type PhaseState = (typeof PHASE_STATES.list)[number]["key"];

@@ -1,0 +1,36 @@
+/* The design build's copy of production's sheet index (`src/sikstack/styles/index.css`), the same sheets in the same
+   order, with the two sheets this design changes read from here. Tailwind follows `@import` itself, so a build alias
+   never reaches a sheet. Nothing to apply: the two sheets move over production's and this file goes. */
+@import "../../../../src/sikstack/styles/tokens.css";
+@import "../../../../src/sikstack/styles/bundle.css";
+@import "../../../../src/sikstack/styles/boundary.css";
+@import "../../../../src/sikstack/styles/markers.css";
+@import "../../../../src/sikstack/styles/library/frame.css";
+@import "../../../../src/sikstack/styles/library/lists.css";
+@import "../../../../src/sikstack/styles/library/project-library.css";
+@import "../../../../src/sikstack/styles/library/public-library.css";
+@import "../../../../src/sikstack/styles/library/book.css";
+@import "../../../../src/sikstack/styles/library/reader.css";
+@import "../../../../src/sikstack/styles/library/blocks.css";
+@import "../../../../src/sikstack/styles/library/annotations.css";
+@import "../../../../src/sikstack/styles/library/book-notes.css";
+@import "../../../../src/sikstack/styles/listen/listen.css";
+@import "../../../../src/sikstack/styles/review/review.css";
+@import "../../../../src/sikstack/styles/workspace/frame.css";
+@import "../../../../src/sikstack/styles/workspace/md.css";
+@import "../../../../src/sikstack/styles/workspace/home.css";
+@import "../../../../src/sikstack/styles/workspace/agenda.css";
+@import "../../../../src/sikstack/styles/workspace/agenda-item.css";
+@import "../../../../src/sikstack/styles/workspace/backlog.css";
+@import "../../../../src/sikstack/styles/workspace/phase.css";
+@import "../../../../src/sikstack/styles/workspace/slice.css";
+@import "../../../../src/sikstack/styles/workspace/docs.css";
+@import "../../../../src/sikstack/styles/library/boundary.css";
+@import "../../../../src/sikstack/styles/feedback/frame.css";
+@import "../../../../src/sikstack/styles/feedback/list.css";
+@import "../../../../src/sikstack/styles/feedback/item.css";
+@import "../../../../src/sikstack/styles/feedback/agenda.css";
+@import "../../../../src/sikstack/styles/feedback/boundary.css";
+@import "./design/design.css";
+@import "./design/review-frame.css";
+@import "../../../../src/sikstack/styles/org.css";

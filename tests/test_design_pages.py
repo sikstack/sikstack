@@ -30,7 +30,7 @@ from uuid import uuid4
 import pytest
 import uvicorn
 
-from server.design import pages, settings, store, tokens
+from server.design import manifest, pages, settings, store, tokens
 from server.design.store import BuildRecord, ServedBuild
 
 CASES = json.loads(
@@ -140,15 +140,23 @@ def test_with_no_404_html_a_miss_is_the_plain_text_404(host, row):
     assert (status, body.decode("utf-8")) == (row["status"], row.get("file", CASES["without404"]["body"]))
 
 
+def _refused(names: set[str], *entries: str, **rest) -> str | None:
+    listed = [{"name": "P", "entry": e, "order": n} for n, e in enumerate(entries, 1)]
+    return manifest.refusal({"pages": listed, **rest}, names)
+
+
 @pytest.mark.parametrize("row", CASES["cases"], ids=_row_id)
-def test_the_upload_accepts_an_entry_exactly_when_the_host_serves_it(host, row):
-    # A manifest entry is the address a browser sends: the upload check reads it as the host
-    # reads that request (a literal ? or # in a file's name is written %3F or %23), so an entry
-    # it passes is a page the host serves, and an entry the host would 404 is refused.
-    names = set(CASES["files"])
-    accepted = not pages.unreachable(names, {"pages": [{"entry": row["path"]}]})
-    status, _ = _get(host, "withfour", row["path"])
-    assert accepted is (status == 200), f"{row['path']}: upload {'accepts' if accepted else 'refuses'}, host {status}"
+def test_the_upload_accepts_an_entry_only_when_the_host_serves_it(host, row):
+    # A manifest entry is the address a browser sends: the upload reads it as the host reads that
+    # request (a literal ? or # in a file's name is written %3F or %23), so an entry it takes is a
+    # page the host serves, and one the host would 404 is refused. Beyond that it refuses what the
+    # viewer cannot work with: a query or a fragment, a "." part, an address that starts "//".
+    path = row["path"]
+    line = _refused(set(CASES["files"]), path)
+    status, _ = _get(host, "withfour", path)
+    decoded = pages.decode_entry(path)
+    odd = "?" in path or "#" in path or path.startswith("//") or "." in (decoded or "").split("/")
+    assert (line is None) is (status == 200 and not odd), f"{path}: upload says {line}, host {status}"
 
 
 def test_a_path_over_the_cap_is_no_file_before_any_filesystem_call(tmp_path, monkeypatch):
@@ -228,33 +236,110 @@ _RESERVED = [
 @pytest.mark.parametrize("entry", _RESERVED)
 def test_an_entry_the_host_answers_itself_is_refused_naming_it(entry):
     names = {"index.html", *_RESERVED_FILES}
-    path = entry.split("#", 1)[0].split("?", 1)[0]
-    for manifest in (
-        {"pages": [{"entry": "/"}, {"entry": entry}]},
-        {"pages": [{"entry": "/"}], "options": {"entry": entry, "directions": []}},
-        {"pages": [{"entry": "/"}], "options": {"entry": "/", "directions": [{"key": "a", "label": "A", "entry": entry}]}},
+    for rest in (
+        {"pages": [{"entry": "/", "order": 1}, {"entry": entry, "order": 2}]},
+        {"options": {"entry": entry, "directions": [{"key": "a", "label": "A", "entry": "/"}]}},
+        {"options": {"entry": "/", "directions": [{"key": "a", "label": "A", "entry": entry}]}},
     ):
-        missing = pages.unreachable(names, manifest)
-        assert missing == [path], manifest
-        line = pages.refusal(missing)
-        assert path in line and "\n" not in line and len(line) < 300, line
-        assert "not found" not in line, line
+        line = _refused(names, "/", **rest)
+        assert line is not None and entry in line and pages.OWN in line, line
+        assert "\n" not in line and len(line) < 300 and "more)" not in line, line
 
 
 @pytest.mark.parametrize("entry", ["/_pages/", "/_share", "/_pagesx", "/x/_pages", "/_open/", "/_review", "/x/_review/"])
 def test_a_path_beside_the_hosts_own_is_the_builds(entry):
     names = {"index.html", *_RESERVED_FILES, "_pagesx.html", "x/_pages.html", "_open/index.html", "x/_review/index.html"}
-    assert pages.unreachable(names, {"pages": [{"entry": entry}]}) == []
+    assert _refused(names, entry) is None
     assert not pages.reserved(pages.decode_entry(entry))
 
 
-def test_reserved_and_missing_entries_together_stay_one_line_under_300_characters():
-    entries = [f"/_share/{'t' * 200}{n}" for n in range(40)] + [f"/gone/{'x' * 200}{n}" for n in range(40)]
-    missing = pages.unreachable({"index.html"}, {"pages": [{"entry": e} for e in entries]})
-    assert len(missing) == 80
-    line = pages.refusal(missing)
-    assert line.startswith(pages.RESERVED_FIX) and "+37 more" in line and "40 more not found" in line
-    assert len(line) < 300 and "\n" not in line
+# -- the one reading of a manifest: the order, and what a stored build keeps --------------------
+
+
+def test_the_numbers_decide_the_order_of_pages_and_states_and_not_their_place():
+    kept = manifest.read({
+        "pages": [
+            {"name": "C", "entry": "/c/", "order": 30},
+            {"name": "A", "entry": "/a/", "order": 1, "states": [
+                {"key": "full", "label": "Full", "order": 3}, {"key": "usual", "label": "Usual", "order": 1.0},
+                {"key": "empty", "label": "Empty", "order": 2},
+            ]},
+            {"name": "B", "entry": "/b/", "order": 7},
+        ],
+    })
+    assert [p.name for p in kept.pages] == ["A", "B", "C"]
+    assert [s.key for s in kept.pages[0].states] == ["usual", "empty", "full"]
+
+
+@pytest.mark.parametrize("bad", [None, 0, -1, 1.5, "2", True, float("nan"), float("inf"), 2**60, [], {}])
+def test_a_list_where_one_item_has_no_number_keeps_its_place(bad):
+    kept = manifest.read({
+        "pages": [{"entry": "/c/", "order": 3}, {"entry": "/a/", "order": bad, "states": [
+            {"key": "z", "label": "Z", "order": 9}, {"key": "y", "label": "Y", "order": 1}]}, {"entry": "/b/", "order": 1}],
+    })
+    assert [p.entry for p in kept.pages] == ["/c/", "/a/", "/b/"]
+    assert [s.key for s in kept.pages[1].states] == ["y", "z"]  # each list by itself
+
+
+def test_a_rounds_pages_keep_the_rounds_order():
+    kept = manifest.read({
+        "pages": [{"entry": e, "order": n} for n, e in enumerate(["/a/", "/b/", "/c/"], 1)],
+        "round": {"pages": ["/c/", "/gone/", "/a/", "/c/"]},
+    })
+    assert kept.round.pages == ("/c/", "/a/")
+    assert [p.entry for p in kept.shown_pages] == ["/c/", "/a/"]
+
+
+_ANYTHING = [
+    None, True, 0, 5, 1.5, "", "x", "/", "//system/", "?state=a", "/a?b#c", "/a\x00", "\ud800", [], {}, [None], ["x"], [[]],
+    {"entry": "/a/"}, {"key": "k"}, {"label": "l"}, {"key": 1, "label": 2, "entry": 3}, [{"entry": "/a/", "states": {"a": 1}}],
+    [{"key": "k", "label": "l", "entry": "/a/"}], [{"key": ["k"], "label": {}, "entry": "/a/"}],
+]
+
+
+def test_reading_never_raises_and_every_refusal_is_one_short_line():
+    # Every value in every place a reader looks: what is stored already is read, what is uploaded is answered.
+    def manifests():
+        for value in _ANYTHING:
+            yield value
+            for key in ("pages", "options", "round", "extra"):
+                yield {key: value}
+            page = {"name": "A", "entry": "/a/", "order": 1}
+            yield {"pages": [value, page]}
+            for key in ("name", "route", "entry", "order", "states"):
+                yield {"pages": [{**page, key: value}, page]}
+            for key in ("key", "label", "order"):
+                yield {"pages": [{**page, "states": [{"key": "k", "label": "K", "order": 1, key: value}, value]}]}
+            direction = {"key": "k", "label": "K", "entry": "/o/?direction=k"}
+            for key in ("name", "entry", "directions"):
+                yield {"options": {"name": "O", "entry": "/o/", "directions": [direction, value], key: value}}
+            for key in ("key", "label", "entry"):
+                yield {"options": {"entry": "/o/", "directions": [{**direction, key: value}]}}
+            for key in ("pages", "states"):
+                yield {"pages": [page], "round": {"pages": ["/a/"], key: value}}
+            yield {"pages": [page], "round": {"pages": [value], "states": {"/a/": value}}}
+
+    count = 0
+    for one in manifests():
+        count += 1
+        manifest.as_json(manifest.read(one))
+        line = manifest.refusal(one, {"a/index.html", "o/index.html"})
+        assert line is None or ("\n" not in line and line.isprintable() and len(line) < 300), (one, line)
+    assert count > 400
+
+
+def test_what_a_reader_leaves_out_or_cannot_place_is_always_refused():
+    good = {
+        "pages": [{"name": "A", "route": "/a", "entry": "/a/", "order": 1, "states": [{"key": "k", "label": "K", "order": 1}]}],
+        "options": {"name": None, "entry": "/o/", "directions": [{"key": "a", "label": "A", "entry": "/o/?direction=a"}]},
+        "round": {"pages": ["/a/", "/o/"], "states": {"/a/": ["k"]}},
+    }
+    names = {"a/index.html", "o/index.html"}
+    assert manifest.refusal(good, names) is None
+    kept = manifest.as_json(manifest.read(good))
+    assert kept["round"] == good["round"] and kept["options"] == good["options"]
+    # A key of the round that this server does not know is a newer engine's: it passes.
+    assert manifest.refusal({**good, "round": {**good["round"], "path": [{"entry": "/a/", "state": "k"}]}}, names) is None
 
 
 @pytest.mark.parametrize("entry", ["/_pages", "/%5Fpages", "/_open", "/_share/x", "/_healthz", "/_review/", "/_review/x"])

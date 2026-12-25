@@ -35,16 +35,14 @@ itself, before any file of the build, on the decoded path (so ``/%5Fpages`` is
 not the host's, and the build's own files answer them. ``server.design_serve`` routes
 by these same names.
 
-``unreachable`` reads a manifest's ``pages[].entry`` and ``options.entry`` and lists
-the ones the build would not answer (no file, or a path the host answers itself), and
-``options.directions[].entry`` for the host's own paths only; ``refusal`` is the one
-line the upload is refused with. Imports no database code (``server.design.unpack``
-calls it).
+**An address of the build**, as the ways in, the review frame and the manifest's reading
+(``server.design.manifest``) take one: ``is_host_path``, ``address`` (how the frame compares
+two) and ``frame_href``. Imports no database code (``server.design.unpack`` calls it).
 
-The upload's check makes no filesystem call. A path's lookup costs about the square
-of its segments (resolving walks every prefix, and each prefix walks again), and a
-2 MB manifest can name a hundred thousand entries, so the check matches each entry
-against the names ``unpack`` wrote instead (``answers``): the same candidates in the
+The upload's check of the entries' files makes no filesystem call. A path's lookup costs
+about the square of its segments (resolving walks every prefix, and each prefix walks
+again), and a 2 MB manifest can name a hundred thousand entries, so the check matches each
+entry against the names ``unpack`` wrote instead (``answers``): the same candidates in the
 same order (``_candidates``), each normalized as resolving would
 (``posixpath.normpath``). That is exactly what ``find`` answers in an unpacked build,
 which holds only regular files and folders (no link to follow), on a case- and
@@ -63,26 +61,25 @@ import stat
 from collections.abc import Set as AbstractSet
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote_to_bytes
+from urllib.parse import quote, unquote_to_bytes
 
 from server.design.settings import MAX_PATH_CHARS
 
-#: The refusal's first words: the fix, inside the 300 characters an engine's relay prints.
-FIX = 'the build\'s pages must sit at <route>.html or <route>/index.html (Next: output "export"; trailingSlash optional)'
+#: Where a page's file sits, for the refusal of an entry without one.
+FIX = 'a page\'s file sits at <route>.html or <route>/index.html (Next: output "export"), and its "entry" is that route'
 #: The paths the design host answers itself, ahead of any file (``reserved``).
 HEALTHZ = "/_healthz"
 OPEN = "/_open"
 LIST = "/_pages"
 SHARE = "/_share/"  # a prefix: the token follows
 REVIEW = "/_review/"  # a prefix: the review frame's files and its reads (``server.design.review``)
-#: A refusal naming an entry at one of them leads with this instead.
-RESERVED_FIX = (
-    "the design host answers /_pages, /_open, /_share/..., /_review/... and /_healthz itself: move those pages"
-)
-_SHOWN = 3
-_ENTRY_CHARS = 48
+#: The same, as a refusal names them.
+OWN = "/_pages, /_open, /_share/..., /_review/... and /_healthz"
+#: The longest path a way in takes (``next=``, and the app's ``buildPath``).
+MAX_NEXT = 2048
 #: The longest decoded path that may name a file: the longest name a build holds, plus "/index.html".
 MAX_URL_PATH = MAX_PATH_CHARS + len("/index.html")
+_NO_PATH = re.compile(r"[\\\x00-\x1f\x7f]")
 _MALFORMED = re.compile(rb"%(?![0-9A-Fa-f]{2})")
 
 
@@ -118,8 +115,35 @@ def reserved(url_path: str | None) -> bool:
     )
 
 
-def _reserved_entry(entry: str) -> bool:
-    return reserved(decode_entry(entry))
+def is_host_path(value: Any) -> bool:
+    """A string path on this host: starts with ``/``, not ``//``, no backslash, no control character."""
+
+    return (
+        isinstance(value, str)
+        and value.startswith("/")
+        and not value.startswith("//")
+        and not _NO_PATH.search(value)
+    )
+
+
+def address(url_path: str | None) -> str | None:
+    """A decoded path as the review frame compares one (``pathKey``): no slash at its end."""
+
+    return None if url_path is None else url_path.rstrip("/") or "/"
+
+
+def component(value: str) -> str:
+    """``value`` escaped as ``encodeURIComponent`` escapes it."""
+
+    return quote(value, safe="!*'()")
+
+
+def frame_href(entry: str, state: str | None = None) -> str:
+    """The review frame's own address on a page and state: ``/_review/?page=<entry>[&state=<key>]``
+    (the frame's ``hrefOf`` writes the same)."""
+
+    href = f"{REVIEW}?page={component(entry)}"
+    return href if state is None else f"{href}&state={component(state)}"
 
 
 def _regular(root: Path, rel: str) -> Path | None:
@@ -173,76 +197,3 @@ def answers(names: AbstractSet[str], url_path: str) -> bool:
     """
 
     return any(posixpath.normpath(name) in names for name in _candidates(url_path))
-
-
-def _entries(manifest: dict[str, Any]) -> list[str]:
-    found: list[str] = []
-    pages = manifest.get("pages")
-    for page in pages if isinstance(pages, list) else []:
-        if isinstance(page, dict) and isinstance(page.get("entry"), str):
-            found.append(page["entry"])
-    options = manifest.get("options")
-    if isinstance(options, dict) and isinstance(options.get("entry"), str):
-        found.append(options["entry"])
-    return found
-
-
-def _direction_entries(manifest: dict[str, Any]) -> list[str]:
-    options = manifest.get("options")
-    directions = options.get("directions") if isinstance(options, dict) else None
-    return [
-        d["entry"]
-        for d in (directions if isinstance(directions, list) else [])
-        if isinstance(d, dict) and isinstance(d.get("entry"), str)
-    ]
-
-
-def unreachable(names: AbstractSet[str], manifest: dict[str, Any]) -> list[str]:
-    """The manifest's entries (their path part, once each, in order) the build would not answer.
-
-    A page or the options entry when no file answers it or the host answers its path
-    itself (``reserved``); a direction's entry only for the latter. ``names``: the
-    build's files, as ``answers`` reads them. Each distinct path is checked once (a
-    set, so a repeated entry costs one look-up).
-    """
-
-    seen: set[str] = set()
-    missing: list[str] = []
-    for entry, filed in [(e, True) for e in _entries(manifest)] + [(e, False) for e in _direction_entries(manifest)]:
-        path = entry.split("#", 1)[0].split("?", 1)[0]
-        if path in seen:
-            continue
-        decoded = decode_entry(path)
-        if reserved(decoded):
-            seen.add(path)
-            missing.append(path)
-        elif filed:
-            seen.add(path)
-            if decoded is None or not answers(names, decoded):
-                missing.append(path)
-    return missing
-
-
-def _named(entries: list[str]) -> str:
-    escaped = [repr(e)[1:-1] for e in entries[:_SHOWN]]  # one line: control characters escaped
-    shown = [e if len(e) <= _ENTRY_CHARS else e[: _ENTRY_CHARS - 3] + "..." for e in escaped]
-    more = f" +{len(entries) - _SHOWN} more" if len(entries) > _SHOWN else ""
-    return f"{', '.join(shown)}{more}"
-
-
-def refusal(missing: list[str]) -> str:
-    """One line, the fix first, naming a few missing entries and how many more.
-
-    Entries at the host's own paths (``reserved``) lead, with their own fix, and the
-    entries no file answers are then only counted, so the line stays under 300
-    characters.
-    """
-
-    taken: list[str] = []
-    absent: list[str] = []
-    for entry in missing:
-        (taken if _reserved_entry(entry) else absent).append(entry)
-    if not taken:
-        return f"{FIX}; not found: {_named(absent)}"
-    tail = f"; {len(absent)} more not found" if absent else ""
-    return f"{RESERVED_FIX}; at: {_named(taken)}{tail}"

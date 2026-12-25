@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import re
 
-from server.design.share_list import build_title, frame_href, is_host_path, render
+from server.design.pages import frame_href, is_host_path
+from server.design.share_list import build_title, render
 
 FULL = {
     "pages": [

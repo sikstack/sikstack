@@ -10,12 +10,13 @@ revoked key 401), like ``/api/workspace``:
   (``server.design.unpack``: files and folders only, clean relative names, 100 MB
   unpacked, 10,000 files, a 413 or 400 naming the size and the cap; a name the
   filesystem refuses is a 400 naming the entry) and must hold a marked
-  ``manifest.json``. Every page it names (``pages[].entry``, ``options.entry``) must be
-  a file the build's host answers at that address (``server.design.pages``), else a 400
-  whose one line says where page files must sit and names the entries not found;
-  nothing is stored. No org's builds together are capped (the design pool only mails
-  the operator, ``limits.note_pool``), and a project keeps its newest 10: a publish past that removes the oldest builds whose
-  share link is off, rows and files, once its own build is stored (never the build it revises).
+  ``manifest.json`` whose pages, states, options and round the viewer can open, each page
+  and state with its ``order`` (``server.design.manifest``), else a 400 whose one line names
+  the first thing wrong, the fix and how many more; nothing is stored. A fault of the server's
+  own (a full disk) is a logged 500 that says so. No org's builds together are capped (the design
+  pool only mails the operator, ``limits.note_pool``), and a project keeps its newest 10 and every
+  signed one: a publish past that removes the oldest builds that are neither signed nor shared,
+  rows and files, once its own build is stored (never the build it revises).
   ``201 {build, viewer, url}``; every publish is a new build. A
   build whose manifest's ``recording.file`` is under ``design/data/local/`` is
   private. An ``X-Sikstack-Checkout`` header, when sent, is kept as where it came from.
@@ -25,7 +26,10 @@ revoked key 401), like ``/api/workspace``:
 - ``GET /api/design/{project_id}/builds`` → ``{builds}``, newest first.
 - ``DELETE /api/design/{project_id}/builds/{build}`` → ``{deleted}``: the row, then
   the files; the build's host answers 404 from then on. 404 for a build the project
-  does not hold.
+  does not hold. A signed build goes too: this is the deliberate way.
+- ``POST /api/design/{project_id}/builds/{build}/sign`` → ``{build, signed_at}``: marks the build the
+  operator signed off (``sikstack design-sign``), so no later publish removes it. The words stay in the
+  workspace. Marking it again answers the first time. 404 for a build the project does not hold.
 - ``GET /api/design/{project_id}/builds/{build}/notes`` → ``{build, notes: []}``, always empty
   (``build_notes_by_key``).
 
@@ -33,7 +37,8 @@ revoked key 401), like ``/api/workspace``:
 build it does not hold, is a 404):
 
 - ``GET /app/projects/{project_id}/design/builds`` → ``{builds}``, newest first.
-- ``GET /app/projects/{project_id}/design/builds/{build}`` → ``{build, manifest}``.
+- ``GET /app/projects/{project_id}/design/builds/{build}`` → ``{build, manifest, versions}``; ``manifest``
+  is what the reading keeps of it (``server.design.manifest.as_json``): pages, options, round.
 - ``POST …/builds/{build}/share {on}`` → ``{build}``: the share link on (a new link
   each time) or off. A private build is a 409 with one line.
 - ``POST …/builds/{build}/open {path?}`` → ``{url}``: a ticket for this build and this
@@ -47,7 +52,7 @@ build it does not hold, is a 404):
 
 A build's JSON: ``{id, name, viewer, url, commit, branch, dirty, recording,
 recording_name, private, size, files, pages, options, published_at, published_from,
-revises, share: {on, url?}}`` (the share link's ``url`` only for members). ``viewer`` is the
+revises, signed_at, share: {on, url?}}`` (the share link's ``url`` only for members). ``viewer`` is the
 address a person opens: the build's viewer on the app
 (``<app origin>/projects/<project>/design/<build>``, the app's origin from
 ``KB_DESIGN_APP_ORIGIN``, else ``KB_PUBLIC_BASE_URL``), which frames the build
@@ -60,6 +65,7 @@ traded for, or a share link while on. Every route answers 404 without
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import re
 from datetime import UTC
@@ -73,19 +79,22 @@ from fastapi.responses import JSONResponse
 
 from server import config, limits
 from server.accounts.auth import AuthContext, require_user, sikstack_header
-from server.api_auth import resolve_api_workspace
+from server.api_auth import ApiAuthContext, resolve_api_workspace
 from server.app_api import _load_scoped_project
 from server.design import changes as design_changes
-from server.design import sessions, settings, share_list, store, tokens
+from server.design import manifest as manifests
+from server.design import pages as host_pages
+from server.design import sessions, settings, store, tokens
 from server.design.store import BuildRecord, BuildSummary, DesignStoreError, VersionSummary
 from server.design.unpack import BuildRefused, facts, mb, unpack
 from server.design_serve import viewer_url
 from server.usage.metering import stamp_credential_used
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
 _NO_PROJECT = UUID(int=0)
-_MAX_NEXT = 2048
 _CHECKOUT = re.compile(r"[^\x00-\x1f\x7f]{1,200}")
 
 
@@ -153,6 +162,7 @@ def _build_json(
         "published_at": _iso(build.published_at),
         "published_from": build.published_from,
         "revises": build.revises,
+        "signed_at": _iso(build.signed_at) if build.signed_at is not None else None,
         "version": {"n": ver.n, "total": ver.total, "latest_id": ver.latest_id},
         "changes": changes,
         "share": share,
@@ -251,8 +261,9 @@ async def _revises(project_id: UUID, value: str | None) -> BuildRecord | None:
 
 async def _prunable(project_id: UUID, *, revises: str | None = None) -> list[store.PrunableRow]:
     """The builds this publish prunes: the project keeps its newest
-    ``limits.design_keep_builds()`` builds (``store.prunable``: the oldest unshared ones go
-    once the new one is stored, deprioritizing the active chain and never pruning ``revises``)."""
+    ``limits.design_keep_builds()`` builds and every signed one (``store.prunable``: the oldest that are
+    neither signed nor shared go once the new one is stored, deprioritizing the active chain and never
+    pruning ``revises``)."""
 
     try:
         rows = await store.prunable_rows(project_id)
@@ -281,6 +292,20 @@ async def publish_build(
     project_id: str, request: Request, background_tasks: BackgroundTasks
 ) -> JSONResponse:
     ctx = await _key_caller(request, project_id, background_tasks)
+    assert ctx.project_id is not None
+    try:
+        return await _store_upload(ctx, request)
+    except OSError as exc:
+        # The build's own faults are refused by name (``BuildRefused``); what is left is this server's: a full
+        # disk, no file handle left, a folder it may not write.
+        logger.exception("design: an upload could not be stored")
+        raise HTTPException(
+            status_code=500,
+            detail="the server could not store the build: a fault of its own, not the build's. Publish it again later",
+        ) from exc
+
+
+async def _store_upload(ctx: ApiAuthContext, request: Request) -> JSONResponse:
     assert ctx.project_id is not None
     folder = store.staging_folder()
     archive = None
@@ -357,7 +382,8 @@ async def publish_build(
         ver = None
     body = _build_json(build, member=False, version=ver)
     # The round as stored (a revision may have inherited it), for the publisher's own record.
-    round_pages = share_list.listed(build.manifest)[2] or []
+    stored = manifests.read(build.manifest).round
+    round_pages = list(stored.pages) if stored is not None else []
     return JSONResponse(
         {"build": body, "viewer": body["viewer"], "url": body["url"], "round": round_pages}, status_code=201
     )
@@ -389,6 +415,21 @@ async def delete_build_by_key(
     if not gone:
         raise _no_build()
     return {"deleted": build_id}
+
+
+@router.post("/api/design/{project_id}/builds/{build_id}/sign")
+async def sign_build_by_key(
+    project_id: str, build_id: str, request: Request, background_tasks: BackgroundTasks
+) -> dict[str, Any]:
+    ctx = await _key_caller(request, project_id, background_tasks)
+    assert ctx.project_id is not None
+    try:
+        signed_at = await store.sign(ctx.project_id, build_id)
+    except DesignStoreError as exc:
+        raise _unavailable() from exc
+    if signed_at is None:
+        raise _no_build()
+    return {"build": build_id, "signed_at": _iso(signed_at)}
 
 
 # -- members ----------------------------------------------------------------------------
@@ -444,7 +485,7 @@ async def get_build(
     ]
     return {
         "build": _build_json(build, member=True, version=ver_summary),
-        "manifest": build.manifest,
+        "manifest": manifests.as_json(manifests.read(build.manifest)),
         "versions": versions_json,
     }
 
@@ -482,14 +523,7 @@ async def share_build(
 def _next_path(value: Any) -> str:
     if value is None:
         return "/"
-    if (
-        not isinstance(value, str)
-        or not value.startswith("/")
-        or value.startswith("//")
-        or "\\" in value
-        or len(value) > _MAX_NEXT
-        or any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
-    ):
+    if not host_pages.is_host_path(value) or len(value) > host_pages.MAX_NEXT:
         raise HTTPException(status_code=422, detail="path must be a path on the build's host, starting with /")
     return value
 

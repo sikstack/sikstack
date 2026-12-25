@@ -37,8 +37,8 @@ falls back to the default unless the setting says ``0`` turns it off.
   so the name rides the type); a failed write is logged and never stops the refusal.
   Per-address limits (sign-in, installs, anonymous reads, the Feedback rate, an
   address's invites) are no rate row and are never counted.
-- **Disk pools**: the last ``design_keep_builds`` builds per project (older unshared ones
-  are pruned with their files), and one operator mail (to ``config.operator_mail_to``,
+- **Disk pools**: the last ``design_keep_builds`` builds per project (older ones,
+  neither shared nor signed, are pruned with their files), and one operator mail (to ``config.operator_mail_to``,
   like every operator mail) a day per pool (design builds, Feedback attachments, the
   Library) once a pool passes ``pool_alert_ratio`` of its ceiling (``note_pool``). The
   Library pool (every org's ``tenants/`` together) is walked at most once a
@@ -128,7 +128,7 @@ def embed_request_timeout_ms() -> int:
 
 
 def design_keep_builds() -> int:
-    """Builds kept per project (``KB_DESIGN_KEEP_BUILDS``, 10); older unshared ones are pruned."""
+    """Builds kept per project (``KB_DESIGN_KEEP_BUILDS``, 10); older ones neither signed nor shared are pruned."""
 
     return _positive("KB_DESIGN_KEEP_BUILDS", 10)
 

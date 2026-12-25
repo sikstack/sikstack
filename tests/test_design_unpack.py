@@ -28,7 +28,7 @@ MANIFEST = {
     "$design": "sikstack-design-build",
     "source": {"repo": "platform", "commit": "abc123", "branch": "feat/x", "dirty": False},
     "recording": {"file": "design/data/sample/recording.json", "name": "sample"},
-    "pages": [{"name": "Home", "entry": "/"}],
+    "pages": [{"name": "Home", "entry": "/", "order": 1}],
 }
 
 
@@ -413,17 +413,17 @@ def test_a_negative_size_from_a_pax_header_is_refused(dest):
 
 # -- the pages: every entry the manifest names must answer on the design host -----------------
 
-_FIX = 'the build\'s pages must sit at <route>.html or <route>/index.html (Next: output "export"; trailingSlash optional)'
+_FIX = 'a page\'s file sits at <route>.html or <route>/index.html (Next: output "export"), and its "entry" is that route'
 
 
 def _pages(entries: list[str], **extra) -> tuple[str, bytes]:
-    return _manifest({**MANIFEST, "pages": [{"name": e, "entry": e} for e in entries], **extra})
+    return _manifest({**MANIFEST, "pages": [{"name": e, "entry": e, "order": n} for n, e in enumerate(entries, 1)], **extra})
 
 
 def test_a_platform_layout_build_is_accepted(dest):
     got = unpack(
         _tar([
-            _pages(["/", "/system/", "/system", "/system/?state=empty"]),
+            _pages(["/", "/system/"]),
             ("index.html", b"home"),
             ("system/index.html", b"system"),
             ("404.html", b"missing"),
@@ -437,8 +437,8 @@ def test_a_next_export_html_layout_build_is_accepted(dest):
     got = unpack(
         _tar([
             _pages(
-                ["/", "/brands", "/brands/lantern", "/brands?tab=team#top", "/service/design", "/brands/%24slug"],
-                options={"entry": "/options?direction=a", "directions": []},
+                ["/", "/brands", "/brands/lantern", "/service/design", "/brands/%24slug"],
+                options={"entry": "/options", "directions": [{"key": "a", "label": "A", "entry": "/options?direction=a"}]},
             ),
             ("index.html", b"home"),
             ("brands.html", b"brands"),
@@ -454,61 +454,160 @@ def test_a_next_export_html_layout_build_is_accepted(dest):
     assert got.files == 9
 
 
-def test_an_entry_the_host_would_not_find_is_refused_fix_first(dest):
+def _refusal(dest, *entries: tuple[str, object]) -> str:
+    """The one line an upload of these files is refused with, whatever its manifest holds."""
+
     with pytest.raises(BuildRefused) as refused:
-        unpack(
-            _tar([
-                _pages(["/", "/brands", "/brands/x?state=a", "/brands/x#top", "/brands/"]),
-                ("index.html", b"home"),
-                ("brands/x/page.html", b"x"),
-            ]),
-            dest,
-        )
+        unpack(_tar([*entries, ("index.html", b"home")]), dest)
     line = str(refused.value)
     assert refused.value.status == 400
-    assert line == f"{_FIX}; not found: /brands, /brands/x, /brands/"
-    assert len(line) < 300 and "\n" not in line
+    assert len(line) < 300 and "\n" not in line and line.isprintable(), line
+    return line
 
 
-def test_the_options_entry_is_checked_too(dest):
-    with pytest.raises(BuildRefused) as refused:
-        unpack(_tar([_pages(["/"], options={"entry": "/options/?direction=a"}), ("index.html", b"home")]), dest)
-    assert str(refused.value) == f"{_FIX}; not found: /options/"
+def test_an_entry_the_host_would_not_find_is_refused_with_the_fix(dest):
+    line = _refusal(dest, _pages(["/", "/brands", "/brands/x", "/system/"]), ("brands/x/page.html", b"x"))
+    assert line == f"the page /brands has no file in the build: {_FIX} (+2 more)"
+
+
+def test_the_options_page_and_its_directions_are_checked_too(tmp_path, dest):
+    direction = {"key": "a", "label": "A", "entry": "/options/?direction=a"}
+    line = _refusal(dest, _pages(["/"], options={"entry": "/options/", "directions": [direction]}))
+    assert line == f"the options page /options/ has no file in the build: {_FIX} (+1 more)"
+    other = tmp_path / "staging" / "two"
+    other.mkdir()
+    options = {"entry": "/", "directions": [{**direction, "entry": "/nope/?direction=a"}]}
+    assert _refusal(other, _pages(["/system"], options=options), ("system.html", b"s")) == (
+        f"the direction /nope/?direction=a has no file in the build: {_FIX}"
+    )
 
 
 def test_many_or_long_missing_entries_stay_one_line_under_300_characters(dest):
-    entries = ["/"] + [f"/brands/{'x' * 200}-{n}" for n in range(40)]
-    with pytest.raises(BuildRefused) as refused:
-        unpack(_tar([_pages(entries), ("index.html", b"home")]), dest)
-    line = str(refused.value)
-    assert line.startswith(_FIX + "; not found: /brands/xxx")
-    assert line.endswith(" +37 more")
-    assert len(line) < 300 and "\n" not in line
+    line = _refusal(dest, _pages(["/"] + [f"/brands/{'x' * 200}-{n}" for n in range(40)]))
+    assert line.startswith("the page /brands/xxx") and line.endswith(" (+39 more)")
 
 
-@pytest.mark.parametrize("entry", ["/../outside.html", "/%2e%2e/outside", "/folder", "/a%00b"])
-def test_an_entry_outside_the_build_or_not_a_file_is_refused(tmp_path, dest, entry):
+@pytest.mark.parametrize("entry", ["/folder", "/a%00b"])
+def test_an_entry_that_is_not_a_file_is_refused(dest, entry):
+    line = _refusal(dest, _pages(["/", entry]), ("folder.html/inner.txt", b"in"))
+    assert line == f"the page {entry} has no file in the build: {_FIX}"
+
+
+@pytest.mark.parametrize("entry", ["/../outside.html", "/%2e%2e/outside", "/./brands", "/nope/../brands", "/system/."])
+def test_an_entry_a_browser_would_rewrite_is_refused(tmp_path, dest, entry):
     (tmp_path / "staging" / "outside.html").write_text("outside")
-    with pytest.raises(BuildRefused) as refused:
-        unpack(_tar([_pages(["/", entry]), ("index.html", b"home"), ("folder.html/inner.txt", b"in")]), dest)
-    assert str(refused.value) == f"{_FIX}; not found: {entry}"
+    line = _refusal(dest, _pages(["/", entry]), ("brands.html", b"brands"), ("system/index.html", b"system"))
+    assert line == f'the page {entry} has a "." or ".." part in its "entry", which a browser rewrites: write the path it leads to'
 
 
-@pytest.mark.parametrize(
-    "pages",
-    [None, "not a list", [], ["/x"], [{"name": "no entry"}], [{"entry": 7}], [{"entry": None}]],
-)
-def test_a_manifest_without_pages_or_with_malformed_ones_is_handled_as_before(dest, pages):
-    manifest = {k: v for k, v in MANIFEST.items() if k != "pages"}
-    if pages is not None:
-        manifest["pages"] = pages
-    got = unpack(_tar([_manifest(manifest), ("index.html", b"home")]), dest)
-    assert got.files == 2
+#: What each page and state must say, and a page that says it all.
+_ORDER = 'write "order", a whole number from 1, beside each page\'s "entry" and each state\'s "key", in the order to look at them'
+_HOME = {"name": "Home", "entry": "/", "order": 1}
+_SYSTEM = {"name": "System", "entry": "/system/", "order": 2}
+_STATES = [{"key": "empty", "label": "Empty", "order": 1}, {"key": "full", "label": "Full", "order": 2}]
+_CALM = {"key": "calm", "label": "Calm", "entry": "/options/?direction=calm"}
 
 
-@pytest.mark.parametrize("options", ["x", {"entry": 3}, {"directions": []}, None])
-def test_a_malformed_options_is_handled_as_before(dest, options):
-    assert unpack(_tar([_manifest({**MANIFEST, "options": options}), ("index.html", b"home")]), dest).files == 2
+def _with_state(**over) -> dict:
+    return {"pages": [_HOME, {**_SYSTEM, "states": [_STATES[0], {**_STATES[1], **over}]}]}
+
+
+def _without(item: dict, key: str) -> dict:
+    return {k: v for k, v in item.items() if k != key}
+
+
+#: A manifest the viewer cannot work with, and what its refusal says. Most were stored with a 201 before.
+_UNUSABLE = {
+    # the order
+    "a page without order": ({"pages": [_HOME, _without(_SYSTEM, "order")]}, f'the page /system/ has no "order": {_ORDER}'),
+    "a state without order": (_with_state(order=None), f'the state full of the page /system/ has no "order": {_ORDER}'),
+    "no order anywhere": (
+        {"pages": [_without(_HOME, "order"), {**_without(_SYSTEM, "order"), "states": [_without(x, "order") for x in _STATES]}]},
+        f'the page / has no "order": {_ORDER} (+3 more)',
+    ),
+    "two pages with one order": (
+        {"pages": [_HOME, {**_SYSTEM, "order": 1}]},
+        'the pages / and /system/ have the same "order", 1: give each its own number',
+    ),
+    "two states with one order": (
+        _with_state(order=1), 'the states empty and full of the page /system/ have the same "order", 1: give each its own number',
+    ),
+    "order zero": ({"pages": [{**_HOME, "order": 0}]}, f'the "order" of the page / is no whole number from 1: {_ORDER}'),
+    "order as text": ({"pages": [{**_HOME, "order": "1"}]}, f'the "order" of the page / is no whole number from 1: {_ORDER}'),
+    "order a fraction": (_with_state(order=1.5), f'the "order" of the state full of the page /system/ is no whole number from 1: {_ORDER}'),
+    "order true": ({"pages": [{**_HOME, "order": True}]}, "is no whole number from 1"),
+    # the entries
+    "a query": ({"pages": [_HOME, {**_SYSTEM, "entry": "/system/?direction=a"}]}, 'has a "?" or a "#" in its "entry": write its path alone, /system/,'),
+    "a fragment": ({"pages": [_HOME, {**_SYSTEM, "entry": "/system/#top"}]}, 'has a "?" or a "#" in its "entry": write its path alone, /system/,'),
+    "two slashes": ({"pages": [_HOME, {**_SYSTEM, "entry": "//system/"}]}, 'the page //system/: its "entry" is no path on the build\'s host: start it with one "/"'),
+    "no slash": ({"pages": [_HOME, {**_SYSTEM, "entry": "system/"}]}, 'the page system/: its "entry" is no path on the build\'s host'),
+    "a query alone": ({"pages": [_HOME, {**_SYSTEM, "entry": "?state=a"}]}, 'the page ?state=a: its "entry" is no path on the build\'s host'),
+    "an entry that is a number": ({"pages": [_HOME, {**_SYSTEM, "entry": 5}]}, 'pages[1] in manifest.json has no "entry"'),
+    "no entry": ({"pages": [_HOME, _without(_SYSTEM, "entry")]}, 'pages[1] in manifest.json has no "entry"'),
+    "too long": ({"pages": [_HOME, {**_SYSTEM, "states": [{"key": "k" * 2048, "label": "K", "order": 1}]}]}, "the page /system/ is over 2,048 characters as an address"),
+    # the pages
+    "a null page": ({"pages": [_HOME, None]}, "pages[1] in manifest.json is not an object"),
+    "pages as an object": ({"pages": {"home": _HOME}}, '"pages" in manifest.json is not a list'),
+    "two pages at one address": ({"pages": [_HOME, _SYSTEM, {**_SYSTEM, "order": 3}]}, "the pages /system/ and /system/ are one address"),
+    "one address with and without its slash": ({"pages": [_HOME, _SYSTEM, {**_SYSTEM, "entry": "/system", "order": 3}]}, "the pages /system/ and /system are one address"),
+    "a name that is no text": ({"pages": [{**_HOME, "name": {"en": "Home"}}]}, 'the "name" of the page / is not text'),
+    "a route that is no text": ({"pages": [{**_HOME, "route": 5}]}, 'the "route" of the page / is not text'),
+    # the states
+    "states as strings": ({"pages": [_HOME, {**_SYSTEM, "states": ["empty", "full"]}]}, 'states[0] of the page /system/ is not an object: write {"key", "label", "order"} there (+1 more)'),
+    "states as an object": ({"pages": [_HOME, {**_SYSTEM, "states": {"empty": "Empty"}}]}, '"states" of the page /system/ is not a list'),
+    "a state without a label": (_with_state(label=None), 'the state full of the page /system/ has no "label": write there what a reviewer reads'),
+    "a state with a blank label": (_with_state(label="  "), 'the state full of the page /system/ has no "label"'),
+    "a state without a key": (_with_state(key=None), 'states[1] of the page /system/ has no "key"'),
+    "a state twice": (_with_state(key="empty"), "the page /system/ has the state empty twice"),
+    # the options page
+    "options as text": ({"pages": [_HOME], "options": "x"}, '"options" in manifest.json is not an object'),
+    "options without an entry": ({"pages": [_HOME], "options": {"directions": [_CALM]}}, '"options" in manifest.json has no "entry"'),
+    "options with a query": ({"pages": [_HOME], "options": {"entry": "/options/?direction=calm", "directions": [_CALM]}}, 'the options page /options/?direction=calm has a "?"'),
+    "options without directions": ({"pages": [_HOME], "options": {"entry": "/options/"}}, 'the options page /options/ has no "directions"'),
+    "options with no direction": ({"pages": [_HOME], "options": {"entry": "/options/", "directions": []}}, 'the options page /options/ has no "directions"'),
+    "a direction without a label": ({"pages": [_HOME], "options": {"entry": "/options/", "directions": [_without(_CALM, "label")]}}, 'directions[0] of the options page /options/ has no "label"'),
+    "a direction without a file": ({"pages": [_HOME], "options": {"entry": "/options/", "directions": [{**_CALM, "entry": "/nope/"}]}}, "the direction /nope/ has no file in the build"),
+    "a direction that is a page": ({"pages": [_HOME, _SYSTEM], "options": {"entry": "/options/", "directions": [{**_CALM, "entry": "/system/?direction=calm"}]}}, "the direction /system/?direction=calm is also the page /system/"),
+    "a direction twice": ({"pages": [_HOME], "options": {"entry": "/options/", "directions": [_CALM, _CALM]}}, "the options page /options/ has the direction calm twice"),
+    # the round
+    "a round as text": ({"pages": [_HOME], "round": "r"}, '"round" in manifest.json is not an object'),
+    "a round of a page the build lacks": ({"pages": [_HOME], "round": {"pages": ["/", "/gone/"]}}, "the round names /gone/, which is no page of the build"),
+    "a round of a state the page lacks": ({**_with_state(), "round": {"pages": ["/system/"], "states": {"/system/": ["gone"]}}}, "the round names the state gone of the page /system/"),
+    # what the database cannot hold, anywhere in the file
+    "a NUL": ({"pages": [_HOME], "recording": {"name": "a\x00b"}}, "manifest.json holds a NUL or half a surrogate pair at recording.name"),
+    "half a surrogate pair": ({"pages": [{**_HOME, "reads": ["x", "\ud800"]}]}, "manifest.json holds a NUL or half a surrogate pair at pages[0].reads[1]"),
+    "a NUL in a name": ({"pages": [_HOME], "extra": {"a\x00": 1}}, "manifest.json holds a NUL or half a surrogate pair in a name at extra.a"),
+    "a number that is not finite": ({"pages": [_HOME], "built": float("inf")}, "manifest.json holds a number that is not finite at built"),
+}
+
+
+@pytest.mark.parametrize("name", _UNUSABLE)
+def test_a_manifest_the_viewer_cannot_work_with_is_refused_naming_the_fault_and_the_fix(dest, name):
+    manifest, said = _UNUSABLE[name]
+    files = [("system/index.html", b"system"), ("options/index.html", b"options")]
+    line = _refusal(dest, _manifest({**_without(MANIFEST, "pages"), **manifest}), *files)
+    assert said in line, line
+
+
+@pytest.mark.parametrize("raw", [
+    b'{"a": ' + b"9" * 5000 + b"}",  # more digits than Python reads
+    b"[" * 200_000 + b"]" * 200_000,
+    b'{"a": "\xff"}',
+])
+def test_a_manifest_the_server_cannot_parse_is_refused_as_no_json(dest, raw):
+    assert "is not JSON" in _refusal(dest, ("manifest.json", raw))
+
+
+def test_a_manifest_nested_too_deep_is_refused(dest):
+    deep: object = 1
+    for _ in range(200):
+        deep = [deep]
+    assert "nested over 64 deep" in _refusal(dest, _manifest({**MANIFEST, "extra": deep}))
+
+
+@pytest.mark.parametrize("over", [{"pages": None}, {"pages": []}, {"options": None}, {"round": None}, {"round": {"pages": []}}])
+def test_a_manifest_that_lists_nothing_there_is_taken(dest, over):
+    assert unpack(_tar([_manifest({**MANIFEST, **over}), ("index.html", b"home")]), dest).files == 2
 
 
 def test_the_manifest_refusals_still_come_first(dest):
@@ -542,7 +641,7 @@ def _fill(make) -> list[dict]:
     out: list[dict] = []
     size = len(json.dumps({**MANIFEST, "pages": []}, separators=(",", ":"))) + 64
     while True:
-        item = {"entry": make(len(out))}
+        item = {"entry": make(len(out)), "order": len(out) + 1}
         size += len(json.dumps(item, separators=(",", ":"))) + 1
         if size > settings.MAX_MANIFEST_BYTES:
             return out
@@ -551,26 +650,33 @@ def _fill(make) -> list[dict]:
 
 def test_a_full_manifest_of_distinct_missing_entries_is_refused_quickly_in_one_line(dest):
     entries = _fill(lambda n: f"/{n:x}")
-    assert len(entries) > 100_000
+    assert len(entries) > 50_000
     got, took = _timed_unpack(dest, {**MANIFEST, "pages": entries})
     assert isinstance(got, BuildRefused) and got.status == 400
     line = str(got)
-    assert line == f"{_FIX}; not found: /0, /1, /2 +{len(entries) - 3} more"
+    assert line == f"the page /0 has no file in the build: {_FIX} (+{len(entries) - 1:,} more)"
     assert len(line) < 300 and "\n" not in line
     assert took < _CEILING_S, f"the page check took {took:.1f}s"
 
 
-def test_a_hundred_thousand_copies_of_one_good_entry_are_accepted_quickly(dest):
+def test_a_full_manifest_of_states_without_an_order_is_refused_quickly_in_one_line(dest):
+    states = [{"key": f"{n:x}", "label": "L"} for n in range(60_000)]
+    got, took = _timed_unpack(dest, {**MANIFEST, "pages": [{**_HOME, "states": states}]})
+    assert str(got) == f'the state 0 of the page / has no "order": {_ORDER} (+59,999 more)'
+    assert took < _CEILING_S, f"the check took {took:.1f}s"
+
+
+def test_a_hundred_thousand_copies_of_one_page_are_refused_quickly(dest):
     got, took = _timed_unpack(dest, {**MANIFEST, "pages": [{"entry": "/"}] * 100_000})
-    assert not isinstance(got, BuildRefused), got
+    assert isinstance(got, BuildRefused) and str(got).endswith("(+199,998 more)"), got
     assert took < _CEILING_S, f"the page check took {took:.1f}s"
 
 
 def test_one_entry_of_a_million_segments_is_refused_quickly(dest):
     deep = "/" + "a/" * ((settings.MAX_MANIFEST_BYTES - 4096) // 2) + "end"
-    got, took = _timed_unpack(dest, {**MANIFEST, "pages": [{"entry": "/"}, {"entry": deep}]})
+    got, took = _timed_unpack(dest, {**MANIFEST, "pages": [_HOME, {"entry": deep, "order": 2}]})
     assert isinstance(got, BuildRefused)
-    assert str(got) == f"{_FIX}; not found: {'/a' * 22}/..."
+    assert str(got) == f"the page {'/a' * 20}/... has no file in the build: {_FIX} (+1 more)"
     assert took < _CEILING_S, f"the page check took {took:.1f}s"
 
 
@@ -578,39 +684,17 @@ def test_many_deep_missing_entries_are_refused_quickly(dest):
     entries = _fill(lambda n: "/" + "a/" * 500 + f"{n}")
     assert len(entries) > 1_500
     got, took = _timed_unpack(dest, {**MANIFEST, "pages": entries})
-    assert isinstance(got, BuildRefused) and str(got).endswith(f" +{len(entries) - 3} more")
+    assert isinstance(got, BuildRefused) and str(got).endswith(" more)")
     assert len(str(got)) < 300
     assert took < _CEILING_S, f"the page check took {took:.1f}s"
 
 
-def test_many_spellings_of_one_deep_page_are_accepted_quickly(dest):
-    page = "a/" * 200 + "page"  # deep, yet under macOS's 1024-byte PATH_MAX once under tmp_path
-    # every spelling stays within the host's path cap (pages.MAX_URL_PATH): a longer one is a 404 there
-    entries = _fill(lambda n: "/" + "./" * n + page if n < 300 else f"/{page}?state={n}")
-    assert len(entries) > 1_500
-    got, took = _timed_unpack(dest, {**MANIFEST, "pages": entries}, (f"{page}.html", b"deep"))
+def test_many_pages_of_one_deep_folder_are_accepted_quickly(dest):
+    folder = "a/" * 200  # deep, yet under macOS's 1024-byte PATH_MAX once under tmp_path
+    names = [f"{folder}{n}" for n in range(1_500)]
+    entries = [{"entry": f"/{name}", "order": n} for n, name in enumerate(names, 1)]
+    got, took = _timed_unpack(dest, {**MANIFEST, "pages": entries}, *((f"{name}.html", b"deep") for name in names))
     assert not isinstance(got, BuildRefused), got
-    assert took < _CEILING_S, f"the page check took {took:.1f}s"
-
-
-def test_an_entry_that_climbs_back_in_or_doubles_its_slashes_is_answered_as_the_host_does(dest):
-    got = unpack(
-        _tar([
-            _pages(["/", "/nope/../brands", "//brands", "/./brands", "/brands.html/../brands", "/system/./"]),
-            ("index.html", b"home"),
-            ("brands.html", b"brands"),
-            ("system/index.html", b"system"),
-        ]),
-        dest,
-    )
-    assert got.files == 4
-
-
-def test_an_entry_that_leaves_the_folder_and_climbs_back_in_is_refused(dest):
-    # The staging folder's name is not the stored build's, so such an address would not last.
-    with pytest.raises(BuildRefused) as refused:
-        unpack(_tar([_pages(["/", f"/../{dest.name}/brands"]), ("index.html", b"home"), ("brands.html", b"b")]), dest)
-    assert str(refused.value) == f"{_FIX}; not found: /../{dest.name}/brands"
 
 
 # -- a name the filesystem refuses: one refusal naming the entry, never a 500 -------------------
@@ -661,3 +745,19 @@ def test_any_os_error_writing_an_entrys_name_is_one_refusal(dest, monkeypatch):
     with pytest.raises(BuildRefused) as refused:
         unpack(_tar([_manifest(), ("index.html", b"home"), ("refused.html", b"x")]), dest)
     assert str(refused.value) == "the entry 'refused.html' could not be written: Illegal byte sequence"
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EMFILE, errno.EACCES, errno.EIO])
+def test_a_fault_of_the_servers_own_is_never_the_builds(dest, monkeypatch, code):
+    # A full disk, no file handle left, a folder it may not write: no refusal of the build, whichever write meets it.
+    real_open = os.open
+
+    def failing_open(path, *args, **kwargs):
+        if str(path).endswith("page.html"):
+            raise OSError(code, os.strerror(code))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(unpack_module.os, "open", failing_open)
+    with pytest.raises(OSError) as raised:
+        unpack(_tar([_manifest(), ("index.html", b"home"), ("page.html", b"x")]), dest)
+    assert raised.value.errno == code and not isinstance(raised.value, BuildRefused)

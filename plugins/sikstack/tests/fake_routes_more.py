@@ -110,8 +110,8 @@ def routes(store, key: str, log_path: str, TIME_SCALE: float):
             return 202, {"request_id": f"r{len(store.reports)}", "accepted_at": "now", "status": "accepted"}
 
         def _design(self, method: str, parts: list, query: str = "") -> tuple:
-            """The design API (S1's): POST/GET /api/design/<project>/builds, DELETE .../builds/<id>, GET
-            .../builds/<id>/notes."""
+            """The design API (S1's): POST/GET /api/design/<project>/builds, DELETE .../builds/<id>, POST
+            .../builds/<id>/sign."""
             import io
             import secrets
             import tarfile
@@ -149,6 +149,14 @@ def routes(store, key: str, log_path: str, TIME_SCALE: float):
                 status, payload = int(answer.get("status", 400)), {"detail": answer.get("detail")}
             elif entry["auth"] != "ok":
                 status, payload = 401, {"detail": "a workspace key is required"}
+            elif len(parts) == 6 and parts[3] == "builds" and parts[2] == store.project_id and parts[5] == "sign" \
+                    and method == "POST" and not store.control.get("design_older"):
+                marked = next((b for b in store.builds if b["id"] == parts[4]), None)
+                if marked is None:
+                    status, payload = 404, {"detail": "build not found"}
+                else:
+                    marked["signed_at"] = marked["signed_at"] or "2026-11-23T01:00:00.000000Z"
+                    status, payload = 200, {"build": marked["id"], "signed_at": marked["signed_at"]}
             elif len(parts) not in (4, 5) or parts[3] != "builds" or parts[2] != store.project_id:
                 status, payload = 404, {"detail": "Not Found"}
             elif len(parts) == 4 and method == "GET":
@@ -210,7 +218,7 @@ def routes(store, key: str, log_path: str, TIME_SCALE: float):
                              "size": sum(m.size for m in members if m.isreg()), "files": sum(1 for m in members if m.isreg()),
                              "published_at": f"2026-11-23T00:00:{len(store.builds):02d}Z",
                              "published_from": entry["checkout"], "revises": revises or None,
-                             "title": title, "changes": changes, "share": {"on": False}}
+                             "title": title, "changes": changes, "signed_at": None, "share": {"on": False}}
                     # a revision that names no page keeps its parent's round, then its changed pages (inherit_round)
                     kept_round = list(round_pages_list or [])
                     if not kept_round and parent is not None and store.design_rounds.get(revises):
@@ -236,6 +244,9 @@ def routes(store, key: str, log_path: str, TIME_SCALE: float):
                     status, payload = 200, {"deleted": parts[4]}
             else:
                 status, payload = 405, {"detail": "Method Not Allowed"}
+            if store.control.get("design_older"):  # a server from before a build could be marked: it names no signed_at
+                for row in [*(payload.get("builds") or []), *([payload["build"]] if isinstance(payload.get("build"), dict) else [])]:
+                    row.pop("signed_at", None)
             entry["status"] = status
             self._log(entry)
             return status, payload

@@ -73,14 +73,14 @@ keys = ["first", "second", "third", "fourth"]
 for path, title, mode in (("index.html", "Push", "push"), ("replace/index.html", "Replace", "replace")):
     (push / path).write_text(f"<!doctype html><html data-mode='{mode}'><head><meta charset='utf-8'><link rel='icon' href='data:,'><title>{title}</title></head><body><main><h1>{title}</h1></main><div data-design-states><button type='button'>States</button></div><script src='/widget.js'></script></body></html>")
 (push / "404.html").write_text("<!doctype html><title>Not found</title><h1>404</h1>")
-states = [{"key": k, "label": k.title()} for k in keys]
+states = [{"order": n, "key": k, "label": k.title()} for n, k in enumerate(keys, 1)]
 (push / "manifest.json").write_text(json.dumps({
     "$design": "sikstack-design-build",
     "source": {"repo": "push", "commit": commit, "branch": "verify", "dirty": True},
     "recording": {"file": "design/data/sample/recording.json", "name": "sample"},
     "pages": [
-        {"name": "Push", "route": "/", "entry": "/", "states": states},
-        {"name": "Replace", "route": "/replace", "entry": "/replace/", "states": states},
+        {"order": 1, "name": "Push", "route": "/", "entry": "/", "states": states},
+        {"order": 2, "name": "Replace", "route": "/replace", "entry": "/replace/", "states": states},
     ],
 }))
 bare = scr / "bare/out"
@@ -95,8 +95,8 @@ for path, title in (("index.html", "home"), ("notes/index.html", "notes")):
     "source": {"repo": "bare", "commit": commit, "branch": "verify", "dirty": True},
     "recording": {"file": "design/data/sample/recording.json", "name": "sample"},
     "pages": [
-        {"name": "Home", "route": "/", "entry": "/", "states": [{"key": "first", "label": "First"}, {"key": "second", "label": "Second"}]},
-        {"name": "Notes", "route": "/notes", "entry": "/notes/"},
+        {"order": 1, "name": "Home", "route": "/", "entry": "/", "states": [{"order": 1, "key": "first", "label": "First"}, {"order": 2, "key": "second", "label": "Second"}]},
+        {"order": 2, "name": "Notes", "route": "/notes", "entry": "/notes/"},
     ],
 }))
 PY

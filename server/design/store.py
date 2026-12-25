@@ -136,6 +136,8 @@ class BuildRecord:
     title: str | None = None
     #: Per-version changed pages and states (``None`` on v1 or when no diff exists).
     changes: dict[str, Any] | None = None
+    #: When a sign-off marked the build (``sign``), else ``None``: a marked build is never pruned.
+    signed_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +174,7 @@ class BuildSummary:
     revises: str | None = None
     title: str | None = None
     changes: dict[str, Any] | None = None
+    signed_at: datetime | None = None
     version: VersionSummary | None = None
 
 
@@ -183,6 +186,7 @@ class PrunableRow:
     revises: str | None
     published_at: datetime
     share_on: bool
+    signed_at: datetime | None = None
 
 
 _PrunableT = TypeVar("_PrunableT", BuildRecord, PrunableRow)
@@ -217,6 +221,7 @@ def _record(model: DesignBuildModel) -> BuildRecord:
         revises=model.revises,
         title=model.title,
         changes=model.changes,
+        signed_at=model.signed_at,
     )
 
 
@@ -343,6 +348,7 @@ async def list_summaries(project_id: UUID) -> list[BuildSummary]:
                         DesignBuildModel.revises,
                         DesignBuildModel.title,
                         DesignBuildModel.changes,
+                        DesignBuildModel.signed_at,
                     )
                     .where(DesignBuildModel.project_id == project_id)
                     .order_by(DesignBuildModel.published_at.desc(), DesignBuildModel.id.desc())
@@ -375,6 +381,7 @@ async def list_summaries(project_id: UUID) -> list[BuildSummary]:
             revises=r.revises,
             title=r.title,
             changes=r.changes,
+            signed_at=r.signed_at,
             version=summaries.get(r.id),
         )
         for r in rows
@@ -550,11 +557,31 @@ async def versions(project_id: UUID, build_id: str) -> list[Version]:
     ]
 
 
-async def delete_build(project_id: UUID, build_id: str) -> bool:
+async def sign(project_id: UUID, build_id: str) -> datetime | None:
+    """Mark the build as signed off, so retention keeps it: when it was first marked, or ``None`` when the
+    project holds no such build. Marking it again changes nothing."""
+
+    if not is_build_id(build_id):
+        return None
+    try:
+        async with get_session_maker()() as session, session.begin():
+            return await session.scalar(
+                update(DesignBuildModel)
+                .where(DesignBuildModel.id == build_id, DesignBuildModel.project_id == project_id)
+                .values(signed_at=func.coalesce(DesignBuildModel.signed_at, func.now()))
+                .returning(DesignBuildModel.signed_at)
+            )
+    except SQLAlchemyError as exc:
+        raise DesignStoreError("could not mark the build") from exc
+
+
+async def delete_build(project_id: UUID, build_id: str, *, pruning: bool = False) -> bool:
     """Remove the row (transactionally re-parenting direct ``revises`` children to this build's
     parent so deleting or pruning an intermediate version keeps the chain intact, and clearing
     ``changes`` when promoting a child to root), then the files; ``False`` when the project holds
-    no such build."""
+    no such build. ``pruning``: also ``False`` for a build signed or shared by now, read from the
+    locked row, so one marked since the prune's list was made stays (a sign-off or a share on its
+    way holds that lock first or finds no build)."""
 
     if not is_build_id(build_id):
         return False
@@ -562,12 +589,17 @@ async def delete_build(project_id: UUID, build_id: str) -> bool:
         async with get_session_maker()() as session, session.begin():
             row = (
                 await session.execute(
-                    select(DesignBuildModel.id, DesignBuildModel.revises)
+                    select(
+                        DesignBuildModel.id,
+                        DesignBuildModel.revises,
+                        DesignBuildModel.share_on,
+                        DesignBuildModel.signed_at,
+                    )
                     .where(DesignBuildModel.id == build_id, DesignBuildModel.project_id == project_id)
                     .with_for_update()
                 )
             ).first()
-            if row is None:
+            if row is None or (pruning and _kept(row)):
                 return False
             reparent: dict[str, Any] = {"revises": row.revises}
             if row.revises is None:
@@ -592,6 +624,12 @@ async def delete_build(project_id: UUID, build_id: str) -> bool:
 # -- retention and the pool (``server.limits``) ----------------------------------------
 
 
+def _kept(build: Any) -> bool:
+    """Whether retention never drops this build: it is signed, or its share link is on."""
+
+    return build.signed_at is not None or build.share_on
+
+
 async def prunable_rows(project_id: UUID) -> list[PrunableRow]:
     """Every build of the project as scalar columns for retention pruning, newest first
     (never reads ``manifest``)."""
@@ -605,13 +643,20 @@ async def prunable_rows(project_id: UUID) -> list[PrunableRow]:
                         DesignBuildModel.revises,
                         DesignBuildModel.published_at,
                         DesignBuildModel.share_on,
+                        DesignBuildModel.signed_at,
                     )
                     .where(DesignBuildModel.project_id == project_id)
                     .order_by(DesignBuildModel.published_at.desc(), DesignBuildModel.id.desc())
                 )
             ).all()
             return [
-                PrunableRow(id=r.id, revises=r.revises, published_at=r.published_at, share_on=r.share_on)
+                PrunableRow(
+                    id=r.id,
+                    revises=r.revises,
+                    published_at=r.published_at,
+                    share_on=r.share_on,
+                    signed_at=r.signed_at,
+                )
                 for r in rows
             ]
     except SQLAlchemyError as exc:
@@ -625,10 +670,11 @@ def prunable(
     active_chain: set[str] | None = None,
     keep_id: str | None = None,
 ) -> list[_PrunableT]:
-    """The builds one more publish pushes out: oldest first, never a shared one, deprioritizing
-    builds in ``active_chain`` and never selecting ``keep_id``.
+    """The builds one more publish pushes out: oldest first, never a signed or a shared one,
+    deprioritizing builds in ``active_chain`` and never selecting ``keep_id``.
 
-    ``existing`` is the project's builds newest first, before the publish. With the new
+    ``existing`` is the project's builds newest first, before the publish. A signed build is not
+    counted, so signing never costs the project one of its newest ``keep``. With the new
     build the project would hold one more; while it holds more than ``keep`` the oldest
     build whose share link is off goes (candidates outside ``active_chain`` before those
     inside it). A build with its share link on stays (someone was sent its address), so a
@@ -636,10 +682,11 @@ def prunable(
     is never among them.
     """
 
-    excess = len(existing) + 1 - max(1, keep)
+    counted = [b for b in existing if b.signed_at is None]
+    excess = len(counted) + 1 - max(1, keep)
     if excess <= 0:
         return []
-    candidates = [b for b in reversed(existing) if not b.share_on and b.id != keep_id]
+    candidates = [b for b in reversed(counted) if not _kept(b) and b.id != keep_id]
     if not active_chain:
         return candidates[:excess]
     outside = [b for b in candidates if b.id not in active_chain]
@@ -661,7 +708,8 @@ async def pool_bytes() -> int:
 
 
 async def prune(project_id: UUID, builds: Sequence[BuildRecord | PrunableRow]) -> list[str]:
-    """Delete these builds of the project, rows then files; the ids actually removed.
+    """Delete these builds of the project, rows then files; the ids actually removed. One signed or
+    shared since they were chosen stays (``delete_build``).
 
     Best-effort per build: one that cannot be deleted is logged and left for the next
     publish, never failing the publish that already stored its own build."""
@@ -669,7 +717,7 @@ async def prune(project_id: UUID, builds: Sequence[BuildRecord | PrunableRow]) -
     removed: list[str] = []
     for build in builds:
         try:
-            if await delete_build(project_id, build.id):
+            if await delete_build(project_id, build.id, pruning=True):
                 removed.append(build.id)
         except DesignStoreError:
             logger.warning("design: could not prune build %s", build.id, exc_info=True)

@@ -15,6 +15,7 @@ import {
   FEEDBACK_LIST_STATES,
   FEEDBACK_STATES,
   FRAME_ENTRY,
+  inOrder,
   INVITE_STATES,
   ITEM_STATES,
   LANDING_STATES,
@@ -33,10 +34,12 @@ import { PROJECT, RECORDING } from "./recording";
 
 /**
  * The build's pages, one list: the front page (`app/page.tsx`) draws it with each page's states, and the manifest's
- * `pages` are written from it (`app/pages.json/route.ts`, read by `scripts/build.mjs`). A new page is one entry here,
- * its states one list in `page-states.ts`; the front page needs no edit. Server-only (build time).
+ * `pages` are written from it (`app/pages.json/route.ts`, read by `scripts/build.mjs`). A new page is one entry here
+ * with its `order`, its states one list in `page-states.ts`; the front page needs no edit. Server-only (build time).
  */
 export interface BuildPage {
+  /** Its place in the review, a whole number from 1 (no two alike; the front page holds 1). */
+  order: number;
   name: string;
   /** Its route in the product. */
   route: string;
@@ -76,8 +79,9 @@ const READER_READS = [
   "lib/reader-data.ts (made: the views around the texts)",
 ];
 
-export const PAGES: readonly BuildPage[] = [
+export const PAGES: readonly BuildPage[] = inOrder("the build's pages", [
   {
+    order: 2,
     name: "Document reader",
     route: "/documents/[id]",
     production: "src/app/(public)/documents/[id]/page.tsx",
@@ -87,6 +91,7 @@ export const PAGES: readonly BuildPage[] = [
     states: DOCUMENT_READER_STATES,
   },
   {
+    order: 3,
     name: "Chapter reader",
     route: "/[org]/[project]/books/[book]/[chapter]",
     production: "src/app/(public)/[org]/[project]/books/[book]/[chapter]/page.tsx",
@@ -97,6 +102,7 @@ export const PAGES: readonly BuildPage[] = [
   // The landing (P87's design, applied: the "sik" mark and the open-source section): production's `/`, drawn at
   // /landing/ (the build's `/` is its front page). No recording: its words are its data.
   {
+    order: 4,
     name: "Landing",
     route: "/",
     production: "src/app/(marketing)/page.tsx",
@@ -105,6 +111,7 @@ export const PAGES: readonly BuildPage[] = [
     states: LANDING_STATES,
   },
   {
+    order: 5,
     name: "Workspace · Agenda",
     route: "/projects/[projectId]/workspace",
     production: "src/app/(app)/projects/[projectId]/workspace/page.tsx",
@@ -116,6 +123,7 @@ export const PAGES: readonly BuildPage[] = [
   // The Backlog (the signed design of its Tasks panel), on a made workspace (`answers.ts` BACKLOG_WORKSPACES): the
   // recording's has no phase and no task.
   {
+    order: 6,
     name: "Workspace · Backlog",
     route: "/projects/[projectId]/workspace/backlog",
     production: "src/app/(app)/projects/[projectId]/workspace/backlog/page.tsx",
@@ -130,6 +138,7 @@ export const PAGES: readonly BuildPage[] = [
   },
   // A phase with each branch's pull request in its head (production's phase parts), on made data.
   {
+    order: 7,
     name: "Workspace · Phase",
     route: "/projects/[projectId]/workspace/phases/[phaseId]",
     production: "src/app/(app)/projects/[projectId]/workspace/phases/[phaseId]/page.tsx",
@@ -142,6 +151,7 @@ export const PAGES: readonly BuildPage[] = [
     states: PHASE_STATES,
   },
   {
+    order: 8,
     name: "Agenda item",
     route: "/projects/[projectId]/workspace/agenda/[item]",
     production: "src/app/(app)/projects/[projectId]/workspace/agenda/[item]/page.tsx",
@@ -153,6 +163,7 @@ export const PAGES: readonly BuildPage[] = [
   },
   // The Feedback list (P91-v3.S3's design, applied in S4): production's list view on made data, no recording.
   {
+    order: 9,
     name: "Feedback list",
     route: "/feedback",
     production: "src/app/(app)/feedback/page.tsx",
@@ -163,6 +174,7 @@ export const PAGES: readonly BuildPage[] = [
   ...(fbFree.length > 0
     ? [
         {
+          order: 10,
           name: "Feedback item",
           route: "/projects/[projectId]/feedback/[feedbackId]",
           production: "src/app/(app)/projects/[projectId]/feedback/[feedbackId]/page.tsx",
@@ -177,6 +189,7 @@ export const PAGES: readonly BuildPage[] = [
   ...(fbFiled.length > 0
     ? [
         {
+          order: 11,
           name: "Feedback item on the agenda",
           route: "/projects/[projectId]/feedback/[feedbackId]",
           production: "src/app/(app)/projects/[projectId]/feedback/[feedbackId]/page.tsx",
@@ -189,6 +202,7 @@ export const PAGES: readonly BuildPage[] = [
       ]
     : []),
   {
+    order: 12,
     name: "Design",
     route: "/projects/[projectId]/design",
     production: "src/app/(app)/projects/[projectId]/design/page.tsx",
@@ -198,6 +212,7 @@ export const PAGES: readonly BuildPage[] = [
     states: DESIGN_LIST_STATES,
   },
   {
+    order: 13,
     name: "Design build",
     route: "/projects/[projectId]/design/[build]",
     production: "src/app/(app)/projects/[projectId]/design/[build]/page.tsx",
@@ -211,6 +226,7 @@ export const PAGES: readonly BuildPage[] = [
   // the org switcher (P78-s2.S2's design, applied by S4) drawn over it. Recorded usage and dashboard (`answers.ts`,
   // `data/sample/org-home.json`); the org surfaces' data made (`org-data.ts`).
   {
+    order: 14,
     name: "Org home",
     route: "/dashboard",
     production: "src/app/(app)/dashboard/page.tsx",
@@ -228,6 +244,7 @@ export const PAGES: readonly BuildPage[] = [
     states: ORG_HOME_STATES,
   },
   {
+    order: 15,
     name: "New org",
     route: "/orgs/new",
     production: "src/app/(app)/orgs/new/page.tsx",
@@ -238,6 +255,7 @@ export const PAGES: readonly BuildPage[] = [
   // The settings pages (P88-ms.S3's design, applied by P88-ms.S4): Members (`/members`, P78's) is a part of Org
   // settings, and its route a redirect there. Made data (`org-data.ts`, Settings).
   {
+    order: 16,
     name: "Org settings",
     route: "/settings",
     production: "src/app/(app)/settings/page.tsx",
@@ -256,6 +274,7 @@ export const PAGES: readonly BuildPage[] = [
     states: ORG_SETTINGS_STATES,
   },
   {
+    order: 17,
     name: "Project settings",
     route: "/projects/[projectId]/settings",
     production: "src/app/(app)/projects/[projectId]/settings/page.tsx",
@@ -273,6 +292,7 @@ export const PAGES: readonly BuildPage[] = [
   },
   // The account page (its signed design): the account menu's Account. Its address is the recording's sample account.
   {
+    order: 18,
     name: "Account",
     route: "/account",
     production: "src/app/(app)/account/page.tsx",
@@ -288,6 +308,7 @@ export const PAGES: readonly BuildPage[] = [
     states: ACCOUNT_STATES,
   },
   {
+    order: 19,
     name: "Invite",
     route: "/invite?code=…",
     production: "src/app/(auth)/invite/page.tsx",
@@ -298,6 +319,7 @@ export const PAGES: readonly BuildPage[] = [
   // The link flow (P89-v2.S1's design): the connect page `/sikstack:link`, `sikstack link` and `sikstack design-link`
   // open, on made views (`answers.ts` CONNECT_VIEWS), and the project home's unlinked panel.
   {
+    order: 20,
     name: "Connect",
     route: "/connect?code=…",
     production: "src/app/(auth)/connect/page.tsx",
@@ -312,6 +334,7 @@ export const PAGES: readonly BuildPage[] = [
     states: CONNECT_STATES,
   },
   {
+    order: 21,
     name: "Project home",
     route: "/projects/[projectId]",
     production: "src/app/(app)/projects/[projectId]/page.tsx",
@@ -329,6 +352,7 @@ export const PAGES: readonly BuildPage[] = [
   // The design review frame: sikstack's chrome around one page of a build, drawn around this build's own pages.
   // Production serves it on the design host at `/_review/` (`web/review/app/page.tsx`); `FRAME_ENTRY` here.
   {
+    order: 22,
     name: "Design review frame",
     route: "the design host's /_review/, around a build's page",
     production: "review/app/page.tsx",
@@ -340,13 +364,14 @@ export const PAGES: readonly BuildPage[] = [
       "src/sikstack/design/model.ts roundPages",
       "lib/pages.ts (this build's pages and their states)",
       "data/sample/states/design-round.json (recorded: the round)",
-      "lib/answers.ts REVIEW (made: notes and pins)",
-      "lib/answers.ts REVIEW_VERSIONS (made: three versions, each with its notes and pins)",
+      "lib/answers.ts REVIEW (made: which page and state each view opens)",
+      "lib/answers.ts REVIEW_VERSIONS (made: three versions of a round)",
       "lib/answers.ts REVIEW_AWAY (the Shell rail's own links, src/sikstack/shell/model.ts railFor)",
     ],
     states: REVIEW_FRAME_STATES,
   },
   {
+    order: 23,
     name: "System",
     route: "/system",
     production: null,
@@ -354,10 +379,11 @@ export const PAGES: readonly BuildPage[] = [
     reads: ["src/sikstack/styles/tokens.css", "@/sikstack/ui", "@/sikstack/frame", "@/sikstack/states", "@/sikstack/shell"],
     states: null,
   },
-];
+]);
 
 /** The front page itself, first in the manifest so the layout check walks it. */
 export const INDEX_PAGE: BuildPage = {
+  order: 1,
   name: "All pages",
   route: "/",
   production: null,

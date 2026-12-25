@@ -11,9 +11,13 @@ def add_design_parsers(sub) -> None:
     """design-sign and the publish verbs: registered by the entry's build_parser in its place."""
     p = sub.add_parser("design-sign", help="Record the operator's literal sign-off of a slice's design: the words, the time, the product "
                        "repo's HEAD, the design folder's last commit and its uncommitted paths, in the slice folder's "
-                       f"{SIGNOFF_FILE} (a later sign-off is appended); refuses empty --words",
+                       f"{SIGNOFF_FILE} (a later sign-off is appended); refuses empty --words. Then mark the slice's last "
+                       "recorded build on sikstack, so no later publish removes it",
                        description="Run only on the operator's literal words in the session. The design folder is the one the "
-                       "product repo's rules file declares (e.g. web/design); --repo names the repo on a multi-repo host.")
+                       "product repo's rules file declares (e.g. web/design); --repo names the repo on a multi-repo host. "
+                       "It prints marked=<build>, or one note saying why no build is marked: the words are recorded either way. A "
+                       "build is marked only when the design folder is the same at the build's commit and at the sign-off, "
+                       "so sign before changing the folder. When the mark could not be sent, the same command sends only it.")
     p.add_argument("--slice", required=True, help="the slice whose design is signed (e.g. P48-k2.S1)")
     p.add_argument("--words", required=True, help="the operator's literal sign-off words, recorded verbatim")
     p.add_argument("--folder", required=True, help="the design folder's path inside the product repo (e.g. web/design)")
@@ -75,8 +79,8 @@ def add_design_parsers(sub) -> None:
     p.add_argument("--slice", default=None, help="the slice this publish is a stop of: the publish is recorded in its "
                    f"folder's {PUBLISHES_FILE} (build, url, when, revises, pages), and it revises that slice's last "
                    "recorded build the project still holds (or a sibling slice's matching-page build when this slice has "
-                   "none); when omitted with no --revises, a single in_progress co-work slice in the current stream is "
-                   "inferred automatically; the command then crosses the cloud boundary, as design-sign does")
+                   "none); when omitted, a single in_progress co-work slice in the current stream is "
+                   "inferred automatically. design-sign marks the last build recorded here")
     p.add_argument("--revises", default=None, metavar="BUILD|none", help="the build this publish is the next version "
                    "of (one design-builds lists; refused unsent when the project does not hold it), or none (a first "
                    "version); overrides --slice's")

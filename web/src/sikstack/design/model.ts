@@ -23,7 +23,6 @@ export interface DesignBuildVersion {
   id: string;
   at: string;
   title?: string | null;
-  notes?: number;
   changes?: DesignChanges | null;
 }
 
@@ -58,7 +57,8 @@ export interface DesignBuild {
 /**
  * A manifest page (`web/design/scripts/build.mjs`): its name, its route in the product, the path it opens at and
  * its states (each a link at `<entry>?state=<key>`; the build's front page lists them). The manifest's first page
- * is the build's front page, `All pages` (`/`), and the viewer lists the pages in the manifest's order.
+ * is the build's front page, `All pages` (`/`). The server answers pages and states in the order their numbers give
+ * (`server/design/manifest.py`), and the viewer lists them as they come.
  */
 export interface DesignManifestPage {
   name: string;

@@ -39,8 +39,18 @@ MANIFEST = {
     "$design": "sikstack-design-build",
     "source": {"repo": "platform", "commit": "c0ffee1234", "branch": "feat/design", "dirty": True},
     "recording": {"file": "design/data/sample/recording.json", "name": "sample"},
-    "pages": [{"name": "Home", "entry": "/"}, {"name": "System", "entry": "/system/"}],
+    "pages": [{"name": "Home", "entry": "/", "order": 1}, {"name": "System", "entry": "/system/", "order": 2}],
 }
+
+
+def numbered(manifest: dict) -> dict:
+    """The manifest with its pages, and each page's states, numbered by their place."""
+
+    def by_place(items: list[dict]) -> list[dict]:
+        return [{**item, "order": n} for n, item in enumerate(items, 1)]
+
+    pages = [{**p, "states": by_place(p["states"])} if "states" in p else p for p in manifest["pages"]]
+    return {**manifest, "pages": by_place(pages)}
 
 
 def _url(raw: str) -> str:
@@ -96,6 +106,16 @@ def db(tmp_path, monkeypatch):
         engine_mod._engine = None
         engine_mod._session_maker = None
         sync_engine.dispose()
+
+
+def store_as(engine, build_id: str, manifest) -> None:
+    """Put this manifest on a stored build's row, as a server that asked less of a manifest stored it."""
+
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE design_builds SET manifest = CAST(:m AS jsonb) WHERE id = :i"),
+            {"m": json.dumps(manifest), "i": build_id},
+        )
 
 
 def _account(client: TestClient) -> dict:
@@ -253,6 +273,7 @@ def test_a_refused_archive_stores_nothing(db):
         sym.linkname = "/etc/passwd"
         archive.addfile(sym)
     for body, said in [
+        (_tar({**MANIFEST, "pages": [{"name": "Home", "entry": "/"}]}), 'the page / has no "order"'),
         (link.getvalue(), "a symbolic link"),
         (_tar(manifest=None), "no manifest.json"),
         (_tar(manifest={"$design": "nope"}), "not marked $design: sikstack-design-build"),
@@ -269,16 +290,16 @@ def test_a_build_whose_pages_the_host_would_not_find_is_refused_and_a_next_expor
     client, _engine, tmp_path = db
     owner = _account(client)
     pages = [{"name": "Brands", "entry": "/brands"}, {"name": "Brand", "entry": "/brands/lantern"}]
-    broken = _publish(client, owner, manifest={**MANIFEST, "pages": MANIFEST["pages"] + pages})
+    broken = _publish(client, owner, manifest=numbered({**MANIFEST, "pages": MANIFEST["pages"] + pages}))
     assert broken.status_code == 400
     detail = broken.json()["detail"]
-    assert detail.startswith("the build's pages must sit at <route>.html or <route>/index.html")
-    assert detail.endswith("not found: /brands, /brands/lantern") and len(detail) < 300
+    assert detail.startswith("the page /brands has no file in the build: a page's file sits at <route>.html or")
+    assert detail.endswith(" (+1 more)") and len(detail) < 300
     assert client.get(f"/api/design/{owner['project']}/builds", headers=owner["key"]).json() == {"builds": []}
     assert _builds_on_disk(tmp_path) == [] and _staging_empty(tmp_path)
 
     exported = {"brands.html": b"<title>brands</title>", "brands/lantern.html": b"<title>brand</title>"}
-    good = _publish(client, owner, manifest={**MANIFEST, "pages": MANIFEST["pages"] + pages}, extra=exported)
+    good = _publish(client, owner, manifest=numbered({**MANIFEST, "pages": MANIFEST["pages"] + pages}), extra=exported)
     assert good.status_code == 201, good.text
     build_id = good.json()["build"]["id"]
     origin = _origin(build_id)
@@ -297,7 +318,7 @@ def test_a_build_with_a_page_at_a_path_the_host_answers_itself_is_refused(db):
     files = {"_pages.html": b"<title>mine</title>", "_open.html": b"o", "_share/x.html": b"s", "_healthz.html": b"h"}
     for entry in ("/_pages", "/%5Fpages", "/_open", "/_share/x", "/_healthz"):
         for manifest in (
-            {**MANIFEST, "pages": MANIFEST["pages"] + [{"name": "Mine", "entry": entry}]},
+            numbered({**MANIFEST, "pages": MANIFEST["pages"] + [{"name": "Mine", "entry": entry}]}),
             {**MANIFEST, "options": {"name": "O", "entry": "/", "directions": [{"key": "a", "label": "A", "entry": entry}]}},
         ):
             res = _publish(client, owner, manifest=manifest, extra=files)
@@ -306,9 +327,121 @@ def test_a_build_with_a_page_at_a_path_the_host_answers_itself_is_refused(db):
             assert entry in detail and "\n" not in detail and len(detail) < 300, detail
     assert client.get(f"/api/design/{owner['project']}/builds", headers=owner["key"]).json() == {"builds": []}
     assert _builds_on_disk(tmp_path) == [] and _staging_empty(tmp_path)
-    beside = {**MANIFEST, "pages": MANIFEST["pages"] + [{"name": "Beside", "entry": "/_pages/"}]}
+    beside = numbered({**MANIFEST, "pages": MANIFEST["pages"] + [{"name": "Beside", "entry": "/_pages/"}]})
     good = _publish(client, owner, manifest=beside, extra={"_pages/index.html": b"<title>beside</title>"})
     assert good.status_code == 201, good.text
+
+
+#: Manifests a server that asked less of one stored with a 201: every reader still opens the build.
+STORED_BEFORE = {
+    "no numbers": {"pages": [{"name": "System", "entry": "/system/"}, {"name": "Home", "entry": "/"}]},
+    "an entry that is a number": {"pages": [{"name": "Home", "entry": "/"}, {"name": "Odd", "entry": 5}]},
+    "a null page": {"pages": [None, {"name": "Home", "entry": "/"}]},
+    "pages as an object": {"pages": {"home": {"entry": "/"}}},
+    "states as an object": {"pages": [{"name": "Home", "entry": "/", "states": {"a": "A"}}]},
+    "states as strings": {"pages": [{"name": "Home", "entry": "/", "states": ["a", "b"]}]},
+    "a state without a label": {"pages": [{"name": "Home", "entry": "/", "states": [{"key": "a"}]}]},
+    "two pages at one address": {"pages": [{"name": "Home", "entry": "/"}, {"name": "Again", "entry": "/"}]},
+    "a query in an entry": {"pages": [{"name": "Home", "entry": "/"}, {"name": "Calm", "entry": "/system/?direction=a"}]},
+    "a fragment in an entry": {"pages": [{"name": "Home", "entry": "/"}, {"name": "Top", "entry": "/system/#top"}]},
+    "two slashes": {"pages": [{"name": "Home", "entry": "/"}, {"name": "Odd", "entry": "//system/"}]},
+    "names that are no text": {"pages": [{"name": {"en": "Home"}, "route": 5, "entry": "/"}]},
+    "options without directions": {"pages": [{"name": "Home", "entry": "/"}], "options": {"entry": "/options/"}},
+    "directions without a file or a label": {
+        "pages": [{"name": "Home", "entry": "/"}],
+        "options": {"entry": "/options/", "directions": [{"key": "a", "entry": "/nope/"}, {"key": "b", "label": "B", "entry": "/nope/"}]},
+    },
+    "a round of nothing": {"pages": [{"name": "Home", "entry": "/"}], "round": {"pages": ["/gone/"], "states": "x", "changes": 3}},
+    "no manifest at all": [],
+}
+
+
+@pytest.mark.parametrize("shape", STORED_BEFORE)
+def test_a_build_stored_before_the_rule_still_opens_everywhere(db, monkeypatch, shape):
+    client, engine, tmp_path = db
+    owner = _account(client)
+    export = tmp_path / "frame-export"
+    export.mkdir()
+    (export / "index.html").write_text("<title>frame</title>")
+    monkeypatch.setenv("KB_DESIGN_FRAME_DIR", str(export))
+    a = _publish(client, owner).json()["build"]["id"]
+    store_as(engine, a, STORED_BEFORE[shape])
+
+    one = client.get(f"/app/projects/{owner['project']}/design/builds/{a}", headers=owner["session"])
+    assert one.status_code == 200, one.text
+    shown = one.json()["manifest"]
+    # What the app's viewer reads without a check of its own: lists, with text where it draws text.
+    for page in shown["pages"]:
+        assert page["entry"].startswith("/") and isinstance(page["name"], str), page
+        assert all(isinstance(s["key"], str) and isinstance(s["label"], str) for s in page["states"]), page
+    if "options" in shown:
+        assert all(isinstance(d[k], str) for d in shown["options"]["directions"] for k in ("key", "label", "entry"))
+
+    member = _origin(a)
+    assert _enter(member, _ticket_url(client, owner, a)).status_code == 303
+    listed = member.get("/_pages")
+    read = member.get("/_review/api/build")
+    assert listed.status_code == 200 and read.status_code == 200
+    assert read.json()["pages"] == shown["pages"]
+    assert [p["entry"] for p in shown["pages"]] == {
+        "no numbers": ["/system/", "/"],
+        "pages as an object": [],
+        "two pages at one address": ["/", "/"],
+        "a query in an entry": ["/", "/system/?direction=a"],
+        "a fragment in an entry": ["/", "/system/#top"],
+        "no manifest at all": [],
+    }.get(shape, ["/"])
+    # Its next version is published against it, and the lists still answer.
+    second = client.post(
+        f"/api/design/{owner['project']}/builds?revises={a}", content=_tar(),
+        headers={**owner["key"], "Content-Type": "application/gzip"},
+    )
+    assert second.status_code == 201, second.text
+    listed = client.get(f"/app/projects/{owner['project']}/design/builds", headers=owner["session"])
+    assert [b["id"] for b in listed.json()["builds"]] == [second.json()["build"]["id"], a]
+
+
+def test_the_numbers_order_the_apps_page_the_hosts_list_and_the_frame(db, monkeypatch):
+    client, _engine, tmp_path = db
+    owner = _account(client)
+    export = tmp_path / "frame-export"
+    export.mkdir()
+    (export / "index.html").write_text("<title>frame</title>")
+    monkeypatch.setenv("KB_DESIGN_FRAME_DIR", str(export))
+    states = [{"key": "full", "label": "Full", "order": 9}, {"key": "usual", "label": "Usual", "order": 2}]
+    pages = [{"name": "System", "entry": "/system/", "order": 20, "states": states}, {"name": "Home", "entry": "/", "order": 4}]
+    a = _publish(client, owner, manifest={**MANIFEST, "pages": pages}).json()["build"]["id"]
+
+    app = client.get(f"/app/projects/{owner['project']}/design/builds/{a}", headers=owner["session"]).json()["manifest"]
+    member = _origin(a)
+    entered = _enter(member, _ticket_url(client, owner, a))
+    assert entered.headers["location"] == "/_review/?page=%2F"  # the first page by number
+    for read in (app, member.get("/_review/api/build").json()):
+        assert [p["name"] for p in read["pages"]] == ["Home", "System"]
+        assert [s["key"] for s in read["pages"][1]["states"]] == ["usual", "full"]
+    listed = member.get("/_pages").text
+    assert listed.index(">Home<") < listed.index(">System<") < listed.index(">Usual<") < listed.index(">Full<")
+
+
+def test_a_fault_of_the_servers_own_is_a_logged_500_that_says_so(db, monkeypatch, caplog):
+    import errno
+    from server.design import store
+
+    client, _engine, tmp_path = db
+    owner = _account(client)
+
+    def full(*_args):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(store, "place", full)
+    res = _publish(client, owner)
+    assert res.status_code == 500
+    assert res.json()["detail"] == (
+        "the server could not store the build: a fault of its own, not the build's. Publish it again later"
+    )
+    assert any("No space left on device" in str(r.exc_info) for r in caplog.records if r.exc_info)
+    assert _builds_on_disk(tmp_path) == [] and _staging_empty(tmp_path)
+    assert client.get(f"/api/design/{owner['project']}/builds", headers=owner["key"]).json() == {"builds": []}
 
 
 def test_every_publish_is_kept_newest_first_with_its_facts(db):
@@ -326,7 +459,7 @@ def test_every_publish_is_kept_newest_first_with_its_facts(db):
         "commit": "c0ffee1234", "branch": "feat/design", "dirty": True, "private": False,
         "recording": "design/data/sample/recording.json", "recording_name": "sample",
         "files": 5, "pages": 2, "options": False, "published_from": "test-checkout",
-        "share": {"on": False},
+        "share": {"on": False}, "signed_at": None,
     }.items():
         assert a[field] == value, field
     assert a["size"] == sum(len(x) for x in [
@@ -344,7 +477,10 @@ def test_every_publish_is_kept_newest_first_with_its_facts(db):
     one = client.get(
         f"/app/projects/{owner['project']}/design/builds/{a['id']}", headers=owner["session"]
     ).json()
-    assert one["manifest"] == MANIFEST and one["build"]["id"] == a["id"]
+    assert one["build"]["id"] == a["id"]
+    assert one["manifest"] == {
+        "pages": [{"name": "Home", "entry": "/", "states": []}, {"name": "System", "entry": "/system/", "states": []}]
+    }
     assert _builds_on_disk(tmp_path) == sorted([a["id"], b["id"]])
 
 
@@ -544,7 +680,7 @@ def test_a_share_link_with_next_lands_on_that_page_and_an_unsafe_next_on_the_lis
         assert refused.status_code == 403 and "location" not in refused.headers, params
 
 
-LIST_MANIFEST = {
+LIST_MANIFEST = numbered({
     **MANIFEST,
     "pages": [
         {"name": "All pages", "entry": "/"},
@@ -556,7 +692,7 @@ LIST_MANIFEST = {
         "directions": [{"key": "a", "label": "Calm", "entry": "/options/?direction=a"}],
     },
     "round": {"pages": ["/system/"]},
-}
+})
 
 
 def test_the_page_list_answers_any_admitted_cookie_and_nobody_else(db):

@@ -24,4 +24,5 @@ no account opens.
 **Versions.** `--slice <S>` records each publish in the slice's `design-publishes.json`, and the slice's next publish
 revises that build. A new slice whose pages overlap a sibling slice's chains onto its newest held build;
 `--revises <build>|none` overrides. In local mode (not `store=cloud`), commit `<slice>/design-publishes.json` by path
-after `design-publish`, so the history stays recorded across stops.
+after `design-publish`, so the history stays recorded across stops. Later publishes remove a project's oldest builds,
+never a shared one or one `design-sign` marked; `design-delete` removes any.

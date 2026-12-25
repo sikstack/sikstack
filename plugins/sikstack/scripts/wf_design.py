@@ -7,7 +7,8 @@ built and served by the repo's own commands); the engine reads it only through g
 built out/ folder. `design-sign` records the
 operator's literal sign-off words for a slice's design, with where the design stood in the product repo: its HEAD
 commit, the folder's own last commit and the folder's uncommitted paths. The record is the slice folder's
-design-signoff.json; a later sign-off of the same slice is appended, never replacing the earlier one.
+design-signoff.json; a later sign-off of the same slice is appended, never replacing the earlier one. Then it marks
+the build those words approve (the slice's last recorded publish) on sikstack, so no later publish removes it.
 
 Records of the retired canvas flow (.sikstack/docs/reference/design/: design.json, jobs/, rounds/) stay on disk as
 plain files that nothing reads. Every design verb's parser is wf_design_feedback.py's."""
@@ -21,7 +22,7 @@ from pathlib import Path, PurePosixPath
 from wf_store import HOST_ROOT, NESTED, ROOT, shown
 from wf_model import MAIN_HOST, nested_repos, now_iso, read_json
 from wf_stamp import write_json
-from wf_ids import all_active_phases
+from wf_ids import _meter_ts, all_active_phases
 from wf_select import current_stream, stream_phases
 from wf_phases import require_slice
 from wf_repos import _host_tracked_count
@@ -85,7 +86,10 @@ def _product_repo(name, prog="design-sign"):
 
 def design_sign(args: argparse.Namespace) -> None:
     """Record the operator's literal sign-off of a slice's design: the words, the time, the product repo's HEAD,
-    the design folder's last commit and its uncommitted paths. Refuses empty words and a folder that is not there."""
+    the design folder's last commit, its uncommitted paths and the slice's last recorded build; then mark that build
+    on sikstack (_mark_signed). Refuses empty words and a folder that is not there. The words are on disk before
+    anything is sent, and nothing about the mark refuses. The same command again (the same words, at the same
+    commit, for the same build) appends nothing and only sends the mark."""
     if not args.words.strip():
         raise SystemExit("design-sign: --words must carry the operator's literal words")
     sdir = require_slice(args.slice)
@@ -102,12 +106,93 @@ def design_sign(args: argparse.Namespace) -> None:
              "folder_commit": folder_commit, "uncommitted": uncommitted}
     if renames:
         entry["renamed"] = renames
+    publishes = _publishes(sdir, args.slice)["publishes"]
+    published = publishes[-1] if publishes and isinstance(publishes[-1], dict) else {}
+    if published.get("build"):
+        entry["build"] = published["build"]
     path = sdir / SIGNOFF_FILE
     record = read_json(path) if path.is_file() else {"schema": SIGNOFF_SCHEMA, "slice": args.slice, "signoffs": []}
-    record.setdefault("signoffs", []).append(entry)
-    write_json(path, record)
+    signoffs = record.setdefault("signoffs", [])
+    same = ("words", "repo", "folder", "commit", "uncommitted", "build")
+    again = next((e for e in reversed(signoffs) if all(e.get(k) == entry.get(k) for k in same)), None)
+    if again is not None:
+        entry = again
+    else:
+        signoffs.append(entry)
+        write_json(path, record)
     print(f"signed={args.slice} repo={name} folder={rel} commit={head[:12]} folder_commit={(folder_commit or 'none')[:12]} "
-          f"uncommitted={len(uncommitted)} signoffs={len(record['signoffs'])} record={shown(path)}")
+          f"uncommitted={len(uncommitted)} signoffs={len(signoffs)} record={shown(path)}")
+    if again is not None:
+        print("note: these words are recorded already: nothing is added but the build's mark")
+    if not entry.get("build"):
+        print("note: no build is marked as signed: this slice has no recorded publish (design-publish --slice records one)")
+        return
+    try:
+        _mark_signed(record, entry, published, repo)
+    except (Exception, SystemExit, KeyboardInterrupt) as exc:  # noqa: BLE001 - the words are recorded, whatever stops the mark
+        why = re.sub(r"^design-sign: ", "", str(exc)) or exc.__class__.__name__
+        print(f"note: build {entry['build']} is not marked as signed yet: {why}. The same command again sends only the mark")
+        return
+    write_json(path, record)
+
+
+def _mark_signed(record: dict, entry: dict, published: dict, repo: Path) -> None:
+    """Mark `entry`'s build on sikstack, where a marked build is never removed by a later publish, and write what came
+    of it into the record: `marked_at`, or `unmarked`, why this build cannot be shown to be the one these words approve.
+    An earlier sign-off of the same build whose mark was never sent (sikstack was away) marks it as well as this one:
+    each is judged by where the design stood when it was signed. Raises when sikstack cannot be asked or cannot mark."""
+    from urllib.parse import quote
+    prog, nothing, bid = "design-sign", "the words are recorded", entry["build"]
+    link = _design_link(prog, nothing)
+    held = _design_call(link, prog, nothing, "GET").get("builds")
+    held = [b for b in held if isinstance(b, dict)] if isinstance(held, list) else []
+    build = next((b for b in held if b.get("id") == bid), None)
+    if build is not None and "signed_at" not in build:
+        raise SystemExit("this sikstack server is older and marks no build")
+    entry.pop("unmarked", None)
+    why = _not_the_signed_one(entry, build, held, published, repo)
+    waiting = [e for e in record["signoffs"] if e.get("build") == bid and not e.get("marked_at") and not e.get("unmarked")]
+    shown_by = entry if why is None else next(
+        (e for e in waiting if e is not entry and _not_the_signed_one(e, build, held, published, repo) is None), None)
+    if why is not None:
+        entry["unmarked"] = why
+    if shown_by is not None:
+        marked = _design_call(link, prog, nothing, "POST", suffix=f"/{quote(bid, safe='')}/sign").get("signed_at")
+        shown_by["marked_at"] = marked or now_iso()
+        print(f"marked={bid} url={_open_url(build)} (later publishes no longer remove it)")
+        if shown_by is not entry:
+            print(f"note: it is marked by the sign-off of {shown_by.get('signed_at')}, not by this one: {why}")
+    else:
+        print(f"note: build {bid} was not marked as signed: {why}. A later publish may remove it: to keep the approved "
+              "design, build and publish it again and sign that build")
+
+
+def _not_the_signed_one(entry: dict, build, held: list, published: dict, repo: Path):
+    """Why nothing shows that `build` (sikstack's row, None when it holds none) is the design `entry` signed, or None
+    when it is: the design folder held the same files at the build's commit and at the sign-off, both committed, and no
+    later version of the build was out by then."""
+    if build is None:
+        return "the project holds no such build any more"
+    rel, commit = entry.get("folder"), str(build.get("commit") or "")
+    if published.get("folder") not in (None, _folder_in_repo(repo / rel)):
+        return f"it was published from {published['folder']}, not from {rel}"
+    if build.get("dirty"):
+        return "it was made from uncommitted changes"
+    if not re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
+        return "it names no source commit"
+    if entry.get("uncommitted"):
+        return f"{rel} had uncommitted changes at the sign-off ({entry['uncommitted'][0]})"
+    trees = [subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{c}:./{rel}"],
+                            capture_output=True, text=True).stdout.strip() for c in (commit, entry.get("commit"))]
+    if not trees[0]:
+        return f"its commit {commit[:7]} is not in {entry.get('repo')}, or has no {rel}"
+    if trees[0] != trees[1]:
+        return f"{rel} changed between the build's commit {commit[:7]} and the sign-off"
+    newer = next((b for b in held if b.get("revises") == build.get("id")
+                  and (_meter_ts(b.get("published_at")) or 0) < (_meter_ts(entry.get("signed_at")) or 0)), None)
+    if newer is not None:
+        return f"its next version {newer.get('id')} was out by then, and this slice has no record of it"
+    return None
 
 
 # -- publish: the design folder's build to the linked project's Design service ----------------------------------
@@ -118,19 +203,18 @@ def design_sign(args: argparse.Namespace) -> None:
 # design-link is retired to a one-line stub. A local workspace that an older engine gave a design link, config.toml's
 # [design] table (server and project_id, never the key), keeps publishing through it until the checkout links, with
 # one note saying so; `link` then offers that table's project and drops the table in its config commit. [design] is not
-# cloud mode: cloud_linked() reads only [cloud]. `design-builds`, `design-delete`, `design-link`, and `design-publish
-# --revises <build|none>` (without `--slice`, when `_needs_cloud_repos(args)` is False: single-repo host, non-nested
-# install, or absolute `--folder`) touch no workspace truth, so they run outside the cloud boundary (no pull, no batch,
-# no lock): workflow.run asks design_api_only. Bare `design-publish`, `design-publish --slice`, and multi-repo relative
-# `--folder` publishes cross the cloud boundary so `project_facts_fold` and `resolve_design_slice` read freshly pulled
-# cloud truth and sync `design-publishes.json` when a slice matches (sending zero batches when none does), as
-# `design-sign` always does. Before `cloud_run`, `workflow.run` calls `design_publish(args,
+# cloud mode: cloud_linked() reads only [cloud]. `design-builds`, `design-delete` and `design-link` touch no workspace
+# truth, so they run outside the cloud boundary (no pull, no batch, no lock): workflow.run asks DESIGN_API_COMMANDS.
+# Every `design-publish` crosses it, `--revises` or not, so `project_facts_fold` and `resolve_design_slice` read freshly
+# pulled cloud truth and `design-publishes.json` syncs when a slice matches (sending zero batches when none does): a
+# publish the record misses would leave `design-sign` marking the build before it. `design-sign` crosses it always.
+# Before `cloud_run`, `workflow.run` calls `design_publish(args,
 # prepare_only=True)`: pure CLI argument checks always run pre-cloud (0 HTTP requests), and when `_needs_cloud_repos`
 # is False, folder/manifest/round/stale/cap checks and tar packing also run pre-cloud and cache `_design_prepared`
 # (invalidated if `project_facts_fold` changes `nested_repos()`). Whenever `design-publish` writes no workspace truth
 # (`cloud_scan == session.pre`), `cloud_boundary` clears the journal without pushing dirty `.sikstack/` edits
 # (`wf_cloud_boundary.py`).
-DESIGN_API_COMMANDS = ("design-publish", "design-builds", "design-delete", "design-link")
+DESIGN_API_COMMANDS = ("design-builds", "design-delete", "design-link")
 PUBLISHES_FILE = "design-publishes.json"
 PUBLISHES_SCHEMA = 1
 BUILD_ID = re.compile(r"b[a-z2-7]{25}")
@@ -141,11 +225,11 @@ _TITLE_WS = re.compile(r"[\s\u2028\u2029]+")
 
 def resolve_design_slice(args: argparse.Namespace) -> None:
     """After the cloud pull (in `cloud_boundary`, before `cloud_lease_refusal`) or in local mode: when `design-publish`
-    omits both `--slice` and `--revises`, infer the single `in_progress` `co-work` slice in the current stream
+    omits `--slice` (with `--revises` or without), infer the single `in_progress` `co-work` slice in the current stream
     (`stream_phases(phases, current_stream(phases))`). Idempotent: silent on 0 matches; records `_ambiguous_slices` on >1."""
     if getattr(args, "cmd", None) != "design-publish":
         return
-    if getattr(args, "slice", None) or (getattr(args, "revises", None) or "").strip():
+    if getattr(args, "slice", None):
         return
     try:
         phases = all_active_phases()
@@ -181,21 +265,6 @@ def _needs_cloud_repos(args: argparse.Namespace) -> bool:
     return not Path(args.folder).expanduser().is_absolute() and _is_multi_repo_host()
 
 
-def design_api_only(args: argparse.Namespace) -> bool:
-    """Whether this command is a design API verb that touches no workspace truth (outside the cloud boundary).
-    `design-builds`, `design-delete`, and `design-link` always stay outside. `design-publish` stays outside only when
-    `--revises` is given, `--slice` is omitted, and `_needs_cloud_repos(args)` is False (single-repo host, non-nested
-    install, or absolute `--folder`). Otherwise `design-publish` crosses the boundary so `project_facts_fold()` and
-    `resolve_design_slice()` read freshly pulled cloud truth."""
-    if args.cmd not in DESIGN_API_COMMANDS:
-        return False
-    if args.cmd == "design-publish":
-        return (
-            bool((getattr(args, "revises", None) or "").strip())
-            and not getattr(args, "slice", None)
-            and not _needs_cloud_repos(args)
-        )
-    return True
 DESIGN_TABLE = "design"
 MANIFEST_MARK = "sikstack-design-build"
 CAP_UNPACKED = 100 * 1024 * 1024  # the server's caps (server/design/settings.py), checked here before anything is sent
@@ -546,7 +615,7 @@ def design_publish(args: argparse.Namespace, *, prepare_only: bool = False) -> N
     prepared = getattr(args, "_design_prepared", None)
     if prepared is not None:
         delattr(args, "_design_prepared")
-        prep_repos, round_pages, match_pages, asked, stale, packed, body = prepared
+        prep_repos, folder, round_pages, match_pages, asked, stale, packed, body = prepared
         if not Path(args.folder).expanduser().is_absolute() and prep_repos != nested_repos():
             prepared = None
     if prepared is None:
@@ -607,7 +676,7 @@ def design_publish(args: argparse.Namespace, *, prepare_only: bool = False) -> N
             tmp.seek(0)
             body = tmp.read()
         if prepare_only:
-            args._design_prepared = (prep_repos, round_pages, match_pages, asked, stale, packed, body)
+            args._design_prepared = (prep_repos, folder, round_pages, match_pages, asked, stale, packed, body)
             return
     sdir = require_slice(args.slice) if getattr(args, "slice", None) else None
     link = _design_link(prog, nothing)
@@ -637,7 +706,7 @@ def design_publish(args: argparse.Namespace, *, prepare_only: bool = False) -> N
     shown_pages = stored if isinstance(stored, list) and all(isinstance(e, str) for e in stored) else round_pages
     if record is not None:
         record["publishes"].append({"build": build.get("id"), "url": _open_url(build, answer), "published_at": now_iso(),
-                                    "revises": revises, "pages": shown_pages})
+                                    "revises": revises, "pages": shown_pages, "folder": _folder_in_repo(folder)})
         path = sdir / PUBLISHES_FILE
         write_json(path, record)
         print(f"revises={revises or 'none'} slice={args.slice} publishes={len(record['publishes'])} record={shown(path)}")
@@ -664,9 +733,15 @@ def design_publish(args: argparse.Namespace, *, prepare_only: bool = False) -> N
               "share link cannot be turned on")
 
 
+def _folder_in_repo(folder: Path):
+    """The design folder's path inside its git repo (`web/design`), or None outside one."""
+    proc = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-prefix"], capture_output=True, text=True)
+    return proc.stdout.strip().rstrip("/") or None if proc.returncode == 0 else None
+
+
 def _publishes(sdir: Path, slice_id: str) -> dict:
-    """The slice's publish record (design-publishes.json): every publish made with --slice, oldest first, each
-    {build, url, published_at, revises, pages}; a new one when the slice has none."""
+    """The slice's publish record (design-publishes.json): every publish of the slice, oldest first, each
+    {build, url, published_at, revises, pages, folder}; a new one when the slice has none."""
     path = sdir / PUBLISHES_FILE
     record = read_json(path) if path.is_file() else {}
     if not isinstance(record, dict) or not isinstance(record.get("publishes"), list):
@@ -756,6 +831,8 @@ def design_builds(args: argparse.Namespace) -> None:
         if isinstance(title, str) and title:
             safe_title = title.replace("\\", "\\\\").replace('"', '\\"')
             extra += f' title="{safe_title}"'
+        if b.get("signed_at"):
+            extra += " signed=yes"
         print(f"{b.get('id')} url={_open_url(b)} published_at={b.get('published_at')} "
               f"commit={str(b.get('commit') or 'none')[:12]} branch={b.get('branch') or 'none'} size={b.get('size')} "
               f"files={b.get('files')}{extra} private={'yes' if b.get('private') else 'no'} "

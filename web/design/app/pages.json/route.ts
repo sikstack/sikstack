@@ -6,7 +6,7 @@ export const dynamic = "force-static";
 
 const plain = ({ states, ...page }: BuildPage) => ({
   ...page,
-  ...(states ? { states: states.list.map(({ key, label }) => ({ key, label })) } : {}),
+  ...(states ? { states: states.list.map(({ order, key, label }) => ({ order, key, label })) } : {}),
 });
 
 export function GET() {

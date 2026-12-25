@@ -151,7 +151,6 @@ export const ROUND_BUILD_VERSIONS: readonly DesignBuildVersion[] = [
     id: "bjxophow5wb7hfhobijz4uvmot",
     at: ago(26 * 60),
     title: MADE_ROUND_TITLE,
-    notes: 3,
     changes: null,
   },
   {
@@ -159,7 +158,6 @@ export const ROUND_BUILD_VERSIONS: readonly DesignBuildVersion[] = [
     id: "bpmui6glu7o7hmulujynybh5ci",
     at: ago(190),
     title: MADE_ROUND_TITLE,
-    notes: 2,
     changes: ROUND_V2_CHANGES,
   },
   {
@@ -167,7 +165,6 @@ export const ROUND_BUILD_VERSIONS: readonly DesignBuildVersion[] = [
     id: "bxuwwi26kyuptsszqcenbfrwto",
     at: ago(12),
     title: MADE_ROUND_TITLE,
-    notes: 0,
     changes: ROUND_V3_CHANGES,
   },
 ];

@@ -150,7 +150,6 @@ COOKIE = "sikstack_design"
 #: no sibling host on the user-pages domain can set one for this host.
 SECURE_COOKIE = "__Host-" + COOKIE
 _LEDGER = tokens.TicketLedger()
-_MAX_NEXT = 2048
 _TYPES = {
     ".html": "text/html; charset=utf-8",
     ".txt": "text/plain; charset=utf-8",
@@ -232,14 +231,7 @@ def _framed_refused(request: Request, served: ServedBuild) -> HTMLResponse:
 
 
 def _safe_next(value: str | None, fallback: str = "/") -> str:
-    if (
-        not value
-        or not value.startswith("/")
-        or value.startswith("//")
-        or "\\" in value
-        or len(value) > _MAX_NEXT
-        or any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
-    ):
+    if not pages.is_host_path(value) or len(value) > pages.MAX_NEXT:
         return fallback
     return value
 

@@ -5,25 +5,19 @@ one HTML page out; no database, no file. The list is where a share link with no 
 lands, so a signed-out recipient opens what the members' viewer opens: a build published
 with a round (``manifest.round``, ``design-publish --page``) lists only the round's pages,
 in the round's order (and the options page only when the round names it) and links to no other list; a build
-with no round lists every manifest page in the manifest's order and the options page's
+with no round lists every page, by their ``order``, and the options page's
 directions. Each page has its route
-and its states (each a link at ``<entry>?state=<key>``, as the web viewer links them). The
-round's rules are the viewer's (``roundPages`` and ``roundShowsOptions`` in
-``web/src/sikstack/design/model.ts``). Its words and look mirror the viewer's list
+and its states (each a link at ``<entry>?state=<key>``, as the web viewer links them). Its words and look mirror the viewer's list
 (``web/src/content/design.ts``, ``web/src/sikstack/styles/design/design.css``), in an inline
 ``<style>`` and no script.
 
-A manifest may hold anything (builds published before the upload's page check included),
-so a page is kept only when its ``entry`` is a path on this host (``is_host_path``) that
-the host does not answer itself (``server.design.pages.reserved``: this list, ``/_open``,
-``/_share/...``, ``/_healthz``, read decoded as the host reads them), a state only with a
-string ``key`` and ``label``, a direction only with those and such an ``entry``. Every
+What it lists is what ``server.design.manifest.read`` keeps. Every
 manifest string is HTML-escaped. Every link is an absolute path on the build's own host.
 The list is not a manifest page: it never lists itself (the upload refuses a manifest
 naming it; one published before that is read without it).
 
 When the host serves the review frame (``render(..., frame=True)``), a page's link and its
-states' links open it inside the frame (``frame_href``: ``/_review/?page=<entry>`` and
+states' links open it inside the frame (``pages.frame_href``: ``/_review/?page=<entry>`` and
 ``&state=<key>``, ``server.design.review``); the options page's directions stay links to
 the build's own pages (the frame moves between pages, not directions).
 """
@@ -32,32 +26,13 @@ from __future__ import annotations
 
 from html import escape
 from typing import Any
-from urllib.parse import quote
 
+from server.design import manifest as manifests
 from server.design import pages as host_pages
+from server.design.manifest import Options, Page
+from server.design.pages import component, frame_href
 
 PATH = host_pages.LIST
-
-# encodeURIComponent's unescaped set: the viewer's state links (`viewer.tsx`) use it.
-_URI_COMPONENT_SAFE = "!*'()"
-
-
-def is_host_path(value: Any) -> bool:
-    """A string path on this host: starts with ``/``, not ``//``, no backslash, no control character."""
-
-    return (
-        isinstance(value, str)
-        and value.startswith("/")
-        and not value.startswith("//")
-        and "\\" not in value
-        and not any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
-    )
-
-
-def _listed(value: Any) -> bool:
-    """A path on this host (``is_host_path``) that a build's file may answer: not one the host answers itself."""
-
-    return is_host_path(value) and not host_pages.reserved(host_pages.decode_entry(value))
 
 
 def build_title(commit: str | None, build_id: str) -> str:
@@ -67,141 +42,40 @@ def build_title(commit: str | None, build_id: str) -> str:
     return f"Build {short}"
 
 
-def _text(value: Any) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
 def _state_href(entry: str, key: str) -> str:
     sep = "&" if "?" in entry else "?"
-    return f"{entry}{sep}state={quote(key, safe=_URI_COMPONENT_SAFE)}"
-
-
-def frame_href(entry: str, state: str | None = None) -> str:
-    """The review frame's own address on a page and state: ``/_review/?page=<entry>[&state=<key>]``,
-    each value escaped as ``encodeURIComponent`` does (the frame's ``hrefOf`` writes the same)."""
-
-    href = f"{host_pages.REVIEW}?page={quote(entry, safe=_URI_COMPONENT_SAFE)}"
-    return href if state is None else f"{href}&state={quote(state, safe=_URI_COMPONENT_SAFE)}"
-
-
-def _pages(manifest: dict[str, Any]) -> list[dict[str, Any]]:
-    raw = manifest.get("pages")
-    kept = []
-    for page in raw if isinstance(raw, list) else []:
-        if not isinstance(page, dict) or not _listed(page.get("entry")):
-            continue
-        entry = page["entry"]
-        states = page.get("states")
-        kept.append(
-            {
-                "entry": entry,
-                "name": _text(page.get("name")) or entry,
-                "route": page.get("route") if isinstance(page.get("route"), str) else None,
-                "states": [
-                    (s["key"], s["label"])
-                    for s in (states if isinstance(states, list) else [])
-                    if isinstance(s, dict) and isinstance(s.get("key"), str) and isinstance(s.get("label"), str)
-                ],
-            }
-        )
-    return kept
-
-
-def _options(manifest: dict[str, Any]) -> dict[str, Any] | None:
-    options = manifest.get("options")
-    if not isinstance(options, dict) or not _listed(options.get("entry")):
-        return None
-    raw = options.get("directions")
-    return {
-        "entry": options["entry"],
-        "name": _text(options.get("name")) or "Options",
-        "directions": [
-            (d["label"], d["entry"])
-            for d in (raw if isinstance(raw, list) else [])
-            if isinstance(d, dict)
-            and isinstance(d.get("key"), str)
-            and isinstance(d.get("label"), str)
-            and _listed(d.get("entry"))
-        ],
-    }
-
-
-def _round_names(manifest: dict[str, Any]) -> list[str] | None:
-    """The entries the build's ``round`` names, in its order (a repeat dropped), or None when it
-    has no valid one (the viewer's ``roundNames``)."""
-
-    round_ = manifest.get("round")
-    named = round_.get("pages") if isinstance(round_, dict) else None
-    if not isinstance(named, list):
-        return None
-    names = list(dict.fromkeys(e for e in named if isinstance(e, str)))
-    return names or None
-
-
-def listed(manifest: Any) -> tuple[list[dict[str, Any]], dict[str, Any] | None, list[str] | None]:
-    """What this list reads of a manifest: its kept pages (manifest order), its kept options,
-    and the entries its round names (review order), or ``None`` with no valid round."""
-
-    data = manifest if isinstance(manifest, dict) else {}
-    return _pages(data), _options(data), _round_names(data)
-
-
-def round_pages(manifest: Any) -> list[dict[str, Any]] | None:
-    """The round's kept pages in review order (empty for a round of the options alone), or ``None`` with no round."""
-
-    data = manifest if isinstance(manifest, dict) else {}
-    pages, options = _pages(data), _options(data)
-    found = _round(data, pages, options)
-    return None if found is None else found[0]
-
-
-def _round(
-    manifest: dict[str, Any], pages: list[dict[str, Any]], options: dict[str, Any] | None
-) -> tuple[list[dict[str, Any]], bool] | None:
-    """The round's pages and whether it shows the options, or None when the build has no round.
-
-    The viewer's ``roundPages`` and ``roundShowsOptions``: the kept pages whose entry the round
-    names, in the round's order (the review order); the options only when the round names their entry; no round
-    when it names neither a kept page nor the options.
-    """
-
-    names = _round_names(manifest)
-    if names is None:
-        return None
-    shows_options = options is not None and options["entry"] in names
-    named = sorted((p for p in pages if p["entry"] in names), key=lambda p: names.index(p["entry"]))
-    return (named, shows_options) if named or shows_options else None
+    return f"{entry}{sep}state={component(key)}"
 
 
 def _a(href: str, label: str, cls: str) -> str:
     return f'<a class="{cls}" href="{escape(href, quote=True)}">{escape(label)}</a>'
 
 
-def _options_section(options: dict[str, Any]) -> str:
-    directions = options["directions"]
+def _options_section(options: Options) -> str:
+    name, directions = options.name or "Options", options.directions
     if directions:
-        items = "".join(f'<li class="row">{_a(entry, label, "link-strong")}</li>' for label, entry in directions)
+        items = "".join(f'<li class="row">{_a(d.entry, d.label, "link-strong")}</li>' for d in directions)
     else:
-        items = f'<li class="row">{_a(options["entry"], options["name"], "link-strong")}</li>'
+        items = f'<li class="row">{_a(options.entry, name, "link-strong")}</li>'
     return (
         '<section aria-labelledby="design-options">'
-        f'<div class="section-head"><h2 id="design-options">{escape(options["name"])}</h2>'
+        f'<div class="section-head"><h2 id="design-options">{escape(name)}</h2>'
         f'<p class="meta">{len(directions)} directions</p></div>'
         f'<div class="panel"><ul class="design-pages">{items}</ul></div>'
         "</section>"
     )
 
 
-def _page_row(page: dict[str, Any], frame: bool = False) -> str:
-    entry = page["entry"]
-    parts = [_a(frame_href(entry) if frame else entry, page["name"], "link-strong")]
-    if page["route"] is not None:
-        parts.append(f'<span class="mono meta">{escape(page["route"])}</span>')
-    if page["states"]:
-        label = escape(f"States of {page['name']}", quote=True)
+def _page_row(page: Page, frame: bool = False) -> str:
+    entry = page.entry
+    parts = [_a(frame_href(entry) if frame else entry, page.name, "link-strong")]
+    if page.route is not None:
+        parts.append(f'<span class="mono meta">{escape(page.route)}</span>')
+    if page.states:
+        label = escape(f"States of {page.name}", quote=True)
         states = "".join(
-            f"<li>{_a(frame_href(entry, key) if frame else _state_href(entry, key), text, 'link')}</li>"
-            for key, text in page["states"]
+            f"<li>{_a(frame_href(entry, s.key) if frame else _state_href(entry, s.key), s.label, 'link')}</li>"
+            for s in page.states
         )
         parts.append(f'<ul class="design-page-states" aria-label="{label}">{states}</ul>')
     return f'<li class="row design-page">{"".join(parts)}</li>'
@@ -211,7 +85,7 @@ def _count(n: int) -> str:
     return "1 page" if n == 1 else f"{n:,} pages"
 
 
-def _pages_section(pages: list[dict[str, Any]], heading: str = "Pages", frame: bool = False) -> str:
+def _pages_section(pages: tuple[Page, ...], heading: str = "Pages", frame: bool = False) -> str:
     """A list of pages under ``heading``; a round of the options alone says so in place of a count, over no list."""
 
     meta = _count(len(pages)) if pages else "The options above"
@@ -278,20 +152,14 @@ def render(manifest: Any, *, title: str, subtitle: str | None = None, frame: boo
     untitled markup.
     """
 
-    data = manifest if isinstance(manifest, dict) else {}
-    pages, options = _pages(data), _options(data)
-    round_ = _round(data, pages, options)
+    kept = manifests.read(manifest)
     body = []
-    if round_ is not None:
-        named, shows_options = round_
-        if shows_options and options is not None:
-            body.append(_options_section(options))
-        body.append(_pages_section(named, "This round", frame))
-    else:
-        if options is not None:
-            body.append(_options_section(options))
-        if pages:
-            body.append(_pages_section(pages, frame=frame))
+    if kept.shown_options is not None:
+        body.append(_options_section(kept.shown_options))
+    if kept.round is not None:
+        body.append(_pages_section(kept.shown_pages, "This round", frame))
+    elif kept.pages:
+        body.append(_pages_section(kept.pages, frame=frame))
     if not body:
         body.append('<p class="meta">This build lists no pages.</p>')
     head = escape(title)

@@ -8,7 +8,7 @@ For the agent the review dispatches (`review-phase`, step 2). This page is your 
 
 **Your prompt gives** the absolute paths of `intent.md` and `topics/walkthrough.md`, each repo's checkout, how to run the product or where the output is, the regression lines to rerun, your output path and, for a changed screen, a folder for pictures and the `base` commit to take the earlier ones at.
 
-**Run it yourself:** every walkthrough line as written, every regression line given, then your own inputs where those stop. A line counts only by what you saw it do; a test that passes shows only what it tests. Browser: `playwright-cli`, the repo's verification skill.
+**Run it yourself:** every walkthrough line as written, every regression line given, then your own inputs where those stop. A line counts only by what you saw it do; a test that passes shows only what it tests. Browser: `playwright-cli`, the repo's verification skill; a page with a design is judged only at its widths in the design folder's `TASTE.md`, `## Widths` (none there: the layout check's defaults).
 
 **Never open** the diff, the git history (`git log`, `show`, `diff`), a `plan.md`, a `result.md`, the notebook, any other `topics/` file (the output your prompt names aside) or the code reader's findings: they tell you what was meant, not what happens. The help and docs a user reads are yours; the code only to place a failure you saw.
 

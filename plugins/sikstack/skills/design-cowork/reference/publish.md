@@ -2,6 +2,10 @@
 
 The normal stop is `SKILL.md`'s **Show**; each `design-publish` refusal says what to fix.
 
+**A screen's link**, for the report: `url=` is `<origin>/projects/<project>/design/<build>`; the screen is
+`<origin>/api/design/open?project=<project>&build=<build>&path=<entry>%3Fstate%3D<key>`, the entry and the key
+URL-encoded (a page with no states: the entry alone). On the local URL: `<entry>?state=<key>`.
+
 **No link yet.** When `design-publish` refuses naming `/sikstack:link`, the first stop links before it stops: run
 `sikstack link --no-browser` in the background (the Bash tool's `run_in_background`), from where the stop runs. Your
 message to the operator leads with the connect page and the code; the slice is not `pending` yet. Once they have

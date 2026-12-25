@@ -11,6 +11,15 @@ replace is removed, with the new one saying what it replaced.
 1. **<the rule, in one line>**
    - "<their words>" The operator, <YYYY-MM-DD>, <where: a phase, a stop, a review>.
 
+## Widths
+
+- every page: 1440, 768, 375
+
+<!-- The one place that says at which widths a page is judged: the layout check reads this list. A ruling for some pages
+is a line of its own, the page's address (`*` matches anything), its widths and, after a dash, its source:
+- /ops/*: 1440 — "<their words>" The operator, <YYYY-MM-DD>, <where>
+The last line that matches a page wins. A line the check cannot read stops it. -->
+
 ## The look
 
 A few lines, each citing its source (a signed design, the tokens file, a decision record):

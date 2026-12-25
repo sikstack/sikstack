@@ -1,4 +1,4 @@
-# tests/smoke/19-plugin-path-layout.sh: the plugin path and the layout check (node, browsers). Tests 27 27b 27c 27d.
+# tests/smoke/19-plugin-path-layout.sh: the plugin path and the layout check (node, browsers). Tests 27 27b 27c 27d 27e.
 # One area of the smoke suite. tests/smoke.sh assembles tests/smoke/lib.sh and the chosen blocks of every
 # tests/smoke/NN-*.sh in name order: a test is the block from its `echo "== Test <id>:` line to the next one;
 # what a test needs from an earlier one is smoke.sh's SMOKE_NEEDS.
@@ -61,8 +61,8 @@ if [ -f "$PLUGIN/templates/design/check.mjs" ] && [ -f "$PLUGIN/templates/design
       && ok "templates/design/ ships check.mjs (it parses and prints its usage), options.html and TASTE.md" \
       || bad "templates/design/check.mjs does not parse or print its usage -- $ck_out $ck_help"
     # The layout check's run plan, without a browser: every page at every width, the default first and expecting the
-    # first listed state, then each other state; every step opens in a fresh browser context (empty storage), so a
-    # state one run stores never reaches the next run's label. Importing the script runs nothing.
+    # first listed state, then each other state. Pages and states go by their `order` when every one has it; a page may
+    # have widths of its own (TASTE.md's); a page with states gets one switch step. Importing the script runs nothing.
     ck_plan=$(CK_FILE="$PLUGIN/templates/design/check.mjs" node --input-type=module -e '
       import { pathToFileURL } from "node:url";
       const m = await import(pathToFileURL(process.env.CK_FILE).href);
@@ -80,7 +80,7 @@ if [ -f "$PLUGIN/templates/design/check.mjs" ] && [ -f "$PLUGIN/templates/design
       const steps = m.plan(pages, m.DEFAULT_WIDTHS, base);
       const at = (s) => s.page + "@" + s.width + ":" + (s.state ?? "default") + ">" + (s.expect ?? "-");
       assert(steps.map(at).join(" ") === "/ws/@1440:default>recorded /ws/@1440:behind>behind /ws/@1440:loading>loading /ws/@768:default>recorded /ws/@768:behind>behind /ws/@768:loading>loading /ws/@375:default>recorded /ws/@375:behind>behind /ws/@375:loading>loading /ws/a/1/@1440:default>open /ws/a/1/@1440:deferred>deferred /ws/a/1/@768:default>open /ws/a/1/@768:deferred>deferred /ws/a/1/@375:default>open /ws/a/1/@375:deferred>deferred /system/@1440:default>- /system/@768:default>- /system/@375:default>-", "order " + steps.map(at).join(" "));
-      assert(steps.every((s) => s.fresh === true && s.engine === "chromium"), "a step reuses a browser context, or is not Chrome");
+      assert(steps.every((s) => s.engine === "chromium"), "a step is not Chrome");
       assert(steps[1].url === base + "/ws/?state=behind" && steps[3].url === base + "/ws/" && steps[3].state === null, "urls " + steps[1].url + " " + steps[3].url);
       // with WebKit: the same runs again at the phone width only, on WebKit, after the Chrome runs; its context is the
       // iPhone 13 Mini profile at the width and window of the run
@@ -90,11 +90,32 @@ if [ -f "$PLUGIN/templates/design/check.mjs" ] && [ -f "$PLUGIN/templates/design
       const co = m.contextOptions(375, "webkit", dev);
       assert(JSON.stringify(m.contextOptions(768, "chromium")) === JSON.stringify({ viewport: { width: 768, height: 1024 } }) && co.isMobile === true && co.userAgent === "UA" && co.viewport.height === 812 && !("defaultBrowserType" in co), "context " + JSON.stringify(co));
       const d = m.discoverStep({ name: "x", url: "/x/" }, 1440, base);
-      assert(d.fresh === true && d.discover === true && d.expect === null, "discover step");
+      assert(d.discover === true && d.expect === null, "discover step");
+      // by `order`: pages and states; a list where one item has none, or no whole number from 1, keeps its place
+      const by = (pages) => m.pagesFromManifest({ pages }).map((p) => p.url + ":" + (p.states ?? []).join("")).join(" ");
+      const st = (key, order) => ({ key, label: key, order });
+      assert(by([{ entry: "/b/", order: 20, states: [st("z", 9), st("y", 1)] }, { entry: "/a/", order: 3, states: [st("z", 2), { key: "y", label: "y" }] }]) === "/a/:zy /b/:yz", "order");
+      assert(by([{ entry: "/b/", order: 2 }, { entry: "/a/" }]) === "/b/: /a/:" && by([{ entry: "/b/", order: 2 }, { entry: "/a/", order: "1" }]) === "/b/: /a/:" && by([{ entry: "/b/", order: 2 }, { entry: "/a/", order: 0 }]) === "/b/: /a/:", "no order");
+      // the switch: one step a page of two states or more, after the page runs in Chrome, from the second state round
+      // to the first, at the first width of the page; none for an address with a query
+      const sw = m.plan([{ url: "/a/", states: ["x", "y", "z"], widths: [768, 375] }, { url: "/b/", states: ["x"] }, { url: "/o/?direction=a", states: ["x", "y"] }], [1440], base, { switches: true, webkit: true });
+      assert(sw.map((s) => s.engine[0] + s.page + s.width + (s.switches ? "=" + s.switches.join("") : "")).join(" ") === "c/a/768 c/a/768 c/a/768 c/a/375 c/a/375 c/a/375 c/b/1440 c/o/?direction=a1440 c/o/?direction=a1440 c/a/768=yzx w/a/375 w/a/375 w/a/375", "switch steps");
+      // the widths TASTE.md rules
+      const rule = (body) => { try { return m.ruledWidths("# T\n\n## Widths\n\n" + body + "\n\n## Never\n\n- anything: at all\n", "T.md"); } catch (e) { return e.message; } };
+      const ps = ["/ops/", "/ops/x/", "/a.b/", "/aXb/"].map((url) => ({ url, states: [] }));
+      const got = m.applyWidths(ps, rule("- /ops/*: 1440 — ruled in a review,\n  over two lines\n- `/ops/x/`: 768, 375\n- /a.b/: 375\n- /gone/*: 1440\n- every page: 1440, 768"), "T.md");
+      assert(ps.map((p) => p.widths.join("+")).join(" ") === "1440 768+375 375 1440+768" && got.every.join() === "1440,768", "ruled " + JSON.stringify(ps));
+      assert(got.line === "widths by T.md: /ops/ at 1440; /ops/x/ at 768, 375; /a.b/ at 375; every other page at 1440, 768; no page here matches /gone/*", got.line);
+      const none = m.applyWidths(ps, m.ruledWidths("# T\n\n- /ops/*: 1440\n"), "T.md");
+      assert(none.line === null && ps.every((p) => p.widths.join() === "1440,768,375"), "no section");
+      for (const bad of ["- /ops/*: 1440 px", "- /ops/*: 0", "- /ops/*:", "* /ops/*: 1440", "- ops/*: 1440", "- /ops/*: 1440 - ruled", "phones only"]) assert(String(rule(bad)).startsWith("T.md:5: not a width rule") && rule(bad).endsWith(": " + bad), "parsed " + bad);
+      let near = ""; try { m.ruledWidths("### Widths\n- /a/: 1440\n", "T.md"); } catch (e) { near = e.message; }
+      assert(near.startsWith("T.md:1: "), "a near miss of the heading");
+      assert([1, 2, 4, 12, 64].map(m.defaultJobs).join() === "1,1,3,6,6", "jobs " + [1, 2, 4, 12, 64].map(m.defaultJobs));
       console.log("plan ok");
     ' 2>&1)
     [ "$ck_plan" = "plan ok" ] \
-      && ok "the layout check's run plan (no browser): 1440, 768 and 375 by default, pages x widths x states in order, the default first expecting the first listed state at every width, every step in a fresh browser context; with WebKit the phone width's runs again on WebKit with the iPhone 13 Mini profile" \
+      && ok "the layout check's run plan (no browser): 1440, 768 and 375 by default, pages x widths x states in order, the default first expecting the first listed state at every width, one switch step a page; pages and states by their order; the widths TASTE.md rules, a line that does not parse refused by name; with WebKit the phone width's runs again on WebKit with the iPhone 13 Mini profile" \
       || bad "the layout check's run plan is wrong -- $ck_plan"
     # Nothing served: a driver error, exit 2, never a layout FAIL (playwright-cli absent is a driver error too).
     ck_port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
@@ -208,7 +229,7 @@ if [ -f "$PLUGIN/templates/design/check.mjs" ] && [ -f "$PLUGIN/templates/design
 else bad "templates/design/ is missing a file"; fi
 
 # ---------------------------------------------------------------------------
-echo "== Test 27b: the layout check over fixture pages in Chrome (tests/check_fixtures.mjs), its pages in concurrent parts =="
+echo "== Test 27b: the layout check over fixture pages in Chrome (tests/check_fixtures.mjs) and over a small build (tests/check_build.mjs) =="
 if command -v node >/dev/null 2>&1 && [ -f "$PLUGIN/templates/design/check.mjs" ]; then
   # 0.11.0: the layout check over fixture pages in a real browser (tests/check_fixtures.mjs serves them). In Chrome at
   # 1440, 768 and 375: two labels on one spot, two spans pulled together in one link and a fixed bar over a page that
@@ -222,22 +243,16 @@ if command -v node >/dev/null 2>&1 && [ -f "$PLUGIN/templates/design/check.mjs" 
   # What no one can reach is not measured: 20 px checkboxes behind an open showModal() dialog, or under an inert
   # ancestor, pass; a 20 px checkbox beside a button inside the open dialog fails target (Chrome and WebKit).
   if command -v playwright-cli >/dev/null 2>&1; then
-    # the pages in CK_PARTS slices at once, each its own check.mjs and playwright-cli session (one line, all of them)
-    newtmp CKF; CK_PARTS=9; ck_pids=""
-    for ck_i in $(seq 1 "$CK_PARTS"); do
-      ( node "$PLUGIN/tests/check_fixtures.mjs" chromium --part "$ck_i/$CK_PARTS" > "$CKF/$ck_i.out" 2>&1; echo $? > "$CKF/$ck_i.rc" ) &
-      ck_pids="$ck_pids $!"
-    done
-    wait $ck_pids
-    ck_fx_rc=0; ck_fx=""
-    for ck_i in $(seq 1 "$CK_PARTS"); do
-      ck_r=$(cat "$CKF/$ck_i.rc" 2>/dev/null || echo 2); [ "$ck_r" = 0 ] || ck_fx_rc=$ck_r
-      [ "$(cat "$CKF/$ck_i.out")" = "chromium ok" ] || ck_fx="$ck_fx$(cat "$CKF/$ck_i.out")"$'\n'
-    done
-    [ -z "$ck_fx" ] && ck_fx="chromium ok"
+    ck_fx=$(node "$PLUGIN/tests/check_fixtures.mjs" chromium 2>&1); ck_fx_rc=$?
     [ "$ck_fx_rc" = 0 ] && [ "$ck_fx" = "chromium ok" ] \
       && ok "the layout check in Chrome (fixtures), at 1440, 768 and 375: overlapping text of different elements fails, and so does an overlap no scroll or close moves off (a fixed header over the first link, a foot bar over the last, a lifted badge, a stray scrim beside an open disclosure); an opacity-0 skip link, a bar the page scrolls out from under, a header with its room kept and an open menu pass; 20 px checkboxes behind an open modal dialog or under inert pass, one beside a button inside the dialog fails target" \
       || bad "the layout check's fixtures in Chrome (rc=$ck_fx_rc) -- $(printf '%s' "$ck_fx" | head -4 | tr '\n' '|')"
+    # a whole small build (tests/check_build.mjs): its pages and states out of their order, widths ruled in TASTE.md, and
+    # widgets the review frame can and cannot switch in place
+    ck_bd=$(node "$PLUGIN/tests/check_build.mjs" 2>&1); ck_bd_rc=$?
+    [ "$ck_bd_rc" = 0 ] && [ "$ck_bd" = "build ok" ] \
+      && ok "the layout check over a small build: --jobs 3 prints the same bytes as --jobs 1, by the pages' order; a page TASTE.md rules at 1440 runs there alone, --widths wins, a width line that does not parse is exit 2 naming it; a page whose widget reloads or does nothing fails switch in each state, one that pushes or has no pill does not; a page that opens on another state than its first fails state" \
+      || bad "the layout check over a small build (rc=$ck_bd_rc) -- $(printf '%s' "$ck_bd" | head -12 | tr '\n' '|')"
   else ok "the layout check's fixtures in a browser (playwright-cli absent: skipped)"; fi
 fi
 
@@ -272,14 +287,14 @@ fi
 # ---------------------------------------------------------------------------
 echo "== Test 27e: a killed layout check leaves nothing (tests/check_kill.mjs) =="
 if command -v node >/dev/null 2>&1 && [ -f "$PLUGIN/templates/design/check.mjs" ]; then
-  # the shared driver's signal handler: check.mjs (SIGTERM, SIGINT) and canvas.mjs (SIGTERM), signalled while a
-  # run-code waits on a page that never answers, exit 128 + the signal within seconds, their playwright-cli session
-  # closed and their scratch folder gone; the session's open passes --idle-timeout, the backstop for a SIGKILL
+  # the shared driver's signal handler: check.mjs with three jobs (SIGTERM, SIGINT, and as its sessions open) and
+  # canvas.mjs (SIGTERM), signalled while each run-code waits on a page that never answers, exit 128 + the signal within
+  # seconds, every playwright-cli session closed, no process of theirs left and their scratch folder gone; the session's open passes --idle-timeout, the backstop for a SIGKILL
   if command -v playwright-cli >/dev/null 2>&1; then
     ck_kill=$(node "$PLUGIN/tests/check_kill.mjs" 2>&1); ck_kill_rc=$?
     grep -q -- '"open", "about:blank", `--idle-timeout=${IDLE_TIMEOUT_MS}`' "$PLUGIN/templates/design/check.mjs" && ck_idle=yes || ck_idle=no
     [ "$ck_kill_rc" = 0 ] && [ "$ck_kill" = "kill ok" ] && [ "$ck_idle" = yes ] \
-      && ok "a layout check or canvas shoot killed mid-run (SIGTERM, SIGINT) exits 128 + the signal with its playwright-cli session closed and its scratch folder gone; its session opens with --idle-timeout" \
+      && ok "a layout check of three jobs or a canvas shoot killed mid-run (SIGTERM, SIGINT) exits 128 + the signal with every playwright-cli session closed, no browser left and its scratch folder gone; its sessions open with --idle-timeout" \
       || bad "a killed layout check (rc=$ck_kill_rc, idle-timeout=$ck_idle) -- $(printf '%s' "$ck_kill" | head -4 | tr '\n' '|')"
   else ok "a killed layout check leaves nothing (playwright-cli absent: skipped)"; fi
 fi

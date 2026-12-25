@@ -27,18 +27,13 @@ page opened in a new tab lands framed. The frame's own load of the page (``ifram
 that sends no ``Sec-Fetch-Dest``, and every other path are served as before.
 
 **The read** (``build_read``): the build's title, its kept pages with their states (manifest
-order), its round's entries (review order, or ``null``), its kept options (``null`` when none),
-whether it is shared (sharing on, a link, not private), and who is looking: a member as
-``{"kind": "member", "name": <the address before "@">, "account": <the address>}``, a share-link
-visitor as ``{"kind": "guest", "name": null}``. The build's own script shares the frame's origin,
-so it can read this too: the build is its org's own, and the read names only the person looking.
-The read also answers the design's versions (``versions_read``): each build of its chain
+order), its round's entries (review order, or ``null``), its kept options (``null`` when none)
+and the design's versions (``versions_read``): each build of its chain
 (``store.chain``: what it revises back to the first, and its next versions), oldest first, with its
-number, id, when it was published, how many notes it got and the frame's address on it from here
-(``frame``): ``/_review/`` for this build; ``/_review/api/version?build=<id>`` for another, which
+number, id, when it was published and the frame's address on it from here (``frame``): ``/_review/`` for this build; ``/_review/api/version?build=<id>`` for another, which
 the frame completes with ``&page=<entry>[&state=<key>]``; ``null`` for a version the person looking
 cannot open (a share-link visitor, on a version whose share link is off). ``open`` is this build's
-number. A build that is not the last of its chain is an earlier version: the host's writes refuse it.
+number. A build that is not the last of its chain is an earlier version.
 
 **Stepping to another version** (``GET /_review/api/version?build=<id>&page=&state=``,
 ``version_target``): the host moves the browser to that build's own host, with the way in this
@@ -61,12 +56,8 @@ if TYPE_CHECKING:  # the versions' facts, read from the database by ``server.des
     from server.design.store import Version
 
 PREFIX = host_pages.REVIEW
-#: The frame's one read: the build's pages, round, title, sharing and viewer.
+#: The frame's one read: the build's pages, round, title and versions.
 BUILD = PREFIX + "api/build"
-#: Reviewers' notes (``server.design.notes``): ``GET`` the build's notes and the pins they mention,
-#: ``POST`` a note with the pins it carries (the build numbers them); ``DELETE`` ``NOTES + "/<id>"`` removes one
-#: (a member's).
-NOTES = PREFIX + "api/notes"
 #: ``GET`` to step to another version of the design (``version_target``).
 VERSION = PREFIX + "api/version"
 #: What every other path under the frame's API answers: nothing.
@@ -220,7 +211,6 @@ def versions_read(versions: list[Version], build_id: str, *, member: bool) -> di
                 "build": v.id,
                 "at": _iso(v.published_at),
                 "title": v.title,
-                "notes": v.notes,
                 "changes": None if v.n <= 1 else v.changes,
                 "frame": frame,
             }
@@ -275,20 +265,12 @@ def build_read(
     *,
     title: str,
     title_fallback: bool = True,
-    shared: bool,
-    member: str | None,
     versions: dict[str, Any] | None = None,
     changes: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The frame's read: ``member`` is the member's address, or ``None`` for a share-link visitor;
-    ``versions`` is ``versions_read``'s answer (``None``: the build alone)."""
+    """The frame's read: ``versions`` is ``versions_read``'s answer (``None``: the build alone)."""
 
     pages, options, names = share_list.listed(manifest)
-    viewer: dict[str, Any] = (
-        {"kind": "member", "name": member.split("@", 1)[0], "account": member}
-        if member is not None
-        else {"kind": "guest", "name": None}
-    )
     effective_changes = None if (versions is None or versions.get("open", 1) <= 1) else changes
     return {
         "title": title,
@@ -313,7 +295,5 @@ def build_read(
             if options is not None
             else None
         ),
-        "shared": shared,
-        "viewer": viewer,
         "versions": versions,
     }

@@ -1,6 +1,6 @@
-"""The design part: `design-sign`, and (2.1.0) `design-publish`, `design-builds` and `design-delete`, (0.33.0)
-`design-feedback`, and the retired `design-link` (0.7.0, a stub since 0.14.0). Imports the store's modules; the publish verbs import wf_cloud(_lease) when they run,
-for the link, the key and the transport.
+"""The design part: `design-sign`, and (2.1.0) `design-publish`, `design-builds` and `design-delete`, and the retired
+`design-link` (0.7.0, a stub since 0.14.0). Imports the store's modules; the publish verbs import wf_cloud(_lease)
+when they run, for the link, the key and the transport.
 
 A product's design lives in its own repo, in the design folder its rules file declares (platform's is web/design/,
 built and served by the repo's own commands); the engine reads it only through git, and design-publish only its
@@ -10,7 +10,7 @@ commit, the folder's own last commit and the folder's uncommitted paths. The rec
 design-signoff.json; a later sign-off of the same slice is appended, never replacing the earlier one.
 
 Records of the retired canvas flow (.sikstack/docs/reference/design/: design.json, jobs/, rounds/) stay on disk as
-plain files that nothing reads. `design-feedback` and every design verb's parser are wf_design_feedback.py's."""
+plain files that nothing reads. Every design verb's parser is wf_design_feedback.py's."""
 from __future__ import annotations
 
 import json
@@ -19,7 +19,7 @@ import subprocess
 from pathlib import Path, PurePosixPath
 
 from wf_store import HOST_ROOT, NESTED, ROOT, shown
-from wf_model import ACTIVE, MAIN_HOST, nested_repos, now_iso, read_json
+from wf_model import MAIN_HOST, nested_repos, now_iso, read_json
 from wf_stamp import write_json
 from wf_ids import all_active_phases
 from wf_select import current_stream, stream_phases
@@ -124,7 +124,7 @@ def design_sign(args: argparse.Namespace) -> None:
 # no lock): workflow.run asks design_api_only. Bare `design-publish`, `design-publish --slice`, and multi-repo relative
 # `--folder` publishes cross the cloud boundary so `project_facts_fold` and `resolve_design_slice` read freshly pulled
 # cloud truth and sync `design-publishes.json` when a slice matches (sending zero batches when none does), as
-# `design-feedback` and `design-sign` always do. Before `cloud_run`, `workflow.run` calls `design_publish(args,
+# `design-sign` always does. Before `cloud_run`, `workflow.run` calls `design_publish(args,
 # prepare_only=True)`: pure CLI argument checks always run pre-cloud (0 HTTP requests), and when `_needs_cloud_repos`
 # is False, folder/manifest/round/stale/cap checks and tar packing also run pre-cloud and cache `_design_prepared`
 # (invalidated if `project_facts_fold` changes `nested_repos()`). Whenever `design-publish` writes no workspace truth
@@ -133,7 +133,6 @@ def design_sign(args: argparse.Namespace) -> None:
 DESIGN_API_COMMANDS = ("design-publish", "design-builds", "design-delete", "design-link")
 PUBLISHES_FILE = "design-publishes.json"
 PUBLISHES_SCHEMA = 1
-FEEDBACK_FILE = "feedback.md"
 BUILD_ID = re.compile(r"b[a-z2-7]{25}")
 TITLE_MAX = 120
 _BAD_TITLE_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
@@ -251,14 +250,10 @@ def design_read_link() -> tuple:
     return None, None
 
 
-class Unlinked(SystemExit):
-    """_design_link's refusal when this checkout has no link at all (no [cloud], no old [design] table)."""
-
-
-def _design_link(prog: str, nothing: str, unlinked: str = UNLINKED_LINE):
+def _design_link(prog: str, nothing: str):
     """This checkout's CloudLink (server, project, key): the [cloud] link when linked (a phase checkout's own too);
     else an old [design] table, built from it with the same key file, after one note on stderr that it is retired;
-    else the unlinked line (`unlinked`, the verb's own), raised as Unlinked before any request."""
+    else the unlinked line, before any request."""
     import sys
     import wf_cloud
     import wf_cloud_lease
@@ -269,7 +264,7 @@ def _design_link(prog: str, nothing: str, unlinked: str = UNLINKED_LINE):
     except (OSError, ValueError) as exc:
         raise SystemExit(f"{prog}: the old [{DESIGN_TABLE}] table is unreadable ({exc}): run {LINK_COMMAND} ({nothing})")
     if link is None:
-        raise Unlinked(f"{prog}: {unlinked} ({nothing})")
+        raise SystemExit(f"{prog}: {UNLINKED_LINE} ({nothing})")
     if not isinstance(link.get("server"), str) or not link.get("project_id"):
         raise SystemExit(f"{prog}: {path}'s old [{DESIGN_TABLE}] table lacks its server or project_id: run "
                          f"{LINK_COMMAND} ({nothing})")
@@ -778,18 +773,3 @@ def design_delete(args: argparse.Namespace) -> None:
     link = _design_link(prog, nothing)
     answer = _design_call(link, prog, nothing, "DELETE", suffix="/" + quote(args.build, safe=""))
     print(f"deleted={answer.get('deleted') or args.build}")
-
-
-def _slice_of(build: str) -> str | None:
-    """The active slice whose publish record names this build (the latest such slice when two do), or None."""
-    found = []
-    for path in sorted(ACTIVE.glob(f"*/slices/*/{PUBLISHES_FILE}")):
-        try:
-            record = read_json(path)
-        except (OSError, ValueError):
-            continue
-        entries = record.get("publishes") if isinstance(record, dict) else None
-        for entry in entries if isinstance(entries, list) else []:
-            if isinstance(entry, dict) and entry.get("build") == build:
-                found.append((str(entry.get("published_at") or ""), path.parent.name))
-    return max(found)[1] if found else None

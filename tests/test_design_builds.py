@@ -10,7 +10,8 @@ member only through a ticket for that build and that member, used once and withi
 its minute; a non-member never; a share link opening that one build while on, and
 neither the link nor an open tab after it is off; ``frame-ancestors`` on every answer.
 Every answer about a build names its viewer on the app, and every refusal on a build's
-host links there.
+host links there. What the retired notes left behind (their read with a key, their tables,
+a share cookie that names a writer) breaks nothing.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import json
 import os
 import tarfile
 import time
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -767,3 +769,102 @@ def test_an_old_host_redirects_only_a_build_published_before_the_cutover(db, mon
     # A cutover after both: both redirect.
     monkeypatch.setenv("KB_DESIGN_LEGACY_CUTOVER", (datetime.now(UTC) + timedelta(days=1)).isoformat())
     assert [old_host(b["id"]).status_code for b in (older, newer)] == [301, 301]
+
+
+# --- what the retired notes left behind ----------------------------------------------
+
+
+def test_the_keys_notes_read_answers_an_empty_list_and_the_members_is_gone(db):
+    client, _engine, _tmp = db
+    owner, other = _account(client), _account(client)
+    a = _publish(client, owner).json()["build"]["id"]
+    read = f"/api/design/{owner['project']}/builds/{a}/notes"
+    answer = client.get(read, headers=owner["key"])
+    assert answer.status_code == 200 and answer.json() == {"build": a, "notes": []}
+    assert client.get(read).status_code == 401
+    assert client.get(read, headers=other["key"]).status_code == 404
+    assert client.get(read.replace(a, "b" + "a" * 25), headers=owner["key"]).status_code == 404
+    assert client.get(
+        f"/app/projects/{owner['project']}/design/builds/{a}/notes", headers=owner["session"]
+    ).status_code == 404
+
+
+def test_a_share_cookie_that_names_a_writer_still_opens_its_build(db):
+    from server.design import tokens
+
+    client, _engine, _tmp = db
+    owner = _account(client)
+    a = _publish(client, owner).json()["build"]["id"]
+    switch = f"/app/projects/{owner['project']}/design/builds/{a}/share"
+    link = client.post(switch, json={"on": True}, headers=owner["session"]).json()["build"]["share"]["url"]
+    old = tokens._sign(
+        tokens._COOKIE,
+        _SECRET.encode(),
+        {
+            "b": a,
+            "k": "s",
+            "t": tokens.share_digest(link.rsplit("/", 1)[1]),
+            "w": "a-writer-id",
+            "x": int(time.time()) + 3600,
+        },
+    )
+    visitor = _origin(a)
+    visitor.cookies.set("sikstack_design", old)
+    assert visitor.get("/").status_code == 200
+
+
+@pytest.fixture
+def migrated(monkeypatch):
+    """A scratch database at the migrations' head, which ``db`` then uses: it holds the tables no model maps."""
+
+    if not _RAW_DSN:
+        pytest.skip("set KB_TEST_DATABASE_URL to a disposable Postgres to run the design tests")
+    from alembic import command
+    from alembic.config import Config
+
+    name = f"kb_design_{uuid4().hex[:10]}"
+    admin = create_engine(_url(_RAW_DSN), isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.execute(text(f'CREATE DATABASE "{name}"'))
+    dsn = make_url(_RAW_DSN).set(database=name).render_as_string(hide_password=False)
+    monkeypatch.setitem(globals(), "_RAW_DSN", dsn)
+    monkeypatch.setenv("DATABASE_URL", _url(dsn))
+    command.upgrade(Config(str(Path(__file__).resolve().parents[1] / "alembic.ini")), "head")
+    yield
+    with admin.connect() as conn:
+        conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    admin.dispose()
+
+
+def test_a_build_and_an_account_with_stored_notes_are_still_deleted(migrated, db):
+    client, engine, _tmp = db
+    owner, writer = _account(client), _account(client)
+    build = _publish(client, owner).json()["build"]["id"]
+    email = client.get("/auth/me", headers=writer["session"]).json()["user"]["email"]
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE design_builds SET last_pin = 1 WHERE id = :b"), {"b": build})
+        conn.execute(
+            text("INSERT INTO design_pins (build_id, n, entry, anchor, writer) VALUES (:b, 1, '/', '{}', :w)"),
+            {"b": build, "w": f"u:{writer['user']}"},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO design_notes (id, build_id, author_user_id, author_name, guest, writer, text) "
+                "VALUES (gen_random_uuid(), :b, :u, 'M', false, :w, '@1 smaller')"
+            ),
+            {"b": build, "u": writer["user"], "w": f"u:{writer['user']}"},
+        )
+
+    def held() -> list[tuple]:
+        with engine.connect() as conn:
+            return [tuple(r) for r in conn.execute(text("SELECT build_id, author_user_id FROM design_notes")).all()]
+
+    gone = client.request(
+        "DELETE", "/app/account", json={"email": email, "password": "hunter2pass"}, headers=writer["session"]
+    )
+    assert gone.status_code == 200, gone.text
+    assert held() == [(build, None)]
+    row = f"/api/design/{owner['project']}/builds"
+    assert [b["id"] for b in client.get(row, headers=owner["key"]).json()["builds"]] == [build]
+    assert client.delete(f"{row}/{build}", headers=owner["key"]).status_code == 200
+    assert held() == []

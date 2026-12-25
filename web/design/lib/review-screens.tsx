@@ -6,16 +6,10 @@ import type { DesignChanges, DesignManifestPage } from "@/sikstack/design/model"
 import { UiRoot } from "@/sikstack/ui/root";
 
 import { ReviewFrame, type ReviewFrameProps } from "@/sikstack/design/review-frame";
-import {
-  framePages,
-  pathKey,
-  type ReviewNote,
-  type ReviewPin,
-  type ReviewViewer,
-} from "@/sikstack/design/review-model";
+import { framePages, pathKey } from "@/sikstack/design/review-model";
 import {
   REVIEW_AWAY,
-  REVIEW_FEEDBACK,
+  REVIEW_OPEN,
   REVIEW_ROUND_STATES,
   REVIEW_ROUND_TITLE,
   REVIEW_UNTITLED_FALLBACK,
@@ -47,44 +41,26 @@ interface Preset {
   changes?: DesignChanges | null;
   /** The page the frame opens on, and its state. */
   open: { entry: string; state: string | null };
-  /** Who looks, on a shared build; null on a build that is not shared. */
-  viewer: ReviewViewer | null;
-  notes?: ReviewNote[];
-  pins?: ReviewPin[];
-  /** The design's versions (each with its notes, pins, title and changes) and the one the frame opens on. */
+  /** The design's versions (each with its title and changes) and the one the frame opens on. */
   versions?: { list: typeof REVIEW_VERSIONS; open: number };
   initial?: ReviewFrameProps["initial"];
 }
 
-const R = REVIEW_FEEDBACK;
+const R = REVIEW_OPEN;
 const N = REVIEW_ROUND_STATES;
 const V3_FIRST = { entry: R.first.entry, state: "confirm-drop" };
-const SENT_NOTE: ReviewNote = {
-  id: "n3",
-  by: { name: R.namedVisitor.name, guest: true },
-  at: new Date(NOW).toISOString(),
-  text: R.draft.text,
-  mine: true,
-};
-
 const PRESETS: Record<ReviewFrameState, Preset> = {
-  states: { title: REVIEW_ROUND_TITLE, round: true, open: R.first, viewer: R.member, notes: R.notes, pins: R.pins },
+  states: { title: REVIEW_ROUND_TITLE, round: true, open: R.first },
   "states-open": {
     title: REVIEW_ROUND_TITLE,
     round: true,
     open: R.first,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
     initial: { states: true },
   },
   "states-few": {
     title: REVIEW_ROUND_TITLE,
     round: true,
     open: R.second,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
     initial: { states: true },
   },
   "round-open": {
@@ -92,9 +68,6 @@ const PRESETS: Record<ReviewFrameState, Preset> = {
     round: true,
     named: true,
     open: N.first,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
     initial: { states: true },
   },
   "round-last": {
@@ -102,27 +75,18 @@ const PRESETS: Record<ReviewFrameState, Preset> = {
     round: true,
     named: true,
     open: N.last,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
   },
   "round-out": {
     title: REVIEW_ROUND_TITLE,
     round: true,
     named: true,
     open: N.outside,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
   },
   "round-out-open": {
     title: REVIEW_ROUND_TITLE,
     round: true,
     named: true,
     open: N.outside,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
     initial: { states: true },
   },
   // v3 newest as it opens, `Changed` on: the states dropdown lists what v3 changed alone.
@@ -131,7 +95,6 @@ const PRESETS: Record<ReviewFrameState, Preset> = {
     round: true,
     named: true,
     open: V3_FIRST,
-    viewer: R.member,
     versions: { list: REVIEW_VERSIONS, open: 3 },
     initial: { states: true },
   },
@@ -141,7 +104,6 @@ const PRESETS: Record<ReviewFrameState, Preset> = {
     round: true,
     named: true,
     open: V3_FIRST,
-    viewer: R.member,
     versions: { list: REVIEW_VERSIONS, open: 3 },
     initial: { all: true, states: true },
   },
@@ -151,7 +113,6 @@ const PRESETS: Record<ReviewFrameState, Preset> = {
     round: true,
     named: true,
     open: V3_FIRST,
-    viewer: R.member,
     versions: { list: REVIEW_VERSIONS, open: 3 },
     initial: { all: true, drawer: true },
   },
@@ -161,7 +122,6 @@ const PRESETS: Record<ReviewFrameState, Preset> = {
     round: true,
     named: true,
     open: V3_FIRST,
-    viewer: R.member,
     versions: { list: REVIEW_VERSIONS, open: 3 },
     initial: { drawer: true },
   },
@@ -171,7 +131,6 @@ const PRESETS: Record<ReviewFrameState, Preset> = {
     round: true,
     named: true,
     open: R.second,
-    viewer: R.member,
     versions: { list: REVIEW_VERSIONS, open: 3 },
     initial: { states: true },
   },
@@ -180,7 +139,6 @@ const PRESETS: Record<ReviewFrameState, Preset> = {
     round: true,
     named: true,
     open: V3_FIRST,
-    viewer: R.member,
     versions: { list: REVIEW_VERSIONS, open: 3 },
   },
   "v-list": {
@@ -188,34 +146,22 @@ const PRESETS: Record<ReviewFrameState, Preset> = {
     round: true,
     named: true,
     open: V3_FIRST,
-    viewer: R.member,
     versions: { list: REVIEW_VERSIONS, open: 3 },
     initial: { versions: true },
   },
-  // P170-v1: earlier version with Feedback closed — proves the earlier-version strip & jump button stay visible.
+  // P170-v1: an earlier version: the earlier-version strip & jump button.
   "v-earlier-bar": {
     title: REVIEW_ROUND_TITLE,
     round: true,
     named: true,
     open: R.first,
-    viewer: R.member,
     versions: { list: REVIEW_VERSIONS, open: 2 },
-  },
-  "v-earlier": {
-    title: REVIEW_ROUND_TITLE,
-    round: true,
-    named: true,
-    open: R.first,
-    viewer: R.member,
-    versions: { list: REVIEW_VERSIONS, open: 2 },
-    initial: { feedback: true },
   },
   "v-earlier-hidden": {
     title: REVIEW_ROUND_TITLE,
     round: true,
     named: true,
     open: R.first,
-    viewer: R.member,
     versions: { list: REVIEW_VERSIONS, open: 2 },
     initial: { hidden: true },
   },
@@ -224,8 +170,7 @@ const PRESETS: Record<ReviewFrameState, Preset> = {
     round: true,
     named: true,
     open: R.first,
-    viewer: R.member,
-    versions: { list: [{ ...REVIEW_VERSIONS[0], notes: R.notes, pins: R.pins }], open: 1 },
+    versions: { list: [REVIEW_VERSIONS[0]], open: 1 },
   },
   // P170-v1: legacy untitled build fallback (`Build 54a2288` in mono).
   untitled: {
@@ -233,113 +178,41 @@ const PRESETS: Record<ReviewFrameState, Preset> = {
     titleFallback: true,
     round: true,
     open: R.first,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
   },
   "no-states": {
     title: REVIEW_UNTITLED_FALLBACK,
     titleFallback: true,
     round: false,
     open: { entry: NO_SYSTEM, state: null },
-    viewer: null,
   },
   drawer: {
     title: REVIEW_ROUND_TITLE,
     round: true,
     open: R.first,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
     initial: { drawer: true },
   },
   "all-pages": {
     title: null,
     round: false,
     open: { entry: NO_SYSTEM, state: null },
-    viewer: null,
     initial: { drawer: true },
   },
   "bar-hidden": {
     title: REVIEW_ROUND_TITLE,
     round: true,
     open: R.first,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
     initial: { hidden: true },
-  },
-  "bar-hidden-fb": {
-    title: REVIEW_ROUND_TITLE,
-    round: true,
-    open: R.first,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
-    initial: { hidden: true, feedback: true, ...R.draft },
-  },
-  "fb-empty": { title: REVIEW_ROUND_TITLE, round: true, open: R.first, viewer: R.member, initial: { feedback: true } },
-  others: {
-    title: REVIEW_ROUND_TITLE,
-    round: true,
-    open: R.first,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
-    initial: { feedback: true },
-  },
-  pinning: {
-    title: REVIEW_ROUND_TITLE,
-    round: true,
-    open: R.first,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
-    initial: { feedback: true, pinning: true, ...R.pinning },
-  },
-  writing: {
-    title: REVIEW_ROUND_TITLE,
-    round: true,
-    open: R.first,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
-    initial: { feedback: true, ...R.draft },
-  },
-  name: {
-    title: REVIEW_ROUND_TITLE,
-    round: true,
-    open: R.first,
-    viewer: R.visitor,
-    notes: R.notes,
-    pins: R.pins,
-    initial: { feedback: true, ...R.draft },
-  },
-  sent: {
-    title: REVIEW_ROUND_TITLE,
-    round: true,
-    open: R.first,
-    viewer: R.namedVisitor,
-    notes: [...R.notes, SENT_NOTE],
-    pins: [...R.pins, ...R.draft.pins],
-    initial: { feedback: true, sent: true, view: "notes" },
   },
   away: {
     title: REVIEW_ROUND_TITLE,
     round: true,
     open: R.first,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
     initial: { away: REVIEW_AWAY.lacks },
   },
   "away-round": {
     title: REVIEW_ROUND_TITLE,
     round: true,
     open: R.first,
-    viewer: R.member,
-    notes: R.notes,
-    pins: R.pins,
     initial: { away: REVIEW_AWAY.round },
   },
 };
@@ -375,15 +248,10 @@ function Framed({
   live: boolean;
 }) {
   const list = preset.versions?.list ?? null;
-  const newest = list ? list[list.length - 1] : null;
   const [open, setOpen] = useState(asked ?? preset.open);
   const [version, setVersion] = useState(askedVersion ?? preset.versions?.open ?? null);
-  const [notes, setNotes] = useState(newest ? newest.notes : (preset.notes ?? []));
-  const [pins, setPins] = useState(newest ? newest.pins : (preset.pins ?? []));
   const activeVersion = list && version !== null ? (list.find((v) => v.n === version) ?? null) : null;
-  const old = list && newest && version !== newest.n ? activeVersion : null;
   const drawn = useCallback((path: string) => build.has(path), [build]);
-  const viewer = preset.viewer;
   const activeChanges = activeVersion ? activeVersion.changes : (preset.changes ?? null);
   const activeTitle = activeVersion?.title ?? preset.title ?? null;
 
@@ -407,39 +275,10 @@ function Framed({
         versions={
           list && version !== null
             ? {
-                list: list.map((v) => ({
-                  n: v.n,
-                  at: v.at,
-                  title: v.title,
-                  changes: v.changes,
-                  notes: v === newest ? notes.length : v.notes.length,
-                })),
+                list,
                 open: version,
                 hrefOf: (n) => `${FRAME_ENTRY}?state=${encodeURIComponent(stateKey)}&v=${n}`,
                 onOpen: setVersion,
-              }
-            : null
-        }
-        feedback={
-          viewer
-            ? {
-                viewer,
-                notes: old ? old.notes : notes,
-                pins: old ? old.pins : pins,
-                send: async (note) => {
-                  await new Promise((done) => setTimeout(done, 600));
-                  setNotes((all) => [
-                    ...all,
-                    {
-                      id: `n${all.length + 1}`,
-                      by: { name: note.name, guest: viewer.kind === "guest" },
-                      at: new Date(NOW).toISOString(),
-                      text: note.text,
-                      mine: true,
-                    },
-                  ]);
-                  setPins((all) => [...all, ...note.pins]);
-                },
               }
             : null
         }

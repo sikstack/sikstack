@@ -26,16 +26,14 @@ revoked key 401), like ``/api/workspace``:
 - ``DELETE /api/design/{project_id}/builds/{build}`` → ``{deleted}``: the row, then
   the files; the build's host answers 404 from then on. 404 for a build the project
   does not hold.
-- ``GET /api/design/{project_id}/builds/{build}/notes`` → ``{build, notes}``: reviewers' notes
-  on the build, oldest first, each ``{id, author, guest, at, text, pins}`` with the pins it
-  mentions (``{n, entry, state, anchor}``, ``server.design.notes``); what the stop's pull reads.
+- ``GET /api/design/{project_id}/builds/{build}/notes`` → ``{build, notes: []}``, always empty
+  (``build_notes_by_key``).
 
 **Members**, session-only like every ``/app/`` route (another org's project, or a
 build it does not hold, is a 404):
 
 - ``GET /app/projects/{project_id}/design/builds`` → ``{builds}``, newest first.
 - ``GET /app/projects/{project_id}/design/builds/{build}`` → ``{build, manifest}``.
-- ``GET …/builds/{build}/notes`` → the same answer as the key's read above.
 - ``POST …/builds/{build}/share {on}`` → ``{build}``: the share link on (a new link
   each time) or off. A private build is a 409 with one line.
 - ``POST …/builds/{build}/open {path?}`` → ``{url}``: a ticket for this build and this
@@ -78,7 +76,7 @@ from server.accounts.auth import AuthContext, require_user, sikstack_header
 from server.api_auth import resolve_api_workspace
 from server.app_api import _load_scoped_project
 from server.design import changes as design_changes
-from server.design import notes, sessions, settings, share_list, store, tokens
+from server.design import sessions, settings, share_list, store, tokens
 from server.design.store import BuildRecord, BuildSummary, DesignStoreError, VersionSummary
 from server.design.unpack import BuildRefused, facts, mb, unpack
 from server.design_serve import viewer_url
@@ -440,7 +438,6 @@ async def get_build(
             "id": v.id,
             "at": _iso(v.published_at),
             "title": v.title,
-            "notes": v.notes,
             "changes": None if v.n <= 1 else v.changes,
         }
         for v in vers
@@ -532,21 +529,17 @@ async def frame_build(
     return {"origin": settings.page_origin(sessions.label(sid)), "expires_at": _iso(ends)}
 
 
-# -- reviewers' notes (``server.design.notes``) -----------------------------------------
-
-
-async def _notes_of(build: BuildRecord) -> dict[str, Any]:
-    try:
-        got = await notes.read_for_api(build.id)
-    except DesignStoreError as exc:
-        raise _unavailable() from exc
-    return {"build": build.id, **got}
+# -- the retired notes read -------------------------------------------------------------
 
 
 @router.get("/api/design/{project_id}/builds/{build_id}/notes")
 async def build_notes_by_key(
     project_id: str, build_id: str, request: Request, background_tasks: BackgroundTasks
 ) -> dict[str, Any]:
+    """Builds take no notes. An engine from before that still asks at every design stop, and tells the
+    operator that notes may be waiting when it gets an error, so it gets an empty list. May be deleted
+    from 2027-04-15, 90 days (``CLAUDE.md`` *Release*) after the release that retired them."""
+
     ctx = await _key_caller(request, project_id, background_tasks)
     assert ctx.project_id is not None
     try:
@@ -555,12 +548,4 @@ async def build_notes_by_key(
         raise _unavailable() from exc
     if build is None:
         raise _no_build()
-    return await _notes_of(build)
-
-
-@router.get("/app/projects/{project_id}/design/builds/{build_id}/notes")
-async def build_notes(
-    project_id: UUID, build_id: str, ctx: AuthContext = Depends(require_user)
-) -> dict[str, Any]:
-    _dormant()
-    return await _notes_of(await _member_build(project_id, build_id, ctx))
+    return {"build": build.id, "notes": []}

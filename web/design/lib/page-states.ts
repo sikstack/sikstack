@@ -330,16 +330,15 @@ export const BACKLOG_STATES = pageStates("Backlog", [
 /**
  * The design review frame (production's `src/sikstack/design/review-frame.tsx`, served by the design host at
  * `/_review/` through `web/review`; each state names that component and the data it draws). The round
- * is the recorded one (`data/sample/states/design-round.json`), over this build's own pages (`lib/pages.ts`); the
- * notes and pins are made (`answers.ts` REVIEW_FEEDBACK). The states control is one dropdown (:1071), its menu the
- * Shell's `.menu` (:1090).
+ * is the recorded one (`data/sample/states/design-round.json`), over this build's own pages (`lib/pages.ts`). The
+ * states control is one dropdown, its menu the Shell's `.menu`.
  */
 /** The review frame's own entry: the frame never lists itself among the pages it frames. */
 export const FRAME_ENTRY = "/frame/";
 const RF = "src/sikstack/design/review-frame.tsx";
 const RM = "src/sikstack/design/review-model.ts";
 export const REVIEW_FRAME_STATES = pageStates("Review frame", [
-  { key: "states", label: "A page with states", from: `${RF} round title in bar + states dropdown closed · manifest pages[].states, a round's build, shared` },
+  { key: "states", label: "A page with states", from: `${RF} round title in bar + states dropdown closed · manifest pages[].states, a round's build` },
   { key: "states-open", label: "States: the list", from: `${RF} the states menu open, the Shell's .menu · the round's first page, 17 states` },
   { key: "states-few", label: "States: a page with a few", from: `${RF} the states menu open · the round's second page, 7 states, on its Shared state` },
   { key: "round-open", label: "States: the round's first, the list", from: `${RF} This round / Not in this round (v1 / no changes) · ${RM} stateTiers (made: answers.ts REVIEW_ROUND_STATES)` },
@@ -353,23 +352,15 @@ export const REVIEW_FRAME_STATES = pageStates("Review frame", [
   { key: "v3-all-drawer", label: "v3: all, the pages", from: `${RF} pages sheet on All: Changed in v3 (2 changed), then Unchanged · partitionPagesByChanges (made)` },
   { key: "v3-unchanged-page", label: "v3: unchanged page states", from: `${RF} unchanged page in v3: All, though Changed was on; States · Unchanged in v3, no spurious split (made)` },
   { key: "v-newest", label: "Versions: the newest of three", from: `${RF} titled bar, Version 3 / 3, Changed on, the steps through its changes (made: answers.ts REVIEW_VERSIONS)` },
-  { key: "v-list", label: "Versions: the list", from: `${RF} the versions menu with change summaries and notes counts (made)` },
-  { key: "v-earlier-bar", label: "Versions: earlier (Feedback closed)", from: `${RF} earlier-version strip below bar with Open version 3, Feedback closed (made)` },
-  { key: "v-earlier", label: "Versions: an earlier one, its notes and pins", from: `${RF} Earlier on the control, earlier strip, Feedback read only (made)` },
+  { key: "v-list", label: "Versions: the list", from: `${RF} the versions menu with change summaries (made)` },
+  { key: "v-earlier-bar", label: "Versions: an earlier one", from: `${RF} Earlier on the control, earlier-version strip below bar with Open version 3 (made)` },
   { key: "v-earlier-hidden", label: "Versions: an earlier one, bar hidden", from: `${RF} Hide on an earlier version: the tab names it (made)` },
   { key: "v-one", label: "Versions: only one (v1)", from: `${RF} no version control, titled bar, changes null (no diff noise) (made)` },
   { key: "untitled", label: "Untitled legacy build", from: `${RF} fallback Build 54a2288 in mono when build has no title (made)` },
-  { key: "no-states", label: "A page with no states", from: `${RF} no states control · a build with no round, not shared` },
+  { key: "no-states", label: "A page with no states", from: `${RF} no states control · a build with no round` },
   { key: "drawer", label: "Pages: this round (v1)", from: `${RF} the pages sheet with round title, changes null · manifest round (recorded)` },
   { key: "all-pages", label: "Pages: a build with no round", from: `${RF} the pages sheet · roundPages null: every page` },
   { key: "bar-hidden", label: "Bar hidden", from: `${RF} Hide: no bar, the tab on the design's top edge` },
-  { key: "bar-hidden-fb", label: "Bar hidden, a note being written", from: `${RF} Hide with Feedback open (made)` },
-  { key: "fb-empty", label: "Feedback: no notes yet", from: `${RF} Feedback, no note (made)` },
-  { key: "others", label: "Feedback: other reviewers' notes", from: `${RF} Feedback, notes and pins (made: answers.ts REVIEW_FEEDBACK)` },
-  { key: "pinning", label: "Feedback: pinning", from: `${RF} Add a pin: the target, a placed pin (made)` },
-  { key: "writing", label: "Feedback: writing a note", from: `${RF} the note, its @N and their pins (made)` },
-  { key: "name", label: "Feedback: a visitor gives a name", from: `${RF} Your name, a share-link visitor (made)` },
-  { key: "sent", label: "Feedback: note sent", from: `${RF} Sent, the note in the list (made)` },
   { key: "away", label: "Not covered: a page the build lacks", from: `${RF} the notice, lacks · the rail's Library link (answers.ts REVIEW_AWAY)` },
   { key: "away-round", label: "Not covered: a page outside the round", from: `${RF} the notice, round · the rail's Workspace link (answers.ts REVIEW_AWAY)` },
 ]);

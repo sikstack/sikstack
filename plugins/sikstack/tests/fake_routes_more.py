@@ -149,13 +149,6 @@ def routes(store, key: str, log_path: str, TIME_SCALE: float):
                 status, payload = int(answer.get("status", 400)), {"detail": answer.get("detail")}
             elif entry["auth"] != "ok":
                 status, payload = 401, {"detail": "a workspace key is required"}
-            elif len(parts) == 6 and parts[3] == "builds" and parts[5] == "notes" and parts[2] == store.project_id:
-                if method != "GET":
-                    status, payload = 405, {"detail": "Method Not Allowed"}
-                elif not any(b["id"] == parts[4] for b in store.builds):
-                    status, payload = 404, {"detail": "build not found"}
-                else:
-                    status, payload = 200, {"build": parts[4], "notes": list(store.design_notes.get(parts[4], []))}
             elif len(parts) not in (4, 5) or parts[3] != "builds" or parts[2] != store.project_id:
                 status, payload = 404, {"detail": "Not Found"}
             elif len(parts) == 4 and method == "GET":
@@ -240,7 +233,6 @@ def routes(store, key: str, log_path: str, TIME_SCALE: float):
                             b["revises"] = deleted.get("revises")
                             if deleted.get("revises") is None:
                                 b["changes"] = None
-                    store.design_notes.pop(parts[4], None)
                     status, payload = 200, {"deleted": parts[4]}
             else:
                 status, payload = 405, {"detail": "Method Not Allowed"}

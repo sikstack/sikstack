@@ -204,7 +204,7 @@ describe("version chain grouping and per-version change helpers", () => {
         project: "p1",
         build: v1Solo,
         manifest,
-        versions: [{ n: 1, id: v1Solo.id, at: "2026-12-18T00:00:00Z", title: "Checkout", notes: 0, changes: stale }],
+        versions: [{ n: 1, id: v1Solo.id, at: "2026-12-18T00:00:00Z", title: "Checkout", changes: stale }],
         share: { on: false, url: null },
         timeZone: "UTC",
         now: Date.UTC(2026, 11, 18),
@@ -222,8 +222,8 @@ describe("version chain grouping and per-version change helpers", () => {
       changes: { pages: ["/checkout/"], states: {} },
     });
     const chain = [
-      { n: 1, id: v1Solo.id, at: "2026-12-17T00:00:00Z", title: "Checkout", notes: 0, changes: stale },
-      { n: 2, id: v2.id, at: "2026-12-18T00:00:00Z", title: "Checkout", notes: 0, changes: v2.changes },
+      { n: 1, id: v1Solo.id, at: "2026-12-17T00:00:00Z", title: "Checkout", changes: stale },
+      { n: 2, id: v2.id, at: "2026-12-18T00:00:00Z", title: "Checkout", changes: v2.changes },
     ];
     const v1InChainHtml = renderToStaticMarkup(
       createElement(DesignBuildView, {

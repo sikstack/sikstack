@@ -46,20 +46,12 @@ build's page list.
 the build's pages same-origin and reads them (``frame-ancestors 'self'``, below). It is
 answered after the admission every path gets, never on a frame session's host (a 404), and
 before any file of the build: ``GET /_review/api/build`` is the frame's one read
-(``review.build_read``: the pages, the round, the title, whether the build is shared, who is
-looking, the design's versions); ``GET /_review/api/version?build=<id>`` steps to another version
-of the design (``review.version_target``: a 303 to that build's host with a member's fresh ticket
-or a visitor's share link of that build); ``/_review/api/notes`` is reviewers' feedback
-(``server.design.notes``): ``GET`` the notes, ``POST`` a note with the pins it carries, ``DELETE
-/_review/api/notes/<id>`` a member's removal. Every write needs, past the admission, an
-``Origin`` that is the build's own host, and is rate-limited per writer and per build, each kind
-of write on its own (``_write_gate``, where the named risk of the build's own script is written);
-a note needs the newest version of its design and either a member (unshared and private builds
-included) or an active share link, while a member's removal needs neither (sharing turned off
-to stop a visitor, or a newer version published, leaves their notes removable); a visitor
-removes nothing, and nothing is edited. Another ``/_review/api/...``
-path is a 404; every other path under the prefix is a file of the export, resolved as a build's are (its own ``404.html`` for a miss). With no
-export configured, the whole prefix is a 404. A top-level ``GET`` (``Sec-Fetch-Dest:
+(``review.build_read``: the pages, the round, the title, the design's versions);
+``GET /_review/api/version?build=<id>`` steps to another version of the design
+(``review.version_target``: a 303 to that build's host with a member's fresh ticket or a
+visitor's share link of that build). Another ``/_review/api/...`` path is a 404; every other
+path under the prefix is a file of the export, resolved as a build's are (its own ``404.html``
+for a miss). With no export configured, the whole prefix is a 404. A top-level ``GET`` (``Sec-Fetch-Dest:
 document``) of one of the frame's pages answers a 303 into the frame (``review.framed``), so
 an old link lands framed; the frame's own load of it (``iframe``) is served as the page.
 
@@ -80,8 +72,7 @@ Every other request is re-checked against the database: the build still exists; 
 member's cookie or frame session, that they are still an approved member of the build's
 org (and the session has not ended); a share cookie, that sharing is still on with the
 same link. So turning sharing off, or deleting the build, closes tabs and frames already
-open, and ends a visitor's notes at once. Only ``GET`` and ``HEAD``, but for the notes' writes
-under ``/_review/api/`` on a build's friendly name.
+open. Only ``GET`` and ``HEAD``, on every path: any other method is a 405.
 
 A refusal on an existing build's host (no cookie, a spent or stale ticket, a non-member,
 a share link that is off, a frame session that ended) is a 403 page with no part of the
@@ -129,7 +120,6 @@ import logging
 import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 from urllib.parse import quote, unquote
@@ -149,7 +139,7 @@ from starlette.responses import (
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from server.design import names, notes, pages, review, sessions, settings, share_list, store, tokens
+from server.design import names, pages, review, sessions, settings, share_list, store, tokens
 from server.design.store import DesignStoreError, ServedBuild
 from server.persistence.engine import dispose_engine
 
@@ -274,11 +264,6 @@ def _cookie_values(request: Request) -> list[str]:
 
 def _enter(target: str, value: str) -> Response:
     response = RedirectResponse(target, status_code=303)
-    _set_cookie(response, value)
-    return response
-
-
-def _set_cookie(response: Response, value: str) -> None:
     response.set_cookie(
         cookie_name(),
         value,
@@ -288,6 +273,7 @@ def _set_cookie(response: Response, value: str) -> None:
         samesite="lax",
         secure=settings.secure_cookies(),
     )
+    return response
 
 
 async def _admits(entry: tokens.Entry, served: ServedBuild) -> bool:
@@ -338,11 +324,6 @@ def _page_list(served: ServedBuild, frame: bool = False) -> HTMLResponse:
     title = build.title or fallback
     subtitle = fallback if build.title else None
     return HTMLResponse(share_list.render(build.manifest, title=title, subtitle=subtitle, frame=frame))
-
-
-def _shared(served: ServedBuild) -> bool:
-    build = served.build
-    return build.share_on and not build.private and build.share_token is not None
 
 
 def _effective_changes(build: store.BuildRecord, version_n: int | None = None) -> dict | None:
@@ -405,157 +386,7 @@ async def _forward_next(target: store.Version, raw_next: str | None) -> str:
 
 
 def _api_refusal(status: int, line: str) -> JSONResponse:
-    response = JSONResponse({"detail": line}, status_code=status)
-    if status == 429:
-        response.headers["Retry-After"] = str(int(notes.WINDOW_S))
-    return response
-
-
-def _same_origin(request: Request, served: ServedBuild) -> bool:
-    """Whether the request's ``Origin`` is this build's own host (a same-origin ``fetch`` POST or DELETE
-    always sends it: Fetch, "append a request `Origin` header"); a missing or another origin is not."""
-
-    asked = request.headers.get("origin")
-    own = settings.page_origin(served.build.name)
-    return bool(asked and own and asked.lower() == own.lower())
-
-
-async def _writer(served: ServedBuild, entry: tokens.Entry) -> tuple[str | None, str | None] | Response:
-    """Who writes: ``(writer key, member address or None)``, or the refusal for a member who left. A share
-    cookie without a writer id (minted before them) has no key: every holder of the link shares it."""
-
-    if entry.kind == "member" and entry.user_id:
-        email = await store.member_email(served.tenant_id, UUID(entry.user_id))
-        if email is None:
-            return _refused(served)
-        return notes.writer_of("member", entry.user_id, None), email
-    return notes.writer_of("share", None, entry.writer), None
-
-
-@dataclass(frozen=True, slots=True)
-class _Writer:
-    key: str
-    member: str | None
-    #: A share cookie with a new writer id, set on the answer: the browser's cookie had none.
-    cookie: str | None = None
-
-
-async def _write_gate(
-    request: Request, served: ServedBuild, entry: tokens.Entry, action: str
-) -> _Writer | Response:
-    """Every write's admission, past the admission every path gets: a note needs the newest
-    version of its design (no build revises it) and either an org member (unshared and private
-    builds included) or an active share link; a member's removal (``action`` ``remove``) needs
-    neither, so any member removes any note, on a build no longer shared or on an earlier version
-    (an abusive note never stays for good). Every write comes from
-    the build's own host, and its writer is under the rate limit for that ``action``. A share
-    cookie minted before writer ids is given one here, at its first write, so two holders of one
-    old cookie are two writers.
-
-    Named risk: the frame shares its origin with the build's own script (one host per build, so the
-    frame can read the framed page), so a build's script can do whatever the person looking can:
-    post a note (with pins) as them, or, for a member, remove a note. The ``Origin`` check keeps
-    every other site out, not the build. A build is published by a member of the same org with its
-    workspace key, so this is the org trusting its own build, as it does with the build's script on
-    every page of it.
-    """
-
-    writes = action != "remove"
-    if writes and entry.kind != "member" and not _shared(served):
-        return _api_refusal(403, "This design build is not shared: it takes no notes.")
-    if writes and await store.has_newer(served.build.id):
-        return _api_refusal(403, "This is an earlier version of the design: it takes no new notes.")
-    if not _same_origin(request, served):
-        return _api_refusal(403, "A note is written from the build's own review frame.")
-    who = await _writer(served, entry)
-    if isinstance(who, Response):
-        return who
-    key, member = who
-    cookie = None
-    if key is None:
-        secret, token = settings.secret(), served.build.share_token
-        if secret is None or token is None:
-            return _refused(served)
-        writer = tokens.new_writer()
-        key = f"g:{writer}"
-        cookie = tokens.share_cookie(secret, served.build.id, token, writer=writer)
-    if not notes.allow(served.build.id, key, action):
-        what = {"note": "notes", "remove": "removals"}[action]
-        return _api_refusal(429, f"Too many {what} at once: wait a minute, then send again.")
-    return _Writer(key, member, cookie)
-
-
-def _written(gate: _Writer, payload: dict) -> JSONResponse:
-    """A write's 201, with the share cookie that carries the writer id it was given, if it was given one."""
-
-    response = JSONResponse(payload, status_code=201)
-    if gate.cookie is not None:
-        _set_cookie(response, gate.cookie)
-    return response
-
-
-async def _json_body(request: Request) -> dict | Response:
-    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
-        return _api_refusal(415, "A write is sent as application/json.")
-    raw = bytearray()
-    async for chunk in request.stream():
-        raw += chunk
-        if len(raw) > notes.MAX_BODY:
-            break
-    try:
-        return notes.parse_body(bytes(raw))
-    except notes.Refused as exc:
-        return _api_refusal(exc.status, str(exc))
-
-
-async def _notes_api(request: Request, served: ServedBuild, entry: tokens.Entry, path: str) -> Response:
-    """``/_review/api/notes`` (``GET``, ``POST``: a note and the pins it carries, in one write) and
-    ``/_review/api/notes/<id>`` (``DELETE``): reviewers' feedback (``server.design.notes``)."""
-
-    method = request.method
-    build_id = served.build.id
-    if path == review.NOTES and method in ("GET", "HEAD"):
-        who = await _writer(served, entry)
-        if isinstance(who, Response):
-            return who
-        # No writer id yet (an old share cookie): none of the notes is this reader's.
-        return JSONResponse(await notes.read(build_id, who[0] or ""))
-    if path == review.NOTES and method == "POST":
-        gate = await _write_gate(request, served, entry, "note")
-        if isinstance(gate, Response):
-            return gate
-        member = gate.member
-        body = await _json_body(request)
-        if isinstance(body, Response):
-            return body
-        try:
-            text = notes.note_text(body)
-            drafts = notes.note_pins(body, served.build.manifest)
-            name = member.split("@", 1)[0] if member is not None else notes.guest_name(body)
-            sent = await notes.add_note(
-                build_id,
-                text,
-                drafts,
-                writer=gate.key,
-                name=name,
-                guest=member is None,
-                user_id=UUID(entry.user_id) if member is not None and entry.user_id else None,
-            )
-        except notes.Refused as exc:
-            return _api_refusal(exc.status, str(exc))
-        return _written(gate, sent)
-    if path.startswith(review.NOTES + "/") and method == "DELETE":
-        if entry.kind != "member":
-            return _api_refusal(403, "Only a member of the build's org removes a note.")
-        gate = await _write_gate(request, served, entry, "remove")
-        if isinstance(gate, Response):
-            return gate
-        if not await notes.remove_note(build_id, path[len(review.NOTES) + 1:]):
-            return _api_refusal(404, "This build has no such note.")
-        return JSONResponse({"deleted": path[len(review.NOTES) + 1:]})
-    if path == review.NOTES or path.startswith(review.NOTES + "/"):
-        return _api_refusal(405, "A note is never edited: it is sent, and a member may remove it.")
-    return _api_refusal(404, "Not found.")
+    return JSONResponse({"detail": line}, status_code=status)
 
 
 def _step(request: Request, entry: tokens.Entry, versions: list[store.Version]) -> Response:
@@ -586,25 +417,12 @@ def _step(request: Request, entry: tokens.Entry, versions: list[store.Version]) 
 
 
 async def _review(request: Request, served: ServedBuild, entry: tokens.Entry, path: str) -> Response:
-    """The review frame's paths on an admitted build's host: its reads and writes, else a file of its export."""
+    """The review frame's paths on an admitted build's host: its reads, else a file of its export."""
 
     frame = settings.frame_dir()
     if frame is None:
         return _not_here("This server does not serve the review frame.")
-    if path == review.NOTES or path.startswith(review.NOTES + "/"):
-        try:
-            return await _notes_api(request, served, entry, path)
-        except DesignStoreError:
-            logger.warning("design: the notes store is unavailable", exc_info=True)
-            return _api_refusal(503, "The design notes store is unavailable.")
-    if request.method not in ("GET", "HEAD"):
-        return _api_refusal(405, "The review frame's read answers GET and HEAD only.")
     if path == review.BUILD or path == review.VERSION:
-        member = None
-        if entry.kind == "member" and entry.user_id:
-            member = await store.member_email(served.tenant_id, UUID(entry.user_id))
-            if member is None:
-                return _refused(served)
         build = served.build
         try:
             versions = await store.versions(build.project_id, build.id)
@@ -613,14 +431,12 @@ async def _review(request: Request, served: ServedBuild, entry: tokens.Entry, pa
             return _api_refusal(503, "The design builds store is unavailable.")
         if path == review.VERSION:
             return _step(request, entry, versions)
-        versions_payload = review.versions_read(versions, build.id, member=member is not None)
+        versions_payload = review.versions_read(versions, build.id, member=entry.kind == "member")
         return JSONResponse(
             review.build_read(
                 build.manifest,
                 title=build.title or share_list.build_title(build.source_commit, build.id),
                 title_fallback=not bool(build.title),
-                shared=_shared(served),
-                member=member,
                 versions=versions_payload,
                 changes=_effective_changes(build, versions_payload["open"]),
             )
@@ -795,8 +611,7 @@ async def _named(request: Request, name: str, path: str | None) -> Response:
                             status_code=303,
                         )
         target = _land(served, request.query_params.get("next"), share_list.PATH, version_n=version_n)
-        writer = _held_writer(request, secret, build_id)
-        return _enter(target, tokens.share_cookie(secret, build_id, build.share_token, writer=writer))
+        return _enter(target, tokens.share_cookie(secret, build_id, build.share_token))
 
     for value in _cookie_values(request):
         entry = tokens.open_cookie(secret, value)
@@ -808,17 +623,6 @@ async def _named(request: Request, name: str, path: str | None) -> Response:
         except DesignStoreError:
             return _text(503, "The design builds store is unavailable.")
     return _refused(served)
-
-
-def _held_writer(request: Request, secret: bytes, build_id: str) -> str | None:
-    """The writer id of a share cookie this browser holds for this build (signed, unexpired), so opening the share
-    link again keeps one writer: its notes stay its own and its rate limit stays one."""
-
-    for value in _cookie_values(request):
-        entry = tokens.open_cookie(secret, value)
-        if entry is not None and entry.kind == "share" and entry.build_id == build_id and entry.writer:
-            return entry.writer
-    return None
 
 
 async def _admitted(request: Request, served: ServedBuild, folder: Path, entry: tokens.Entry, path: str | None) -> Response:
@@ -842,9 +646,7 @@ async def serve(request: Request) -> Response:
     path = _path(request.scope)
     if path == pages.HEALTHZ:
         return _text(200, "ok")
-    # Writes are answered only under the review frame's API, on a build's friendly name (its notes).
-    writes = request.method not in ("GET", "HEAD")
-    if writes and not (path is not None and path.startswith(review.API)):
+    if request.method not in ("GET", "HEAD"):
         return _text(405, "A design build answers GET and HEAD only.")
     host = request.headers.get("host", "").lower()
     matcher = settings.pages_matcher()
@@ -859,8 +661,6 @@ async def serve(request: Request) -> Response:
     legacy = settings.legacy_matcher()
     old = legacy.fullmatch(host) if legacy else None
     if old is not None:
-        if writes:
-            return _text(405, "A design build answers GET and HEAD only.")
         return await _legacy(request, old.group(1), path)
     return _not_here()
 

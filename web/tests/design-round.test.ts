@@ -190,16 +190,15 @@ describe("the viewer without a round", () => {
 describe("round titles, versions, and per-version changes in list and viewer", () => {
   const m: DesignManifest = { pages: PAGES, round: { pages: ["/projects/p/design/", "/projects/p/feedback/f1/"] } };
   const versions: DesignBuildVersion[] = [
-    { n: 1, id: "bv1aaaaaaaaaaaaaaaaaaaaaaa", at: "2026-11-24T00:00:00Z", title: "Feedback polish", notes: 1, changes: null },
+    { n: 1, id: "bv1aaaaaaaaaaaaaaaaaaaaaaa", at: "2026-11-24T00:00:00Z", title: "Feedback polish", changes: null },
     {
       n: 2,
       id: BUILD.id,
       at: "2026-11-25T00:00:00Z",
       title: "Feedback polish",
-      notes: 2,
       changes: { pages: ["/projects/p/feedback/f1/"], states: { "/projects/p/feedback/f1/": ["failed"] } },
     },
-    { n: 3, id: "bv3aaaaaaaaaaaaaaaaaaaaaaa", at: "2026-11-26T00:00:00Z", title: "Feedback polish", notes: 0, changes: null },
+    { n: 3, id: "bv3aaaaaaaaaaaaaaaaaaaaaaa", at: "2026-11-26T00:00:00Z", title: "Feedback polish", changes: null },
   ];
 
   it("shows human-readable round title, earlier-version banner, exact=1 open links, and changed page/state groups", () => {

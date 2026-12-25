@@ -6,7 +6,7 @@
   /* the frame is the window: the bar, optional earlier strip, then the design in what is left */
   .rf { height: 100dvh; overflow: hidden; }
 
-  /* 1 ── the bar: round title (desktop inline, narrower slim top line), pages switch, states, versions, Feedback, Hide ── */
+  /* 1 ── the bar: round title (desktop inline, narrower slim top line), pages switch, states, versions, Hide ── */
   .rf-bar { position: relative; z-index: 1; display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-height: var(--control-h); padding: 0 var(--space-2); border-bottom: 1px solid var(--edge); }
   .rf-round { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; max-width: 22em; padding-left: var(--space-3); color: var(--ink-2); font-weight: 500; }
   .rf-round-name { min-width: 0; overflow: hidden; line-height: var(--lh-text); text-overflow: ellipsis; white-space: nowrap; }
@@ -22,10 +22,8 @@
   .rf-chev.is-back { transform: translateX(2px) rotate(-135deg); }
   .rf-chev.is-down { transform: translateY(-2px) rotate(135deg); }
   .rf-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: var(--space-2); min-width: var(--control-h); height: var(--control-h); margin: 0; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-m); background: transparent; color: var(--ink-2); font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; }
-  .rf-btn:hover, .rf-btn[aria-pressed="true"] { background: var(--hover); color: var(--ink); }
-  .rf-btn:disabled { background: transparent; color: var(--edge); cursor: not-allowed; }
-  .rf-end { display: flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
-  .rf-end > .meta { padding-right: var(--space-2); }
+  .rf-btn:hover { background: var(--hover); color: var(--ink); }
+  .rf-end { display: flex; flex: none; margin-left: auto; }
   .rf-ver { position: relative; display: flex; flex: none; margin-left: auto; }
   .rf-ver + .rf-end { margin-left: 0; }
   .rf-ver-btn { font-variant-numeric: tabular-nums; }
@@ -36,7 +34,7 @@
   .rf-ver-menu .menu-item[aria-disabled="true"] { color: var(--ink-2); cursor: default; }
   .rf-ver-menu .menu-item[aria-disabled="true"]:hover { background: transparent; }
 
-  /* earlier-version strip under the bar: always visible when viewing an earlier version, even with Feedback closed */
+  /* earlier-version strip under the bar: always visible when viewing an earlier version */
   .rf-earlier-bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); min-height: var(--control-h); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); border-bottom: 1px solid var(--edge); background: var(--surface); }
   .rf-earlier-text { min-width: 0; }
 
@@ -92,45 +90,11 @@
   .rf-away-say { flex: 1 1 auto; padding: calc((var(--control-h) - var(--lh-text) * 1em) / 2) 0; }
   .rf-away-where { overflow-wrap: anywhere; }
 
-  /* 2 ── the design and pins ──────── */
-  .rf-body { display: flex; flex: 1 1 0; min-height: 0; }
-  .rf-stage { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--surface); }
+  /* 2 ── the design ── */
+  .rf-stage { position: relative; flex: 1 1 0; min-height: 0; background: var(--surface); }
   .rf-design { display: block; width: 100%; height: 100%; border: 0; }
-  .rf-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-  .rf-pin { position: absolute; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; margin: 0; padding: 0 var(--mark-pad); border: 1.5px solid var(--ink); border-radius: var(--radius-s); background: var(--surface); color: var(--ink); font-size: var(--fs-meta); font-weight: 600; line-height: 1; box-shadow: 0 0 0 2px var(--surface); pointer-events: auto; cursor: pointer; }
-  .rf-pin[data-mine] { background: var(--ink); color: var(--surface); }
-  .rf-pin[data-draft] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
-  .rf-pin.is-next { border-style: dashed; border-color: var(--accent); color: var(--accent); pointer-events: none; }
-  .rf-pin[data-on] { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .rf-outline { position: absolute; border: 2px solid var(--accent); border-radius: var(--radius-xs); box-shadow: 0 0 0 1px var(--surface), inset 0 0 0 1px var(--surface); }
-  .rf-outline.is-sent { border: 1px solid var(--ink); box-shadow: 0 0 0 1px var(--surface); }
-  .rf-outline.is-aim { border-style: dashed; }
-
-  /* 3 ── feedback ── */
-  .rf-fb { display: flex; flex: none; flex-direction: column; width: 24em; min-height: 0; border-left: 1px solid var(--edge); background: var(--surface); }
-  .rf-fb-head { display: flex; flex: none; align-items: baseline; gap: var(--space-3); padding: 0 var(--space-2) 0 var(--space-4); border-bottom: 1px solid var(--line); }
-  .rf-fb-views { display: none; }
-  .rf-view-n { padding-left: var(--space-1); color: var(--ink-2); font-weight: 400; }
-  .rf-fb-close { margin-left: auto; }
-  .rf-notes { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; overflow-y: auto; }
-  .rf-note { display: flex; flex: none; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-4); }
-  .rf-note + .rf-note { border-top: 1px solid var(--line); }
-  .rf-note[data-on] { background: var(--hover); }
-  .rf-note-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
-  .rf-note-remove { margin-left: auto; }
-  .rf-note-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
-  .rf-note-ask .meta { margin-right: auto; }
-  .rf-note-text { max-width: var(--measure); line-height: calc(24 / 14); overflow-wrap: anywhere; white-space: pre-wrap; }
-  .rf-at { display: inline-block; min-width: 24px; height: 24px; padding: 0 var(--space-1); border-radius: var(--radius-s); background: var(--accent-tint); color: var(--accent); font-weight: 600; line-height: 24px; text-align: center; text-decoration: none; white-space: nowrap; }
-  .rf-at:hover { text-decoration: underline; text-underline-offset: 2px; }
-  .rf-none { flex: 1 1 0; min-height: 0; padding: var(--space-4); }
-  .rf-foot { display: flex; flex: none; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); border-top: 1px solid var(--line); }
-  .rf-compose { display: flex; flex-direction: column; gap: var(--space-3); }
-  .rf-write-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
-  .rf-acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); }
-  .rf-mode { min-width: 0; color: var(--ink-2); text-align: right; }
-  .rf-sent { justify-content: flex-end; }
-  .rf-foot.is-closed { flex-direction: row; flex-wrap: wrap; align-items: center; padding-block: var(--space-3); }
+  /* the build could not be read */
+  .rf-none { padding: var(--space-4); }
 
   /* narrower windows (tablet 768 and below): round title takes a slim full-width line above the controls */
   @container app (max-width: 63.99em) {
@@ -145,19 +109,6 @@
     .rf[data-earlier-bar] .rf-pick-anchor > .rf-pick-menu { max-height: calc(100dvh - 3 * var(--control-h) - 24px - var(--space-1) - var(--space-2)); }
     .rf-bar > .rf-ver { position: static; }
     .rf-bar > .rf-ver > .rf-ver-menu { right: var(--space-2); }
-    .rf-body { flex-direction: column; }
-    .rf-fb { width: auto; max-height: min(60%, 32em); border-top: 1px solid var(--edge); border-left: 0; }
-    .rf-fb-title, .rf-fb-count { display: none; }
-    .rf-fb-views { display: flex; }
-    .rf-notes, .rf-none { flex: 0 1 auto; }
-    .rf-fb[data-view="write"] :is(.rf-notes, .rf-none) { display: none; }
-    .rf-fb[data-view="notes"] .rf-compose { display: none; }
-    .rf-fb[data-view="notes"]:not([data-sent]) .rf-foot { display: none; }
-    .rf-fb[data-view="closed"] .rf-fb-views { display: none; }
-    .rf-fb[data-view="closed"] :is(.rf-fb-title, .rf-fb-count) { display: revert; }
-    .rf[data-pinning] .rf-fb { max-height: none; }
-    .rf[data-pinning] :is(.rf-fb-head, .rf-notes, .rf-none, .rf-name, .rf-write) { display: none; }
-    .rf[data-pinning] .rf-foot { padding-block: var(--space-3); border-top: 0; }
   }
   /* phone (375): states menu full width; version starts row 2 before states */
   @container app (max-width: 30em) {
@@ -176,7 +127,7 @@
     .rf-bar > .rf-ver > .rf-ver-menu { right: var(--space-2); left: var(--space-2); width: auto; min-width: 0; max-width: none; }
   }
 
-  /* 4 ── the pages sheet: round title + changed/unchanged groups ── */
+  /* 3 ── the pages sheet: round title + changed/unchanged groups ── */
   .rf-sheet-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-block: var(--space-2); }
   .rf-sheet-title > h2 { overflow-wrap: anywhere; }
   .rf-pages-wrap { display: flex; flex-direction: column; }

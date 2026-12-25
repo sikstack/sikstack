@@ -12,6 +12,16 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.87.0 — 2026-12-25
+
+Design rounds you can judge at a glance.
+
+- **Pins and notes are gone from the design review page.** Nobody can leave one or read one, a member or a visitor of a
+  share link, and the bar has no Feedback control. Pages, states, versions and share links work as before. You answer a
+  design stop in the session, as you already do.
+- **`design-feedback` is retired.** It prints one line, exits 0 and sends nothing, so an older plugin's design stop goes on
+  as it did; it may refuse from 2027-04-15. An engine older than this release reads an empty list of notes until then.
+
 ## 0.86.0 — 2026-12-25
 
 You choose which model reads your code, critiques a design and drafts it, and the other provider's strong model checks

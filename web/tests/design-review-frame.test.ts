@@ -3,33 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import type { DesignManifestPage } from "@/sikstack/design/model";
-import {
-  ReviewFrame,
-  switchInPlace,
-  type ReviewFeedback,
-  type ReviewFrameProps,
-} from "@/sikstack/design/review-frame";
-import {
-  draftPast,
-  mentions,
-  NOTE_MAX,
-  PIN_REFUSED,
-  pinPathOk,
-  REVIEW,
-  reviewHref,
-  reviewSrc,
-  withMention,
-  type ReviewBuild,
-  type ReviewNote,
-  type ReviewPin,
-  type ReviewViewer,
-} from "@/sikstack/design/review-model";
-
-import { frameFeedback, readsNotes, type FrameWrites } from "../review/app/feedback";
+import { ReviewFrame, switchInPlace, type ReviewFrameProps } from "@/sikstack/design/review-frame";
+import { REVIEW, reviewHref, reviewSrc } from "@/sikstack/design/review-model";
 
 // The review frame as production draws it on the design host (P121.S4): the signed bar (the pages switch, the states as
-// one dropdown, Feedback off with its reason, Hide), the pages sheet in review order, the design framed at its
-// state's address, and the notice for a click the design does not cover. Versions and Feedback stay off here.
+// one dropdown, Hide), the pages sheet in review order, the design framed at its state's address, and the notice for a
+// click the design does not cover. Versions stay off here.
 
 const PAGES: DesignManifestPage[] = [
   { name: "Design", entry: "/projects/p1/design/" },
@@ -54,7 +33,6 @@ const frame = (props: Partial<ReviewFrameProps> = {}) =>
       hrefOf: reviewHref,
       srcOf: reviewSrc,
       onOpen: () => {},
-      feedback: null,
       now: Date.UTC(2026, 11, 10),
       ...props,
     }),
@@ -100,10 +78,8 @@ describe("the bar", () => {
     );
   });
 
-  it("keeps Feedback in its place, off, with its reason, and Hide beside it; no version control", () => {
-    expect(html).toContain(REVIEW.feedback.notShared);
-    expect(html).toMatch(/<button type="button" class="rf-btn" disabled="" aria-describedby="[^"]+">Feedback<\/button>/);
-    expect(html).toContain(`>${REVIEW.bar.hide}</button>`);
+  it("ends in Hide alone; no version control", () => {
+    expect(html).toContain(`<div class="rf-end"><button type="button" class="rf-btn">${REVIEW.bar.hide}</button></div>`);
     expect(html).not.toContain("rf-ver");
   });
 
@@ -162,85 +138,13 @@ describe("a click the design does not cover", () => {
   });
 });
 
-// P121.S5: Feedback on a shared build, wired to the design host's notes (`server/design/notes.py`).
-
-const MARKUP = '@1 <script>alert(1)</script> <b>bold</b> & "quotes" 이건 별로고';
-
-const NOTES: ReviewNote[] = [
-  { id: "n1", by: { name: '<img src=x onerror="alert(2)">', guest: true }, at: "2026-12-09T10:00:00.000Z", text: MARKUP },
-  { id: "n2", by: { name: "design", guest: false }, at: "2026-12-09T11:00:00.000Z", text: "@1 agreed", mine: true },
-];
-const PINS: ReviewPin[] = [{ n: 1, entry: "/feedback/", state: "filed", anchor: { css: "body > main > h1" } }];
-
-const shared = (viewer: ReviewViewer, extra: Partial<ReviewFeedback> = {}): ReviewFeedback => ({
-  viewer,
-  notes: NOTES,
-  pins: PINS,
-  send: async () => {},
-  ...extra,
-});
-const MEMBER: ReviewViewer = { kind: "member", name: "design", account: "design@example.invalid" };
-const GUEST: ReviewViewer = { kind: "guest", name: null };
-
-describe("Feedback on a shared build", () => {
-  it("is on, with the notes' count, where an unshared build says Not shared", () => {
-    const on = frame({ feedback: shared(GUEST) });
-    expect(on).not.toContain(REVIEW.feedback.notShared);
-    expect(on).toMatch(/<button type="button" class="rf-btn" aria-pressed="false">Feedback<span[^>]*aria-label="2 notes"/);
-    const off = frame();
-    expect(off).toContain(REVIEW.feedback.notShared);
-    expect(off).toMatch(/class="rf-btn" disabled=""/);
-  });
-
-  it("draws a note's markup and its writer's name as text, never as elements", () => {
-    const html = frame({ feedback: shared(GUEST), initial: { feedback: true, view: "notes" } });
-    expect(html).not.toContain("<script>");
-    expect(html).not.toContain("<b>bold");
-    expect(html).not.toContain("<img");
-    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; &lt;b&gt;bold&lt;/b&gt; &amp; &quot;quotes&quot; 이건 별로고");
-    expect(html).toContain("&lt;img src=x onerror=&quot;alert(2)&quot;&gt;");
-    // The mention is the frame's own link to its pin; the rest of the text stays text.
-    expect(html).toContain('class="rf-at" href="/_review/?page=%2Ffeedback%2F&amp;state=filed"');
-  });
-
-  it("marks a guest's note Guest and the reader's own You", () => {
-    const html = frame({ feedback: shared(GUEST), initial: { feedback: true, view: "notes" } });
-    expect(html).toContain(`>${REVIEW.feedback.guest}</span>`);
-    expect(html).toContain(`>${REVIEW.feedback.you}</span>`);
-  });
-
-  it("gives a member a remove control on every note, and a visitor none", () => {
-    const member = frame({ feedback: shared(MEMBER, { remove: async () => {} }), initial: { feedback: true, view: "notes" } });
-    expect(count(member, 'class="btn btn-quiet rf-note-remove"')).toBe(2);
-    expect(member).toContain('aria-label="Remove the note by design"');
-    const guest = frame({ feedback: shared(GUEST), initial: { feedback: true, view: "notes" } });
-    expect(guest).not.toContain("rf-note-remove");
-    // Nothing anywhere edits a sent note.
-    expect(member).not.toMatch(/>Edit</);
-  });
-
-  it("asks a visitor for a name and caps the note at the host's length", () => {
-    const html = frame({ feedback: shared(GUEST), initial: { feedback: true, view: "write" } });
-    expect(html).toContain(`>${REVIEW.feedback.name}</label>`);
-    expect(html).toContain('maxLength="60"');
-    expect(html).toContain(`maxLength="${NOTE_MAX}"`);
-    const member = frame({ feedback: shared(MEMBER), initial: { feedback: true, view: "write" } });
-    expect(member).not.toContain(`>${REVIEW.feedback.name}</label>`);
-    expect(member).toContain("as design@example.invalid");
-    // A visitor who wrote before (the page reads their name off their own notes) is not asked again.
-    const again = frame({ feedback: shared({ kind: "guest", name: "Mina Park" }), initial: { feedback: true, view: "write" } });
-    expect(again).not.toContain(`>${REVIEW.feedback.name}</label>`);
-    expect(again).toContain("as Mina Park");
-  });
-});
-
 describe("versions (P121.S6)", () => {
   const list = [
-    { n: 1, at: "2026-12-09T00:00:00.000Z", notes: 3 },
-    { n: 2, at: "2026-12-09T12:00:00.000Z", notes: 2 },
-    { n: 3, at: "2026-12-09T23:48:00.000Z", notes: 0 },
+    { n: 1, at: "2026-12-09T00:00:00.000Z" },
+    { n: 2, at: "2026-12-09T12:00:00.000Z" },
+    { n: 3, at: "2026-12-09T23:48:00.000Z" },
   ];
-  const versions = (open: number, rows: { n: number; at: string; notes: number; closed?: boolean }[] = list) => ({
+  const versions = (open: number, rows: { n: number; at: string; closed?: boolean }[] = list) => ({
     list: rows,
     open,
     hrefOf: (n: number) => `/_review/api/version?build=b${n}&page=%2Ffeedback%2F`,
@@ -251,214 +155,27 @@ describe("versions (P121.S6)", () => {
     expect(frame({ versions: versions(1, list.slice(0, 1)) })).not.toContain("rf-ver");
   });
 
-  it("names the version on screen among how many, and lists them newest first with their notes", () => {
+  it("names the version on screen among how many, and lists them newest first", () => {
     const html = frame({ versions: versions(3), initial: { versions: true } });
     expect(html).toContain('aria-label="Versions: version 3 of 3"');
     const names = [...html.matchAll(/class="menu-name rf-ver-name">Version (\d)/g)].map((m) => m[1]);
     expect(names).toEqual(["3", "2", "1"]);
     expect(html).toContain('href="/_review/api/version?build=b1&amp;page=%2Ffeedback%2F"');
-    expect(html).toContain(">3 notes<");
     expect(html).not.toContain(`>${REVIEW.versions.earlier}<`);
   });
 
-  it("shows an earlier version's notes read only, with the way to the newest", () => {
-    const html = frame({ versions: versions(2), feedback: shared(MEMBER), initial: { feedback: true } });
+  it("marks an earlier version, with the way to the newest", () => {
+    const html = frame({ versions: versions(2) });
     expect(html).toContain(`>${REVIEW.versions.earlier}</span>`);
-    expect(html).toContain(REVIEW.versions.closed(2));
     expect(html).toContain(`>${REVIEW.versions.openNewest(3)}</a>`);
-    expect(html).not.toContain(`maxLength="${NOTE_MAX}"`);
   });
 
   it("lists a version the reader cannot open without a link, and no way to a closed newest", () => {
     const rows = list.map((v) => (v.n === 3 ? { ...v, closed: true } : v));
-    const html = frame({ versions: versions(2, rows), feedback: shared(GUEST), initial: { versions: true, feedback: true } });
+    const html = frame({ versions: versions(2, rows), initial: { versions: true } });
     expect(html).toMatch(/<span class="menu-item" aria-disabled="true">.*?Version 3.*?>Not shared</);
     expect(html).not.toContain("build=b3");
-    expect(html).toContain(REVIEW.versions.closed(2));
     expect(html).not.toContain(`>${REVIEW.versions.openNewest(3)}</a>`);
-  });
-});
-
-// Members write and remove notes on unshared newest builds too; earlier versions stay read only (member removal
-// kept), and guests never read or write unshared builds. Rendered with the Feedback the design host's frame hands it
-// (`review/app/feedback.ts`, from `review/app/page.tsx`). Remove's one question and what follows it are clicks: the
-// design-review verify feature walks them.
-
-describe("member feedback on unshared builds and read-only earlier versions", () => {
-  const writes: FrameWrites = { send: async () => {}, remove: async () => {} };
-  const LIST = [
-    { n: 1, build: "b1", at: "2026-12-09T00:00:00.000Z", notes: 2, frame: "/_review/" },
-    { n: 2, build: "b2", at: "2026-12-09T12:00:00.000Z", notes: 0, frame: "/_review/api/version?build=b2" },
-  ];
-  const build = (viewer: ReviewViewer, extra: Partial<ReviewBuild> = {}): ReviewBuild => ({
-    title: "Round",
-    pages: PAGES,
-    round: null,
-    options: null,
-    shared: true,
-    viewer,
-    ...extra,
-  });
-  const earlierOf = (viewer: ReviewViewer, shared = true) => build(viewer, { shared, versions: { open: 1, list: LIST } });
-  const chain = {
-    list: LIST.map(({ n, at, notes }) => ({ n, at, notes })),
-    open: 1,
-    hrefOf: (n: number) => `/_review/api/version?build=b${n}`,
-    onOpen: () => {},
-  };
-  const READ = { notes: NOTES, pins: PINS };
-  const opened = (
-    b: ReviewBuild,
-    read: { notes: ReviewNote[]; pins: ReviewPin[] } | null,
-    more: Partial<ReviewFrameProps> = {},
-  ) => frame({ feedback: frameFeedback(b, read, writes), initial: { feedback: true }, ...more });
-  const removes = (html: string) => count(html, 'class="btn btn-quiet rf-note-remove"');
-
-  it("1. lets a member write, pin, and remove notes on an unshared newest build with existing notes", () => {
-    const b = build(MEMBER, { shared: false });
-    expect(readsNotes(b)).toBe(true);
-    const html = opened(b, READ);
-    expect(html).not.toContain(REVIEW.feedback.notShared);
-    expect(html).toMatch(/<button type="button" class="rf-btn" aria-pressed="true"[^>]*>Feedback<span[^>]*aria-label="2 notes"/);
-    expect(html).not.toContain('data-view="closed"');
-    expect(html).not.toContain("rf-foot is-closed");
-    expect(count(html, 'class="rf-note"')).toBe(2);
-    expect(removes(html)).toBe(2);
-    expect(html).toContain("rf-compose");
-    expect(html).toContain(`>${REVIEW.feedback.pin}</button>`);
-    expect(html).toContain(`maxLength="${NOTE_MAX}"`);
-    expect(html).not.toMatch(/class="seg rf-fb-views"[^>]*hidden=""/);
-  });
-
-  it("2. enables Feedback with composer and Add a pin on an unshared newest build with no notes (and while loading)", () => {
-    const b = build(MEMBER, { shared: false });
-    expect(readsNotes(b)).toBe(true);
-    for (const read of [{ notes: [], pins: [] }, null]) {
-      expect(frameFeedback(b, read, writes)).not.toBeNull();
-      const html = opened(b, read);
-      expect(html).not.toContain(REVIEW.feedback.notShared);
-      expect(html).toMatch(/<button type="button" class="rf-btn" aria-pressed="true"[^>]*>Feedback<\/button>/);
-      expect(html).not.toMatch(/class="rf-btn" disabled=""/);
-      expect(html).toContain("rf-fb");
-      expect(html).toContain("rf-compose");
-      expect(html).toContain(`>${REVIEW.feedback.pin}</button>`);
-    }
-  });
-
-  it("3. gives a member a Remove on each of an earlier version's notes, read only, shared or not", () => {
-    for (const shared of [true, false]) {
-      const html = opened(earlierOf(MEMBER, shared), READ, { versions: chain });
-      expect(removes(html)).toBe(2);
-      expect(html).toContain(REVIEW.versions.closed(1));
-      expect(html).toContain(`>${REVIEW.versions.openNewest(2)}</a>`);
-      expect(html).not.toContain("rf-compose");
-      expect(html).not.toContain(`>${REVIEW.feedback.pin}</button>`);
-      expect(html).not.toContain(REVIEW.feedback.notShared);
-    }
-  });
-
-  it("4. never gives a visitor a Remove or unshared Feedback; a shared newest build writes as before", () => {
-    const guestEarlier = opened(earlierOf(GUEST), READ, { versions: chain });
-    expect(removes(guestEarlier)).toBe(0);
-    expect(guestEarlier).toContain(REVIEW.versions.closed(1));
-    expect(guestEarlier).not.toContain("rf-compose");
-    const guestShared = opened(build(GUEST), READ, { initial: { feedback: true, view: "notes" } });
-    expect(removes(guestShared)).toBe(0);
-    expect(guestShared).toContain("rf-compose");
-    const memberShared = opened(build(MEMBER), READ, { initial: { feedback: true, view: "notes" } });
-    expect(removes(memberShared)).toBe(2);
-    expect(memberShared).toContain("rf-compose");
-    expect(memberShared).not.toContain(REVIEW.feedback.notShared);
-    // A visitor never reads an unshared build's notes (newest or earlier), and feedback === null keeps Not shared.
-    for (const guestUnshared of [build(GUEST, { shared: false }), earlierOf(GUEST, false)]) {
-      expect(readsNotes(guestUnshared)).toBe(false);
-      expect(frameFeedback(guestUnshared, READ, writes)).toBeNull();
-      const html = opened(guestUnshared, READ);
-      expect(html).toContain(REVIEW.feedback.notShared);
-      expect(html).toMatch(/<button type="button" class="rf-btn" disabled="" aria-describedby="[^"]+">Feedback<\/button>/);
-      expect(html).not.toContain("rf-fb");
-    }
-  });
-});
-
-// P121-q5.F7: pins travel with their note. The frame keeps a draft's pins (numbered by its own guess) and Send is one
-// write of the note and its pins; the host numbers them and answers the note with the build's numbers. Nothing places a
-// pin on the host on its own.
-
-describe("pins travel with their note", () => {
-  const PIN3: ReviewPin = { n: 3, entry: "/feedback/", state: "filed", anchor: { css: "main > ul", text: "Open" } };
-  const build = (viewer: ReviewViewer): ReviewBuild => ({
-    title: "Round",
-    pages: PAGES,
-    round: null,
-    options: null,
-    shared: true,
-    viewer,
-  });
-  const sending = () => {
-    const sent: unknown[] = [];
-    const writes: FrameWrites = {
-      send: async (body) => {
-        sent.push(body);
-      },
-      remove: async () => {},
-    };
-    return { sent, writes };
-  };
-
-  it("sends a visitor's note with its draft pins in one write, and places no pin on its own", async () => {
-    const { sent, writes } = sending();
-    const feedback = frameFeedback(build(GUEST), { notes: NOTES, pins: PINS }, writes);
-    expect(feedback).not.toBeNull();
-    expect(Object.keys(feedback ?? {})).not.toContain("place");
-    await feedback?.send({ text: "@3 too loud", pins: [PIN3], name: "Mina Park" });
-    expect(sent).toEqual([{ text: "@3 too loud", name: "Mina Park", pins: [PIN3] }]);
-  });
-
-  it("sends a member's note under their account, with its pins, shared or unshared", async () => {
-    for (const isShared of [true, false]) {
-      const { sent, writes } = sending();
-      await frameFeedback({ ...build(MEMBER), shared: isShared }, null, writes)?.send({
-        text: "@3 and @1",
-        pins: [PIN3],
-        name: "design",
-      });
-      expect(sent).toEqual([{ text: "@3 and @1", pins: [PIN3] }]);
-    }
-  });
-});
-
-// P121-q5.F9 (finding 12): what the frame does to its draft, in the order `review-frame.tsx` does it. A reread moves the
-// draft (`draftPast`) and the caret with its text; the next click puts its mention at that caret (`withMention`). A
-// click on an element whose path the host would refuse places nothing (`pinPathOk`, `PIN_REFUSED`). The browser walk
-// of both is the `design-review` feature's draft-guard step.
-
-describe("the draft through a reread and the next pin (F9)", () => {
-  const at = (n: number, css: string): ReviewPin => ({ n, entry: "/feedback/", state: null, anchor: { css } });
-  // The frame: a reread with sent pins 1 and 9 (another reviewer's) while the draft holds pin 9 at `@9 too big`, the
-  // caret as the textarea last reported it, then Add a pin (the frame's next number, 11).
-  const rereadThenPin = (caret: number) => {
-    const moved = draftPast("@9 too big", [at(9, "mine")], [at(1, "a"), at(9, "theirs")]);
-    if (!moved) throw new Error("no move");
-    const put = withMention(moved.text, moved.caret(caret), 11);
-    const said = new Set(mentions(put.text));
-    return { text: put.text, live: [...moved.pins, at(11, "next")].filter((p) => said.has(p.n)).map((p) => p.n) };
-  };
-
-  it("keeps the moved mention whole with the caret right after it (it was `@1 @11 0 too big`)", () => {
-    expect(rereadThenPin(2)).toEqual({ text: "@10 @11 too big", live: [10, 11] });
-  });
-
-  it("keeps it whole with the caret before it, inside it and at the note's end, and never names a sent pin", () => {
-    expect(rereadThenPin(0)).toEqual({ text: "@11 @10 too big", live: [10, 11] });
-    expect(rereadThenPin(1)).toEqual({ text: "@10 @11 too big", live: [10, 11] });
-    expect(rereadThenPin(10)).toEqual({ text: "@10 too big @11 ", live: [10, 11] });
-  });
-
-  it("refuses at the click an element too deep for the host to keep, with the frame's line", () => {
-    expect(pinPathOk(`body > ${"div > ".repeat(170)}p`)).toBe(false);
-    expect(pinPathOk(`body > ${"div > ".repeat(30)}p`)).toBe(true);
-    expect(PIN_REFUSED).toBe("This element sits too deep in the page to pin. Pin the block around it.");
   });
 });
 
@@ -817,18 +534,16 @@ describe("round title, earlier-version strip, and changed cues", () => {
   const VERSIONS = {
     open: 3,
     list: [
-      { n: 1, at: "2026-12-08T00:00:00.000Z", notes: 1, title: "Feedback actions", changes: null },
+      { n: 1, at: "2026-12-08T00:00:00.000Z", title: "Feedback actions", changes: null },
       {
         n: 2,
         at: "2026-12-09T00:00:00.000Z",
-        notes: 2,
         title: "Feedback actions",
         changes: { pages: ["/feedback/"], states: { "/feedback/": ["filed"] } },
       },
       {
         n: 3,
         at: "2026-12-10T00:00:00.000Z",
-        notes: 0,
         title: "Feedback actions",
         changes: { pages: ["/feedback/"], states: { "/feedback/": ["filed"] } },
       },
@@ -846,7 +561,7 @@ describe("round title, earlier-version strip, and changed cues", () => {
     expect(fallback).toContain('<div class="rf-round" title="Build 54a2288"><span class="rf-round-name mono">Build 54a2288</span>');
   });
 
-  it("shows the earlier-version strip with a direct jump to the newest version even with Feedback closed", () => {
+  it("shows the earlier-version strip with a direct jump to the newest version", () => {
     const html = frame({
       title: "Feedback actions",
       versions: { ...VERSIONS, open: 2 },
@@ -987,8 +702,8 @@ describe("round title, earlier-version strip, and changed cues", () => {
     const versions = {
       open: 2,
       list: [
-        { n: 1, at: "2026-12-17T00:00:00Z", notes: 0, title: "Checkout", changes: null },
-        { n: 2, at: "2026-12-18T00:00:00Z", notes: 0, title: "Checkout", changes },
+        { n: 1, at: "2026-12-17T00:00:00Z", title: "Checkout", changes: null },
+        { n: 2, at: "2026-12-18T00:00:00Z", title: "Checkout", changes },
       ],
       hrefOf: (n: number) => `/_review/api/version?build=b${n}`,
       onOpen: () => {},

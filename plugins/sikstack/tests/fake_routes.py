@@ -275,10 +275,6 @@ def wire(store, key: str, log_path: str, TIME_SCALE: float):
                         return self._send(200, {"state": found["state"]})
                     if parts[1:] == ["feedback"] and method == "POST":
                         return self._send(200, store.feedback_add(self._body()))
-                    if parts[1:] == ["design_notes"] and method == "POST":
-                        body = self._body()
-                        store.design_notes[str(body.get("build"))] = list(body.get("notes") or [])
-                        return self._send(200, {"build": body.get("build"), "notes": len(body.get("notes") or [])})
                     if parts[1:] == ["source"] and method == "POST":
                         return self._send(200, store.source_set(self._body()))
                     if parts[1:] == ["triage"] and method == "POST":

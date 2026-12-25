@@ -1,7 +1,7 @@
 // The design review frame's rules as pure functions (next version for P170-v1): the frame's pages and where the open
-// one sits among them, per-version changed vs unchanged state tiers harmonized with round states, a note's plain text
-// and the pins it mentions, a design's versions, what the frame makes of an address the framed page asks for, and the
-// frame's own addresses on the design host (`/_review/`, `web/review`). No React and no I/O.
+// one sits among them, per-version changed vs unchanged state tiers harmonized with round states, a design's versions,
+// what the frame makes of an address the framed page asks for, and the frame's own addresses on the design host
+// (`/_review/`, `web/review`). No React and no I/O.
 
 import { DESIGN } from "@/content/design";
 import {
@@ -12,53 +12,13 @@ import {
   type DesignManifestPage,
 } from "./model";
 
-/** Where a pin sits: the element a CSS selector finds in the framed page; with `text`, the first match holding it. */
-export interface PinAnchor {
-  css: string;
-  text?: string;
-}
-
-/**
- * A pin: its number (`@N`, counted across the whole build, so a number never means two things), the page and the
- * state it was placed on, and the element it marks.
- */
-export interface ReviewPin {
-  n: number;
-  entry: string;
-  /** The page's state key, or null on a page without states. */
-  state: string | null;
-  anchor: PinAnchor;
-}
-
-/** Who wrote a note: a member under their account's name, or a share-link visitor under the name they gave. */
-export interface ReviewAuthor {
-  name: string;
-  guest: boolean;
-}
-
-/** A sent note: one plain text that mentions pins as `@N`. `mine` marks the reader's own (the API's to say). */
-export interface ReviewNote {
-  id: string;
-  by: ReviewAuthor;
-  at: string;
-  text: string;
-  mine?: boolean;
-}
-
-/** Who is looking: a member, or a visitor who may not have given a name yet. */
-export type ReviewViewer =
-  | { kind: "member"; name: string; account: string }
-  | { kind: "guest"; name: string | null };
-
 /**
  * One published version of a design: a build's place among the builds of the same design (1 is the first; a publish
- * after feedback is the next), when it was published, how many notes reviewers left on it, its optional title, and
- * what changed relative to the previous version (`null` on v1 or unflagged builds).
+ * after feedback is the next), when it was published, its optional title, and what changed relative to the previous version (`null` on v1 or unflagged builds).
  */
 export interface ReviewVersion {
   n: number;
   at: string;
-  notes: number;
   title?: string | null;
   changes?: DesignChanges | null;
   /** The reader cannot open it: a share-link visitor, on a version whose share link is off. */
@@ -282,88 +242,6 @@ export function framePages(manifest: DesignManifest): { round: boolean; pages: D
   return round ? { round: true, pages: round } : { round: false, pages: manifest.pages ?? [] };
 }
 
-/** The numbers a note's text mentions, in the order written, each once. */
-export function mentions(text: string): number[] {
-  return [...new Set([...text.matchAll(/@(\d+)/g)].map((m) => Number(m[1])))];
-}
-
-/** A note's text cut at its mentions: runs of text, and the pins `known` holds (an `@N` it lacks stays text). */
-export function noteParts(text: string, known: ReadonlySet<number>): ({ text: string } | { pin: number })[] {
-  const parts: ({ text: string } | { pin: number })[] = [];
-  let from = 0;
-  for (const m of text.matchAll(/@(\d+)/g)) {
-    const n = Number(m[1]);
-    if (!known.has(n)) continue;
-    if (m.index > from) parts.push({ text: text.slice(from, m.index) });
-    parts.push({ pin: n });
-    from = m.index + m[0].length;
-  }
-  if (from < text.length) parts.push({ text: text.slice(from) });
-  return parts;
-}
-
-/**
- * A draft's pins moved past the sent ones when a reread of the build's notes brought a sent pin under a number the
- * draft already uses.
- */
-export function draftPast(
-  text: string,
-  drafts: readonly ReviewPin[],
-  sent: readonly ReviewPin[],
-): { text: string; pins: ReviewPin[]; caret: (at: number) => number } | null {
-  const taken = new Set(sent.map((p) => p.n));
-  if (!drafts.some((p) => taken.has(p.n))) return null;
-  let next = Math.max(0, ...sent.map((p) => p.n), ...drafts.map((p) => p.n)) + 1;
-  const moved = new Map<number, number>();
-  for (const p of drafts) if (taken.has(p.n)) moved.set(p.n, next++);
-  const edits: { from: number; to: number; grew: number }[] = [];
-  let out = "";
-  let from = 0;
-  for (const m of text.matchAll(/@(\d+)/g)) {
-    const to = moved.get(Number(m[1]));
-    if (to === undefined) continue;
-    const put = `@${to}`;
-    out += text.slice(from, m.index) + put;
-    edits.push({ from: m.index, to: m.index + m[0].length, grew: put.length - m[0].length });
-    from = m.index + m[0].length;
-  }
-  out += text.slice(from);
-  const caret = (at: number) => {
-    let shift = 0;
-    for (const e of edits) {
-      if (at <= e.from) break;
-      if (at < e.to) return e.to + shift + e.grew;
-      shift += e.grew;
-    }
-    return at + shift;
-  };
-  return {
-    text: out,
-    pins: drafts.map((p) => {
-      const to = moved.get(p.n);
-      return to === undefined ? p : { ...p, n: to };
-    }),
-    caret,
-  };
-}
-
-/** The text with `@N` put in at the caret, a space kept on each side of it. */
-export function withMention(text: string, caret: number, n: number): { text: string; caret: number } {
-  const at = Math.max(0, Math.min(caret, text.length));
-  const before = text.slice(0, at);
-  const after = text.slice(at);
-  const lead = before === "" || /\s$/.test(before) ? "" : " ";
-  const tail = /^\s/.test(after) ? "" : " ";
-  const put = `${lead}@${n}${tail}`;
-  return { text: before + put + after, caret: at + put.length };
-}
-
-/** A name of 1 to 60 characters once trimmed (the design host's `MAX_NAME`). */
-export function nameOk(draft: string): boolean {
-  const name = draft.trim();
-  return name.length >= 1 && name.length <= 60;
-}
-
 /** The frame's words (`DESIGN.review`). */
 export const REVIEW = DESIGN.review;
 
@@ -378,8 +256,6 @@ export interface ReviewBuild {
   /** Per-version changed pages & states vs the previous version; null on v1 or unflagged builds. */
   changes?: DesignChanges | null;
   options: { name: string; entry: string; directions: { label: string; entry: string }[] } | null;
-  shared: boolean;
-  viewer: ReviewViewer;
   versions?: { open: number; list: ReviewBuildVersion[] } | null;
 }
 
@@ -388,16 +264,8 @@ export interface ReviewBuildVersion {
   build: string;
   at: string;
   title?: string | null;
-  notes: number;
   changes?: DesignChanges | null;
   frame: string | null;
-}
-
-/** Whether the build on screen is an earlier version of its design: another version is newer. Its notes are read only. */
-export function isEarlier(build: Pick<ReviewBuild, "versions">): boolean {
-  const versions = build.versions;
-  if (!versions || versions.list.length < 2) return false;
-  return versions.open < versions.list[versions.list.length - 1].n;
 }
 
 /** The frame's address on a version, keeping the page and state on screen. */
@@ -458,52 +326,6 @@ export function drawnBy(build: Pick<ReviewBuild, "pages" | "options">): (path: s
     for (const d of build.options.directions) add(d.entry);
   }
   return (path) => paths.has(path);
-}
-
-// -- reviewers' notes on the design host (`server/design/notes.py`) ----------------------------------------------
-
-export const REVIEW_NOTES = "/_review/api/notes";
-
-export interface ReviewNoteWrite {
-  text: string;
-  pins: ReviewPin[];
-  name?: string;
-}
-
-export interface ReviewNotesRead {
-  notes: ReviewNote[];
-  pins: ReviewPin[];
-}
-
-export const NOTE_MAX = 2000;
-export const ANCHOR_WORDS_MAX = 80;
-export const ANCHOR_CSS_MAX = 1000;
-
-const ANCHOR_FOLD = /[\s\x00-\x1f\x7f\x85]+/g;
-const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
-
-export function anchorWords(text: string | null | undefined): string | undefined {
-  const words = (text ?? "").replace(LONE_SURROGATE, "").replace(ANCHOR_FOLD, " ").trim();
-  return words === "" ? undefined : Array.from(words).slice(0, ANCHOR_WORDS_MAX).join("");
-}
-
-const CSS_REFUSED = /[\x00-\x08\x0a-\x1f\x7f\x85\u2028\u2029]/;
-
-export function pinPathOk(css: string): boolean {
-  if (css.trim() === "" || Array.from(css).length > ANCHOR_CSS_MAX || CSS_REFUSED.test(css)) return false;
-  return css.replace(LONE_SURROGATE, "") === css;
-}
-
-export const PIN_REFUSED = "This element sits too deep in the page to pin. Pin the block around it.";
-
-export async function refusal(res: Response, fallback: string): Promise<string> {
-  try {
-    const body = (await res.json()) as { detail?: unknown };
-    if (typeof body.detail === "string" && body.detail.trim() !== "") return body.detail;
-  } catch {
-    // Not JSON (the host's refusal page): the frame's own words.
-  }
-  return fallback;
 }
 
 export const HIDE_DESIGN_STATES = "[data-design-states]{display:none!important}";

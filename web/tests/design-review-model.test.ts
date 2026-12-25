@@ -6,32 +6,20 @@ import { describe, expect, it } from "vitest";
 import { DESIGN } from "@/content/design";
 import type { DesignManifestPage } from "@/sikstack/design/model";
 import {
-  ANCHOR_CSS_MAX,
-  ANCHOR_WORDS_MAX,
-  anchorWords,
   changedSteps,
-  draftPast,
   drawnBy,
   firstState,
   framePages,
   HIDE_DESIGN_STATES,
-  isEarlier,
-  mentions,
   nearestChange,
-  NOTE_MAX,
   openFrom,
-  PIN_REFUSED,
-  pinPathOk,
   reach,
-  refusal,
   REVIEW,
-  REVIEW_NOTES,
   reviewHref,
   reviewSrc,
   stateSections,
   stateTiers,
   versionHref,
-  withMention,
   type ReviewBuild,
 } from "@/sikstack/design/review-model";
 
@@ -62,8 +50,6 @@ const BUILD: ReviewBuild = {
     entry: "/options/",
     directions: [{ label: "Calm", entry: "/options/?direction=a" }],
   },
-  shared: false,
-  viewer: { kind: "guest", name: null },
 };
 
 const HOST = "http://quiet-harbor-4k7m2x.sikstackpage.localhost:3061";
@@ -214,143 +200,8 @@ describe("the production-exclusion check's marks", () => {
   });
 });
 
-describe("the notes on the design host (P121.S5)", () => {
-  it("keeps an element's opening words, folded and cut, as a pin's anchor does", () => {
-    expect(anchorWords("  Feedback\n  item\t one  ")).toBe("Feedback item one");
-    expect(anchorWords("x".repeat(200))).toHaveLength(ANCHOR_WORDS_MAX);
-    expect(anchorWords("   ")).toBeUndefined();
-    expect(anchorWords(null)).toBeUndefined();
-  });
-
-  it("folds every character the host refuses in a pin's words, so any element can be pinned", () => {
-    // `server/design/notes.py`: `BREAK` (every `str.splitlines` boundary) and `_CONTROL`. JS `\s` misses NEL,
-    // FS/GS/RS and the controls; the host refuses each with a 422 the reviewer can do nothing about.
-    const refused = /[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029\x00-\x08\x0e-\x1f\x7f]/;
-    expect(anchorWords("Price\u0085 list\n  today")).toBe("Price list today");
-    for (let c = 0; c < 0xa0; c += 1) {
-      const ch = String.fromCharCode(c);
-      const words = anchorWords(`Head${ch}line`);
-      expect(words === undefined || !refused.test(words), `U+${c.toString(16).padStart(4, "0")}`).toBe(true);
-    }
-    for (const ch of ["\u2028", "\u2029", "\u001c", "\u001d", "\u001e", "\u0007"]) {
-      expect(anchorWords(`Head${ch}line`)).toBe("Head line");
-    }
-    // What the host takes stays as it is: Korean, emoji, a ZWJ family (the frame folds tab and NBSP to a space).
-    expect(anchorWords("디자인 검토 화면")).toBe("디자인 검토 화면");
-    expect(anchorWords("Team 👩\u200d👩\u200d👧 🚀")).toBe("Team 👩\u200d👩\u200d👧 🚀");
-    expect(anchorWords("Price\tlist\u00a0now")).toBe("Price list now");
-    // The cut never splits a character in two (a lone surrogate is no text the host can keep).
-    const cut = anchorWords(`${"x".repeat(ANCHOR_WORDS_MAX - 1)}😀😀`) ?? "";
-    expect(cut).toBe(`${"x".repeat(ANCHOR_WORDS_MAX - 1)}😀`);
-    expect(Array.from(cut)).toHaveLength(ANCHOR_WORDS_MAX);
-  });
-
-  it("moves a draft's pins past sent pins a reread brought under the same numbers, and its @N with them (F7)", () => {
-    const at = (n: number, css: string) => ({ n, entry: "/feedback/", state: null, anchor: { css } });
-    const drafts = [at(3, "mine > a"), at(4, "mine > b")];
-    // Nothing collides: the draft stays as written.
-    expect(draftPast("@3 and @4", drafts, [at(1, "x"), at(2, "y")])).toBeNull();
-    // Another reviewer sent pins 3 and 4 first: the draft's become 5 and 6, in the text too; @1 (a sent pin) stays.
-    const moved = draftPast("@3 like @1, @4 and @04 @34", drafts, [at(1, "x"), at(3, "theirs"), at(4, "theirs")]);
-    expect(moved?.text).toBe("@5 like @1, @6 and @6 @34");
-    expect(moved?.pins.map((p) => [p.n, p.anchor.css])).toEqual([
-      [5, "mine > a"],
-      [6, "mine > b"],
-    ]);
-  });
-
-  // P121-q5.F9 (finding 12, C04): the caret moves with the text the move rewrote, so the next pin's mention never
-  // lands inside a moved one and a draft pin never turns into another reviewer's.
-  describe("maps the note's caret through the move (F9)", () => {
-    const at = (n: number, css: string) => ({ n, entry: "/feedback/", state: null, anchor: { css } });
-    const sentTo9 = Array.from({ length: 9 }, (_v, i) => at(i + 1, `theirs > ${i + 1}`));
-
-    it("a one-digit mention becoming two: before, inside and after it, and further on", () => {
-      const moved = draftPast("@9 too big", [at(9, "mine")], sentTo9);
-      expect(moved?.text).toBe("@10 too big");
-      expect(moved?.pins.map((p) => p.n)).toEqual([10]);
-      // Before the mention stays before it; inside goes to its end; after stays after; later text moves by one.
-      expect([0, 1, 2, 3, 6, 10].map((c) => moved?.caret(c))).toEqual([0, 3, 3, 4, 7, 11]);
-      for (const c of [0, 1, 2, 10]) {
-        const put = withMention(moved?.text ?? "", moved?.caret(c) ?? 0, 11);
-        // Both draft pins stay named, and nothing names a sent pin.
-        expect(mentions(put.text).sort((a, b) => a - b), `caret ${c}: ${put.text}`).toEqual([10, 11]);
-      }
-      expect(withMention(moved?.text ?? "", moved?.caret(2) ?? 0, 11).text).toBe("@10 @11 too big");
-    });
-
-    it("two mentions renumbered at once, each as a whole token, the caret past both moved by both", () => {
-      const sent = [...sentTo9, at(10, "theirs > 10"), at(11, "theirs > 11"), at(12, "theirs > 12")];
-      const text = "@9 a @10 b @90 and @9";
-      const moved = draftPast(text, [at(9, "mine > a"), at(10, "mine > b")], sent);
-      // 9 -> 13 and 10 -> 14; @90 (no pin of the draft) is a token of its own and stays.
-      expect(moved?.text).toBe("@13 a @14 b @90 and @13");
-      // Caret: inside @10 goes to the end of @14; after `b` moves by the first mention's growth; the end by both.
-      expect(moved?.caret(text.indexOf("@10") + 1)).toBe("@13 a @14".length);
-      expect(moved?.caret(text.indexOf(" b") + 2)).toBe("@13 a @14 b".length);
-      expect(moved?.caret(text.length)).toBe(moved?.text.length);
-      const put = withMention(moved?.text ?? "", moved?.caret(text.indexOf("@10") + 2) ?? 0, 15);
-      expect(put.text).toBe("@13 a @14 @15 b @90 and @13");
-    });
-
-    it("must stay: a move with no digit gained keeps the caret's offsets; no move is no rewrite", () => {
-      const moved = draftPast("@3 and @4", [at(3, "a"), at(4, "b")], [at(1, "x"), at(3, "t"), at(4, "t")]);
-      expect(moved?.text).toBe("@5 and @6");
-      expect([0, 1, 2, 5, 9].map((c) => moved?.caret(c))).toEqual([0, 2, 2, 5, 9]);
-      expect(draftPast("@3 and @4", [at(3, "a"), at(4, "b")], [at(1, "x")])).toBeNull();
-    });
-  });
-
-  // P121-q5.F9 (finding 12, C03): a pin travels with its note, so the frame refuses at the click an element whose path
-  // the host would refuse, never the whole note at Send.
-  it("takes a pin's CSS path the host takes, and refuses the rest (F9)", () => {
-    const deep = `body > ${"div > ".repeat(170)}p`;
-    expect(deep.length).toBeGreaterThan(ANCHOR_CSS_MAX);
-    expect(pinPathOk(deep)).toBe(false);
-    expect(pinPathOk("body > main > h1")).toBe(true);
-    expect(pinPathOk("x".repeat(ANCHOR_CSS_MAX))).toBe(true);
-    expect(pinPathOk("x".repeat(ANCHOR_CSS_MAX + 1))).toBe(false);
-    // Counted in characters, as the host's `len` counts them: a pair is one.
-    expect(pinPathOk(`${"x".repeat(ANCHOR_CSS_MAX - 1)}😀`)).toBe(true);
-    for (const bad of ["", "   ", "main\n> p", "main\r> p", "main\u2028p", "main\u0085p", "main\u0001p", "main\ud800p"]) {
-      expect(pinPathOk(bad), JSON.stringify(bad)).toBe(false);
-    }
-    expect(pinPathOk("main\t> p")).toBe(true);
-    expect(PIN_REFUSED).toMatch(/pin/i);
-  });
-
-  it("drops half a character the page's own text holds (a script's cut inside an emoji), so the pin is sent (F7)", () => {
-    const cut = "Team 👩".slice(0, 6);
-    expect(cut).toHaveLength(6);
-    expect(anchorWords(`${cut}…`)).toBe("Team …");
-    expect(anchorWords("\udc00 tail")).toBe("tail");
-    expect(anchorWords("\ud83d")).toBeUndefined();
-    // A whole pair stays the character; JSON then carries no lone escape the host would refuse.
-    expect(anchorWords("ok 😀")).toBe("ok 😀");
-    for (const words of [anchorWords(`${cut}…`), anchorWords("a\ud800b\udfffc")]) {
-      expect(JSON.stringify(words)).not.toMatch(/\\ud[89a-f]/i);
-    }
-  });
-
-  it("shows the host's own line for a refused write, else the frame's words", async () => {
-    const json = new Response(JSON.stringify({ detail: "A note is at most 2,000 characters; this one is 2,001." }), {
-      status: 422,
-      headers: { "Content-Type": "application/json" },
-    });
-    expect(await refusal(json, "fallback")).toBe("A note is at most 2,000 characters; this one is 2,001.");
-    expect(await refusal(new Response("<p>refused</p>", { status: 403 }), "fallback")).toBe("fallback");
-    expect(await refusal(new Response(JSON.stringify({ detail: 3 }), { status: 429 }), "fallback")).toBe("fallback");
-  });
-
-  it("reads an @N as the host does: ASCII digits, each number once, in order", () => {
-    expect(mentions("@12 and @3, @12 again, @٣ not")).toEqual([12, 3]);
-    expect(REVIEW_NOTES).toBe("/_review/api/notes");
-    expect(NOTE_MAX).toBe(2000);
-  });
-});
-
 describe("versions on the design host (P121.S6)", () => {
-  const v = (n: number, frame: string | null) => ({ n, build: `b${n}`, at: "2026-12-09T00:00:00.000Z", notes: 0, frame });
+  const v = (n: number, frame: string | null) => ({ n, build: `b${n}`, at: "2026-12-09T00:00:00.000Z", frame });
   const open = { entry: "/feedback/", state: "filed" };
 
   it("goes to another version by the host's step route, keeping the page and state; this one by its own address", () => {
@@ -362,14 +213,6 @@ describe("versions on the design host (P121.S6)", () => {
     );
     expect(versionHref(v(2, "/_review/"), open)).toBe(reviewHref("/feedback/", "filed"));
     expect(versionHref(v(3, null), open)).toBeNull();
-  });
-
-  it("calls a build earlier only when a newer version of its design exists", () => {
-    expect(isEarlier({ versions: null })).toBe(false);
-    expect(isEarlier({})).toBe(false);
-    expect(isEarlier({ versions: { open: 1, list: [v(1, "/_review/")] } })).toBe(false);
-    expect(isEarlier({ versions: { open: 1, list: [v(1, "/_review/"), v(2, "x")] } })).toBe(true);
-    expect(isEarlier({ versions: { open: 2, list: [v(1, "x"), v(2, "/_review/")] } })).toBe(false);
   });
 });
 

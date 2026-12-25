@@ -187,6 +187,11 @@ _retired = next((v for v in (" ".join(sys.argv[1:3]), " ".join(sys.argv[1:2])) i
 if __name__ == "__main__" and _retired:
     print(f"sikstack {_retired} is retired {RETIRED_VERBS[_retired]}", file=sys.stderr)
     raise SystemExit(1)
+# design-feedback pulled the notes reviewers left on a build. Builds take none now, and an older plugin's skill still runs
+# it at every design stop: one line, exit 0, nothing read or sent. From 2027-04-15 (90 days on) it may refuse instead.
+if __name__ == "__main__" and sys.argv[1:2] == ["design-feedback"]:
+    print("design-feedback: design builds take no reviewer notes any more, so there is nothing to pull and nothing is waiting")
+    raise SystemExit(0)
 # The commands agents guess: an exact argv prefix (verb, then sub-verb) that runs as the real command, or one line naming
 # it (exit 2, in place of argparse's bare `invalid choice`). Only the tokens are compared; nothing in argv is run or read.
 GUESSED_ALIASES = {("worktree", "list"): ["worktree", "status"], ("agenda-list",): ["agenda"], ("agenda", "list"): ["agenda"]}
@@ -345,7 +350,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_core_parsers(sub)  # init, setup, feedback, library, migrate, check, next, phase, slice, mark-committed, review, gate
     add_git_parsers(sub)  # close, worktree, repo, pr, section
 
-    add_design_parsers(sub)  # design-sign, design-publish, design-feedback, design-builds, design-delete
+    add_design_parsers(sub)  # design-sign, design-publish, design-builds, design-delete, design-link
 
     add_agenda_parsers(sub)  # agenda, agenda-*
 

@@ -12,7 +12,7 @@ import { at, bytes } from "@/lib/feedback/format";
 import { when } from "@/lib/format";
 
 import { DESIGN } from "@/content/design";
-import { changedSteps } from "./review-model";
+import { changedSteps, stateTiers } from "./review-model";
 import { Shown } from "./shown";
 import {
   changeStats,
@@ -21,7 +21,6 @@ import {
   framedHeight,
   pageShareUrl,
   partitionPagesByChanges,
-  partitionPageStatesByChanges,
   recordingWord,
   roundPages,
   roundTitle,
@@ -36,13 +35,14 @@ import {
 } from "./model";
 
 /**
- * A build's viewer (P77, next version for P170-v1), `/projects/<id>/design/<build>`:
+ * A build's viewer, `/projects/<id>/design/<build>`:
  * - Human-readable round title as `h1` (clean fallback to `Build <short commit>` when untitled).
  * - Version switcher in the page head when the chain has > 1 version (`Version 3 / 3`), using the Shell's `.menu`
  *   pattern with timestamps, change summaries, and notes counts.
  * - Clear earlier-version banner with a one-click jump to the newest version when inspecting an earlier build.
  * - Per-version changed vs unchanged page and state discovery on v2+ when `build.changes` is present (and zero
  *   diff noise on v1 / builds without change metadata).
+ * - Each page and state after its number: the one the review frame's bar shows once it is open (`stateTiers`' order).
  */
 export interface DesignBuildViewProps {
   project: string;
@@ -137,13 +137,15 @@ function BackRow({ project }: { project: string }) {
  * A page's states, each opening the page in that state (`<entry>?state=<key>`) on the build's host.
  * When `changes` marks specific states of this page as changed in this version, splits them into `Changed in vN`
  * (with an accent dot + medium weight, never colour alone) followed by `Unchanged` (quieter, full contrast). `only`
- * holds the state keys `Changed` counts on this page: nothing else is listed.
+ * holds the state keys `Changed` counts on this page, each with its number: nothing else is listed. Without it the
+ * states count down the whole list in the review frame's order: changed, the round's others, then the rest.
  */
 function PageStates({
   page,
   open,
   changes,
   versionNum,
+  roundNamed = null,
   unchangedPage = false,
   only = null,
 }: {
@@ -151,16 +153,24 @@ function PageStates({
   open: (path: string) => string;
   changes?: DesignChanges | null;
   versionNum: number | null;
+  /** The states of this page the round names, in its order (`manifest.round.states`). */
+  roundNamed?: readonly string[] | null;
   unchangedPage?: boolean;
-  only?: readonly (string | null)[] | null;
+  only?: ReadonlyMap<string | null, number> | null;
 }) {
-  const states = (page.states ?? []).filter((s) => only === null || only.includes(s.key));
+  const tiers = stateTiers(page.states ?? [], roundNamed, changes?.states?.[page.entry]);
+  const listed = tiers ? [...tiers.changed, ...tiers.unchanged, ...tiers.rest] : (page.states ?? []);
+  const states = listed.filter((s) => only === null || only.has(s.key));
   if (states.length === 0) return null;
   const sep = page.entry.includes("?") ? "&" : "?";
-  const split = partitionPageStatesByChanges(page, changes);
+  const split =
+    tiers && tiers.changed.length > 0
+      ? { changed: tiers.changed, unchanged: [...tiers.unchanged, ...tiers.rest] }
+      : null;
 
   const linkFor = (st: { key: string; label: string }, kind: "plain" | "changed" | "unchanged") => (
     <li key={st.key}>
+      <span className="design-state-n">{only?.get(st.key) ?? listed.findIndex((s) => s.key === st.key) + 1}</span>
       <a
         className={
           kind === "changed"
@@ -298,15 +308,18 @@ export function DesignBuildView({
         .filter(Boolean)
         .join(" ")}
     >
-      <a
-        className="link-strong"
-        href={open(p.entry)}
-        target="_blank"
-        rel="noopener"
-        aria-label={DESIGN.opensLabel(p.name)}
-      >
-        {p.name}
-      </a>
+      <div className="design-page-name">
+        <span className="design-page-n">{pages.indexOf(p) + 1}</span>
+        <a
+          className="link-strong"
+          href={open(p.entry)}
+          target="_blank"
+          rel="noopener"
+          aria-label={DESIGN.opensLabel(p.name)}
+        >
+          {p.name}
+        </a>
+      </div>
       {p.route ? <span className="mono meta">{p.route}</span> : null}
       {shareUrl ? <CopyPageLink text={pageShareUrl(shareUrl, p.entry)} page={p.name} /> : null}
       <PageStates
@@ -315,7 +328,12 @@ export function DesignBuildView({
         changes={unchanged ? null : effectiveChanges}
         versionNum={versionNum}
         unchangedPage={unchanged}
-        only={only && steps ? steps.changed.filter((s) => s.entry === p.entry).map((s) => s.state) : null}
+        roundNamed={manifest.round?.states?.[p.entry]}
+        only={
+          only && steps
+            ? new Map(steps.changed.flatMap((s, i) => (s.entry === p.entry ? [[s.state, i + 1] as const] : [])))
+            : null
+        }
       />
     </li>
   );
@@ -373,6 +391,7 @@ export function DesignBuildView({
                             <span className="menu-name design-ver-name">
                               {V.name(v.n)}
                               {isNewest ? <Badge>{V.newest}</Badge> : null}
+                              {v.signed ? <Badge>{V.signed}</Badge> : null}
                             </span>
                             {typeof v.notes === "number" ? (
                               <span className="menu-end">{V.notes(v.notes)}</span>

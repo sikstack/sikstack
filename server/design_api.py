@@ -39,7 +39,8 @@ build it does not hold, is a 404):
 
 - ``GET /app/projects/{project_id}/design/builds`` → ``{builds}``, newest first.
 - ``GET /app/projects/{project_id}/design/builds/{build}`` → ``{build, manifest, versions}``; ``manifest``
-  is what the reading keeps of it (``server.design.manifest.as_json``): pages, options, round.
+  is what the reading keeps of it (``server.design.manifest.as_json``): pages, options, round. ``versions``
+  is the design's chain, oldest first, each with ``signed``, true or false.
 - ``GET …/builds/{build}/notes`` → the same answer as the key's read above.
 - ``POST …/builds/{build}/share {on}`` → ``{build}``: the share link on (a new link
   each time) or off. A private build is a 409 with one line.
@@ -483,6 +484,7 @@ async def get_build(
             "title": v.title,
             "notes": v.notes,
             "changes": None if v.n <= 1 else v.changes,
+            "signed": v.signed,
         }
         for v in vers
     ]

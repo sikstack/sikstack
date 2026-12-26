@@ -1,4 +1,4 @@
-/* The design review frame (`next/sikstack/design/review-frame.tsx`, P121 + P170-v1).
+/* The design review frame (`src/sikstack/design/review-frame.tsx`).
    sikstack's own chrome around a design: the bar sits on `--bg`, one firm `--edge` border separates chrome from
    design, every lighter `--line` is inside the frame. It declares no custom property and gives no rule to a class
    the system or another sheet declares. */
@@ -8,8 +8,9 @@
 
   /* 1 ── the bar: round title (desktop inline, narrower slim top line), pages switch, states, versions, Feedback, Hide ── */
   .rf-bar { position: relative; z-index: 1; display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-height: var(--control-h); padding: 0 var(--space-2); border-bottom: 1px solid var(--edge); }
-  .rf-round { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; max-width: 22em; padding-left: var(--space-3); color: var(--ink-2); font-weight: 500; }
-  .rf-round-name { min-width: 0; overflow: hidden; line-height: var(--lh-text); text-overflow: ellipsis; white-space: nowrap; }
+  /* a long title gives way first, by the width of the device control, so a full bar takes a second row no sooner */
+  .rf-round { display: flex; flex: 1 1 8em; align-items: center; gap: var(--space-2); min-width: 0; max-width: max-content; padding-left: var(--space-3); color: var(--ink-2); font-weight: 500; }
+  .rf-round-name { min-width: 0; max-width: 20em; overflow: hidden; line-height: var(--lh-text); text-overflow: ellipsis; white-space: nowrap; }
   .rf-round-sep { flex: none; color: var(--edge); font-weight: 400; }
   .rf-title { display: flex; flex: 0 1 auto; min-width: 0; max-width: 22em; font: inherit; }
   .rf-switch { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; height: var(--control-h); margin: 0; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-m); background: transparent; color: var(--ink); font-weight: 600; line-height: 1; cursor: pointer; }
@@ -28,6 +29,15 @@
   .rf-end > .meta { padding-right: var(--space-2); }
   .rf-ver { position: relative; display: flex; flex: none; margin-left: auto; }
   .rf-ver + .rf-end { margin-left: 0; }
+  /* the width the page is laid out at: three marks, the one in use underlined as the other choices are */
+  .rf-devices { flex: none; flex-wrap: nowrap; margin-inline: auto 0; }
+  .rf-devices ~ :is(.rf-ver, .rf-end) { margin-left: 0; }
+  .rf-device-mark { position: relative; display: block; width: 18px; height: 16px; }
+  .rf-device-mark::before { content: ""; position: absolute; border: 1.5px solid currentColor; border-radius: var(--radius-xs); }
+  .rf-device[data-device="desktop"] > .rf-device-mark::before { inset: 1px 0 4px; }
+  .rf-device[data-device="desktop"] > .rf-device-mark::after { content: ""; position: absolute; right: 5px; bottom: 1px; left: 5px; height: 1.5px; background: currentColor; }
+  .rf-device[data-device="tablet"] > .rf-device-mark::before { inset: 1px 3px; }
+  .rf-device[data-device="phone"] > .rf-device-mark::before { inset: 1px 5px; }
   .rf-ver-btn { font-variant-numeric: tabular-nums; }
   .rf-ver-btn[data-earlier] { color: var(--ink); }
   .rf-ver-btn[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
@@ -96,6 +106,11 @@
   .rf-body { display: flex; flex: 1 1 0; min-height: 0; }
   .rf-stage { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--surface); }
   .rf-design { display: block; width: 100%; height: 100%; border: 0; }
+  /* a tablet's or a phone's width: the page and its pins in one box, centred, the window's rest set back */
+  .rf-stage[data-device] { overflow: auto hidden; background: var(--line); }
+  .rf-stage[data-device] > .rf-design { box-shadow: 0 0 0 1px var(--edge); }
+  .rf-stage[data-device="tablet"] > :is(.rf-design, .rf-pins) { width: min(768px, 100cqi); margin-inline: auto; }
+  .rf-stage[data-device="phone"] > :is(.rf-design, .rf-pins) { width: min(375px, 100cqi); margin-inline: auto; }
   .rf-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
   .rf-pin { position: absolute; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; margin: 0; padding: 0 var(--mark-pad); border: 1.5px solid var(--ink); border-radius: var(--radius-s); background: var(--surface); color: var(--ink); font-size: var(--fs-meta); font-weight: 600; line-height: 1; box-shadow: 0 0 0 2px var(--surface); pointer-events: auto; cursor: pointer; }
   .rf-pin[data-mine] { background: var(--ink); color: var(--surface); }
@@ -135,6 +150,7 @@
   /* narrower windows (tablet 768 and below): round title takes a slim full-width line above the controls */
   @container app (max-width: 63.99em) {
     .rf-round { order: -1; flex: 0 0 100%; max-width: none; padding: var(--space-1) var(--space-3) 0; font-size: var(--fs-meta); line-height: var(--lh-meta); }
+    .rf-round-name { max-width: none; }
     .rf-round-sep { display: none; }
     .rf-title { flex: 1 1 0; max-width: none; }
     .rf-pick { order: 3; flex: 0 0 100%; padding-left: var(--space-1); }
@@ -158,6 +174,13 @@
     .rf[data-pinning] .rf-fb { max-height: none; }
     .rf[data-pinning] :is(.rf-fb-head, .rf-notes, .rf-none, .rf-name, .rf-write) { display: none; }
     .rf[data-pinning] .rf-foot { padding-block: var(--space-3); border-top: 0; }
+  }
+  /* a width the window does not pass is not offered (768 px is 54.86em here); one in use stays in sight */
+  @container app (max-width: 54.9em) {
+    .rf-device[data-device="tablet"]:not([aria-pressed="true"]) { display: none; }
+  }
+  @container app (max-width: 30em) {
+    .rf-devices { display: none; }
   }
   /* phone (375): states menu full width; version starts row 2 before states */
   @container app (max-width: 30em) {

@@ -11,7 +11,9 @@
  * (`./shown.tsx`): `Changed`, on at the start, steps through what the version changed from page to page and lists only
  * that; opening anything unchanged is `All` until the reviewer picks `Changed` again. The bar also holds Feedback
  * (for any member on a shared, unshared or private build, and for a visitor on a shared build) and the version
- * switcher (with a compact earlier-version strip below the bar when inspecting an earlier version).
+ * switcher (with a compact earlier-version strip below the bar when inspecting an earlier version). In a window wider
+ * than a tablet's or a phone's, one control lays the page out at that width inside the same window; pins sit on the page
+ * at any width. The number beside a page or a state in the lists is the one the bar shows once it is open.
  */
 import {
   useCallback,
@@ -39,6 +41,7 @@ import {
 import {
   anchorWords,
   changedSteps,
+  DEVICES,
   draftPast,
   firstState,
   mentions,
@@ -55,6 +58,7 @@ import {
   type PageState,
   type PinAnchor,
   type ReviewAway,
+  type ReviewDevice,
   type ReviewNote,
   type ReviewPin,
   type ReviewVersion,
@@ -97,6 +101,9 @@ export interface ReviewFrameProps {
   hrefOf: (entry: string, state: string | null) => string;
   srcOf: (entry: string, state: string | null) => string;
   onOpen: (entry: string, state: string | null) => void;
+  /** The width the page is laid out at; it stays over a change of page, state and version. */
+  device: ReviewDevice;
+  onDevice: (device: ReviewDevice) => void;
   /** Feedback for the viewer, or null when Feedback is off (e.g. an unshared build for a non-member or a preset). */
   feedback: ReviewFeedback | null;
   versions?: ReviewVersions | null;
@@ -325,6 +332,8 @@ export function ReviewFrame({
   hrefOf,
   srcOf,
   onOpen,
+  device,
+  onDevice,
   feedback,
   versions,
   drawn = NONE_DRAWN,
@@ -544,7 +553,8 @@ export function ReviewFrame({
     const marks: Record<string, Mark> = {};
     for (const p of shown) {
       const found = find(doc, p.anchor);
-      if (found) marks[p.n] = markOf(String(p.n), found);
+      // What this width hides has no box to mark.
+      if (found && found.getClientRects().length > 0) marks[p.n] = markOf(String(p.n), found);
     }
     if (pinning) {
       const aim = hover.current?.isConnected ? hover.current : target ? find(doc, target) : null;
@@ -673,6 +683,17 @@ export function ReviewFrame({
       hover.current = null;
     };
   }, [pinning, showFb, loads, place, measure]);
+
+  // A tablet's and a phone's scrollbar takes no room, so the page keeps the whole width it is laid out at.
+  useEffect(() => {
+    if (device === "desktop") return;
+    const doc = frame.current?.contentDocument;
+    if (!doc?.head) return;
+    const bars = doc.createElement("style");
+    bars.textContent = "html{scrollbar-width:none}html::-webkit-scrollbar{display:none}";
+    doc.head.append(bars);
+    return () => bars.remove();
+  }, [device, loads]);
 
   const showBar = (on: boolean) => {
     refocus.current = true;
@@ -829,7 +850,7 @@ export function ReviewFrame({
 
   const first = (p: DesignManifestPage) => firstState(p, roundStates, effectiveChanges);
 
-  const stateItem = (s: PageState, n: number | null, changed = false) => (
+  const stateItem = (s: PageState, n: number, changed = false) => (
     <a
       key={s.key}
       className={changed ? "menu-item is-changed" : "menu-item"}
@@ -845,11 +866,9 @@ export function ReviewFrame({
         {changed ? <span className="rf-dot" aria-hidden="true" /> : null}
         <span>{s.label}</span>
       </span>
-      {n === null ? null : (
-        <span className="menu-end" aria-hidden="true">
-          {n}
-        </span>
-      )}
+      <span className="menu-end" aria-hidden="true">
+        {n}
+      </span>
     </a>
   );
 
@@ -1056,7 +1075,7 @@ export function ReviewFrame({
                                 <p id={restTitle} className="menu-title">
                                   {REVIEW.states.rest}
                                 </p>
-                                {tiers.rest.map((s) => stateItem(s, null, false))}
+                                {tiers.rest.map((s, i) => stateItem(s, primary.length + i + 1, false))}
                               </div>
                             ) : null}
                           </div>
@@ -1108,6 +1127,22 @@ export function ReviewFrame({
               </p>
             </div>
           ) : null}
+          <div className="seg rf-devices" role="group" aria-label={REVIEW.devices.label}>
+            {DEVICES.map((d) => (
+              <button
+                key={d}
+                type="button"
+                className="seg-item rf-device"
+                data-device={d}
+                aria-pressed={device === d}
+                aria-label={REVIEW.devices[d]}
+                title={REVIEW.devices[d]}
+                onClick={() => onDevice(d)}
+              >
+                <span className="rf-device-mark" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
           {versionList && versions && version !== null && newest !== null ? (
             <div className="rf-ver">
               <button
@@ -1146,6 +1181,7 @@ export function ReviewFrame({
                             <span className="menu-name rf-ver-name">
                               {V.name(v.n)}
                               {v.n === newest ? <Badge>{V.newest}</Badge> : null}
+                              {v.signed ? <Badge>{V.signed}</Badge> : null}
                             </span>
                             <span className="menu-end">{v.closed ? F.notShared : V.notes(v.notes)}</span>
                             <span className="menu-sub">
@@ -1233,7 +1269,7 @@ export function ReviewFrame({
       ) : null}
 
       <div className="rf-body">
-        <div className="rf-stage">
+        <div className="rf-stage" data-device={device === "desktop" ? undefined : device}>
           <iframe
             ref={frame}
             className="rf-design"

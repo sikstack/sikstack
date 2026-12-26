@@ -1,4 +1,4 @@
-// The design review frame's rules as pure functions (next version for P170-v1): the frame's pages and where the open
+// The design review frame's rules as pure functions: the frame's pages and where the open
 // one sits among them, per-version changed vs unchanged state tiers harmonized with round states, a note's plain text
 // and the pins it mentions, a design's versions, what the frame makes of an address the framed page asks for, and the
 // frame's own addresses on the design host (`/_review/`, `web/review`). No React and no I/O.
@@ -63,7 +63,13 @@ export interface ReviewVersion {
   changes?: DesignChanges | null;
   /** The reader cannot open it: a share-link visitor, on a version whose share link is off. */
   closed?: boolean;
+  /** The version signed off. */
+  signed?: boolean;
 }
+
+/** The widths the frame lays its page out at: the window's own, a tablet's (768 px) and a phone's (375 px). */
+export const DEVICES = ["desktop", "tablet", "phone"] as const;
+export type ReviewDevice = (typeof DEVICES)[number];
 
 /**
  * A click the design does not cover.
@@ -390,6 +396,7 @@ export interface ReviewBuildVersion {
   title?: string | null;
   notes: number;
   changes?: DesignChanges | null;
+  signed?: boolean;
   frame: string | null;
 }
 
@@ -400,21 +407,33 @@ export function isEarlier(build: Pick<ReviewBuild, "versions">): boolean {
   return versions.open < versions.list[versions.list.length - 1].n;
 }
 
-/** The frame's address on a version, keeping the page and state on screen. */
-export function versionHref(version: ReviewBuildVersion, open: { entry: string; state: string | null }): string | null {
+/** The frame's address on a version, keeping the page and state on screen and the width in use. */
+export function versionHref(
+  version: ReviewBuildVersion,
+  open: { entry: string; state: string | null },
+  device: ReviewDevice = "desktop",
+): string | null {
   if (version.frame === null) return null;
-  if (version.frame === REVIEW_PREFIX) return reviewHref(open.entry, open.state);
+  if (version.frame === REVIEW_PREFIX) return reviewHref(open.entry, open.state, device);
   const page = `page=${encodeURIComponent(open.entry)}`;
   const state = open.state === null ? "" : `&state=${encodeURIComponent(open.state)}`;
-  return `${version.frame}${version.frame.includes("?") ? "&" : "?"}${page}${state}`;
+  return `${version.frame}${version.frame.includes("?") ? "&" : "?"}${page}${state}${widthPart(device)}`;
 }
 
 export const REVIEW_PREFIX = "/_review/";
 export const REVIEW_READ = "/_review/api/build";
 
-export function reviewHref(entry: string, state: string | null): string {
+/** The frame's own address: a page, its state, and the width when it is not the window's own. */
+export function reviewHref(entry: string, state: string | null, device: ReviewDevice = "desktop"): string {
   const page = `${REVIEW_PREFIX}?page=${encodeURIComponent(entry)}`;
-  return state === null ? page : `${page}&state=${encodeURIComponent(state)}`;
+  return `${page}${state === null ? "" : `&state=${encodeURIComponent(state)}`}${widthPart(device)}`;
+}
+
+const widthPart = (device: ReviewDevice) => (device === "desktop" ? "" : `&width=${device}`);
+
+/** The width the frame's address names; the window's own when it names none this frame knows. */
+export function deviceFrom(query: URLSearchParams): ReviewDevice {
+  return DEVICES.find((d) => d === query.get("width")) ?? "desktop";
 }
 
 export function reviewSrc(entry: string, state: string | null): string {

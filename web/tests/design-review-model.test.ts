@@ -10,6 +10,7 @@ import {
   ANCHOR_WORDS_MAX,
   anchorWords,
   changedSteps,
+  deviceFrom,
   draftPast,
   drawnBy,
   firstState,
@@ -84,9 +85,20 @@ describe("the frame's addresses", () => {
     expect(reviewHref("/feedback/", null)).toBe("/_review/?page=%2Ffeedback%2F");
     expect(reviewHref("/feedback/", "filed")).toBe("/_review/?page=%2Ffeedback%2F&state=filed");
     expect(reviewHref("/a b/", "x&y")).toBe("/_review/?page=%2Fa%20b%2F&state=x%26y");
+    expect(reviewHref("/feedback/", "filed", "desktop")).toBe(reviewHref("/feedback/", "filed"));
+    expect(reviewHref("/feedback/", "filed", "phone")).toBe("/_review/?page=%2Ffeedback%2F&state=filed&width=phone");
+    expect(reviewHref("/feedback/", null, "tablet")).toBe("/_review/?page=%2Ffeedback%2F&width=tablet");
     expect(reviewSrc("/feedback/", null)).toBe("/feedback/");
     expect(reviewSrc("/feedback/", "filed")).toBe("/feedback/?state=filed");
     expect(reviewSrc("/x/?a=1", "b c")).toBe("/x/?a=1&state=b%20c");
+  });
+
+  it("reads the width its address names, else the window's own", () => {
+    const at = (q: string) => deviceFrom(new URLSearchParams(q));
+    expect(at("page=%2F&width=tablet")).toBe("tablet");
+    expect(at("page=%2F&width=phone")).toBe("phone");
+    for (const q of ["page=%2F", "width=", "width=desktop", "width=900", "width=Phone", "width=toString"])
+      expect(at(q)).toBe("desktop");
   });
 
   it("opens the page and state its address names, else the first page and the page's first state", () => {
@@ -362,6 +374,14 @@ describe("versions on the design host (P121.S6)", () => {
     );
     expect(versionHref(v(2, "/_review/"), open)).toBe(reviewHref("/feedback/", "filed"));
     expect(versionHref(v(3, null), open)).toBeNull();
+  });
+
+  it("keeps the width in use on every version it can open", () => {
+    expect(versionHref(v(1, "/_review/api/version?build=b1"), open, "phone")).toBe(
+      "/_review/api/version?build=b1&page=%2Ffeedback%2F&state=filed&width=phone",
+    );
+    expect(versionHref(v(2, "/_review/"), open, "tablet")).toBe(reviewHref("/feedback/", "filed", "tablet"));
+    expect(versionHref(v(3, null), open, "phone")).toBeNull();
   });
 
   it("calls a build earlier only when a newer version of its design exists", () => {

@@ -439,6 +439,8 @@ class Version:
     title: str | None = None
     #: Per-version changed pages and states (``None`` on v1 or when no diff exists).
     changes: dict[str, Any] | None = None
+    #: Whether the operator's sign-off marked the build (``signed_at``).
+    signed: bool = False
 
 
 #: The longest chain walked either way: a project keeps about ten builds, so a real one is far shorter.
@@ -535,6 +537,7 @@ async def versions(project_id: UUID, build_id: str) -> list[Version]:
                         DesignBuildModel.share_token,
                         DesignBuildModel.title,
                         DesignBuildModel.changes,
+                        DesignBuildModel.signed_at,
                     ).where(DesignBuildModel.project_id == project_id)
                 )
             ).all()
@@ -569,6 +572,7 @@ async def versions(project_id: UUID, build_id: str) -> list[Version]:
             ),
             title=by_id[bid].title,
             changes=by_id[bid].changes,
+            signed=by_id[bid].signed_at is not None,
         )
         for i, bid in enumerate(ids)
     ]

@@ -32,6 +32,10 @@ Design rounds you can judge at a glance.
   mark could not be sent, the same command later sends only the mark. `design-builds` shows `signed=yes`, and
   `design-delete` still removes a signed build. Signed builds have no limit on disk: the daily mail to the server's
   operator stays the only watch on it.
+- **The review frame shows a page at a tablet's and a phone's width.** Three marks in its bar lay the page out at the
+  window's own width, 768 px or 375 px without resizing the browser; the choice stays while you change the page, the state
+  or the version. The lists of pages and states, in the frame and on the build's page on sikstack, number each item as the
+  bar counts it, and a version you signed says `Signed`. It needs the server's update, not the plugin's.
 - **A publish with `--revises` is recorded in its slice too,** so the sign-off after it finds the right build.
 - **The widths a page is judged at are said once,** in the design folder's `TASTE.md` under `## Widths`; the brief, the
   agents, the review and the layout check read them there.

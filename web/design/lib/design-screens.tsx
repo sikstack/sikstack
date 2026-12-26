@@ -5,8 +5,8 @@ import { useState } from "react";
 
 import { DesignListView } from "@/sikstack/design/list";
 
-import type { DesignManifestPage } from "../next/sikstack/design/model";
-import { DesignBuildGone, DesignBuildView } from "../next/sikstack/design/viewer";
+import type { DesignManifestPage } from "@/sikstack/design/model";
+import { DesignBuildGone, DesignBuildView } from "@/sikstack/design/viewer";
 import {
   DESIGN_LISTS,
   DESIGN_PART,
@@ -29,8 +29,8 @@ import { DESIGN_BUILD_STATES, DESIGN_LIST_STATES } from "./page-states";
 import { StatePage } from "./states";
 
 /**
- * The Design service's screens (P77, updated for P170-v1): the list and a build's viewer, drawn by production's
- * components (`src/sikstack/design/`; the viewer its next version, `next/sikstack/design/`) inside the Shell, on recorded + made P170-v1 answers (`design-data.ts`).
+ * The Design service's screens: the list and a build's viewer, drawn by production's
+ * components (`src/sikstack/design/`) inside the Shell, on recorded and made answers (`design-data.ts`).
  */
 
 type ListState = (typeof DESIGN_LIST_STATES.list)[number]["key"];

@@ -427,6 +427,28 @@ def test_the_frames_read_answers_the_version_chain_with_numbers_notes_and_addres
     assert [v["frame"] for v in seen["list"]] == [f"/_review/api/version?build={v1}", None, "/_review/"]
 
 
+def test_a_signed_version_is_true_in_both_reads_and_a_visitor_gets_the_word_alone(db, frame):
+    client, _engine, _tmp = db
+    owner = _account(client)
+    v1 = _version(client, owner)
+    v2 = _version(client, owner, revises=v1)
+    marked = _sign(client, owner, v1).json()["signed_at"]
+    email = client.get("/auth/me", headers=owner["session"]).json()["user"]["email"]
+
+    own = client.get(f"/app/projects/{owner['project']}/design/builds/{v2}", headers=owner["session"]).json()
+    assert [(v["n"], v["signed"]) for v in own["versions"]] == [(1, True), (2, False)]
+    read = _member(client, owner, v2).get("/_review/api/build").json()["versions"]
+    assert [(v["n"], v["signed"]) for v in read["list"]] == [(1, True), (2, False)]
+
+    guest = _guest(client, owner, v2, _shared(client, owner, v2))
+    answer = guest.get("/_review/api/build")
+    seen = answer.json()["versions"]
+    assert [v["signed"] for v in seen["list"]] == [True, False]
+    assert {key for v in seen["list"] for key in v} == {"n", "build", "at", "title", "notes", "changes", "signed", "frame"}
+    assert "signed_at" not in answer.text and marked not in answer.text
+    assert email not in answer.text and email.split("@")[0] not in answer.text
+
+
 # -- 5. stepping between versions ------------------------------------------------------------------
 
 
@@ -449,6 +471,15 @@ def test_stepping_moves_a_member_by_a_ticket_and_a_visitor_by_the_share_link_to_
     assert landed.status_code == 303 and landed.headers["location"] == "/_review/?page=%2Fsystem%2F&state=full"
     assert there.get("/_review/api/build").json()["versions"]["open"] == 1
     # And back to v2, with no page asked: the frame's first.
+    # The width the page is laid out at goes along; one the frame does not know is dropped, and so is a bare one.
+    for asked, kept in [("tablet", "&width=tablet"), ("phone", "&width=phone"), ("desktop", ""), ("900", ""), ("", "")]:
+        step = member.get(f"/_review/api/version?build={v1}&page=/system/&state=full&width={asked}")
+        assert parse_qs(urlsplit(step.headers["location"]).query)["next"] == [
+            f"/_review/?page=%2Fsystem%2F&state=full{kept}"
+        ]
+        landed = _enter(_origin(v1), step.headers["location"])
+        assert landed.status_code == 303
+        assert landed.headers["location"] == f"/_review/?page=%2Fsystem%2F&state=full{kept}"
     back = there.get(f"/_review/api/version?build={v2}")
     assert back.status_code == 303 and parse_qs(urlsplit(back.headers["location"]).query)["next"] == ["/_review/"]
 

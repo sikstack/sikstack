@@ -1,7 +1,7 @@
 /**
- * The Design service's words (P77, next version for P170-v1): the project's list of design rounds, a build's viewer
- * with version switching and per-version change cues, and the review frame. A viewer only: no comment, pick,
- * sign-off, edit, delete or publish on the web (publishing and deleting are the CLI's).
+ * The Design service's words: the project's list of design rounds, a build's viewer with version switching and
+ * per-version change cues, and the review frame. A viewer only: no comment, pick, sign-off, edit,
+ * delete or publish on the web (publishing and deleting are the CLI's).
  */
 export const DESIGN = {
   title: "Design",
@@ -57,6 +57,8 @@ export const DESIGN = {
     name: (n: number) => `Version ${n}`,
     newest: "Newest",
     earlier: "Earlier",
+    /** The version signed off. */
+    signed: "Signed",
     earlierNotice: (at: number, of: number) => `Version ${at} of ${of}`,
     earlierRest: "An earlier version.",
     openNewest: (n: number) => `Open version ${n}`,
@@ -115,9 +117,9 @@ export const DESIGN = {
     text: (project: string) => `This build was deleted, or it isn’t part of ${project}.`,
   },
   /**
-   * The design review frame's words (P121, next version for P170-v1): the bar around one page of a build on the
-   * design host (`/_review/`), its round title, pages sheet with per-version changes, states dropdown with
-   * changed vs unchanged tiers, versions, earlier-version strip, away notice, and Feedback.
+   * The design review frame's words: the bar around one page of a build on the design host (`/_review/`), its
+   * round title, pages sheet with per-version changes, states dropdown with changed vs unchanged tiers, versions,
+   * earlier-version strip, away notice, and Feedback.
    */
   review: {
     pages: {
@@ -174,6 +176,13 @@ export const DESIGN = {
       nowRest: (state: string) => `${state}: not in this round`,
     },
     bar: { hide: "Hide", show: "Show the bar" },
+    /** The width the framed page is laid out at. */
+    devices: {
+      label: "Page width",
+      desktop: "Desktop, the whole window",
+      tablet: "Tablet, 768 px",
+      phone: "Phone, 375 px",
+    },
     versions: {
       title: "Versions",
       word: "Version",
@@ -183,6 +192,7 @@ export const DESIGN = {
       name: (n: number) => `Version ${n}`,
       newest: "Newest",
       earlier: "Earlier",
+      signed: "Signed",
       earlierLine: (at: number, of: number) => `Version ${at} of ${of}`,
       earlierRest: "Earlier",
       notes: (n: number) => (n === 0 ? "No notes" : n === 1 ? "1 note" : `${n} notes`),

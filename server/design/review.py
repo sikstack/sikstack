@@ -33,18 +33,20 @@ visitor as ``{"kind": "guest", "name": null}``. The build's own script shares th
 so it can read this too: the build is its org's own, and the read names only the person looking.
 The read also answers the design's versions (``versions_read``): each build of its chain
 (``store.chain``: what it revises back to the first, and its next versions), oldest first, with its
-number, id, when it was published, how many notes it got and the frame's address on it from here
+number, id, when it was published, how many notes it got, whether it is signed off (``signed``: true
+or false alone, for a visitor too; never when or by whom) and the frame's address on it from here
 (``frame``): ``/_review/`` for this build; ``/_review/api/version?build=<id>`` for another, which
-the frame completes with ``&page=<entry>[&state=<key>]``; ``null`` for a version the person looking
-cannot open (a share-link visitor, on a version whose share link is off). ``open`` is this build's
+the frame completes with ``&page=<entry>[&state=<key>][&width=<width>]``; ``null`` for a version the
+person looking cannot open (a share-link visitor, on a version whose share link is off). ``open`` is this build's
 number. A build that is not the last of its chain is an earlier version: the host's writes refuse it.
 
-**Stepping to another version** (``GET /_review/api/version?build=<id>&page=&state=``,
+**Stepping to another version** (``GET /_review/api/version?build=<id>&page=&state=&width=``,
 ``version_target``): the host moves the browser to that build's own host, with the way in this
 browser may take there: a member gets a fresh ticket (``/_open``), a share-link visitor that
 build's share link while it is on (``/_share/``); either lands in its frame at the same page and
-state when that build has them, else at its first page (the frame's own ``openFrom``). Only a
-build of this build's chain is answered; anything else is a 404.
+state when that build has them, else at its first page (the frame's own ``openFrom``). The width
+the page is laid out at goes along when it is one of ``WIDTHS``; any other is dropped, and the frame
+opens at the window's own. Only a build of this build's chain is answered; anything else is a 404.
 """
 
 from __future__ import annotations
@@ -70,6 +72,8 @@ BUILD = PREFIX + "api/build"
 NOTES = PREFIX + "api/notes"
 #: ``GET`` to step to another version of the design (``version_target``).
 VERSION = PREFIX + "api/version"
+#: The widths the frame's address may name (``DEVICES`` in ``review-model.ts``); without one, the window's own.
+WIDTHS = ("tablet", "phone")
 #: What every other path under the frame's API answers: nothing.
 API = PREFIX + "api/"
 
@@ -191,6 +195,7 @@ def versions_read(versions: list[Version], build_id: str, *, member: bool) -> di
                 "title": v.title,
                 "notes": v.notes,
                 "changes": None if v.n <= 1 else v.changes,
+                "signed": v.signed,
                 "frame": frame,
             }
         )
@@ -201,7 +206,7 @@ def version_target(
     versions: list[Version], asked: str | None, query: str
 ) -> tuple[Version, str] | None:
     """The version ``asked`` (a build id of this chain) and the frame's address to land on there,
-    ``/_review/?page=<entry>[&state=<key>]`` from this request's ``page`` and ``state``, or ``None``."""
+    ``/_review/?page=<entry>[&state=<key>][&width=<width>]`` from this request's, or ``None``."""
 
     found = next((v for v in versions if v.id == asked), None)
     if found is None:
@@ -210,7 +215,8 @@ def version_target(
     page = pairs.get("page")
     if not page or not page.startswith("/") or page.startswith("//") or len(page) > 2048:
         return found, PREFIX
-    return found, frame_href(page, pairs.get("state") or None)
+    width = pairs.get("width")
+    return found, frame_href(page, pairs.get("state") or None) + (f"&width={width}" if width in WIDTHS else "")
 
 
 def build_read(

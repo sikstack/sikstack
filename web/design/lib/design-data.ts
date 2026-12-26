@@ -16,7 +16,7 @@ import type {
   DesignChanges,
   DesignManifest,
   DesignManifestPage,
-} from "../next/sikstack/design/model";
+} from "@/sikstack/design/model";
 
 import { NOW, RECORDING } from "./recording";
 import { FULL_PAGES, FULL_TITLE, FULL_VERSIONS, fullBuildVersions, LONG_TITLE, longNames } from "./round-data";

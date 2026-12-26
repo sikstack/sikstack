@@ -4,8 +4,8 @@ import { useCallback, useState } from "react";
 
 import { UiRoot } from "@/sikstack/ui/root";
 
-import type { DesignChanges, DesignManifestPage } from "../next/sikstack/design/model";
-import { ReviewFrame, type ReviewFrameProps } from "../next/sikstack/design/review-frame";
+import type { DesignChanges, DesignManifestPage } from "@/sikstack/design/model";
+import { ReviewFrame, type ReviewFrameProps } from "@/sikstack/design/review-frame";
 import {
   DEVICES,
   framePages,
@@ -15,7 +15,7 @@ import {
   type ReviewPin,
   type ReviewVersion,
   type ReviewViewer,
-} from "../next/sikstack/design/review-model";
+} from "@/sikstack/design/review-model";
 import {
   REVIEW_AWAY,
   REVIEW_FEEDBACK,
@@ -40,7 +40,7 @@ import {
 import { StatePage } from "./states";
 
 /**
- * The design review frame's screens (P121 + P170-v1): draws the frame's next version, `next/sikstack/design/review-frame.tsx`,
+ * The design review frame's screens: draws `src/sikstack/design/review-frame.tsx`
  * around this build's own pages, covering human-readable round titles, untitled fallback, version switching with
  * change summaries, earlier-version strip, changed vs unchanged pages in the drawer, and 3-tier changed vs
  * unchanged states in the dropdown; and the page laid out at a tablet's and a phone's width, on `round-data.ts`'s

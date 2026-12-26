@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { DESIGN } from "@/content/design";
 import { DesignListView } from "@/sikstack/design/list";
 import * as model from "@/sikstack/design/model";
 import {
@@ -91,7 +92,19 @@ const render = (manifest: DesignManifest, more: Partial<Parameters<typeof Design
       ...more,
     }),
   );
-const rows = (html: string) => [...html.matchAll(/<li class="row design-page[^"]*"><a[^>]*>([^<]*)<\/a>/g)].map((m) => m[1]);
+/** Each page's number and name, as `1 Design`. */
+const numbered = (html: string) =>
+  [
+    ...html.matchAll(
+      /<li class="row design-page[^"]*"><div class="design-page-name"><span class="design-page-n">(\d+)<\/span><a[^>]*>([^<]*)<\/a>/g,
+    ),
+  ].map((m) => `${m[1]} ${m[2]}`);
+const rows = (html: string) => numbered(html).map((r) => r.replace(/^\d+ /, ""));
+/** Each state's number and label, down the page. */
+const states = (html: string) =>
+  [...html.matchAll(/<span class="design-state-n">(\d+)<\/span><a[^>]*>(.*?)<\/a>/g)].map(
+    (m) => `${m[1]} ${m[2].replace(/<[^>]*>/g, "")}`,
+  );
 const everyPage = "/projects/p/design/bxuwwi26kyuptsszqcenbfrwto/pages";
 /** Nothing of the whole design: neither its link nor the every-page list's heading or address. */
 const noWhole = (html: string) => {
@@ -107,6 +120,8 @@ describe("the viewer with a round", () => {
   it("lists only the round's pages, in the round's order, with their count and states, and no link to the whole design", () => {
     const html = render(m);
     expect(rows(html)).toEqual(["Design", "Feedback item"]);
+    expect(numbered(html)).toEqual(["1 Design", "2 Feedback item"]);
+    expect(states(html)).toEqual(["1 Offered", "2 Failed"]);
     expect(html).toContain("This round");
     expect(html).toContain(">2 pages<");
     noWhole(html);
@@ -257,7 +272,30 @@ describe("round titles, versions, and per-version changes in list and viewer", (
       { build: { ...BUILD, title: "Mail", changes: { pages: ["/mail/"], states: {} } }, versions },
     );
     expect(html).toMatch(/aria-pressed="true">Changed<span class="design-shown-n">2<\/span>/);
-    expect([...html.matchAll(/State ([a-dx])<\/a>/g)].map((m) => m[1]).sort()).toEqual(["a", "c"]);
+    expect(states(html)).toEqual(["1 State c", "2 State a"]);
+  });
+
+  it("numbers a page's states as the review frame counts them: changed, the round's others, then the rest", () => {
+    const page = { name: "Mail", entry: "/mail/", states: ["a", "b", "c", "d"].map((key) => ({ key, label: `State ${key}` })) };
+    const html = render(
+      { pages: [page], round: { pages: ["/mail/"], states: { "/mail/": ["c", "a"] } } } as DesignManifest,
+      {
+        build: { ...BUILD, title: "Mail", changes: { pages: ["/mail/"], states: { "/mail/": ["a"] } } },
+        versions,
+        initialAll: true,
+      },
+    );
+    expect(states(html)).toEqual(["1 State a", "2 State c", "3 State b", "4 State d"]);
+  });
+
+  it("says Signed on a signed version alone, in the version menu", () => {
+    const menu = (list: DesignBuildVersion[]) => render(m, { versions: list, initialVersionsOpen: true });
+    const word = `>${DESIGN.version.signed}<`;
+    const html = menu(versions.map((v) => ({ ...v, signed: v.n === 1 })));
+    expect(html.split(word).length - 1).toBe(1);
+    expect(html.indexOf(word)).toBeGreaterThan(html.indexOf("Version 1"));
+    // An older server says nothing of it.
+    expect(menu(versions)).not.toContain(word);
   });
 
   it("omits version switcher and diff groups on untitled v1 builds", () => {

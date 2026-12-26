@@ -1,4 +1,4 @@
-// The Design service's rules as pure functions (P77, next version for P170-v1): what a build's row and its viewer
+// The Design service's rules as pure functions: what a build's row and its viewer
 // show, including round titles, grouped version chains, latest-version-first entry, and per-version changed vs
 // unchanged page/state partitioning. No React and no I/O.
 
@@ -25,6 +25,8 @@ export interface DesignBuildVersion {
   title?: string | null;
   notes?: number;
   changes?: DesignChanges | null;
+  /** The version signed off (`signed_at` on its build's row; the read answers only whether). */
+  signed?: boolean;
 }
 
 /** A build as the members' routes answer it (`_build_json`, `member=True`). */
@@ -295,21 +297,4 @@ export function partitionPagesByChanges(
     else unchanged.push(p);
   }
   return changed.length > 0 ? { changed, unchanged } : null;
-}
-
-/**
- * Splits a page's states into `changed` and `unchanged` when `changes.states[page.entry]` names at least one valid
- * state of the page; returns null otherwise.
- */
-export function partitionPageStatesByChanges(
-  page: DesignManifestPage,
-  changes: DesignChanges | null | undefined,
-): { changed: NonNullable<DesignManifestPage["states"]>; unchanged: NonNullable<DesignManifestPage["states"]> } | null {
-  const states = page.states ?? [];
-  const keys = changes?.states?.[page.entry];
-  if (states.length === 0 || !Array.isArray(keys) || keys.length === 0) return null;
-  const changed = [...new Set(keys)].flatMap((k) => states.find((s) => s.key === k) ?? []);
-  if (changed.length === 0) return null;
-  const changedSet = new Set(changed.map((s) => s.key));
-  return { changed, unchanged: states.filter((s) => !changedSet.has(s.key)) };
 }

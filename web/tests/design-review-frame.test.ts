@@ -54,6 +54,8 @@ const frame = (props: Partial<ReviewFrameProps> = {}) =>
       hrefOf: reviewHref,
       srcOf: reviewSrc,
       onOpen: () => {},
+      device: "desktop",
+      onDevice: () => {},
       feedback: null,
       now: Date.UTC(2026, 11, 10),
       ...props,
@@ -80,9 +82,9 @@ describe("the bar", () => {
     expect(html).toContain(`aria-label="${REVIEW.states.previous}" aria-disabled="false"`);
     expect(html).toContain(`aria-label="${REVIEW.states.next}" aria-disabled="false"`);
     expect(html).toContain("Filed: state 2 of 3");
-    // Closed: no menu, and nothing pressed.
+    // Closed: no menu, and nothing pressed but the width in use.
     expect(html).not.toContain("rf-pick-menu");
-    expect(html).not.toContain("aria-pressed");
+    expect(count(html, 'aria-pressed="true"')).toBe(1);
   });
 
   it("opens the states menu in review order, the state on screen current, each at the frame's own address", () => {
@@ -112,6 +114,25 @@ describe("the bar", () => {
     // address and leaves `src` as it was).
     expect(html).toContain('src="/feedback/?state=filed" data-src="/feedback/?state=filed"');
     expect(html).toContain('title="Feedback, the design"');
+  });
+
+  it("offers three widths, the one in use pressed, and lays the page out at it", () => {
+    const pressed = (h: string) =>
+      [...h.matchAll(/data-device="(\w+)" aria-pressed="(\w+)" aria-label="([^"]+)"/g)].map((m) => [m[1], m[2], m[3]]);
+    const D = REVIEW.devices;
+    expect(html).toContain(`role="group" aria-label="${D.label}"`);
+    expect(pressed(html)).toEqual([
+      ["desktop", "true", D.desktop],
+      ["tablet", "false", D.tablet],
+      ["phone", "false", D.phone],
+    ]);
+    // The window's own width marks nothing on the stage; the page's address never holds the width.
+    expect(html).toContain('<div class="rf-stage">');
+    const phone = frame({ device: "phone", hrefOf: (entry, state) => reviewHref(entry, state, "phone") });
+    expect(pressed(phone).map((p) => p[1])).toEqual(["false", "false", "true"]);
+    expect(phone).toContain('<div class="rf-stage" data-device="phone">');
+    expect(phone).toContain('data-src="/feedback/?state=filed"');
+    expect(phone).toContain('href="/_review/?page=%2Ffeedback%2F&amp;state=open&amp;width=phone"');
   });
 
   it("has no states control on a page without states", () => {
@@ -240,7 +261,7 @@ describe("versions (P121.S6)", () => {
     { n: 2, at: "2026-12-09T12:00:00.000Z", notes: 2 },
     { n: 3, at: "2026-12-09T23:48:00.000Z", notes: 0 },
   ];
-  const versions = (open: number, rows: { n: number; at: string; notes: number; closed?: boolean }[] = list) => ({
+  const versions = (open: number, rows: { n: number; at: string; notes: number; closed?: boolean; signed?: boolean }[] = list) => ({
     list: rows,
     open,
     hrefOf: (n: number) => `/_review/api/version?build=b${n}&page=%2Ffeedback%2F`,
@@ -259,6 +280,18 @@ describe("versions (P121.S6)", () => {
     expect(html).toContain('href="/_review/api/version?build=b1&amp;page=%2Ffeedback%2F"');
     expect(html).toContain(">3 notes<");
     expect(html).not.toContain(`>${REVIEW.versions.earlier}<`);
+  });
+
+  it("says Signed on a signed version alone, for a visitor too, and nothing when the host does not say", () => {
+    const word = `>${REVIEW.versions.signed}<`;
+    const signed = list.map((v) => ({ ...v, signed: v.n === 2 }));
+    for (const viewer of [MEMBER, GUEST]) {
+      const html = frame({ versions: versions(3, signed), feedback: shared(viewer), initial: { versions: true } });
+      expect(count(html, word)).toBe(1);
+      expect(html.indexOf(word)).toBeGreaterThan(html.indexOf("Version 2<"));
+      expect(html.indexOf(word)).toBeLessThan(html.indexOf("Version 1<"));
+    }
+    expect(frame({ versions: versions(3), initial: { versions: true } })).not.toContain(word);
   });
 
   it("shows an earlier version's notes read only, with the way to the newest", () => {
@@ -735,7 +768,7 @@ describe("a round that names a page's states", () => {
     html.indexOf(`<span class="menu-name rf-state-name"><span>State ${label}</span></span>`);
   const stepOff = (html: string, which: string) => html.includes(`aria-label="${which}" aria-disabled="true"`);
 
-  it("lists the round's states first, numbered in its order, then a rule and the page's others, unnumbered", () => {
+  it("lists the round's states first, numbered in its order, then a rule and the page's others, numbered on", () => {
     const html = on("c", { initial: { states: true } });
     expect(count(html, 'class="rf-pick-part"')).toBe(1);
     expect(count(html, 'class="rf-pick-part is-rest"')).toBe(1);
@@ -747,11 +780,11 @@ describe("a round that names a page's states", () => {
     // The rule's section comes after the round's last state.
     expect(html.indexOf("is-rest")).toBeGreaterThan(at(html, "A"));
     expect(html.indexOf("is-rest")).toBeLessThan(at(html, "B"));
-    // Numbers: 1 and 2 on the round's; none on the others.
+    // Numbers: 1 and 2 on the round's; the others count on from there.
     expect(html).toContain('State C</span></span><span class="menu-end" aria-hidden="true">1</span>');
     expect(html).toContain('State A</span></span><span class="menu-end" aria-hidden="true">2</span>');
-    expect(html).toContain("State B</span></span></a>");
-    expect(html).toContain("State D</span></span></a>");
+    expect(html).toContain('State B</span></span><span class="menu-end" aria-hidden="true">3</span>');
+    expect(html).toContain('State D</span></span><span class="menu-end" aria-hidden="true">4</span>');
   });
 
   it("counts and steps over the round's states only: 1 / 2 on c, Previous off; Next off on a", () => {

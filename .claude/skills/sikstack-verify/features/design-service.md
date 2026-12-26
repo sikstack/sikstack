@@ -218,7 +218,7 @@ see 'document.querySelectorAll("iframe").length === 3' '[...document.querySelect
 js '() => { window.scrollTo(0, 0); return true; }' >/dev/null
 shot 02-options --full-page
 noerrors
-links=$(js '() => JSON.stringify([...document.querySelectorAll(".design-pages > .design-page > a")].map(a => [a.textContent, a.getAttribute("href")]))' \
+links=$(js '() => JSON.stringify([...document.querySelectorAll(".design-pages > .design-page > .design-page-name > a")].map(a => [a.textContent, a.getAttribute("href")]))' \
   | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))')
 manifest=$("$RUN" api GET "/app/projects/$PROJECT/design/builds/$OPT" | sed 1d)
 python3 - "$manifest" "$links" <<'PY' >"$EV/pages.tsv"
@@ -444,7 +444,7 @@ rm=$("$RUN" api GET "/app/projects/$PROJECT/design/builds/$RND" | sed 1d)
 must "the round's manifest names the two pages' entries, in the manifest's order" "$rm" \
   '[p["route"] for p in d["manifest"]["pages"] if p["entry"] in d["manifest"]["round"]["pages"]] == ["'"$WS_ROUTE"'", "'"$DB_ROUTE"'"] and len(d["manifest"]["round"]["pages"]) == 2'
 ALL=$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])["manifest"]["pages"]))' "$rm")
-rows() { js '() => JSON.stringify([...document.querySelectorAll(".design-pages > .design-page > a")].map(a => a.textContent))' | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))'; }
+rows() { js '() => JSON.stringify([...document.querySelectorAll(".design-pages > .design-page > .design-page-name > a")].map(a => a.textContent))' | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))'; }
 NOWHOLE=("!document.body.innerText.includes('whole design')" "!document.body.innerText.includes('Every page')" \
   '!document.querySelector("a[href$=\"/pages\"]")')
 for size in "1440 900" "375 812"; do
@@ -462,7 +462,7 @@ for size in "1440 900" "375 812"; do
 done
 pw resize 1440 900
 pw goto "$VIEW/$RND"
-wsrow=$(js '() => document.querySelector(".design-pages > .design-page > a").getAttribute("href")' | tr -d '"')
+wsrow=$(js '() => document.querySelector(".design-pages > .design-page > .design-page-name > a").getAttribute("href")' | tr -d '"')
 page=$(visit "$SESSION" "$WEB$wsrow")
 must "a round row (Workspace · Agenda) opens framed on the build's host" "$page" 'd["status"] == 200 and d["url"].startswith("'"$(host "$RND")"'/_review/?page=%2Fprojects%2F")'
 echo "round: the viewer lists the round's 2 pages of $ALL, no options, nothing of the whole design"

@@ -360,9 +360,9 @@ export const PAGES: readonly BuildPage[] = inOrder("the build's pages", [
     production: "review/app/page.tsx",
     entry: FRAME_ENTRY,
     reads: [
-      "next/sikstack/design/review-frame.tsx",
-      "next/sikstack/styles/design/review-frame.css",
-      "next/sikstack/design/review-model.ts",
+      "src/sikstack/design/review-frame.tsx",
+      "src/sikstack/styles/design/review-frame.css",
+      "src/sikstack/design/review-model.ts",
       "src/sikstack/design/model.ts roundPages",
       "lib/pages.ts (this build's pages and their states)",
       "data/sample/states/design-round.json (recorded: the round)",

@@ -551,7 +551,7 @@ async def _notes_api(request: Request, served: ServedBuild, entry: tokens.Entry,
 
 
 def _step(request: Request, entry: tokens.Entry, versions: list[store.Version]) -> Response:
-    """``GET /_review/api/version?build=<id>&page=&state=``: a 303 to another version of this build's
+    """``GET /_review/api/version?build=<id>&page=&state=&width=``: a 303 to another version of this build's
     design, on that build's own host, with the way in this browser may take there (``review``'s
     module text): a member's fresh ticket, or a visitor's share link of that build while it is on.
     A build outside the chain, or one this visitor cannot open, is a 404."""

@@ -14,7 +14,6 @@ import {
   MAX_FRAME_HEIGHT,
   pageShareUrl,
   partitionPagesByChanges,
-  partitionPageStatesByChanges,
   roundTitle,
   type DesignBuild,
   type DesignManifestPage,
@@ -170,11 +169,6 @@ describe("version chain grouping and per-version change helpers", () => {
     expect(partPages.changed.map((p) => p.entry)).toEqual(["/a/"]);
     expect(partPages.unchanged.map((p) => p.entry)).toEqual(["/b/"]);
     expect(partitionPagesByChanges(pages, { pages: ["/other/"] })).toBeNull();
-
-    const partStates = partitionPageStatesByChanges(pages[0], changes)!;
-    expect(partStates.changed.map((s) => s.key)).toEqual(["s2"]);
-    expect(partStates.unchanged.map((s) => s.key)).toEqual(["s1"]);
-    expect(partitionPageStatesByChanges(pages[0], { pages: ["/a/"], states: { "/a/": ["missing"] } })).toBeNull();
   });
 
   it("suppresses stale diff UI on v1 in DesignBuildView and never marks a changed page's states as Unchanged", () => {

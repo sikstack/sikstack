@@ -79,7 +79,7 @@ export const ITEM_STATES = pageStates("Agenda item", [
   { order: 12, key: "project-not-found", label: "Project not found", from: `${ITEM}/page.tsx:65 notFound() → workspace/not-found.tsx` },
 ]);
 const LIST = "src/sikstack/design/list.tsx";
-const VIEW = "next/sikstack/design/viewer.tsx";
+const VIEW = "src/sikstack/design/viewer.tsx";
 
 /** The Design list's states: grouped version chains with round titles and untitled fallback (`design-data.ts`). */
 export const DESIGN_LIST_STATES = pageStates("Design", [
@@ -95,7 +95,7 @@ export const DESIGN_BUILD_STATES = pageStates("Design build", [
   { order: 2, key: "options", label: "Options", from: `${VIEW} options side by side · recording design.details (manifest options)` },
   { order: 3, key: "shared", label: "Shared", from: `${VIEW} share on, Copy · recording design.details (share.on)` },
   { order: 4, key: "private", label: "Private", from: `${VIEW} one line · recording design.shareRefused (409)` },
-  { order: 5, key: "round", label: "Round v3 (newest, changes)", from: `${VIEW} roundTitle, version switcher (v3/3), partitionPagesByChanges & partitionPageStatesByChanges · made ROUND_V3_CHANGES` },
+  { order: 5, key: "round", label: "Round v3 (newest, changes)", from: `${VIEW} roundTitle, version switcher (v3/3), partitionPagesByChanges & stateTiers · made ROUND_V3_CHANGES` },
   { order: 6, key: "round-all", label: "Round v3: all, not only changed", from: `${VIEW} the Shown control on All: the changed groups, then Unchanged · made ROUND_V3_CHANGES` },
   { order: 7, key: "round-versions", label: "Round v3: versions open", from: `${VIEW} design-ver-menu open · made ROUND_BUILD_VERSIONS` },
   { order: 8, key: "round-earlier", label: "Round v2 (earlier version)", from: `${VIEW} design-earlier banner with Open version 3, Changed in v2 · made ROUND_V2_CHANGES` },
@@ -354,11 +354,11 @@ export const BACKLOG_STATES = pageStates("Backlog", [
  */
 /** The review frame's own entry: the frame never lists itself among the pages it frames. */
 export const FRAME_ENTRY = "/frame/";
-const RF = "next/sikstack/design/review-frame.tsx";
-const RM = "next/sikstack/design/review-model.ts";
+const RF = "src/sikstack/design/review-frame.tsx";
+const RM = "src/sikstack/design/review-model.ts";
 export const REVIEW_FRAME_STATES = pageStates("Review frame", [
   { order: 1, key: "states", label: "A page with states", from: `${RF} round title in bar + states dropdown closed · manifest pages[].states, a round's build, shared` },
-  // The page laid out at a tablet's and a phone's width, in the same window (`next/`).
+  // The page laid out at a tablet's and a phone's width, in the same window.
   { order: 2, key: "tablet", label: "At a tablet's width", from: `${RF} .rf-stage data-device, 768 px` },
   { order: 3, key: "phone", label: "At a phone's width", from: `${RF} .rf-stage data-device, 375 px; a page longer than the window` },
   { order: 4, key: "phone-dialog", label: "At a phone's width: a dialog open", from: `${RF} .rf-stage data-device · the framed page's own dialog` },

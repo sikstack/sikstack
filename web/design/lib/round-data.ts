@@ -1,11 +1,11 @@
-import type { DesignBuildVersion, DesignChanges, DesignManifestPage } from "../next/sikstack/design/model";
-import type { ReviewVersion } from "../next/sikstack/design/review-model";
+import type { DesignBuildVersion, DesignChanges, DesignManifestPage } from "@/sikstack/design/model";
+import type { ReviewVersion } from "@/sikstack/design/review-model";
 import { NOW, PROJECT, RECORDING } from "./recording";
 
 /**
  * A round at the size a phase's design stop reaches, for the review frame and the build's page: **made**, every line of
  * it, over this build's own pages, so each screen opens for real. Four pages and 33 states of a build of 23 pages; six
- * versions, the third signed off (no API answers `signed` yet; the build's row holds `signed_at`).
+ * versions, the third signed off (the reads answer `signed`; the recording is older).
  */
 
 const project = `/projects/${encodeURIComponent(PROJECT)}/`;

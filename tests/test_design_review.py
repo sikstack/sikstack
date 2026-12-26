@@ -3,7 +3,7 @@
 Postgres-gated like ``test_design_builds`` (whose fixture and helpers it uses). The frame's
 export (``KB_DESIGN_FRAME_DIR``, a stand-in folder here) is served under ``/_review/`` after the
 admission every path gets (a member's or a share cookie; nobody else, never a frame session's
-host); ``/_review/api/build`` is its read (pages, round, title); the ways in
+host); ``/_review/api/build`` is its read (pages, round, title, sharing, who looks); the ways in
 land on the frame, the page list links into it, and a top-level visit to a frame page moves into
 it. Every answer of a build's friendly name, the frame's included, carries ``frame-ancestors 'self'
 <app>`` while the frame is served; every other answer (no export, a frame session's host, an old
@@ -258,6 +258,7 @@ def test_a_friendly_names_refusals_before_its_build_is_found_say_self_while_the_
         return {
             "named deleted page": member.get("/system/", headers={"Sec-Fetch-Dest": "iframe"}),
             "named deleted frame": member.get("/_review/"),
+            "named deleted note": member.post("/_review/api/notes", json={"body": "x"}),
             "session deleted": frame_host.get("/system/", headers={"Sec-Fetch-Dest": "iframe"}),
         }
 
@@ -279,7 +280,7 @@ def test_a_friendly_names_refusals_before_its_build_is_found_say_self_while_the_
     assert gone.status_code in (200, 204), gone.text
     after = deleted()
     assert {k: r.status_code for k, r in after.items()} == {
-        "named deleted page": 404, "named deleted frame": 404, "session deleted": 404,
+        "named deleted page": 404, "named deleted frame": 404, "named deleted note": 404, "session deleted": 404,
     }
     assert b"does not exist, or was deleted" in after["named deleted page"].content
     for kind, res in after.items():
@@ -326,7 +327,7 @@ def test_every_answer_carries_the_design_origins_headers(db, frame):
     }
     # 'self' only where the frame is served: a build's friendly name, once the build is found, while the host serves
     # the frame. A frame session's host never serves it, a host that names no build serves nothing, and a write
-    # and the health check are answered before any build is looked up.
+    # outside the frame's API and the health check are answered before any build is looked up.
     base = {"session 404", "session page", "no build", "old host", "healthz", "405"}
     for kind, res in answers.items():
         assert res.headers["content-security-policy"] == (BASE_CSP if kind in base else CSP), kind
@@ -337,25 +338,6 @@ def test_every_answer_carries_the_design_origins_headers(db, frame):
         assert res.headers["cache-control"] == "no-store, no-transform", kind
         assert res.headers["x-robots-tag"] == "noindex", kind
         assert "x-frame-options" not in res.headers, kind
-
-
-def test_every_write_is_refused_and_the_notes_address_is_a_404(db, frame):
-    client, _engine, _tmp = db
-    owner = _account(client)
-    a = _round_build(client, owner)
-    member, guest = _member(client, owner, a), _origin(a)
-    assert guest.get(_shared(client, owner, a)).status_code == 303
-    session = client.post(f"/app/projects/{owner['project']}/design/builds/{a}/frame", headers=owner["session"])
-    framed, old = _at(urlsplit(session.json()["origin"]).netloc), _at(f"{a}.design.test")
-    own = {"Origin": str(member.base_url)}
-    for who, browser in {"member": member, "guest": guest, "session": framed, "old host": old}.items():
-        for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
-            for path in ("/", "/_review/", "/_review/api/build", "/_review/api/notes", "/_review/api/notes/n1"):
-                res = browser.request(method, path, json={"text": "x", "name": "M"}, headers=own)
-                assert res.status_code == 405, (who, method, path)
-    for browser in (member, guest):
-        assert browser.get("/_review/api/notes").status_code == 404
-        assert browser.get("/_review/api/build").status_code == 200
 
 
 # -- 3. the prefix is the host's: the upload refuses a page under it -----------------------------
@@ -480,7 +462,7 @@ def test_a_top_level_visit_to_a_frame_page_moves_into_the_frame(db, frame):
 # -- 5. the frame's read --------------------------------------------------------------------------
 
 
-def test_the_frames_read_names_the_pages_round_and_title(db, frame):
+def test_the_frames_read_names_the_pages_round_title_sharing_and_viewer(db, frame):
     client, engine, _tmp = db
     owner = _account(client)
     a = _round_build(client, owner)
@@ -488,10 +470,11 @@ def test_the_frames_read_names_the_pages_round_and_title(db, frame):
     read = member.get("/_review/api/build")
     assert read.status_code == 200 and read.headers["content-type"] == "application/json"
     body = read.json()
+    email = client.get("/auth/me", headers=owner["session"]).json()["user"]["email"]
     # A build published once is its design's one version (``test_design_versions`` has the chain).
     versions = body.pop("versions")
-    assert versions["open"] == 1 and [(v["n"], v["build"], v["frame"]) for v in versions["list"]] == [
-        (1, a, "/_review/")
+    assert versions["open"] == 1 and [(v["n"], v["build"], v["notes"], v["frame"]) for v in versions["list"]] == [
+        (1, a, 0, "/_review/")
     ]
     assert body == {
         "title": "Build c0ffee1",
@@ -505,12 +488,17 @@ def test_the_frames_read_names_the_pages_round_and_title(db, frame):
         "round": {"pages": ["/feedback/", "/system/"]},
         "changes": None,
         "options": {"name": "Header", "entry": "/options/", "directions": [{"label": "Calm", "entry": "/options/?direction=a"}]},
+        "shared": False,
+        "viewer": {"kind": "member", "name": email.split("@")[0], "account": email},
     }
 
-    # A visitor reads the same.
+    link = _shared(client, owner, a)
+    assert member.get("/_review/api/build").json()["shared"] is True
     guest = _origin(a)
-    guest.get(_shared(client, owner, a))
-    assert guest.get("/_review/api/build").json() == read.json()
+    guest.get(link)
+    read = guest.get("/_review/api/build").json()
+    assert read["viewer"] == {"kind": "guest", "name": None} and read["shared"] is True
+    assert email not in str(read)
 
     # A manifest stored before the upload read it strictly: its junk is left out, as in the page list.
     junk = {
@@ -596,12 +584,14 @@ def test_build_read_suppresses_changes_on_solo_and_v1_builds():
     stale = {"pages": ["/feedback/"], "states": {}}
     v2_changes = {"pages": ["/system/"], "states": {"/system/": ["full"]}}
 
-    solo = build_read(ROUND_MANIFEST, title="Solo Build", versions=None, changes=stale)
+    solo = build_read(ROUND_MANIFEST, title="Solo Build", shared=False, member="alice@example.com", versions=None, changes=stale)
     assert solo["changes"] is None
 
     v1 = build_read(
         ROUND_MANIFEST,
         title="Round 1",
+        shared=False,
+        member="alice@example.com",
         versions={"open": 1, "list": [{"n": 1, "id": "baaaaaaaaaaaaaaaaaaaaaaaaa", "current": True}]},
         changes=stale,
     )
@@ -610,6 +600,8 @@ def test_build_read_suppresses_changes_on_solo_and_v1_builds():
     v2 = build_read(
         ROUND_MANIFEST,
         title="Round 2",
+        shared=False,
+        member="alice@example.com",
         versions={"open": 2, "list": [{"n": 1, "id": "baaaaaaaaaaaaaaaaaaaaaaaaa"}, {"n": 2, "id": "bbbbbbbbbbbbbbbbbbbbbbbbbb", "current": True}]},
         changes=v2_changes,
     )

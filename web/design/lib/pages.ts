@@ -1,9 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import type { DesignManifestPage } from "@/sikstack/design/model";
-
-import { buildPageIds, PATH_BUILD } from "./design-data";
+import { buildPageIds, DESIGN_PART } from "./design-data";
 import {
   ACCOUNT_STATES,
   AGENDA_STATES,
@@ -69,9 +67,9 @@ const feedback = Object.entries(RECORDING.feedback ?? {});
 const fbFiled = feedback.filter(([, f]) => f.agenda.items.length > 0).map(([id]) => id);
 const fbFree = feedback.filter(([, f]) => f.agenda.items.length === 0).map(([id]) => id);
 const builds = buildPageIds();
-// The viewer's entry is the build that shows a path when its address names no state (`design-data.ts` PATH_BUILD);
-// every other build page shows its own kind.
-const plain = PATH_BUILD;
+// The viewer's entry is a build in its first state (no options: not private, not shared, no options page), so the
+// page with no `state` shows the first state its widget lists; every other build page shows its own.
+const plain = DESIGN_PART.builds.find((b) => !b.private && !b.share.on && !b.options)?.id ?? builds[0];
 
 // The Library's reader (P122's design): the sample documents and the sample chapter (`reader-data.ts`, made).
 const READER_READS = [
@@ -221,7 +219,7 @@ export const PAGES: readonly BuildPage[] = inOrder("the build's pages", [
     entry: `${design}${plain}/`,
     entries: builds.map((id) => `${design}${id}/`),
     recording: true,
-    reads: ["design.details", "design.shareRefused", "design.gone", "next/sikstack/design/viewer.tsx", "lib/path-data.ts (made)"],
+    reads: ["design.details", "design.shareRefused", "design.gone"],
     states: DESIGN_BUILD_STATES,
   },
   // Org home (the signed plan design): production's page on its components, the Projects panel as a next version;
@@ -351,7 +349,7 @@ export const PAGES: readonly BuildPage[] = inOrder("the build's pages", [
     ],
     states: PROJECT_HOME_STATES,
   },
-  // The design review frame (its next version): sikstack's chrome around one page of a build, drawn around this build's own pages.
+  // The design review frame: sikstack's chrome around one page of a build, drawn around this build's own pages.
   // Production serves it on the design host at `/_review/` (`web/review/app/page.tsx`); `FRAME_ENTRY` here.
   {
     order: 19,
@@ -360,13 +358,15 @@ export const PAGES: readonly BuildPage[] = inOrder("the build's pages", [
     production: "review/app/page.tsx",
     entry: FRAME_ENTRY,
     reads: [
-      "next/sikstack/design/review-frame.tsx (the next version: a path first)",
-      "next/sikstack/styles/design/review-frame.css",
-      "next/sikstack/design/review-model.ts",
+      "src/sikstack/design/review-frame.tsx",
+      "src/sikstack/styles/design/review-frame.css",
+      "src/sikstack/design/review-model.ts",
+      "src/sikstack/design/model.ts roundPages",
       "lib/pages.ts (this build's pages and their states)",
-      "lib/path-data.ts (made: rounds with a path, their versions)",
-      "data/sample/states/design-round.json (recorded: a round without a path)",
-      "lib/answers.ts REVIEW_VERSIONS, REVIEW_ROUND_STATES, REVIEW_AWAY (made)",
+      "data/sample/states/design-round.json (recorded: the round)",
+      "lib/answers.ts REVIEW (made: notes and pins)",
+      "lib/answers.ts REVIEW_VERSIONS (made: three versions, each with its notes and pins)",
+      "lib/answers.ts REVIEW_AWAY (the Shell rail's own links, src/sikstack/shell/model.ts railFor)",
     ],
     states: REVIEW_FRAME_STATES,
   },
@@ -391,16 +391,6 @@ export const INDEX_PAGE: BuildPage = {
   reads: ["lib/pages.ts", "lib/page-states.ts"],
   states: null,
 };
-
-/** This build's pages as a viewer reads them (production's read of a build): the front page first, each with its states. */
-export function viewedPages(): DesignManifestPage[] {
-  return [INDEX_PAGE, ...PAGES].map(({ name, route, entry, states }) => ({
-    name,
-    route,
-    entry,
-    ...(states ? { states: states.list.map(({ key, label }) => ({ key, label })) } : {}),
-  }));
-}
 
 /** The source the build was made from, as `scripts/build.mjs` reads it before `next build`; null when it did not. */
 export function buildSource(): { commit: string; branch: string | null; dirty: boolean } | null {

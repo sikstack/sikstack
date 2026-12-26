@@ -29,7 +29,13 @@ import type {
 import { SHELL } from "@/content/app";
 import { railFor } from "@/sikstack/shell/model";
 
-import { pathKey, type ReviewAway } from "@/sikstack/design/review-model";
+import {
+  pathKey,
+  type ReviewAway,
+  type ReviewNote,
+  type ReviewPin,
+  type ReviewViewer,
+} from "@/sikstack/design/review-model";
 import type { DesignChanges } from "@/sikstack/design/model";
 
 import { ROUND_MANIFEST } from "./design-data";
@@ -388,15 +394,76 @@ export const BACKLOG_WORKSPACES: Record<"tasks" | "no-tasks", Workspace> = {
   "no-tasks": { ...BACKLOG_BASE, tasks: [] },
 };
 
-/** Where the review frame opens, on the recorded round (`data/sample/states/design-round.json`): its two pages. */
+/**
+ * The review frame's feedback: made, every line of it. No API answers a build's reviewer notes or pins yet (the
+ * frame is new), so the design holds what three reviewers would have left on the recorded round's build
+ * (`data/sample/states/design-round.json`, its two pages):
+ *
+ * - two sent notes, a share-link visitor's (a name she gave, in Korean) and a member's (the account's name as the
+ *   Agenda shows a person: the address before the `@`), mentioning four pins: three on the round's first page in
+ *   its first state, one on its second page in its `shared` state;
+ * - the note being written (the operator's own example sentence, with this build's next two numbers) and its two
+ *   pins, and the element the pointer rests on while the second is being placed;
+ * - who is looking: the recording's member, or a visitor before and after giving a name.
+ *
+ * A pin's anchor is a selector into the framed page as this build draws it.
+ */
 const [REVIEW_FIRST, REVIEW_SECOND] = ROUND_MANIFEST.round?.pages ?? [];
 if (!REVIEW_FIRST || !REVIEW_SECOND) throw new Error("the recorded round names fewer than two pages");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
+const FIRST_STATE = "offered";
+const COMMENT_PIN: ReviewPin = {
+  n: 5,
+  entry: REVIEW_FIRST,
+  state: FIRST_STATE,
+  anchor: { css: "section.panel", text: "Comment" },
+};
 
-export const REVIEW_OPEN = {
-  first: { entry: REVIEW_FIRST, state: "offered" },
-  /** The round's second page: a page with a few states. */
+export const REVIEW_FEEDBACK = {
+  first: { entry: REVIEW_FIRST, state: FIRST_STATE },
+  /** The round's second page in the state its pin (3) sits on: a page with a few states. */
   second: { entry: REVIEW_SECOND, state: "shared" },
+  member: {
+    kind: "member",
+    name: RECORDING.shell.email.split("@")[0],
+    account: RECORDING.shell.email,
+  } satisfies ReviewViewer,
+  visitor: { kind: "guest", name: null } satisfies ReviewViewer,
+  namedVisitor: { kind: "guest", name: "Hyunwoo Choi" } satisfies ReviewViewer,
+  notes: [
+    {
+      id: "n1",
+      by: { name: "Mina Park", guest: true },
+      at: ago(125),
+      text: "@1 Delete가 Drop 바로 옆이라 잘못 누를 것 같아요. @2 Unrated는 한 번만 보여도 충분해요.",
+    },
+    {
+      id: "n2",
+      by: { name: "joon", guest: false },
+      at: ago(40),
+      text: "@3 The share row reads well now. @4 Half of these facts are empty. Could the page hide what was not recorded?",
+    },
+  ] satisfies ReviewNote[],
+  pins: [
+    { n: 1, entry: REVIEW_FIRST, state: FIRST_STATE, anchor: { css: ".fi-acts" } },
+    { n: 2, entry: REVIEW_FIRST, state: FIRST_STATE, anchor: { css: ".fi-head .rating" } },
+    { n: 3, entry: REVIEW_SECOND, state: "shared", anchor: { css: ".design-share" } },
+    { n: 4, entry: REVIEW_FIRST, state: FIRST_STATE, anchor: { css: "dl.facts" } },
+  ] satisfies ReviewPin[],
+  /** The note being written, one pin placed and the next being aimed. */
+  pinning: {
+    text: "@5 이건 별로고 ",
+    pins: [COMMENT_PIN],
+    target: { css: ".fi-send .btn-primary" },
+  },
+  /** The note written: the operator's example sentence, on this build's numbers. */
+  draft: {
+    text: "@5 이건 별로고 @6 이건 그대로 갑시다. 나머지는 그대로 괜찮네요.",
+    pins: [
+      COMMENT_PIN,
+      { n: 6, entry: REVIEW_FIRST, state: FIRST_STATE, anchor: { css: ".fi-send .btn-primary" } },
+    ] satisfies ReviewPin[],
+  },
 };
 
 /**
@@ -422,7 +489,7 @@ export const REVIEW_ROUND_STATES = {
  * 2 drop states while leaving Design build unchanged).
  *
  * One thing is a stand-in: every version frames this build's own pages (a design build holds only itself), so an
- * earlier version shows the same page with its own change metadata, not the page as it was drawn then.
+ * earlier version shows the same page with its own notes, pins and change metadata, not the page as it was drawn then.
  */
 export const REVIEW_ROUND_TITLE = "Feedback actions and drop reason";
 export const REVIEW_UNTITLED_FALLBACK = "Build 54a2288";
@@ -432,12 +499,40 @@ export const REVIEW_VERSIONS: {
   at: string;
   title: string;
   changes: DesignChanges | null;
+  notes: ReviewNote[];
+  pins: ReviewPin[];
 }[] = [
   {
     n: 1,
     at: ago(26 * 60),
     title: REVIEW_ROUND_TITLE,
     changes: null,
+    notes: [
+      {
+        id: "v1-n1",
+        by: { name: "Mina Park", guest: true },
+        at: ago(25 * 60),
+        text: "@1 Delete가 Drop 바로 옆이라 잘못 누를 것 같아요.",
+      },
+      {
+        id: "v1-n2",
+        by: { name: "joon", guest: false },
+        at: ago(23 * 60),
+        text: "@2 Unrated is here and again under Details. @3 Half of these facts are empty. Could the page hide what was not recorded?",
+      },
+      {
+        id: "v1-n3",
+        by: { name: "Hyunwoo Choi", guest: true },
+        at: ago(21 * 60),
+        text: "@4 휴대폰에서는 공유 링크가 줄 밖으로 넘어가요.",
+      },
+    ],
+    pins: [
+      { n: 1, entry: REVIEW_FIRST, state: FIRST_STATE, anchor: { css: ".fi-acts" } },
+      { n: 2, entry: REVIEW_FIRST, state: FIRST_STATE, anchor: { css: ".fi-head .rating" } },
+      { n: 3, entry: REVIEW_FIRST, state: FIRST_STATE, anchor: { css: "dl.facts" } },
+      { n: 4, entry: REVIEW_SECOND, state: "shared", anchor: { css: ".design-share" } },
+    ],
   },
   {
     n: 2,
@@ -450,6 +545,24 @@ export const REVIEW_VERSIONS: {
         [REVIEW_SECOND]: ["shared"],
       },
     },
+    notes: [
+      {
+        id: "v2-n1",
+        by: { name: "Mina Park", guest: true },
+        at: ago(150),
+        text: "@1 Comment가 비어 있으면 이 칸은 안 보여도 될 것 같아요.",
+      },
+      {
+        id: "v2-n2",
+        by: { name: "joon", guest: false },
+        at: ago(95),
+        text: "@2 Add to agenda is the only filled button here. Good.",
+      },
+    ],
+    pins: [
+      { n: 1, entry: REVIEW_FIRST, state: FIRST_STATE, anchor: { css: "section.panel", text: "Comment" } },
+      { n: 2, entry: REVIEW_FIRST, state: FIRST_STATE, anchor: { css: ".fi-send .btn-primary" } },
+    ],
   },
   {
     n: 3,
@@ -461,6 +574,8 @@ export const REVIEW_VERSIONS: {
         [REVIEW_FIRST]: ["confirm-drop", "dropped"],
       },
     },
+    notes: [],
+    pins: [],
   },
 ];
 

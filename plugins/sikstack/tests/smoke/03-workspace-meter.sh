@@ -173,7 +173,7 @@ assert len(names) > 20 and not bad, bad
 import re, sys
 names = re.search(r"\{([^}]+)\}", " ".join(sys.stdin.read().split())).group(1).split(",")
 verbs = {"init", "next", "phase", "slice", "section", "review", "gate", "pr", "worktree", "repo", "close", "check"}
-design = {"design-sign", "design-publish", "design-builds", "design-delete", "design-link"}  # 2.0.0 retired the ten canvas commands; 2.1.0 publishes; 0.7.0 design-link, a one-line stub since 0.14.0
+design = {"design-sign", "design-publish", "design-feedback", "design-builds", "design-delete", "design-link"}  # 2.0.0 retired the ten canvas commands; 2.1.0 publishes; 0.7.0 design-link, a one-line stub since 0.14.0; 0.33.0 design-feedback
 agenda = {"agenda", "agenda-add", "agenda-accept", "agenda-propose", "agenda-item", "agenda-entry", "agenda-show",
           "agenda-split", "agenda-merge", "agenda-fold", "agenda-edit", "agenda-move", "agenda-solve", "agenda-drop",
           "agenda-reopen", "agenda-delete", "agenda-link", "agenda-unlink",
@@ -184,8 +184,8 @@ task = {"task"}  # 0.17.0: standalone work, task new | done | drop
 past = {"find"}  # 0.40.0: past work as record cards
 mirror = {"mirror"}  # 0.50.0: a local, unlinked copy of every record
 every = verbs | design | agenda | cloud | machine | task | past | mirror
-assert len(names) == 49 and set(names) == every, sorted(set(names) ^ every)
-' ) && ok "the engine's --help lists 49 commands: init and the eleven verbs, setup, feedback, library (0.18.0) and migrate, plus design-sign, the three publish verbs, design-link (a stub since 0.14.0), task (0.17.0), find (0.40.0), mirror (0.50.0) and the agenda, cloud and cold parts' own, no adapter command" \
+assert len(names) == 50 and set(names) == every, sorted(set(names) ^ every)
+' ) && ok "the engine's --help lists 50 commands: init and the eleven verbs, setup, feedback, library (0.18.0) and migrate, plus design-sign, the three publish verbs, design-feedback (0.33.0), design-link (a stub since 0.14.0), task (0.17.0), find (0.40.0), mirror (0.50.0) and the agenda, cloud and cold parts' own, no adapter command" \
   || bad "the engine's command list moved -- $(printf '%s\n' "$cg_help" | sed -n 2p)"
 card_ok() { # card_ok <text>: at most 2,048 bytes, no re-read, the pointer, the next action and the file paths
   [ "$(printf '%s' "$1" | wc -c | tr -d ' ')" -le 2048 ] && ! printf '%s\n' "$1" | grep -qi 're-read' \

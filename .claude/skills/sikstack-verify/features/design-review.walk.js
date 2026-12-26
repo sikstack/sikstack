@@ -9,8 +9,7 @@ async page => {
   // notice, the drawer's rows, and page and console errors. On a round that names the page's states (the menu's two
   // sections, "This round" then "Not in this round"), the third-state pick gives way to the round's walk: the steps
   // from the round's first to its last (Next off there, `n / N` over the round's), then a pick from "Not in this
-  // round" (the framed page and the address follow; the count's place says so). Every request to a notes address is
-  // kept (`notes`), and last, four writes to the design host with the status each got (`writes`).
+  // round" (the framed page and the address follow; the count's place says so).
   const START = "__START__";
   const SHOTS = "__SHOTS__";
   const NAME = "__NAME__";
@@ -20,10 +19,6 @@ async page => {
     if (m.type() === "error") errors.push({ where: page.url(), console: m.text().slice(0, 200) });
   });
   const out = { name: NAME, steps: [] };
-  const asked = [];
-  page.on("request", (r) => {
-    if (/\/api\/.*notes/.test(new URL(r.url()).pathname)) asked.push(`${r.method()} ${r.url()}`);
-  });
   const shot = async (n, full = false) => {
     await page.screenshot({ path: `${SHOTS}/${NAME}-${n}.png`, fullPage: full });
     return `${NAME}-${n}.png`;
@@ -62,7 +57,7 @@ async page => {
         states: document.querySelector(".rf-pick-btn")?.getAttribute("aria-label") ?? null,
         count: document.querySelector(".rf-pick-pos")?.textContent ?? null,
         widgets: widgets.map((w) => getComputedStyle(w).display),
-        end: document.querySelector(".rf-end")?.innerText.replace(/\s+/g, " ") ?? null,
+        feedback: document.querySelector(".rf-end")?.innerText.replace(/\s+/g, " ") ?? null,
         notice: document.querySelector(".rf-away")?.innerText.replace(/\s+/g, " ") ?? null,
       };
     });
@@ -90,7 +85,7 @@ async page => {
   await settle();
   out.landed = page.url();
   const read = await page.evaluate(() => fetch("/_review/api/build").then((r) => r.json()));
-  out.read = { title: read.title, round: read.round, pages: read.pages.length };
+  out.read = { title: read.title, round: read.round, pages: read.pages.length, shared: read.shared, viewer: read.viewer };
   out.steps.push({ step: "landed", ...(await look()), shot: await shot("1440-landed") });
 
   // The states menu lists the page's states, the one on screen current; picking the third puts the page in it, and
@@ -238,14 +233,6 @@ async page => {
   await page.waitForSelector(".rf-bar", { timeout: 20000 });
   await settle();
   out.steps.push({ step: "top-level visit", visited: first, ...(await look()) });
-  // Each refused write is a console error of its own: the walk's errors and its requests are taken before.
-  out.errors = [...errors];
-  out.notes = [...asked];
-  out.writes = await page.evaluate(async () => {
-    const got = {};
-    for (const [method, path] of [["POST", "/_review/api/notes"], ["DELETE", "/_review/api/notes/n1"], ["POST", "/_review/api/build"], ["POST", "/"]])
-      got[`${method} ${path}`] = (await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: "{}" })).status;
-    return got;
-  });
+  out.errors = errors;
   return JSON.stringify(out);
 }

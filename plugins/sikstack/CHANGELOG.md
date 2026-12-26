@@ -16,11 +16,6 @@ install on any of them updates to 0.3.0, because `claude plugin update` follows 
 
 Design rounds you can judge at a glance.
 
-- **Pins and notes are gone from the design review page.** Nobody can leave one or read one, a member or a visitor of a
-  share link, and the bar has no Feedback control. Pages, states, versions and share links work as before. You answer a
-  design stop in the session, as you already do.
-- **`design-feedback` is retired.** It prints one line, exits 0 and sends nothing, so an older plugin's design stop goes on
-  as it did; it may refuse from 2027-04-15. An engine older than this release reads an empty list of notes until then.
 - **A design stop shows a short path** of 5 to 8 screens in order, asks its questions in plain words with a link each, and
   says what each point you raised looks like on screen. A passing layout check no longer counts as that.
 - **Drafts are made at the product's real amount of data,** with nothing, full, the longest text and the oldest item, and a

@@ -5,12 +5,17 @@ import { useCallback, useState } from "react";
 import type { DesignChanges, DesignManifestPage } from "@/sikstack/design/model";
 import { UiRoot } from "@/sikstack/ui/root";
 
-import { REVIEW } from "../next/sikstack/design/review-model";
-import { ReviewFrame, type ReviewFrameProps } from "../next/sikstack/design/review-frame";
-import { framePages, pathKey, type ReviewStep, type ReviewVersion } from "../next/sikstack/design/review-model";
+import { ReviewFrame, type ReviewFrameProps } from "@/sikstack/design/review-frame";
+import {
+  framePages,
+  pathKey,
+  type ReviewNote,
+  type ReviewPin,
+  type ReviewViewer,
+} from "@/sikstack/design/review-model";
 import {
   REVIEW_AWAY,
-  REVIEW_OPEN,
+  REVIEW_FEEDBACK,
   REVIEW_ROUND_STATES,
   REVIEW_ROUND_TITLE,
   REVIEW_UNTITLED_FALLBACK,
@@ -18,120 +23,326 @@ import {
 } from "./answers";
 import { ROUND_MANIFEST } from "./design-data";
 import { FRAME_ENTRY, REVIEW_FRAME_STATES, type ReviewFrameState } from "./page-states";
-import {
-  LONG_TITLE,
-  longNames,
-  PATH_FULL,
-  PATH_LATER,
-  PATH_PAGES,
-  PATH_SIX,
-  PATH_TITLE,
-  PATH_TWO,
-  pathRead,
-  roundOf,
-  TWO_PATH,
-  TWO_TITLE,
-  twoScreens,
-} from "./path-data";
 import { NOW } from "./recording";
 import { StatePage } from "./states";
 
 /**
- * The design review frame's screens: its next version (`next/sikstack/design/review-frame.tsx`) around this build's own
- * pages. A round with a path (`path-data.ts`, made) first, with its versions; then the builds without one, as they open
- * today.
+ * The design review frame's screens (P121 + P170-v1): draws `src/sikstack/design/review-frame.tsx`
+ * around this build's own pages, covering human-readable round titles, untitled fallback, version switching with
+ * change summaries, earlier-version strip, changed vs unchanged pages in the drawer, and 3-tier changed vs
+ * unchanged states in the dropdown.
  */
 
-interface Version extends ReviewVersion {
-  /** The version's own path; none on a version published without one. */
-  path?: readonly ReviewStep[] | null;
-}
+const NO_SYSTEM = "/system/";
 
 interface Preset {
-  /** The round's title (or its fallback when `titleFallback` is true). */
-  title: string;
+  /** Human-readable round title (or fallback when `titleFallback` is true); null omits the round title. */
+  title?: string | null;
   titleFallback?: boolean;
-  /** Which pages the frame lists: the made round with a path, one with the longest names, the round of two screens, the
-   * recorded round without a path, or every page of the build. */
-  pages: "path" | "long" | "two" | "round" | "every";
-  path?: readonly ReviewStep[];
-  /** The round names its first page's states (made: REVIEW_ROUND_STATES). */
+  /** A round's build (the recorded round), or a build with no round (every page). */
+  round: boolean;
+  /** The round names its first page's states (made: REVIEW_ROUND_STATES); without it, pages only, as recorded. */
   named?: boolean;
-  /** The screen the frame opens on. */
-  open: ReviewStep;
-  /** The design's versions (each with its title, changes and path) and the one the frame opens on. */
-  versions?: { list: readonly Version[]; open: number };
-  /** The person was on another version's path when they came here. */
-  fromPath?: boolean;
+  /** Explicit changes override when `versions` is not supplied. */
+  changes?: DesignChanges | null;
+  /** The page the frame opens on, and its state. */
+  open: { entry: string; state: string | null };
+  /** Who looks, on a shared build; null on a build that is not shared. */
+  viewer: ReviewViewer | null;
+  notes?: ReviewNote[];
+  pins?: ReviewPin[];
+  /** The design's versions (each with its notes, pins, title and changes) and the one the frame opens on. */
+  versions?: { list: typeof REVIEW_VERSIONS; open: number };
   initial?: ReviewFrameProps["initial"];
 }
 
-const R = REVIEW_OPEN;
+const R = REVIEW_FEEDBACK;
 const N = REVIEW_ROUND_STATES;
-const ROUND = { title: PATH_TITLE, pages: "path", path: PATH_FULL } as const;
-const [LIST] = PATH_PAGES;
-const V2 = { title: PATH_TITLE, pages: "path", versions: { list: PATH_TWO, open: 2 }, open: PATH_LATER[1] } as const;
-const SIX = { title: PATH_TITLE, pages: "path" } as const;
-const V3 = {
-  title: REVIEW_ROUND_TITLE,
-  pages: "round",
-  open: { entry: R.first.entry, state: "confirm-drop" },
-  versions: { list: REVIEW_VERSIONS, open: 3 },
-} as const;
-const OLD = {
-  title: REVIEW_UNTITLED_FALLBACK,
-  titleFallback: true,
-  pages: "every",
-  open: { entry: "/", state: null },
-} as const;
-
-const PRESETS: Record<ReviewFrameState, Preset> = {
-  path: { ...ROUND, open: PATH_FULL[0] },
-  "path-middle": { ...ROUND, open: PATH_FULL[3] },
-  "path-list": { ...ROUND, open: PATH_FULL[3], initial: { list: true } },
-  "path-last": { ...ROUND, open: PATH_FULL[6] },
-  all: { ...ROUND, open: PATH_FULL[3], initial: { all: true, left: 3 } },
-  "off-path": { ...ROUND, open: { entry: LIST, state: "filed" }, initial: { all: true, left: 3 } },
-  "all-list": { ...ROUND, open: { entry: LIST, state: "filed" }, initial: { all: true, left: 3, list: true } },
-  "all-pages": { ...ROUND, open: { entry: LIST, state: "filed" }, initial: { all: true, left: 3, drawer: true } },
-  "v2-path": V2,
-  "v2-path-list": { ...V2, initial: { list: true } },
-  "v2-all-pages": { ...V2, initial: { all: true, drawer: true } },
-  // On version 1's path at its fifth screen, then version 2, whose path does not have it.
-  "v2-off": { ...V2, open: PATH_FULL[4], fromPath: true },
-  "v4-no-path": { ...SIX, open: PATH_FULL[4], versions: { list: PATH_SIX, open: 4 }, fromPath: true },
-  "v-list": { ...SIX, open: PATH_LATER[0], versions: { list: PATH_SIX, open: 6 }, initial: { versions: true } },
-  "v-signed": { ...SIX, open: PATH_FULL[0], versions: { list: PATH_SIX, open: 3 } },
-  "v-hidden": { ...SIX, open: PATH_FULL[0], versions: { list: PATH_SIX, open: 3 }, initial: { hidden: true } },
-  // The address named a state version 2 does not have, so its page opens on the first: a screen off version 2's path.
-  gone: {
-    ...V2,
-    open: PATH_FULL[0],
-    initial: { away: { kind: "gone", label: null, where: REVIEW.gone.state(2) } },
-  },
-  "path-two": { title: TWO_TITLE, pages: "two", path: TWO_PATH, open: TWO_PATH[0] },
-  "path-long": { title: LONG_TITLE, pages: "long", path: PATH_FULL, open: PATH_FULL[5], initial: { list: true } },
-  changed: V3,
-  "changed-list": { ...V3, initial: { list: true } },
-  old: OLD,
-  "old-pages": { ...OLD, initial: { drawer: true } },
-  named: { title: REVIEW_ROUND_TITLE, pages: "round", named: true, open: N.outside, initial: { list: true } },
-  "bar-hidden": { ...ROUND, open: PATH_FULL[0], initial: { hidden: true } },
-  away: { ...ROUND, open: PATH_FULL[0], initial: { away: REVIEW_AWAY.lacks } },
+const V3_FIRST = { entry: R.first.entry, state: "confirm-drop" };
+const SENT_NOTE: ReviewNote = {
+  id: "n3",
+  by: { name: R.namedVisitor.name, guest: true },
+  at: new Date(NOW).toISOString(),
+  text: R.draft.text,
+  mine: true,
 };
 
-/** The pages a preset's round lists, in the build's order (the recorded round in its own). */
-function pagesOf(preset: Preset, pages: DesignManifestPage[]): DesignManifestPage[] {
-  if (preset.pages === "every") return pages;
-  if (preset.pages === "two") return twoScreens(pages);
-  if (preset.pages === "round") {
-    const listed = framePages({ pages, round: ROUND_MANIFEST.round }).pages;
-    if (listed.length === pages.length) throw new Error("the recorded round names no page of this build");
-    return listed;
-  }
-  const listed = roundOf(pages, PATH_PAGES);
-  return preset.pages === "long" ? longNames(listed) : listed;
-}
+const PRESETS: Record<ReviewFrameState, Preset> = {
+  states: { title: REVIEW_ROUND_TITLE, round: true, open: R.first, viewer: R.member, notes: R.notes, pins: R.pins },
+  "states-open": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    open: R.first,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+    initial: { states: true },
+  },
+  "states-few": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    open: R.second,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+    initial: { states: true },
+  },
+  "round-open": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: N.first,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+    initial: { states: true },
+  },
+  "round-last": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: N.last,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+  },
+  "round-out": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: N.outside,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+  },
+  "round-out-open": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: N.outside,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+    initial: { states: true },
+  },
+  // v3 newest as it opens, `Changed` on: the states dropdown lists what v3 changed alone.
+  "v3-changes-open": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: V3_FIRST,
+    viewer: R.member,
+    versions: { list: REVIEW_VERSIONS, open: 3 },
+    initial: { states: true },
+  },
+  // v3 newest on `All`: the 3-tier dropdown (`Changed in v3` → `Unchanged in this round` → `Not in this round`).
+  "v3-all-open": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: V3_FIRST,
+    viewer: R.member,
+    versions: { list: REVIEW_VERSIONS, open: 3 },
+    initial: { all: true, states: true },
+  },
+  // v3 newest on `All`, the pages sheet open (`Changed in v3` vs `Unchanged`).
+  "v3-all-drawer": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: V3_FIRST,
+    viewer: R.member,
+    versions: { list: REVIEW_VERSIONS, open: 3 },
+    initial: { all: true, drawer: true },
+  },
+  // v3 newest with the pages sheet open, `Changed` on: the changed page alone.
+  "v3-drawer": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: V3_FIRST,
+    viewer: R.member,
+    versions: { list: REVIEW_VERSIONS, open: 3 },
+    initial: { drawer: true },
+  },
+  // P170-v1: v3 newest on the unchanged page (`Design build`), state dropdown open (`States · Unchanged in v3`).
+  "v3-unchanged-page": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: R.second,
+    viewer: R.member,
+    versions: { list: REVIEW_VERSIONS, open: 3 },
+    initial: { states: true },
+  },
+  "v-newest": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: V3_FIRST,
+    viewer: R.member,
+    versions: { list: REVIEW_VERSIONS, open: 3 },
+  },
+  "v-list": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: V3_FIRST,
+    viewer: R.member,
+    versions: { list: REVIEW_VERSIONS, open: 3 },
+    initial: { versions: true },
+  },
+  // P170-v1: earlier version with Feedback closed — proves the earlier-version strip & jump button stay visible.
+  "v-earlier-bar": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: R.first,
+    viewer: R.member,
+    versions: { list: REVIEW_VERSIONS, open: 2 },
+  },
+  "v-earlier": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: R.first,
+    viewer: R.member,
+    versions: { list: REVIEW_VERSIONS, open: 2 },
+    initial: { feedback: true },
+  },
+  "v-earlier-hidden": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: R.first,
+    viewer: R.member,
+    versions: { list: REVIEW_VERSIONS, open: 2 },
+    initial: { hidden: true },
+  },
+  "v-one": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    named: true,
+    open: R.first,
+    viewer: R.member,
+    versions: { list: [{ ...REVIEW_VERSIONS[0], notes: R.notes, pins: R.pins }], open: 1 },
+  },
+  // P170-v1: legacy untitled build fallback (`Build 54a2288` in mono).
+  untitled: {
+    title: REVIEW_UNTITLED_FALLBACK,
+    titleFallback: true,
+    round: true,
+    open: R.first,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+  },
+  "no-states": {
+    title: REVIEW_UNTITLED_FALLBACK,
+    titleFallback: true,
+    round: false,
+    open: { entry: NO_SYSTEM, state: null },
+    viewer: null,
+  },
+  drawer: {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    open: R.first,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+    initial: { drawer: true },
+  },
+  "all-pages": {
+    title: null,
+    round: false,
+    open: { entry: NO_SYSTEM, state: null },
+    viewer: null,
+    initial: { drawer: true },
+  },
+  "bar-hidden": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    open: R.first,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+    initial: { hidden: true },
+  },
+  "bar-hidden-fb": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    open: R.first,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+    initial: { hidden: true, feedback: true, ...R.draft },
+  },
+  "fb-empty": { title: REVIEW_ROUND_TITLE, round: true, open: R.first, viewer: R.member, initial: { feedback: true } },
+  others: {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    open: R.first,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+    initial: { feedback: true },
+  },
+  pinning: {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    open: R.first,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+    initial: { feedback: true, pinning: true, ...R.pinning },
+  },
+  writing: {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    open: R.first,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+    initial: { feedback: true, ...R.draft },
+  },
+  name: {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    open: R.first,
+    viewer: R.visitor,
+    notes: R.notes,
+    pins: R.pins,
+    initial: { feedback: true, ...R.draft },
+  },
+  sent: {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    open: R.first,
+    viewer: R.namedVisitor,
+    notes: [...R.notes, SENT_NOTE],
+    pins: [...R.pins, ...R.draft.pins],
+    initial: { feedback: true, sent: true, view: "notes" },
+  },
+  away: {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    open: R.first,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+    initial: { away: REVIEW_AWAY.lacks },
+  },
+  "away-round": {
+    title: REVIEW_ROUND_TITLE,
+    round: true,
+    open: R.first,
+    viewer: R.member,
+    notes: R.notes,
+    pins: R.pins,
+    initial: { away: REVIEW_AWAY.round },
+  },
+};
 
 const hrefOf = (entry: string, state: string | null) =>
   `${FRAME_ENTRY}?page=${encodeURIComponent(entry)}${state ? `&at=${encodeURIComponent(state)}` : ""}`;
@@ -164,47 +375,70 @@ function Framed({
   live: boolean;
 }) {
   const list = preset.versions?.list ?? null;
+  const newest = list ? list[list.length - 1] : null;
   const [open, setOpen] = useState(asked ?? preset.open);
   const [version, setVersion] = useState(askedVersion ?? preset.versions?.open ?? null);
-  const [moved, setMoved] = useState(false);
-  const [fromPath, setFromPath] = useState(preset.fromPath ?? false);
+  const [notes, setNotes] = useState(newest ? newest.notes : (preset.notes ?? []));
+  const [pins, setPins] = useState(newest ? newest.pins : (preset.pins ?? []));
   const activeVersion = list && version !== null ? (list.find((v) => v.n === version) ?? null) : null;
+  const old = list && newest && version !== newest.n ? activeVersion : null;
   const drawn = useCallback((path: string) => build.has(path), [build]);
-  const activeChanges: DesignChanges | null = activeVersion?.changes ?? null;
-  const path = (activeVersion ? activeVersion.path : preset.path) ?? null;
-  const activeTitle = activeVersion?.title ?? preset.title;
+  const viewer = preset.viewer;
+  const activeChanges = activeVersion ? activeVersion.changes : (preset.changes ?? null);
+  const activeTitle = activeVersion?.title ?? preset.title ?? null;
 
   return (
     <UiRoot>
-      {/* Production loads another version's own address: the frame starts anew there, told where the person was. */}
       <ReviewFrame
-        key={version}
-        fromPath={fromPath}
         title={activeTitle}
         titleFallback={preset.titleFallback}
         pages={pages}
-        round={preset.pages !== "every"}
+        round={preset.round}
         roundStates={preset.named ? N.states : null}
         changes={activeChanges}
-        path={path}
         open={open}
         hrefOf={hrefOf}
         srcOf={live ? srcOf : noSrc}
         onOpen={(entry, state) => setOpen({ entry, state })}
         now={NOW}
-        initial={moved ? undefined : preset.initial}
+        initial={preset.initial}
         onFramed={hideWidget}
         drawn={drawn}
         versions={
           list && version !== null
             ? {
-                list: [...list],
+                list: list.map((v) => ({
+                  n: v.n,
+                  at: v.at,
+                  title: v.title,
+                  changes: v.changes,
+                  notes: v === newest ? notes.length : v.notes.length,
+                })),
                 open: version,
                 hrefOf: (n) => `${FRAME_ENTRY}?state=${encodeURIComponent(stateKey)}&v=${n}`,
-                onOpen: (n, onPath) => {
-                  setMoved(true);
-                  setFromPath(onPath);
-                  setVersion(n);
+                onOpen: setVersion,
+              }
+            : null
+        }
+        feedback={
+          viewer
+            ? {
+                viewer,
+                notes: old ? old.notes : notes,
+                pins: old ? old.pins : pins,
+                send: async (note) => {
+                  await new Promise((done) => setTimeout(done, 600));
+                  setNotes((all) => [
+                    ...all,
+                    {
+                      id: `n${all.length + 1}`,
+                      by: { name: note.name, guest: viewer.kind === "guest" },
+                      at: new Date(NOW).toISOString(),
+                      text: note.text,
+                      mine: true,
+                    },
+                  ]);
+                  setPins((all) => [...all, ...note.pins]);
                 },
               }
             : null
@@ -219,8 +453,9 @@ export function ReviewFrameRoute({ pages }: { pages: DesignManifestPage[] }) {
     <StatePage states={REVIEW_FRAME_STATES} bare>
       {(state: ReviewFrameState, _pick, query) => {
         const preset = PRESETS[state];
-        const listed = pagesOf(preset, pages);
-        for (const p of [preset.path, ...(preset.versions?.list ?? []).map((v) => v.path)]) if (p) pathRead(listed, p);
+        const listed = framePages(preset.round ? { pages, round: ROUND_MANIFEST.round } : { pages }).pages;
+        if (preset.round && listed.length === pages.length)
+          throw new Error("the recorded round names no page of this build");
         const v = Number(query?.get("v"));
         const askedVersion = preset.versions?.list.find((x) => x.n === v)?.n ?? null;
         const page = listed.find((p) => p.entry === query?.get("page"));

@@ -77,7 +77,10 @@ DELETE .../builds/<id> -> {deleted} (re-parenting children to the deleted build'
 another project 404. control design_older: true answers as a server from before that mark (no sign route, no signed_at). A POST's `?revises=<id>` (0.33.0) must name one of the builds, else 422 (the server's line),
 nothing stored; the build keeps it as `revises` (null without one), inherits its parent's `title` when neither `?title=`
 nor `manifest.round.title` is given, and keeps `manifest.round.changes` when revising. `round` is the entries the build's
-round lists: with no `manifest.round.pages`, a revision's are its parent's, then its changed pages. Each request is logged (route "design": method, bytes, Content-Type, the tar's names, the
+round lists: with no `manifest.round.pages`, a revision's are its parent's, then its changed pages. GET
+.../builds/<id>/notes -> {build, notes} (the server's read: each note {id, author, guest, at, text, pins: [{n, entry,
+state, anchor: {css, text?}}]}), an unknown id 404; test-only POST /_fake/design_notes {build, notes} sets a build's
+notes. Each request is logged (route "design": method, bytes, Content-Type, the tar's names, the
 status, the uploaded manifest's round, "absent" without one, and the query's revises, null without one; never the
 key). control design_answer: {status, detail, method?} answers the next design request (of that
 method) with that one line (a 403, a 413, ...); one-shot. control design_wait: {seconds, method?} holds the next
@@ -198,6 +201,7 @@ class Store:
         self.inbox = []     # the web's agenda changes: {id, created_at, kind, items, fields, minted_id, state, ...}
         self.builds = []    # the design API's builds, newest first: {id, url, commit, branch, private, size, files, ...}
         self.design_rounds = {}  # build id -> the entries its round lists, as the publish answered them
+        self.design_notes = {}  # build id -> its notes, as the notes read answers them (POST /_fake/design_notes)
         self.feedback = []  # the project's feedback, newest first: {id, at, product, channel, value, message, ...}
         self.triage = {}    # feedback id -> its latest mark {state, agenda, reason, by, at}
         self.project_name = "app"  # the project's name, as the triage list names it

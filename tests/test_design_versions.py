@@ -9,11 +9,13 @@ stand-in export from ``test_design_review``). Each rule has its test:
   the publish never prunes the build it revises;
 - a signed build is never pruned and never counted, also when the sign-off and the publish meet;
 - the chain: what a build revises back to the first, then its next versions (``store.chain``);
-- the frame's read answers the chain (number, build, published time, the frame's
+- the frame's read answers the chain (number, build, published time, note count, the frame's
   address on each), and a visitor gets no address for a version whose share link is off;
 - ``/_review/api/version`` moves a member (a fresh ticket) or a visitor (that build's share link)
   to another version's host, landing in its frame at the same page and state; nothing outside the
-  chain.
+  chain;
+- an earlier version takes no new notes or pins; its notes are still read, and any member removes one
+  (a visitor none).
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, make_url, text
 
-from server.design import store
+from server.design import notes, store
 from tests.test_design_builds import (  # noqa: F401 - the fixture
     _RAW_DSN,
     _account,
@@ -39,12 +41,14 @@ from tests.test_design_builds import (  # noqa: F401 - the fixture
     numbered,
 )
 from tests.test_design_review import ROUND_FILES, ROUND_MANIFEST, _member, _shared, frame  # noqa: F401
+from tests.test_design_notes import _draft, _guest, _note, _own, _send
 
 
-def _guest(client, owner, build_id: str, link: str):
-    browser = _origin(build_id)
-    assert browser.get(link).status_code == 303
-    return browser
+@pytest.fixture(autouse=True)
+def _fresh_limit():
+    notes.LIMIT.clear()
+    yield
+    notes.LIMIT.clear()
 
 
 def _publish_round(client, owner, revises: str | None = None):
@@ -394,20 +398,23 @@ def test_the_chain_walks_back_to_the_first_and_forward_by_the_newest_next_versio
 # -- 4. the frame's read --------------------------------------------------------------------------
 
 
-def test_the_frames_read_answers_the_version_chain_with_numbers_and_addresses(db, frame):
+def test_the_frames_read_answers_the_version_chain_with_numbers_notes_and_addresses(db, frame):
     client, _engine, _tmp = db
     owner = _account(client)
     v1 = _version(client, owner)
     _shared(client, owner, v1)
+    member1 = _member(client, owner, v1)
+    assert _send(member1, v1, "@1 too loud", [_draft(1)], name=None).status_code == 201
+    assert _note(member1, v1, "and the rest is fine", name=None).status_code == 201
     v2 = _version(client, owner, revises=v1)
     v3 = _version(client, owner, revises=v2)
 
     read = _member(client, owner, v2, exact=True).get("/_review/api/build").json()["versions"]
     assert read["open"] == 2
-    assert [(v["n"], v["build"], v["frame"]) for v in read["list"]] == [
-        (1, v1, f"/_review/api/version?build={v1}"),
-        (2, v2, "/_review/"),
-        (3, v3, f"/_review/api/version?build={v3}"),
+    assert [(v["n"], v["build"], v["notes"], v["frame"]) for v in read["list"]] == [
+        (1, v1, 2, f"/_review/api/version?build={v1}"),
+        (2, v2, 0, "/_review/"),
+        (3, v3, 0, f"/_review/api/version?build={v3}"),
     ]
     stamps = [datetime.fromisoformat(v["at"].replace("Z", "+00:00")) for v in read["list"]]
     assert stamps == sorted(stamps)
@@ -461,12 +468,78 @@ def test_stepping_moves_a_member_by_a_ticket_and_a_visitor_by_the_share_link_to_
     visitor = _origin(v1)
     landed = visitor.get(f"{where.path}?{where.query}")
     assert landed.status_code == 303 and landed.headers["location"] == "/_review/?page=%2Ffeedback%2F"
-    assert visitor.get("/_review/api/build").json()["versions"]["open"] == 1
-    # The step is a read.
-    assert member.post(f"/_review/api/version?build={v1}").status_code == 405
+    assert visitor.get("/_review/api/build").json()["viewer"]["kind"] == "guest"
+    # Writes only answer POST: the step is a read.
+    assert member.post(f"/_review/api/version?build={v1}", headers=_own(v2)).status_code == 405
 
 
-# -- 6. P170 round metadata: migration 0031, titles, changes, store integrity, latest-version entry ------
+# -- 6. an earlier version is read only ------------------------------------------------------------
+
+
+def test_an_earlier_version_takes_no_new_notes_or_pins_its_notes_still_read_and_a_member_removes_one(db, frame):
+    client, _engine, _tmp = db
+    owner = _account(client)
+    v1 = _version(client, owner)
+    link1 = _shared(client, owner, v1)
+    member = _member(client, owner, v1)
+    guest = _guest(client, owner, v1, link1)
+    said = _send(guest, v1, "@1 smaller, please", [_draft(1)])
+    assert said.status_code == 201
+    note_id = said.json()["note"]["id"]
+    kept = _note(guest, v1, "a second note").json()["note"]["id"]
+
+    v2 = _version(client, owner, revises=v1)
+    late = [_draft(1, css="main > p")]
+    for res in (
+        _send(guest, v1, "@1 late", late),
+        _note(guest, v1, "late"),
+        _send(member, v1, "@1 late", late, name=None),
+        _note(member, v1, "late", name=None),
+    ):
+        assert res.status_code == 403 and "earlier version" in res.json()["detail"]
+    # Its notes are still read, by both, and through the app API.
+    both = ["@1 smaller, please", "a second note"]
+    for browser in (guest, member):
+        got = browser.get("/_review/api/notes").json()
+        assert [n["text"] for n in got["notes"]] == both and [p["n"] for p in got["pins"]] == [1]
+    api = client.get(f"/api/design/{owner['project']}/builds/{v1}/notes", headers=owner["key"]).json()
+    assert [n["text"] for n in api["notes"]] == both
+    # Any member removes any note, an earlier version's included (an abusive note never stays for good); a visitor
+    # removes none, and only from the build's own frame.
+    refused = guest.delete(f"/_review/api/notes/{note_id}", headers=_own(v1))
+    assert refused.status_code == 403 and "member" in refused.json()["detail"]
+    assert member.delete(f"/_review/api/notes/{note_id}", headers={"Origin": "http://evil.example"}).status_code == 403
+    removal = member.delete(f"/_review/api/notes/{note_id}", headers=_own(v1))
+    assert removal.status_code == 200 and removal.json() == {"deleted": note_id}
+    assert [n["id"] for n in member.get("/_review/api/notes").json()["notes"]] == [kept]
+    # Sharing off on the earlier version: a member still removes, writing stays refused as earlier, and guests are out.
+    off = client.post(
+        f"/app/projects/{owner['project']}/design/builds/{v1}/share", json={"on": False}, headers=owner["session"]
+    )
+    assert off.status_code == 200, off.text
+    assert guest.get("/_review/api/notes").status_code == 403
+    assert _note(guest, v1, "guest unshared earlier").status_code == 403
+    assert member.delete(f"/_review/api/notes/{kept}", headers=_own(v1)).status_code == 200
+    assert member.get("/_review/api/notes").json()["notes"] == []
+    for res in (_send(member, v1, "@1 still late", late, name=None), _note(member, v1, "still late", name=None)):
+        assert res.status_code == 403 and "earlier version" in res.json()["detail"], res.text
+
+    # The newest takes member notes even while unshared, and pins count from 1 again: a version is a build.
+    member2 = _member(client, owner, v2)
+    assert member2.get("/_review/api/build").json()["shared"] is False
+    first2 = _send(member2, v2, "@5 first here", [_draft(5)], name=None)
+    assert first2.status_code == 201 and first2.json()["note"]["text"] == "@1 first here"
+    assert _origin(v2).get("/_review/api/notes").status_code == 403
+
+    # With v2 deleted, unshared v1 is the newest again and takes member notes without sharing.
+    assert client.delete(f"/api/design/{owner['project']}/builds/{v2}", headers=owner["key"]).status_code == 200
+    back = _send(member, v1, "@1 back again", [_draft(1)], name=None)
+    assert back.status_code == 201, back.text
+    assert guest.get("/_review/api/notes").status_code == 403
+    assert _note(guest, v1, "still unshared for guest").status_code == 403
+
+
+# -- 7. P170 round metadata: migration 0031, titles, changes, store integrity, latest-version entry ------
 
 
 def _has_round_metadata(engine) -> set[str]:
@@ -1097,8 +1170,8 @@ def test_latest_version_redirect_validates_next_against_target_build(tmp_path, m
     async def _fake_versions(_project_id, _build_id):
         target = active_target[0].build
         return [
-            store.Version(1, v1.build.id, v1.build.name, v1.build.published_at, v1.build.share_token, v1.build.title, None),
-            store.Version(2, target.id, target.name, target.published_at, target.share_token, target.title, target.changes),
+            store.Version(1, v1.build.id, v1.build.name, v1.build.published_at, 0, v1.build.share_token, v1.build.title, None),
+            store.Version(2, target.id, target.name, target.published_at, 0, target.share_token, target.title, target.changes),
         ]
 
     async def _fake_is_member(tenant_id, user_id):
@@ -1302,8 +1375,8 @@ def test_latest_version_redirect_preserves_shown_options_directions_and_pages_li
     async def _fake_versions(_project_id, _build_id):
         tgt = active_target[0].build
         return [
-            store.Version(1, v1.build.id, v1.build.name, v1.build.published_at, v1.build.share_token, v1.build.title, None),
-            store.Version(2, tgt.id, tgt.name, tgt.published_at, tgt.share_token, tgt.title, tgt.changes),
+            store.Version(1, v1.build.id, v1.build.name, v1.build.published_at, 0, v1.build.share_token, v1.build.title, None),
+            store.Version(2, tgt.id, tgt.name, tgt.published_at, 0, tgt.share_token, tgt.title, tgt.changes),
         ]
 
     async def _fake_member(tenant_id, user_id):
@@ -1451,17 +1524,21 @@ def test_v1_stale_changes_suppressed_across_landing_review_api_and_design_api(tm
         return by_name.get(name)
 
     async def _fake_versions(_project_id, _build_id):
-        rows = [store.Version(1, rec1.id, rec1.name, rec1.published_at, rec1.share_token, rec1.title, rec1.changes)]
+        rows = [store.Version(1, rec1.id, rec1.name, rec1.published_at, 0, rec1.share_token, rec1.title, rec1.changes)]
         if chain_mode[0] == "multi":
-            rows.append(store.Version(2, rec2.id, rec2.name, rec2.published_at, rec2.share_token, rec2.title, rec2.changes))
+            rows.append(store.Version(2, rec2.id, rec2.name, rec2.published_at, 0, rec2.share_token, rec2.title, rec2.changes))
         return rows
 
     async def _fake_member(tenant_id, user_id):
         return tenant_id == tid and user_id == uid
 
+    async def _fake_email(tenant_id, user_id):
+        return "alice@example.com" if (tenant_id == tid and user_id == uid) else None
+
     monkeypatch.setattr(store, "served_by_name", _fake_served)
     monkeypatch.setattr(store, "versions", _fake_versions)
     monkeypatch.setattr(store, "is_member", _fake_member)
+    monkeypatch.setattr(store, "member_email", _fake_email)
 
     secret = settings.secret()
     assert secret is not None

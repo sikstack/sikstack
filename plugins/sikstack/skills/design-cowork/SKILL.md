@@ -63,7 +63,9 @@ layout or options is designing. The work happens in the product repo's **design 
 - **Words.** Literal approval ("approved", "ship it", words to that effect) signs:
   `sikstack design-sign --slice <S> --words "<their exact words>" --folder <folder> [--repo <name>]`, then `slice
   finish`. It covers the look: ask once more, before the build, a question it leaves open on what a figure means.
-  Anything else is feedback: append it verbatim to the slice's `feedback.md`; one revise pass answers the batch.
+  Anything else is feedback: append it verbatim to the slice's `feedback.md`, then `sikstack design-feedback --slice
+  <S>` adds reviewers' notes by pin (its decisions go to the operator; a `no reviewer notes pulled:` line goes into the
+  next stop's report verbatim). One revise pass answers the batch; reviewers' notes never sign.
 - **A standing rule** in their words (it holds past this round, as the widths a page is judged at do) goes into the taste
   file (`reference/folder.md`) before the next pass; one said with the approval, right after the sign-off.
 

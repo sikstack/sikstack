@@ -9,8 +9,11 @@ ticket can never be read as a cookie or the other way round.
   ``TICKET_TTL_S``. The design origin accepts each nonce once (``TicketLedger``).
 - A **cookie** (``{b, k, u|t, x}``) is set by the design origin on that one build's
   host: ``k`` is ``m`` (a member, ``u`` their user id) or ``s`` (the share link, ``t``
-  a digest of the share token it was opened with). It proves only how the browser came in:
-  every request re-checks the build, the membership and the share switch.
+  a digest of the share token it was opened with, and ``w`` a random writer id: the
+  browser's own name for its notes and its rate limit, ``server.design.notes``, kept when the
+  same browser opens the link again). It
+  proves only how the browser came in: every request re-checks the build, the
+  membership and the share switch.
 """
 
 from __future__ import annotations
@@ -147,6 +150,8 @@ class Entry:
     kind: str
     user_id: str | None = None
     share: str | None = None
+    #: A share cookie's random writer id (``None`` on a member's, or a share cookie minted before it).
+    writer: str | None = None
 
 
 def member_cookie(secret: bytes, build_id: str, user_id: str, now: float | None = None) -> str:
@@ -154,7 +159,17 @@ def member_cookie(secret: bytes, build_id: str, user_id: str, now: float | None 
     return _sign(_COOKIE, secret, {"b": build_id, "k": "m", "u": user_id, "x": int(issued) + COOKIE_TTL_S})
 
 
-def share_cookie(secret: bytes, build_id: str, share_token: str, now: float | None = None) -> str:
+def new_writer() -> str:
+    """A share cookie's random writer id."""
+
+    return secrets.token_urlsafe(12)
+
+
+def share_cookie(
+    secret: bytes, build_id: str, share_token: str, now: float | None = None, writer: str | None = None
+) -> str:
+    """A share cookie; ``writer`` keeps the browser's writer id (one it already holds for this build), else a new one."""
+
     issued = time.time() if now is None else now
     return _sign(
         _COOKIE,
@@ -163,6 +178,7 @@ def share_cookie(secret: bytes, build_id: str, share_token: str, now: float | No
             "b": build_id,
             "k": "s",
             "t": share_digest(share_token),
+            "w": writer or new_writer(),
             "x": int(issued) + COOKIE_TTL_S,
         },
     )
@@ -176,5 +192,11 @@ def open_cookie(secret: bytes, value: str | None, now: float | None = None) -> E
     if kind == "m" and isinstance(payload.get("u"), str):
         return Entry(build_id=payload["b"], kind="member", user_id=payload["u"])
     if kind == "s" and isinstance(payload.get("t"), str):
-        return Entry(build_id=payload["b"], kind="share", share=payload["t"])
+        writer = payload.get("w")
+        return Entry(
+            build_id=payload["b"],
+            kind="share",
+            share=payload["t"],
+            writer=writer if isinstance(writer, str) and 0 < len(writer) <= 64 else None,
+        )
     return None

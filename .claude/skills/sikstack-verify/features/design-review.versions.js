@@ -1,10 +1,10 @@
 async page => {
   // The versions walk (`design-review.md`), run like `design-review.walk.js` after replacing __START__ (the app's open
   // route on the newest version of a design), __SHOTS__ and __NAME__. At 1440: the bar names the version on screen
-  // among how many; its menu lists them newest first; choosing the earlier one opens it on its own host at the same
-  // page (the frame's step route), marked Earlier, with the way back; that way back opens the newest again. The earlier
-  // version at 390 too. Returns JSON: each step's address, the version control's label, the menu's rows, and page and
-  // console errors.
+  // among how many; its menu lists them newest first with their notes; choosing the earlier one opens it on its own
+  // host at the same page (the frame's step route), marked Earlier, its notes read only, with the way back; that way
+  // back opens the newest again. Then the earlier version at 390. Returns JSON: each step's address, the version
+  // control's label, the menu's rows, the notes and the foot's words, and page and console errors.
   const START = "__START__";
   const SHOTS = "__SHOTS__";
   const NAME = "__NAME__";
@@ -41,7 +41,15 @@ async page => {
       src: document.querySelector("iframe.rf-design")?.getAttribute("src") ?? null,
       version: document.querySelector(".rf-ver-btn")?.getAttribute("aria-label") ?? null,
       earlier: document.querySelector(".rf-ver-btn")?.hasAttribute("data-earlier") ?? false,
-      end: document.querySelector(".rf-end")?.innerText.replace(/\s+/g, " ") ?? null,
+      feedback: document.querySelector(".rf-end")?.innerText.replace(/\s+/g, " ") ?? null,
+    }));
+  const notes = () =>
+    page.evaluate(() => ({
+      notes: [...document.querySelectorAll(".rf-note")].map((n) => n.innerText.replace(/\s+/g, " ").trim()),
+      foot: document.querySelector(".rf-foot")?.innerText.replace(/\s+/g, " ").trim() ?? null,
+      closed: document.querySelector(".rf-foot.is-closed") !== null,
+      compose: document.querySelector(".rf-compose textarea") !== null,
+      removes: document.querySelectorAll(".rf-note-remove").length,
     }));
 
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -55,7 +63,7 @@ async page => {
   const rows = await page.evaluate(() =>
     [...document.querySelectorAll(".rf-ver-menu .menu-item")].map((a) => ({
       name: a.querySelector(".menu-name")?.innerText.replace(/\s+/g, " ").trim(),
-      end: a.querySelector(".menu-end")?.innerText.trim() ?? null,
+      notes: a.querySelector(".menu-end")?.innerText.trim(),
       current: a.getAttribute("aria-current"),
       href: a.getAttribute("href"),
     })),
@@ -68,7 +76,11 @@ async page => {
     page.locator(".rf-ver-menu .menu-item", { hasText: "Version 1" }).click(),
   ]);
   await settle();
-  out.steps.push({ step: "earlier", ...(await look()), shot: await shot("1440-earlier") });
+  const earlier = await look();
+  await page.getByRole("button", { name: /^Feedback/ }).first().click();
+  await page.waitForSelector(".rf-fb", { timeout: 10000 });
+  await page.waitForTimeout(800);
+  out.steps.push({ step: "earlier", ...earlier, ...(await notes()), shot: await shot("1440-earlier") });
 
   // A narrow window on the earlier version.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -77,7 +89,7 @@ async page => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForTimeout(500);
 
-  // The way back to the newest, on the strip under the bar.
+  // The way back to the newest, from where the note would be written.
   const back = page.getByRole("link", { name: /^Open version / });
   await Promise.all([
     page.waitForURL((u) => u.host === newest.host && u.pathname.startsWith("/_review/"), { timeout: 20000 }),

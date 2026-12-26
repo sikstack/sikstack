@@ -1,10 +1,10 @@
 # Design review frame
 
-**Reach it:** every page of a published design build opens inside sikstack's review frame, served by the design origin itself at `/_review/` on the build's own host (`<name>.sikstackpage.localhost:<design port>`), so the frame and the build's pages share one origin (`server/design_serve.py`, `server/design/review.py`; the frame is `web/review`, a static export `up` builds in a scratch copy of `web/` into the home and hands the design origin as `KB_DESIGN_FRAME_DIR`). The ways in land on it: a member's open from the viewer (`/api/design/open?…&path=<entry>`, which lands at `/_review/?page=<entry>`), a share link (the first page of the round, in review order), the page list's links (`/_pages`), and a top-level visit to one of the frame's pages (a 303 into the frame). The frame reads `/_review/api/build` (the build's pages, its round, title and the design's versions) and frames `<entry>?state=<key>`; the page's own state widget (`[data-design-states]`) is hidden by a style the frame puts into the framed page. Nobody writes there: the design host answers `GET` and `HEAD` alone. A publish that names the build it revises (`design-publish --slice <S>` revises the slice's last build; `--revises <build>`) is that design's next version: the bar's `Version N / M` menu lists them, choosing another goes through the host's step route (`/_review/api/version?build=…`) to that build's own host at the same page.
+**Reach it:** every page of a published design build opens inside sikstack's review frame, served by the design origin itself at `/_review/` on the build's own host (`<name>.sikstackpage.localhost:<design port>`), so the frame and the build's pages share one origin (`server/design_serve.py`, `server/design/review.py`; the frame is `web/review`, a static export `up` builds in a scratch copy of `web/` into the home and hands the design origin as `KB_DESIGN_FRAME_DIR`). The ways in land on it: a member's open from the viewer (`/api/design/open?…&path=<entry>`, which lands at `/_review/?page=<entry>`), a share link (the first page of the round, in review order), the page list's links (`/_pages`), and a top-level visit to one of the frame's pages (a 303 into the frame). The frame reads `/_review/api/build` (the build's pages, its round, title, sharing, who looks and the design's versions) and frames `<entry>?state=<key>`; the page's own state widget (`[data-design-states]`) is hidden by a style the frame puts into the framed page. Feedback is on for any member on the newest version of a build (shared, unshared or private recordings alike) and for a visitor on a shared newest build (pins and notes, `design-service` and S5's walks prove it); any member removes any note on any build or version, while a visitor removes none and is refused once sharing is off. A publish that names the build it revises (`design-publish --slice <S>` revises the slice's last build; `--revises <build>`) is that design's next version: the bar's `Version N / M` menu lists them, choosing another goes through the host's step route (`/_review/api/version?build=…`) to that build's own host at the same page, and an earlier version shows its notes read only (the host refuses its new notes and pins; a member may remove its notes).
 
 `run.sh workspace <dir> --project review-<time>` makes the linked checkout that publishes (as `design-service`, in a project of its own each run); the builds are made in a scratch copy of `web/` (deleted when the block ends): platform's own `web/design`, published as a round of three pages named against the manifest's order (`--page /feedback --page '/projects/[projectId]/workspace' --page '/projects/[projectId]/design'`), the round again naming three of its Feedback page's 15 states (`--page /feedback --state resolved --state filed --state none --page '/projects/[projectId]/workspace'`), a two-page build with no stub pages of its own (a link to `/library/`, which its host answers 404, and one off the host), the round again built with its state widget picking by `router.push` (`nextpush`), and a script build whose widget pushes on `/` (`history.pushState`) and replaces on `/replace/` (`push`). The walk is `design-review.walk.js` beside this file.
 
-**Drive it:** the member opens the round's Feedback page from the app's open route; then a signed-out browser opens each build's share link. Then the versions: a phase and a slice in the scratch checkout, a publish of a round with `--slice`, then a second (it revises the first); the member opens the second version, reads `Version 2 / 2`, opens the menu (newest first), steps to version 1 (its own host, the same page, `Earlier`), shoots it at 390 and goes back by `Open version 2`; `design-feedback`, as an older plugin's stop runs it, is one line and exit 0. Sharing turned off on the round, a visitor on its link gets the host's 403. On each build, member and visitor alike, at 1440: the bar (one row, 45 px, its end `Hide` alone), no request to a notes address, and a write to the design host a 405; the page's states as one dropdown (its menu lists them, the one on screen current), the third state picked from the menu (the framed page moves to `?state=<key>`, the frame's address too, and the control names it: `States of <page>: <state>, 3 of <n>`, `3 / <n>`), the drawer (the round's pages in review order, the open one marked; the second page opened, the mark follows), a click on a link to a page the build does not draw (`Not in this design`, the same words in both builds), to a manifest page outside the round (`Not in this round`), and off the host (`Outside the design`), the framed page staying where it was; at 390 the bar (two rows, no sideways scroll) and the drawer; Hide and its tab; a top-level visit to the first page lands framed. No console error, and no second state control (the framed page's widget is `display: none`). A round that names none of a page's states keeps its menu one list; on the round that names three of Feedback's (a visitor by its share link), the menu lists "This round" (Resolved, Filed, No feedback yet, numbered 1-3, the frame opened on Resolved) then "Not in this round" (the other 12, unnumbered); the count is `1 / 3` with Previous off, Next twice reaches `3 / 3` with Next off, and a pick of the second section's first row moves the framed page and the frame's address to its `?state=`, the count's place says `Not in this round` and Previous is off. The state switch (`design-review.switch.js`, a visitor by share link): on the round's first page each step on from the first state to the last and a pick of the first from the menu moves the framed page in place, through its own hidden widget: no `load` on the frame, no document request, the same framed document (a tag set on its window stays), `data-design-current` straight from the old state to the new one (sampled each animation frame), the frame's address, the framed page's `?state=` and its `data-design-current` agreeing, one history step, the widget's list closed again, the focus on the bar's control; then two clicks on step on 25 ms apart (on `push` the second move starts while the first waits; elsewhere they may run one after the other) add two history steps with no load, and Back and Forward twice land in place; three picks, a page switch to the page with the most states (one load) and one pick there add five history steps, and Back and Forward five times each land where the address says (in place within a page, one load across the switch); the same on `nextpush` and on `push`, whose widgets push (`push`'s 80 ms after the click; a pick still adds the one history step); on the bare build (a widget with no buttons) a pick reloads the page to `?state=second` within the switch's 1 s limit. Last, what changed alone (`design-review.changed.js`): a third version published with `--changed-page` / `--changed-state` and no `--page` keeps the round and takes the changed page outside it; the frame lands on the first change with `Changed` on, `Next change` goes to the other page, `All` lists the round's three pages, a page with no change is `All` in the bar and the sheet, `Changed` goes on to the next change, and stepping onto a change from an unchanged state stays `All`.
+**Drive it:** the member opens the round's Feedback page from the app's open route; then a signed-out browser opens each build's share link. Then the versions: a phase and a slice in the scratch checkout, a publish of a round with `--slice`, shared; a signed-out reviewer (by its share link) pins Feedback's heading and sends a note on `@1`, the member another on `@1`; a second publish from the slice (it revises the first); the member opens the second version, reads `Version 2 / 2`, opens the menu (newest first, the first with its 2 notes), steps to version 1 (its own host, the same page, `Earlier`, both notes, no compose, a Remove on each, `Version 1 takes no new notes.`), shoots it at 390 and goes back by `Open version 2`; `design-feedback <first build>` pulls both notes into the slice's `feedback.md`, `@1` listed as a decision. Then the unshared, private, and removals walks: a visitor's note on pin 1 and the member's on pin 2 on the round, its sharing and the bare build's turned off; the member on the unshared round sees both notes with Remove alongside an active composer and Add a pin (no `Not shared`, no closed foot), Remove on the visitor's asks once and takes the note and pin 1 off (the host's read agrees; pin 2 stays), and the member pins and posts a new note (`@3 @4`) that persists across reload; the bare build (0 notes, sharing off) shows enabled Feedback with composer and Add a pin (no `Not shared`), and on version 2 (never shared, 0 prior notes) the member pins and posts `@1 @2` through the frame UI and sees it persist across reload; a private-recording build (`recording.file` under `design/data/local/`, share refused 409) admits the member to `/_review/`, takes a pinned note (`@1 @2`) through the UI, `design-feedback` pulls that note into the slice's `feedback.md`, and the member removes it cleanly; on version 1 a visitor sees no Remove and the member removes one note (pin 1 stays: the other note mentions it); a visitor on the round's link, now off, gets the host's 403. On each, at 1440: the bar (one row, 45 px), the page's states as one dropdown (its menu lists them, the one on screen current), the third state picked from the menu (the framed page moves to `?state=<key>`, the frame's address too, and the control names it: `States of <page>: <state>, 3 of <n>`, `3 / <n>`), the drawer (the round's pages in review order, the open one marked; the second page opened, the mark follows), a click on a link to a page the build does not draw (`Not in this design`, the same words in both builds), to a manifest page outside the round (`Not in this round`), and off the host (`Outside the design`), the framed page staying where it was; at 390 the bar (two rows, no sideways scroll) and the drawer; Hide and its tab; a top-level visit to the first page lands framed. No console error, and no second state control (the framed page's widget is `display: none`). A round that names none of a page's states keeps its menu one list; on the round that names three of Feedback's (a visitor by its share link), the menu lists "This round" (Resolved, Filed, No feedback yet, numbered 1-3, the frame opened on Resolved) then "Not in this round" (the other 12, unnumbered); the count is `1 / 3` with Previous off, Next twice reaches `3 / 3` with Next off, and a pick of the second section's first row moves the framed page and the frame's address to its `?state=`, the count's place says `Not in this round` and Previous is off. The state switch (`design-review.switch.js`, a visitor by share link): on the round's first page each step on from the first state to the last and a pick of the first from the menu moves the framed page in place, through its own hidden widget: no `load` on the frame, no document request, the same framed document (a tag set on its window stays), `data-design-current` straight from the old state to the new one (sampled each animation frame), the frame's address, the framed page's `?state=` and its `data-design-current` agreeing, one history step, the widget's list closed again, the focus on the bar's control; then two clicks on step on 25 ms apart (on `push` the second move starts while the first waits; elsewhere they may run one after the other) add two history steps with no load, and Back and Forward twice land in place; three picks, a page switch to the page with the most states (one load) and one pick there add five history steps, and Back and Forward five times each land where the address says (in place within a page, one load across the switch); the same on `nextpush` and on `push`, whose widgets push (`push`'s 80 ms after the click; a pick still adds the one history step); on the bare build (a widget with no buttons) a pick reloads the page to `?state=second` within the switch's 1 s limit. Last, what changed alone (`design-review.changed.js`): a third version published with `--changed-page` / `--changed-state` and no `--page` keeps the round and takes the changed page outside it; the frame lands on the first change with `Changed` on, `Next change` goes to the other page, `All` lists the round's three pages, a page with no change is `All` in the bar and the sheet, `Changed` goes on to the next change, and stepping onto a change from an unchanged state stays `All`.
 
 ```bash drive
 REPO=$(cd "$(dirname "$RUN")/../../.." && pwd)
@@ -99,6 +99,19 @@ for path, title in (("index.html", "home"), ("notes/index.html", "notes")):
         {"order": 2, "name": "Notes", "route": "/notes", "entry": "/notes/"},
     ],
 }))
+priv = scr / "priv/out"
+priv.mkdir(parents=True)
+(priv / "index.html").write_text(
+    "<!doctype html><html><head><meta charset='utf-8'><link rel='icon' href='data:,'><title>Private</title></head>"
+    "<body><main><h1>Private round</h1><p>Only org members see this.</p></main></body></html>"
+)
+(priv / "404.html").write_text("<!doctype html><title>Not found</title><h1>404</h1>")
+(priv / "manifest.json").write_text(json.dumps({
+    "$design": "sikstack-design-build",
+    "source": {"repo": "priv", "commit": commit, "branch": "verify", "dirty": True},
+    "recording": {"file": "design/data/local/acme.json", "name": "acme"},
+    "pages": [{"order": 1, "name": "Home", "route": "/", "entry": "/"}],
+}))
 PY
 published() { sed -n 's/^published=\([a-z0-9]*\) .*/\1/p'; }
 P=$(sk design-publish --folder "$SCR/plat" --page /feedback --page '/projects/[projectId]/workspace' --page '/projects/[projectId]/design' | tee -a "$EV/publish.log" | published)
@@ -157,11 +170,7 @@ def check(name, first, round_, kinds):
     if steps["hidden"]["bar"]: bad.append(f"{name}: Hide left the bar")
     if "/_review/?page=" not in steps["top-level visit"]["url"]: bad.append(f"{name}: a top-level visit was not framed")
     if d["errors"]: bad.append(f"{name}: errors {d['errors']}")
-    ends = {s["end"] for s in d["steps"] if s.get("end") is not None}
-    if ends != {"Hide"}: bad.append(f"{name}: the bar ends in {ends}")
-    if d["notes"]: bad.append(f"{name}: asked for notes: {d['notes']}")
-    if len(d["writes"]) != 4 or set(d["writes"].values()) != {405}: bad.append(f"{name}: writes {d['writes']}")
-    print(f"ok   {name}: landed {d['landed']}, drawer {[p['name'] for p in drawer['pages']]}, notices {[steps[f'click {k}']['notice'] for k in kinds]}, the bar ends in {ends}, no request for notes, {len(d['writes'])} writes refused")
+    print(f"ok   {name}: landed {d['landed']}, drawer {[p['name'] for p in drawer['pages']]}, notices {[steps[f'click {k}']['notice'] for k in kinds]}")
 check("member-plat", "%2Ffeedback%2F", True, {"lacks": "Not in this design", "round": "Not in this round"})
 check("guest-plat", "%2Ffeedback%2F", True, {"lacks": "Not in this design", "round": "Not in this round"})
 check("guest-bare", "%2F", False, {"lacks": "Not in this design", "out": "Outside the design"})
@@ -263,13 +272,108 @@ if bad:
     print("\n".join(bad)); sys.exit(1)
 print(f"ok   switch: {n_steps} steps and a far pick in place (0 loads, 0 document requests, one document, no first state between), a double step +2 with Back and Forward x2 in place, history +{added} for 5 moves, Back and Forward x5 agreeing; the same where the widget picks by router.push and by history.pushState or replaceState; bare build reloaded to ?state=second in {first['ms']} ms")
 PY
-# Versions: two publishes of one round from a slice; the member's walk; the retired pull's one line.
+# Pins travel with their note: on a fresh round a member and a visitor each pin two elements through the frame's own
+# controls at once (both frames guess @1 and @2, and the host holds no pin while they write), then send in turn; the
+# host numbers each note's pins at Send, and the reload shows the build's numbers (the visitor's note says @3 @4).
+R=$(sk design-publish --folder "$SCR/plat" --page /feedback --page '/projects/[projectId]/workspace' | tee -a "$EV/publish.log" | published)
+[ -n "$R" ] || fail "the pins round's publish failed (see $EV/publish.log)"
+RSHARE=$(share "$R")
+pins() { # session start name mode pick: the pins walk's JSON into $EV/review-pins-<name>-<mode>.json
+  python3 -c 'import sys; s=open(sys.argv[1]).read().replace("__START__", sys.argv[2]).replace("__SHOTS__", sys.argv[3]).replace("__NAME__", sys.argv[4]).replace("__MODE__", sys.argv[5]).replace("__PICK__", sys.argv[6]); open(sys.argv[7], "w").write(s)' \
+    "$(dirname "$RUN")/features/design-review.pins.js" "$2" "$EV" "review-pins-$3" "$4" "$5" "$EV/review-pins-$3-$4.js"
+  playwright-cli -s="$1" --raw run-code --filename="$EV/review-pins-$3-$4.js" \
+    | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))' >"$EV/review-pins-$3-$4.json"
+}
+PINNER="$SESSION-pins"
+playwright-cli -s="$PINNER" open about:blank >/dev/null 2>&1
+pins "$SESSION" "$WEB/api/design/open?project=$PROJECT&build=$R&path=%2Ffeedback%2F" member draft "[0, 1]"
+pins "$PINNER" "$RSHARE" guest draft "[2, 3]"
+pins "$SESSION" "" member send "[]"
+pins "$PINNER" "" guest send "[]"
+playwright-cli -s="$PINNER" close >/dev/null 2>&1 || true
+python3 - "$EV" <<'PY' || fail "the pins walk fell short (see $EV/review-pins-*.json)"
+import json, sys
+ev = sys.argv[1]
+bad = []
+def step(name, mode):
+    d = json.load(open(f"{ev}/review-pins-{name}-{mode}.json"))
+    if d["errors"]: bad.append(f"{name} {mode}: errors {d['errors']}")
+    return {s["step"]: s for s in d["steps"]}
+md, gd = step("member", "draft")["draft"], step("guest", "draft")["draft"]
+for who, d in (("member", md), ("guest", gd)):
+    if d["drafts"] != [1, 2] or not (d["text"] or "").startswith("@1 @2 these two") or d["host"]["pins"] != []:
+        bad.append(f"{who} draft: drafts={d['drafts']} text={d['text']!r} host pins={d['host']['pins']}")
+ms, gs = step("member", "send"), step("guest", "send")
+m, g = ms["reloaded"], gs["reloaded"]
+if ms["sent"]["problem"] or gs["sent"]["problem"]: bad.append(f"send refused: {ms['sent']['problem']} / {gs['sent']['problem']}")
+if [n.split(" these")[0] for n in g["host"]["notes"]] != ["@1 @2", "@3 @4"]: bad.append(f"notes: {g['host']['notes']}")
+if [n for n, _css in g["host"]["pins"]] != [1, 2, 3, 4] or [n for n, _css in m["host"]["pins"]] != [1, 2]:
+    bad.append(f"pins: member saw {m['host']['pins']}, then {g['host']['pins']}")
+if sorted(g["pins"]) != [1, 2, 3, 4] or g["drafts"] or g["text"] != "": bad.append(f"guest reloaded: pins={g['pins']} drafts={g['drafts']} text={g['text']!r}")
+if bad:
+    print("\n".join(bad)); sys.exit(1)
+print(f"ok   pins: member and visitor drafted {md['drafts']} and {gd['drafts']} at once (host held {md['host']['pins']}), sent: {g['host']['notes']}, pins {[n for n, _c in g['host']['pins']]}")
+PY
+# The draft's guards, on a fresh round (its pins count from 1): an element too deep for a pin's path is refused at the
+# click (the note never fails whole at Send), and a reread that moves the draft's @9 to @10 moves the caret with it, so
+# the next pin's mention lands after the moved one and Send stores `@10 @11`.
+G=$(sk design-publish --folder "$SCR/plat" --page /feedback --page '/projects/[projectId]/workspace' | tee -a "$EV/publish.log" | published)
+[ -n "$G" ] || fail "the guards round's publish failed (see $EV/publish.log)"
+share "$G" >/dev/null
+pins "$SESSION" "$WEB/api/design/open?project=$PROJECT&build=$G&path=%2Ffeedback%2F" member guard "[0, 1]"
+python3 - "$EV" <<'PY' || fail "the draft's guards fell short (see $EV/review-pins-member-guard.json)"
+import json, sys
+ev = sys.argv[1]
+d = json.load(open(f"{ev}/review-pins-member-guard.json"))
+s = {x["step"]: x for x in d["steps"]}
+bad = [f"errors {d['errors']}"] if d["errors"] else []
+deep, c = s["deep"], s["caret"]
+if deep["problem"] != "This element sits too deep in the page to pin. Pin the block around it." or deep["drafts"] or deep["text"] or deep["host"] != deep["before"]:
+    bad.append(f"deep: problem={deep['problem']!r} drafts={deep['drafts']} text={deep['text']!r} host {deep['before']['pins']} -> {deep['host']['pins']}")
+if c.get("failed"): print(f"caret walk stopped: {c['failed']} at {c['at']}"); sys.exit(1)
+if c["seed"].get("status") != 201 or c["theirs"]["status"] != 201: bad.append(f"seed {c['seed']} theirs {c['theirs']}")
+if c["drafted"]["text"] != "@9 too big" or c["drafted"]["drafts"] != [9]: bad.append(f"drafted: {c['drafted']}")
+if c["moved"]["text"] != "@10 too big" or c["moved"]["drafts"] != [10]: bad.append(f"moved: {c['moved']}")
+if c["placed"]["text"] != "@10 @11 too big" or c["placed"]["drafts"] != [10, 11]: bad.append(f"placed: {c['placed']}")
+if c["sent"]["problem"] or c["host"]["notes"][-1] != "@10 @11 too big": bad.append(f"sent: {c['sent']['problem']} {c['host']['notes'][-1:]}")
+if bad:
+    print("\n".join(bad)); sys.exit(1)
+print(f"ok   draft guards: deep pin refused ({deep['problem']!r}), {c['drafted']['text']!r} -> {c['moved']['text']!r} -> {c['placed']['text']!r}, sent {c['host']['notes'][-1]!r}")
+PY
+# Versions (and the stop's pull): two publishes of one round from a slice; notes on the first; the member's walk.
 sk phase new --phase P1 --name "Review versions" --objective "two versions of one round" >>"$EV/publish.log" 2>&1
 sk slice new --phase P1 --slice P1.S1 --name "design" --kind co-work >>"$EV/publish.log" 2>&1
 ROUND=(--page /feedback --page '/projects/[projectId]/workspace')
 V1=$(sk design-publish --folder "$SCR/plat" "${ROUND[@]}" --slice P1.S1 | tee -a "$EV/publish.log" | published)
 [ -n "$V1" ] || fail "the first version's publish failed (see $EV/publish.log)"
-# The revise pass's publish: the next version of the slice's last build.
+V1SHARE=$(share "$V1")
+note() { # session start text name: one pin (a visitor's) or none, then one note, through the frame's host
+  python3 -c 'import json,sys; open(sys.argv[1], "w").write(open(sys.argv[2]).read().replace("__START__", sys.argv[3]).replace("__TEXT__", json.dumps(sys.argv[4])).replace("__PIN__", sys.argv[5]))' \
+    "$EV/review-note-$4.js" /dev/stdin "$2" "$3" "$5" <<'JS'
+async page => {
+  await page.goto("__START__");
+  await page.waitForSelector(".rf-bar", { timeout: 20000 });
+  return JSON.stringify(await page.evaluate(async ({ text, pin }) => {
+    const send = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const read = await (await fetch("/_review/api/build")).json();
+    const state = read.pages.find((p) => p.entry === "/feedback/")?.states?.[0]?.key ?? null;
+    // A pin travels with its note: the draft's @1 is the frame's guess, and the host answers the build's number.
+    const body = { text: text.replace("@N", "@1"), name: "Mina Park" };
+    if (pin) body.pins = [{ n: 1, entry: "/feedback/", state, anchor: { css: "main h1", text: "Feedback" } }];
+    const res = await send("/_review/api/notes", body);
+    const got = await res.json();
+    return { pin: pin ? got.pins?.[0]?.n : 1, status: res.status, text: got.note?.text ?? null };
+  }, { text: __TEXT__, pin: __PIN__ }));
+}
+JS
+  playwright-cli -s="$1" --raw run-code --filename="$EV/review-note-$4.js" \
+    | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))' >"$EV/review-note-$4.json"
+}
+note "$GUEST" "$V1SHARE" "@N 이건 별로고, 나머지는 그대로 괜찮네요." guest true
+note "$SESSION" "$WEB/api/design/open?project=$PROJECT&build=$V1&path=%2Ffeedback%2F" "@N keep this heading as it is" member false
+python3 -c 'import json,sys; [sys.exit(f"{f}: {d}") for f in sys.argv[1:] for d in [json.load(open(f))] if d.get("status") != 201 or d.get("pin") != 1]' \
+  "$EV/review-note-guest.json" "$EV/review-note-member.json" || fail "the notes on version 1 were not sent"
+# The revise pass's publish: the next version of the slice's last build. Version 1 takes no new notes from here on.
 V2=$(sk design-publish --folder "$SCR/plat" "${ROUND[@]}" --slice P1.S1 | tee -a "$EV/publish.log" | published)
 [ -n "$V2" ] && grep -q "^revises=$V1 slice=P1.S1 publishes=2 " "$EV/publish.log" \
   || fail "the second version's publish failed (see $EV/publish.log)"
@@ -278,37 +382,154 @@ python3 -c 'import sys; s=open(sys.argv[1]).read().replace("__START__", sys.argv
 playwright-cli -s="$SESSION" --raw run-code --filename="$EV/review-versions.js" \
   | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))' >"$EV/review-versions.json"
 sk design-feedback "$V1" >"$EV/design-feedback.log" 2>&1 || fail "design-feedback failed (see $EV/design-feedback.log)"
-[ "$(cat "$EV/design-feedback.log")" = "design-feedback: design builds take no reviewer notes any more, so there is nothing to pull and nothing is waiting" ] \
-  && [ ! -e "$WS/.sikstack/works/phases/active/P1/slices/P1.S1/feedback.md" ] || fail "design-feedback is not one quiet line (see $EV/design-feedback.log)"
-python3 - "$EV" <<'PY' || fail "the versions walk fell short (see $EV/review-versions.json)"
+cp "$WS/.sikstack/works/phases/active/P1/slices/P1.S1/feedback.md" "$EV/feedback.md"
+python3 - "$EV" <<'PY' || fail "the versions walk fell short (see $EV/review-versions.json, $EV/feedback.md)"
 import json, sys
 ev = sys.argv[1]
 d = json.load(open(f"{ev}/review-versions.json"))
 steps = {s["step"]: s for s in d["steps"]}
 new, menu, old, back = steps["newest"], steps["menu"]["rows"], steps["earlier"], steps["back"]
+fb = open(f"{ev}/feedback.md", encoding="utf-8").read()
 bad = []
 if new["version"] != "Versions: version 2 of 2" or new["earlier"]: bad.append(f"newest: {new['version']} earlier={new['earlier']}")
-if [r["name"].split()[1] for r in menu] != ["2", "1"] or any(r["end"] for r in menu) or menu[0]["current"] != "true":
+if [r["name"].split()[1] for r in menu] != ["2", "1"] or menu[1]["notes"] != "2 notes" or menu[0]["current"] != "true":
     bad.append(f"menu: {menu}")
 if old["host"] == new["host"] or not old["url"].startswith("/_review/?page=%2Ffeedback%2F"): bad.append(f"earlier at {old['host']}{old['url']}")
 if old["version"] != "Versions: version 1 of 2" or not old["earlier"]: bad.append(f"earlier: {old['version']} earlier={old['earlier']}")
-if {s["end"] for s in (new, old, back)} != {"Hide"}: bad.append(f"the bar ends in {new['end']} / {old['end']} / {back['end']}")
+if len(old["notes"]) != 2 or not old["closed"] or old["compose"] or old["removes"] != 2 or "Version 1 takes no new notes." not in (old["foot"] or ""):
+    bad.append(f"earlier's Feedback: {old['notes']} closed={old['closed']} compose={old['compose']} removes={old['removes']} foot={old['foot']}")
 if back["host"] != new["host"] or back["version"] != "Versions: version 2 of 2": bad.append(f"back: {back['host']} {back['version']}")
 if d["errors"]: bad.append(f"errors {d['errors']}")
+if "### Decisions for the operator" not in fb or "Mina Park (Guest)" not in fb or "> @1 이건 별로고, 나머지는 그대로 괜찮네요." not in fb \
+        or "> @1 keep this heading as it is" not in fb:
+    bad.append("feedback.md lacks the batch")
 if bad:
     print("\n".join(bad)); sys.exit(1)
-print(f"ok   versions: {new['version']} -> {old['version']} at {old['host']} -> {back['version']}; design-feedback: one line, exit 0")
+print(f"ok   versions: {new['version']} -> {old['version']} at {old['host']} ({len(old['notes'])} notes, read only) -> {back['version']}; feedback.md: {open(f'{ev}/design-feedback.log').read().strip()}")
 PY
+# Unshared, private, and removals walks: the round build with a visitor's note on pin 1 and a member's on pin 2, then
+# its sharing and the bare build's turned off; member writes on unshared builds (with and without prior notes) and on a
+# private-recording build (+ design-feedback pull); earlier version 1 stays read only (member removal kept); visitor
+# refused once sharing is off.
+note "$GUEST" "$PSHARE" "@N pinned by the visitor, on the round" round-guest true
+note "$SESSION" "$WEB/api/design/open?project=$PROJECT&build=$P&path=%2Ffeedback%2F" "@N pinned by the member, on the round" round-member true
+python3 -c 'import json,sys; [sys.exit(f"{f}: {d}") for f, n in zip(sys.argv[1:], (1, 2)) for d in [json.load(open(f))] if d.get("status") != 201 or d.get("pin") != n]' \
+  "$EV/review-note-round-guest.json" "$EV/review-note-round-member.json" || fail "the notes on the round were not sent"
 "$RUN" api POST "/app/projects/$PROJECT/design/builds/$P/share" '{"on": false}' >>"$EV/publish.log"
+"$RUN" api POST "/app/projects/$PROJECT/design/builds/$B/share" '{"on": false}' >>"$EV/publish.log"
+removal() { # session start name words: the removals walk (removing the note with `words`, if any) into $EV/review-<name>.json
+  python3 -c 'import json,sys; s=open(sys.argv[1]).read().replace("__START__", sys.argv[2]).replace("__SHOTS__", sys.argv[3]).replace("__NAME__", sys.argv[4]).replace("__REMOVE__", json.dumps(sys.argv[5])); open(sys.argv[6], "w").write(s)' \
+    "$(dirname "$RUN")/features/design-review.remove.js" "$2" "$EV" "review-$3" "$4" "$EV/review-$3.js"
+  playwright-cli -s="$1" --raw run-code --filename="$EV/review-$3.js" \
+    | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))' >"$EV/review-$3.json"
+}
+removal "$SESSION" "$WEB/api/design/open?project=$PROJECT&build=$P&path=%2Ffeedback%2F" unshared-member "pinned by the visitor"
+pins "$SESSION" "$WEB/api/design/open?project=$PROJECT&build=$P&path=%2Ffeedback%2F" unshared-member draft "[0, 1]"
+pins "$SESSION" "" unshared-member send "[]"
+removal "$SESSION" "$WEB/api/design/open?project=$PROJECT&build=$B&path=%2F" unshared-empty ""
+pins "$SESSION" "$WEB/api/design/open?project=$PROJECT&build=$V2&path=%2Ffeedback%2F" unshared-empty draft "[0, 1]"
+pins "$SESSION" "" unshared-empty send "[]"
+PR=$(sk design-publish --folder "$SCR/priv" | tee -a "$EV/publish.log" | published)
+[ -n "$PR" ] || fail "the private build's publish failed (see $EV/publish.log)"
+PR_SHARE_STATUS=$("$RUN" api POST "/app/projects/$PROJECT/design/builds/$PR/share" '{"on": true}' | head -n 1)
+[ "$PR_SHARE_STATUS" = "status=409" ] || fail "private build share was not 409 ($PR_SHARE_STATUS)"
+pins "$SESSION" "$WEB/api/design/open?project=$PROJECT&build=$PR&path=%2F" private-member draft "[0, 1]"
+pins "$SESSION" "" private-member send "[]"
+sk design-feedback "$PR" --slice P1.S1 >"$EV/design-feedback-private.log" 2>&1 || fail "design-feedback on private build failed (see $EV/design-feedback-private.log)"
+cp "$WS/.sikstack/works/phases/active/P1/slices/P1.S1/feedback.md" "$EV/feedback-private.md"
+removal "$SESSION" "$WEB/api/design/open?project=$PROJECT&build=$PR&path=%2F" private-member "these two, from review-pins-private-member"
+removal "$GUEST" "$V1SHARE" earlier-guest ""
+removal "$SESSION" "$WEB/api/design/open?project=$PROJECT&build=$V1&path=%2Ffeedback%2F&exact=1" earlier-member "keep this heading"
 # A visitor on the round's share link, now off: the host's refusal, never the frame.
 printf 'async page => { const r = await page.goto("%s"); await page.waitForTimeout(500); return JSON.stringify({ status: r.status(), frame: await page.locator(".rf-bar").count() }); }\n' "$PSHARE" >"$EV/review-unshared-guest.js"
 playwright-cli -s="$GUEST" --raw run-code --filename="$EV/review-unshared-guest.js" \
   | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))' >"$EV/review-unshared-guest.json"
-python3 -c 'import json,sys; g=json.load(open(sys.argv[1])); sys.exit(g if g["status"] != 403 or g["frame"] else 0)' "$EV/review-unshared-guest.json" \
-  || fail "a visitor on a link that is off was not refused"
+python3 - "$EV" "$PR" <<'PY' || fail "the removals walk fell short (see $EV/review-<unshared|private|earlier>-*.json)"
+import json, sys
+ev, pr = sys.argv[1], sys.argv[2]
+bad = []
+def steps(name):
+    d = json.load(open(f"{ev}/review-{name}.json"))
+    if d["errors"]: bad.append(f"{name}: errors {d['errors']}")
+    return {s["step"]: s for s in d["steps"]}
+def pin_steps(name, mode):
+    d = json.load(open(f"{ev}/review-pins-{name}-{mode}.json"))
+    if d["errors"]: bad.append(f"pins-{name} {mode}: errors {d['errors']}")
+    return {s["step"]: s for s in d["steps"]}
+def read_only(name, s, removes, foot):
+    if not s["panel"] or s["view"] != "closed" or s["compose"] or s["addPin"] or s["removes"] != removes \
+            or not s["closed"] or foot not in (s["foot"] or ""):
+        bad.append(f"{name} {s['step']}: panel={s['panel']} view={s['view']} compose={s['compose']} addPin={s['addPin']} removes={s['removes']} foot={s['foot']}")
+def writable(name, s, removes):
+    if s["feedbackOff"] is not False or not s["panel"] or s["view"] == "closed" or not s["compose"] or not s["addPin"] \
+            or s["removes"] != removes or s["closed"] or "Not shared" in (s["end"] or ""):
+        bad.append(f"{name} {s['step']}: end={s['end']!r} off={s['feedbackOff']} panel={s['panel']} view={s['view']} compose={s['compose']} addPin={s['addPin']} removes={s['removes']} closed={s['closed']}")
+# 1: a member on the unshared round (after sharing turned off): writable with active composer + Add a pin and a Remove
+# on each note (no Not shared); Remove asks, then the visitor's note and pin 1 leave; then member pins & posts @3 @4.
+u = steps("unshared-member")
+if not (u["1440"]["end"] or "").startswith("Feedback 2"): bad.append(f"unshared-member: bar end {u['1440']['end']!r}")
+writable("unshared-member", u["1440"], 2)
+if sorted(u["1440"]["pins"]) != [1, 2]: bad.append(f"unshared-member: pins {u['1440']['pins']}")
+if u["ask"]["ask"] != "Remove this note? Keep Remove" or u["ask"]["removes"] != 1: bad.append(f"unshared-member: ask {u['ask']['ask']}")
+r = u["removed"]
+if len(r["notes"]) != 1 or "pinned by the member" not in r["notes"][0] or r["pins"] != [2] or r["host"] != {"notes": 1, "pins": [2]}:
+    bad.append(f"unshared-member: after Remove notes={r['notes']} pins={r['pins']} host={r['host']}")
+writable("unshared-member", r, 1)
+writable("unshared-member", u["390"], 1)
+umd = pin_steps("unshared-member", "draft")["draft"]
+ums = pin_steps("unshared-member", "send")
+umr = ums["reloaded"]
+if umd["drafts"] != [3, 4] or ums["sent"]["problem"] or len(umr["host"]["notes"]) != 2 \
+        or not umr["host"]["notes"][1].startswith("@3 @4 these two, from review-pins-unshared-member") \
+        or [n for n, _c in umr["host"]["pins"]] != [2, 3, 4] or sorted(umr["pins"]) != [2, 3, 4]:
+    bad.append(f"unshared-member post: draft={umd['drafts']} problem={ums['sent']['problem']} host={umr['host']} pins={umr['pins']}")
+# 2: a member on unshared builds with 0 prior notes (bare build + never-shared V2): enabled Feedback, no Not shared,
+# composer + Add a pin; pinning + sending on V2 persists across reload.
+for at in ("1440", "390"):
+    e = steps("unshared-empty")[at]
+    if not (e["end"] or "").startswith("Feedback"): bad.append(f"unshared-empty {at}: bar end {e['end']!r}")
+    writable("unshared-empty", e, 0)
+ued = pin_steps("unshared-empty", "draft")["draft"]
+ues = pin_steps("unshared-empty", "send")
+uer = ues["reloaded"]
+if ued["drafts"] != [1, 2] or ues["sent"]["problem"] or uer["host"]["notes"] != ["@1 @2 these two, from review-pins-unshared-empty"] \
+        or [n for n, _c in uer["host"]["pins"]] != [1, 2] or sorted(uer["pins"]) != [1, 2]:
+    bad.append(f"unshared-empty post: draft={ued['drafts']} problem={ues['sent']['problem']} host={uer['host']} pins={uer['pins']}")
+# 3: a member on a private-recording newest build (private=true, share refused 409): pins & posts @1 @2, design-feedback
+# pulls it into feedback.md, and member removes it cleanly.
+prd = pin_steps("private-member", "draft")["draft"]
+prs = pin_steps("private-member", "send")
+prr = prs["reloaded"]
+if prd["drafts"] != [1, 2] or prs["sent"]["problem"] or prr["host"]["notes"] != ["@1 @2 these two, from review-pins-private-member"] \
+        or [n for n, _c in prr["host"]["pins"]] != [1, 2] or sorted(prr["pins"]) != [1, 2]:
+    bad.append(f"private-member post: draft={prd['drafts']} problem={prs['sent']['problem']} host={prr['host']} pins={prr['pins']}")
+pr_log = open(f"{ev}/design-feedback-private.log", encoding="utf-8").read()
+pr_fb = open(f"{ev}/feedback-private.md", encoding="utf-8").read()
+if f"pulled={pr}" not in pr_log or "notes=1" not in pr_log or "these two, from review-pins-private-member" not in pr_fb:
+    bad.append(f"private-member design-feedback: log={pr_log!r}")
+prm = steps("private-member")
+writable("private-member", prm["1440"], 1)
+if prm["removed"]["notes"] or prm["removed"]["pins"] or prm["removed"]["host"] != {"notes": 0, "pins": []}:
+    bad.append(f"private-member remove: {prm['removed']}")
+# 4: a member on version 1: read only with a Remove on each; removing one keeps pin 1, which the other note mentions.
+m = steps("earlier-member")
+read_only("earlier-member", m["1440"], 2, "Version 1 takes no new notes.")
+if "Open version 2" not in (m["1440"]["foot"] or ""): bad.append(f"earlier-member: foot {m['1440']['foot']}")
+if len(m["removed"]["notes"]) != 1 or m["removed"]["host"] != {"notes": 1, "pins": [1]} or m["removed"]["pins"] != [1]:
+    bad.append(f"earlier-member: after Remove {m['removed']['notes']} host={m['removed']['host']}")
+read_only("earlier-member", m["390"], 1, "Version 1 takes no new notes.")
+# 5: a visitor on version 1: read only, no Remove; a visitor on the unshared round's link: the host's refusal.
+for at in ("1440", "390"):
+    read_only("earlier-guest", steps("earlier-guest")[at], 0, "Version 1 takes no new notes.")
+g = json.load(open(f"{ev}/review-unshared-guest.json"))
+if g["status"] != 403 or g["frame"]: bad.append(f"unshared-guest: {g}")
+if bad:
+    print("\n".join(bad)); sys.exit(1)
+print(f"ok   removals: unshared round {len(u['1440']['notes'])} -> {len(r['notes'])} -> {len(umr['host']['notes'])} notes (pins {sorted(umr['pins'])}); unshared empty writable + posted {uer['host']['notes']}; private build posted + pulled + removed; version 1 member {m['1440']['removes']} Removes -> {len(m['removed']['notes'])} note; visitor 0 Removes; share off {g['status']}")
+PY
 # What changed alone: a third version that names no page and flags one state of a page in the round and the whole of one
 # outside it. The version keeps the round, the frame opens on the first change and steps to the other page. It comes
-# last: the versions walk above needs version 2 to be the newest.
+# last: the walks above need version 2 to be the newest, since only the newest takes notes.
 V3=$(sk design-publish --folder "$SCR/plat" --changed-page /feedback --changed-state none --changed-page '/projects/[projectId]/design' --slice P1.S1 --revises "$V2" \
   | tee -a "$EV/publish.log" "$EV/publish-changed.log" | published)
 [ -n "$V3" ] && grep -q "^note: no --page: this version keeps the round of $V2 (3 pages)\$" "$EV/publish-changed.log" \
@@ -344,4 +565,4 @@ cp "$EV/review-guest-bare-1440-away-lacks.png" "$EV/design-review.png"
 echo "design-review: PASS"
 ```
 
-**Proof:** the block ends `design-review: PASS` with one `ok` line a walk, one for the switch (`review-switch-<plat|nextpush|push|bare>.json`: each move's readout, and `review-switch-<plat|nextpush|push>-1440-<switch|history>.png`), one for the versions and one for what changed alone. In `$EV`: `review-<member-plat|guest-plat|guest-bare|guest-round-states>.json` (each step's bar height and whether it scrolls sideways, the states control's name and count, the menu's rows and current one, the frame's and the framed page's addresses, the framed page's state widgets' `display`, the drawer's rows and mark, each notice and whether the page stayed, the requests to a notes address, the four writes' statuses, page and console errors), the shots `review-<name>-1440-<landed|states-open|state3|round-last|round-out|drawer|moved|drawer-moved|away-lacks|away-round|away-out|hidden>.png` and `review-<name>-390[-drawer].png`, `design-review.png` (the build with no stubs saying `Not in this design`), `publish.log`; the versions: `review-versions.json` and `review-versions-<1440-newest|1440-menu|1440-earlier|390-earlier|1440-back>.png`, `design-feedback.log`; what changed alone: `review-changed.json`, `publish-changed.log` and `review-changed-<landed|next|sheet>.png`; the link that is off: `review-unshared-guest.json`. Not covered here: a visitor stepping between versions (pytest), WebKit (`run.sh webkit` takes one page, not a walk).
+**Proof:** the block ends `design-review: PASS` with one `ok` line a walk, one for the switch (`review-switch-<plat|nextpush|push|bare>.json`: each move's readout, and `review-switch-<plat|nextpush|push>-1440-<switch|history>.png`), one for the pins, one for the draft's guards, one for the versions, one for what changed alone and one for the removals. In `$EV`: `review-<member-plat|guest-plat|guest-bare|guest-round-states>.json` (each step's bar height and whether it scrolls sideways, the states control's name and count, the menu's rows and current one, the frame's and the framed page's addresses, the framed page's state widgets' `display`, the drawer's rows and mark, each notice and whether the page stayed, page and console errors), the shots `review-<name>-1440-<landed|states-open|state3|round-last|round-out|drawer|moved|drawer-moved|away-lacks|away-round|away-out|hidden>.png` and `review-<name>-390[-drawer].png`, `design-review.png` (the build with no stubs saying `Not in this design`), `publish.log`; the versions: `review-versions.json` and `review-versions-<1440-newest|1440-menu|1440-earlier|390-earlier|1440-back>.png`, `review-note-<guest|member>.json`, `design-feedback.log` and the pulled `feedback.md`; what changed alone: `review-changed.json`, `publish-changed.log` and `review-changed-<landed|next|sheet>.png`; the removals (`design-review.remove.js`): `review-<unshared-member|unshared-empty|private-member|earlier-guest|earlier-member>.json` and their shots `review-<name>-<1440|1440-ask|1440-removed|390>.png`, `review-pins-<unshared-member|unshared-empty|private-member>-1440-<draft|reloaded>.png`, `design-feedback-private.log`, `feedback-private.md`, `review-unshared-guest.json`; the draft's guards: `review-pins-member-guard.json` and `review-pins-member-1440-<deep|caret>.png`. Not covered here: writing notes through the frame's own controls (S5's walks, `design-service`), a visitor stepping between versions (pytest), WebKit (`run.sh webkit` takes one page, not a walk).

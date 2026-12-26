@@ -23,6 +23,7 @@ export interface DesignBuildVersion {
   id: string;
   at: string;
   title?: string | null;
+  notes?: number;
   changes?: DesignChanges | null;
 }
 

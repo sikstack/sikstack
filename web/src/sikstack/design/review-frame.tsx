@@ -9,10 +9,12 @@
  * the pill of the state on screen opens the Shell's menu of the page's states (Changed in vN -> Unchanged in this
  * round / Unchanged -> Not in this round on v2+). From version 2 the bar and the sheet offer `Changed` or `All`
  * (`./shown.tsx`): `Changed`, on at the start, steps through what the version changed from page to page and lists only
- * that; opening anything unchanged is `All` until the reviewer picks `Changed` again. The bar also holds the version
+ * that; opening anything unchanged is `All` until the reviewer picks `Changed` again. The bar also holds Feedback
+ * (for any member on a shared, unshared or private build, and for a visitor on a shared build) and the version
  * switcher (with a compact earlier-version strip below the bar when inspecting an earlier version).
  */
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -20,11 +22,12 @@ import {
   useRef,
   useState,
   type FocusEvent,
+  type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 
 import { when } from "@/lib/format";
-import { Badge, Button, ButtonLink, Say } from "@/sikstack/ui";
+import { Badge, Button, ButtonLink, Count, Field, FieldError, Input, Label, Say, Textarea } from "@/sikstack/ui";
 
 import {
   changeStats,
@@ -34,15 +37,28 @@ import {
   type DesignManifestPage,
 } from "./model";
 import {
+  anchorWords,
   changedSteps,
+  draftPast,
   firstState,
+  mentions,
+  nameOk,
   nearestChange,
+  NOTE_MAX,
+  noteParts,
+  PIN_REFUSED,
+  pinPathOk,
   reach,
   REVIEW,
   stateTiers,
+  withMention,
   type PageState,
+  type PinAnchor,
   type ReviewAway,
+  type ReviewNote,
+  type ReviewPin,
   type ReviewVersion,
+  type ReviewViewer,
   type RoundStates,
 } from "./review-model";
 import { Shown } from "./shown";
@@ -55,6 +71,14 @@ export interface ReviewVersions {
   /** The frame's own address on a version. */
   hrefOf: (n: number) => string;
   onOpen: (n: number) => void;
+}
+
+export interface ReviewFeedback {
+  viewer: ReviewViewer;
+  notes: ReviewNote[];
+  pins: ReviewPin[];
+  send: (note: { text: string; pins: ReviewPin[]; name: string }) => Promise<void>;
+  remove?: (id: string) => Promise<void>;
 }
 
 export interface ReviewFrameProps {
@@ -73,6 +97,8 @@ export interface ReviewFrameProps {
   hrefOf: (entry: string, state: string | null) => string;
   srcOf: (entry: string, state: string | null) => string;
   onOpen: (entry: string, state: string | null) => void;
+  /** Feedback for the viewer, or null when Feedback is off (e.g. an unshared build for a non-member or a preset). */
+  feedback: ReviewFeedback | null;
   versions?: ReviewVersions | null;
   drawn?: (path: string) => boolean;
   now: number;
@@ -84,11 +110,134 @@ export interface ReviewFrameProps {
     versions?: boolean;
     away?: ReviewAway;
     hidden?: boolean;
+    feedback?: boolean;
+    view?: "notes" | "write";
+    pinning?: boolean;
+    text?: string;
+    pins?: ReviewPin[];
+    target?: PinAnchor;
+    sent?: boolean;
   };
   onFramed?: (doc: Document) => void;
 }
 
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface Mark {
+  box: Box;
+  tag: { x: number; y: number };
+}
+
+const NO_PINS: ReviewPin[] = [];
 const NONE_DRAWN = () => false;
+const PINNABLE =
+  "button,a,input,select,textarea,label,summary,[role='button'],tr,li,h1,h2,h3,h4,p,dl,dt,dd,img,section,header,nav,form";
+const CONTROL = "button,a,input,select,textarea,label,summary,img,svg,[role='button']";
+const TAG = 24;
+const GAP = 3;
+const OUT = 3;
+
+function find(doc: Document, anchor: PinAnchor): Element | null {
+  try {
+    const all = doc.querySelectorAll(anchor.css);
+    if (!anchor.text) return all[0] ?? null;
+    for (const el of all) if (el.textContent?.replace(/\s+/g, " ").includes(anchor.text)) return el;
+    return all[0] ?? null;
+  } catch {
+    // A selector the page no longer parses marks nothing.
+  }
+  return null;
+}
+
+function pathOf(el: Element): string {
+  const parts: string[] = [];
+  for (let e: Element | null = el; e && e.parentElement && e.tagName !== "BODY"; e = e.parentElement) {
+    const tag = e.tagName.toLowerCase();
+    const tagName = e.tagName;
+    const same = [...e.parentElement.children].filter((c) => c.tagName === tagName);
+    parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(e) + 1})` : tag);
+  }
+  return `body > ${parts.join(" > ")}`;
+}
+
+function pinnable(target: EventTarget | null): Element | null {
+  const el = target as Element | null;
+  if (!el || el.nodeType !== 1) return null;
+  const hit = el.closest(PINNABLE) ?? el;
+  return hit.tagName === "BODY" || hit.tagName === "HTML" ? null : hit;
+}
+
+function boxOf(el: Element): Box {
+  const r = el.getBoundingClientRect();
+  return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+}
+
+function tagPlaces(b: Box): { x: number; y: number }[] {
+  const left = b.x - TAG - GAP;
+  const right = b.x + b.w + GAP;
+  const over = b.y - TAG - GAP;
+  const under = b.y + b.h + GAP;
+  return [
+    { x: b.x, y: over },
+    { x: left, y: b.y },
+    { x: b.x, y: under },
+    { x: right, y: b.y },
+    { x: b.x + b.w - TAG, y: over },
+    { x: right, y: under },
+    { x: right, y: over },
+    { x: left, y: under },
+    { x: left, y: over },
+  ];
+}
+
+function tagsOverlap(a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const side = TAG + 6;
+  return Math.max(0, side - Math.abs(a.x - b.x)) * Math.max(0, side - Math.abs(a.y - b.y));
+}
+
+function covered(doc: Document, at: { x: number; y: number }): number {
+  const win = doc.defaultView;
+  if (!win) return 0;
+  const l = at.x;
+  const t = at.y;
+  const r = at.x + TAG;
+  const b = at.y + TAG;
+  if (l < 2 || r > win.innerWidth - 2 || t < 0 || b > win.innerHeight) return Infinity;
+  const over = (q: DOMRect) =>
+    Math.max(0, Math.min(r, q.right) - Math.max(l, q.left)) * Math.max(0, Math.min(b, q.bottom) - Math.max(t, q.top));
+  const seen = new Set<Node>();
+  let cost = 0;
+  for (const [px, py] of [
+    [l + 2, t + 2],
+    [r - 2, t + 2],
+    [l + 2, b - 2],
+    [r - 2, b - 2],
+    [(l + r) / 2, (t + b) / 2],
+  ]) {
+    const hit = doc.elementFromPoint(px, py);
+    if (!hit) continue;
+    const control = hit.closest(CONTROL);
+    if (control && !seen.has(control)) {
+      seen.add(control);
+      cost += 2 * over(control.getBoundingClientRect());
+    }
+    for (const node of hit.childNodes) {
+      if (node.nodeType !== 3 || seen.has(node) || !node.textContent?.trim()) continue;
+      seen.add(node);
+      const range = doc.createRange();
+      range.selectNodeContents(node);
+      for (const q of range.getClientRects()) cost += over(q);
+    }
+  }
+  return cost;
+}
+
+const sameMarks = (a: Record<string, Mark>, b: Record<string, Mark>) => JSON.stringify(a) === JSON.stringify(b);
 
 export const SWITCH_LIMIT = 1000;
 const standing = new WeakSet<Document>();
@@ -176,6 +325,7 @@ export function ReviewFrame({
   hrefOf,
   srcOf,
   onOpen,
+  feedback,
   versions,
   drawn = NONE_DRAWN,
   now,
@@ -190,11 +340,18 @@ export function ReviewFrame({
   const version = versionList ? (versions?.open ?? null) : null;
   const newest = versionList ? versionList[versionList.length - 1].n : null;
   const earlier = version !== null && newest !== null && version < newest;
+  const readOnly = earlier;
   const effectiveChanges = version !== null && version > 1 ? changes : null;
+  const fbId = `${uid}fb`;
   const sheetTitle = `${uid}sheet`;
+  const nameId = `${uid}name`;
+  const noteId = `${uid}note`;
+  const whyId = `${uid}why`;
   const changedTitle = `${uid}changed`;
   const roundTitleId = `${uid}round`;
   const restTitle = `${uid}rest`;
+  const noteDom = (id: string) => `${uid}n-${id}`;
+  const F = REVIEW.feedback;
   const at = Math.max(0, pages.findIndex((p) => p.entry === open.entry));
   const page = pages[at];
   const states = page.states ?? [];
@@ -224,6 +381,7 @@ export function ReviewFrame({
   const stepBack = lineAt > 0 ? line[lineAt - 1] : null;
   const stepOn = lineAt < line.length - 1 ? line[lineAt + 1] : null;
   const src = srcOf(open.entry, open.state);
+  const notes = feedback?.notes ?? [];
 
   // Per-version page drawer partitioning.
   const drawerPartition = partitionPagesByChanges(pages, effectiveChanges);
@@ -236,7 +394,24 @@ export function ReviewFrame({
   const [verMenu, setVerMenu] = useState(initial?.versions ?? false);
   const [away, setAway] = useState<ReviewAway | null>(initial?.away ?? null);
   const [bar, setBar] = useState(!initial?.hidden);
+  const [fbOpen, setFbOpen] = useState(initial?.feedback ?? false);
+  const [view, setView] = useState<"notes" | "write">(
+    initial?.view ?? (initial?.text || initial?.pinning || notes.length === 0 ? "write" : "notes"),
+  );
+  const [pinning, setPinning] = useState(initial?.pinning ?? false);
+  const [text, setText] = useState(initial?.text ?? "");
+  const [draftPins, setDraftPins] = useState<ReviewPin[]>(initial?.pins ?? NO_PINS);
+  const [name, setName] = useState("");
+  const [given, setGiven] = useState<string | null>(feedback?.viewer.kind === "guest" ? feedback.viewer.name : null);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(initial?.sent ?? false);
+  const [sel, setSel] = useState<number | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [loads, setLoads] = useState(0);
+  const [inPlace, setInPlace] = useState(0);
+  const [floor, setFloor] = useState(0);
+  const [measured, setMeasured] = useState<{ src: string; marks: Record<string, Mark> }>({ src: "", marks: {} });
 
   const frame = useRef<HTMLIFrameElement>(null);
   const [firstSrc] = useState(src);
@@ -257,6 +432,7 @@ export function ReviewFrame({
         if (!newer) win.location.replace(src);
         return;
       }
+      if (!newer) setInPlace((n) => n + 1);
       if (!(had instanceof HTMLElement) || had === frame.current || had === document.body) return;
       window.requestAnimationFrame(() =>
         window.requestAnimationFrame(() => {
@@ -277,6 +453,227 @@ export function ReviewFrame({
   const stButton = useRef<HTMLButtonElement>(null);
   const stList = useRef<HTMLDivElement>(null);
   const stFocus = useRef(false);
+  const list = useRef<HTMLOListElement>(null);
+  const caret = useRef<number | null>(null);
+  const hover = useRef<Element | null>(null);
+  const settled = useRef(new Map<string, number>());
+
+  const showFb = fbOpen && feedback !== null;
+  const sentPins = feedback?.pins ?? NO_PINS;
+  const viewer = feedback?.viewer ?? null;
+  const writer = viewer === null ? null : viewer.kind === "member" ? viewer.name : (given ?? viewer.name);
+  const needsName = viewer !== null && writer === null;
+
+  const [readPins, setReadPins] = useState(sentPins);
+  const [caretMove, setCaretMove] = useState<((at: number) => number) | null>(null);
+  if (readPins !== sentPins) {
+    setReadPins(sentPins);
+    const moved = draftPast(text, draftPins, sentPins);
+    if (moved) {
+      setText(moved.text);
+      setDraftPins(moved.pins);
+      setCaretMove(() => moved.caret);
+    }
+  }
+  const caretMoved = useRef<((at: number) => number) | null>(null);
+  useLayoutEffect(() => {
+    if (caretMove === null || caretMoved.current === caretMove) return;
+    caretMoved.current = caretMove;
+    if (caret.current === null) return;
+    caret.current = caretMove(caret.current);
+    const field = document.getElementById(noteId) as HTMLTextAreaElement | null;
+    if (field && field === document.activeElement) field.setSelectionRange(caret.current, caret.current);
+  }, [caretMove, noteId]);
+
+  const liveDraft = useMemo(() => {
+    const said = new Set(mentions(text));
+    return draftPins.filter((p) => said.has(p.n));
+  }, [draftPins, text]);
+  // The note being written is the newest version's: a read-only Feedback shows none of its pins.
+  const drafts = readOnly ? NO_PINS : liveDraft;
+  const shown = useMemo(
+    () => [...sentPins, ...drafts].filter((p) => p.entry === open.entry && p.state === open.state),
+    [sentPins, drafts, open.entry, open.state],
+  );
+  const known = useMemo(() => new Map(sentPins.map((p) => [p.n, p])), [sentPins]);
+  const knownNumbers = useMemo(() => new Set(known.keys()), [known]);
+  const draftNumbers = useMemo(() => new Set(drafts.map((p) => p.n)), [drafts]);
+  const mineNumbers = useMemo(
+    () => new Set((feedback?.notes ?? []).filter((n) => n.mine).flatMap((n) => mentions(n.text))),
+    [feedback?.notes],
+  );
+  const draftHere = drafts.filter((p) => p.entry === open.entry && p.state === open.state);
+  const draftHereRef = useRef(draftHere);
+  useLayoutEffect(() => {
+    draftHereRef.current = draftHere;
+  });
+
+  const target = initial?.target;
+  const measure = useCallback(() => {
+    const el = frame.current;
+    const doc = el?.contentDocument;
+    const win = el?.contentWindow;
+    if (!doc || !win) return;
+    let here: string;
+    try {
+      here = decodeURI(win.location.pathname) + win.location.search;
+    } catch {
+      return;
+    }
+    if (here !== src) return;
+    const taken: { x: number; y: number }[] = [];
+    const markOf = (id: string, found: Element): Mark => {
+      const own = boxOf(found);
+      const box = { x: own.x - OUT, y: own.y - OUT, w: own.w + 2 * OUT, h: own.h + 2 * OUT };
+      const places = tagPlaces(box);
+      const key = `${src}|${id}|${box.w}x${box.h}|${win.innerWidth}x${win.innerHeight}`;
+      let pick = settled.current.get(key);
+      if (pick === undefined) {
+        const costs = places.map(
+          (p) => covered(doc, p) + taken.reduce((sum, other) => sum + 4 * tagsOverlap(p, other), 0),
+        );
+        pick = costs.indexOf(Math.min(...costs));
+        if ((box.y - TAG - GAP >= 0 || win.scrollY <= 0) && box.y >= 0 && box.y + box.h + TAG + GAP <= win.innerHeight)
+          settled.current.set(key, pick);
+      }
+      const place = places[pick];
+      const tag = { x: Math.max(2, place.x), y: place.y };
+      taken.push(tag);
+      return { box, tag };
+    };
+    const marks: Record<string, Mark> = {};
+    for (const p of shown) {
+      const found = find(doc, p.anchor);
+      if (found) marks[p.n] = markOf(String(p.n), found);
+    }
+    if (pinning) {
+      const aim = hover.current?.isConnected ? hover.current : target ? find(doc, target) : null;
+      if (aim) marks.target = markOf("next", aim);
+    }
+    setMeasured((was) => (was.src === src && sameMarks(was.marks, marks) ? was : { src, marks }));
+  }, [shown, pinning, target, src]);
+
+  useEffect(() => {
+    if (!showFb) return;
+    const el = frame.current;
+    if (!el) return;
+    let win: Window | null = null;
+    const unbind = () => {
+      win?.removeEventListener("scroll", measure, true);
+      win?.removeEventListener("resize", measure);
+    };
+    const bind = () => {
+      unbind();
+      win = el.contentWindow;
+      win?.addEventListener("scroll", measure, true);
+      win?.addEventListener("resize", measure);
+      measure();
+    };
+    bind();
+    el.addEventListener("load", bind);
+    const timer = window.setInterval(measure, 300);
+    return () => {
+      el.removeEventListener("load", bind);
+      unbind();
+      window.clearInterval(timer);
+    };
+  }, [showFb, measure]);
+
+  const marks = showFb && measured.src === src ? measured.marks : {};
+
+  const bringIntoView = useCallback((els: (Element | null)[]) => {
+    const win = frame.current?.contentWindow;
+    const found = els.filter((el): el is Element => el !== null);
+    if (!win || found.length === 0) return;
+    const room = TAG + GAP + OUT + 8;
+    const span = (rects: DOMRect[]) => ({
+      top: Math.min(...rects.map((r) => r.top)) - room,
+      bottom: Math.max(...rects.map((r) => r.bottom)) + room,
+    });
+    let want = span(found.map((el) => el.getBoundingClientRect()));
+    if (want.bottom - want.top > win.innerHeight) {
+      want = span([found[found.length - 1].getBoundingClientRect()]);
+      want.bottom = Math.min(want.bottom, want.top + win.innerHeight);
+    }
+    if (want.top >= 0 && want.bottom <= win.innerHeight) return;
+    win.scrollBy(0, want.top - (win.innerHeight - (want.bottom - want.top)) / 2);
+    const last = found[found.length - 1].getBoundingClientRect();
+    if (last.top < 0 || last.top > win.innerHeight - TAG) found[found.length - 1].scrollIntoView({ block: "center" });
+  }, []);
+
+  const draftKey = draftHere.map((p) => p.n).join(",");
+  useEffect(() => {
+    if (!showFb || pinning || !draftKey) return;
+    const timer = window.setTimeout(() => {
+      const doc = frame.current?.contentDocument;
+      if (doc) bringIntoView(draftHereRef.current.map((pin) => find(doc, pin.anchor)));
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [showFb, pinning, draftKey, loads, inPlace, view, bringIntoView]);
+
+  const nextPin = Math.max(floor, ...sentPins.map((p) => p.n), ...draftPins.map((p) => p.n)) + 1;
+  const place = useCallback(
+    (el: Element) => {
+      const anchor: PinAnchor = { css: pathOf(el) };
+      const words = anchorWords(el.textContent);
+      if (words) anchor.text = words;
+      const pin = { entry: open.entry, state: open.state, anchor };
+      setPinning(false);
+      setView("write");
+      setSent(false);
+      if (!pinPathOk(anchor.css)) {
+        setProblem(PIN_REFUSED);
+        return;
+      }
+      setProblem(null);
+      const n = nextPin;
+      setFloor((was) => Math.max(was, n));
+      const field = document.getElementById(noteId) as HTMLTextAreaElement | null;
+      const was = field?.value ?? "";
+      const put = withMention(was, caret.current ?? was.length, n);
+      caret.current = put.caret;
+      setDraftPins((pins) => [...pins, { n, ...pin }]);
+      setText(put.text);
+      window.requestAnimationFrame(() => {
+        field?.focus();
+        field?.setSelectionRange(put.caret, put.caret);
+      });
+    },
+    [nextPin, noteId, open.entry, open.state],
+  );
+
+  useEffect(() => {
+    if (!pinning || !showFb) return;
+    const doc = frame.current?.contentDocument;
+    if (!doc?.head) return;
+    const cursor = doc.createElement("style");
+    cursor.textContent = "*{cursor:crosshair!important}";
+    doc.head.append(cursor);
+    const move = (e: Event) => {
+      hover.current = pinnable(e.target);
+      measure();
+    };
+    const click = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const el = pinnable(e.target);
+      if (el) place(el);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPinning(false);
+    };
+    doc.addEventListener("pointermove", move, true);
+    doc.addEventListener("click", click, true);
+    doc.addEventListener("keydown", key, true);
+    return () => {
+      doc.removeEventListener("pointermove", move, true);
+      doc.removeEventListener("click", click, true);
+      doc.removeEventListener("keydown", key, true);
+      cursor.remove();
+      hover.current = null;
+    };
+  }, [pinning, showFb, loads, place, measure]);
+
   const showBar = (on: boolean) => {
     refocus.current = true;
     setBar(on);
@@ -300,6 +697,7 @@ export function ReviewFrame({
   const go = (entry: string, state: string | null, keepSheet = false) => {
     if (!keepSheet) setDrawer(false);
     setStMenu(false);
+    setPinning(false);
     setAway(null);
     onOpen(entry, state);
   };
@@ -388,6 +786,7 @@ export function ReviewFrame({
   }, [verMenu]);
   const openVersion = (n: number) => {
     setVerMenu(false);
+    setPinning(false);
     setAway(null);
     versions?.onOpen(n);
   };
@@ -397,6 +796,7 @@ export function ReviewFrame({
     follow.current = onOpen;
   });
   useEffect(() => {
+    if (pinning && showFb) return;
     const doc = frame.current?.contentDocument;
     const win = frame.current?.contentWindow;
     if (!doc || !win) return;
@@ -425,7 +825,7 @@ export function ReviewFrame({
     };
     doc.addEventListener("click", click, true);
     return () => doc.removeEventListener("click", click, true);
-  }, [loads, open.entry, open.state, pages, drawn, roundStates, effectiveChanges]);
+  }, [pinning, showFb, loads, open.entry, open.state, pages, drawn, roundStates, effectiveChanges]);
 
   const first = (p: DesignManifestPage) => firstState(p, roundStates, effectiveChanges);
 
@@ -486,11 +886,68 @@ export function ReviewFrame({
     );
   };
 
+  const showPin = (pin: ReviewPin) => {
+    setSel(pin.n);
+    if (pin.entry !== open.entry || pin.state !== open.state) return go(pin.entry, pin.state);
+    const doc = frame.current?.contentDocument;
+    if (doc) bringIntoView([find(doc, pin.anchor)]);
+  };
+
+  const canSend = text.trim() !== "" && text.trim().length <= NOTE_MAX && (!needsName || nameOk(name));
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!feedback || busy || !canSend) return;
+    const by = writer ?? name.trim();
+    setBusy(true);
+    setProblem(null);
+    try {
+      await feedback.send({ text: text.trim(), pins: liveDraft, name: by });
+    } catch (err) {
+      setProblem(err instanceof Error && err.message ? err.message : F.failed);
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    setGiven(by);
+    setText("");
+    setDraftPins(NO_PINS);
+    caret.current = null;
+    setSent(true);
+    setView("notes");
+    window.requestAnimationFrame(() => {
+      if (list.current) list.current.scrollTop = list.current.scrollHeight;
+    });
+  };
+
+  const removeNote = async (id: string) => {
+    if (!feedback?.remove) return;
+    setProblem(null);
+    try {
+      await feedback.remove(id);
+      setRemoving(null);
+    } catch (err) {
+      setProblem(err instanceof Error && err.message ? err.message : F.removeFailed);
+    }
+  };
+
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (e.key === "Escape" && pinning) setPinning(false);
+  };
+  const fbView = readOnly ? "closed" : view;
+  const problemLine =
+    problem !== null ? (
+      <FieldError className="rf-problem" role="alert">
+        {problem}
+      </FieldError>
+    ) : null;
+
   return (
     <div
       className="app rf"
+      data-pinning={pinning && showFb ? "" : undefined}
       data-has-round={roundLabel ? "" : undefined}
       data-earlier-bar={bar && earlier ? "" : undefined}
+      onKeyDown={onKeyDown}
     >
       {bar ? (
         <header className="rf-bar">
@@ -690,7 +1147,7 @@ export function ReviewFrame({
                               {V.name(v.n)}
                               {v.n === newest ? <Badge>{V.newest}</Badge> : null}
                             </span>
-                            {v.closed ? <span className="menu-end">{V.notShared}</span> : null}
+                            <span className="menu-end">{v.closed ? F.notShared : V.notes(v.notes)}</span>
                             <span className="menu-sub">
                               <time dateTime={v.at}>{when(v.at, { now })}</time>
                               {stats ? ` · ${V.changedSummary(stats.pages, stats.states)}` : ""}
@@ -724,6 +1181,30 @@ export function ReviewFrame({
             </div>
           ) : null}
           <div className="rf-end">
+            {feedback ? (
+              <button
+                type="button"
+                className="rf-btn"
+                aria-pressed={fbOpen}
+                aria-controls={showFb ? fbId : undefined}
+                onClick={() => {
+                  setFbOpen((o) => !o);
+                  setPinning(false);
+                }}
+              >
+                {F.title}
+                {notes.length > 0 ? <Count aria-label={F.count(notes.length)}>{notes.length}</Count> : null}
+              </button>
+            ) : (
+              <>
+                <span id={whyId} className="meta">
+                  {F.notShared}
+                </span>
+                <button type="button" className="rf-btn" disabled aria-describedby={whyId}>
+                  {F.title}
+                </button>
+              </>
+            )}
             <button ref={hideButton} type="button" className="rf-btn" onClick={() => showBar(false)}>
               {REVIEW.bar.hide}
             </button>
@@ -751,54 +1232,303 @@ export function ReviewFrame({
         </div>
       ) : null}
 
-      <div className="rf-stage">
-        <iframe
-          ref={frame}
-          className="rf-design"
-          title={REVIEW.frameTitle(page.name)}
-          src={firstSrc}
-          data-src={src}
-          onLoad={(e) => {
-            const doc = e.currentTarget.contentDocument;
-            if (doc) onFramed?.(doc);
-            setLoads((n) => n + 1);
-          }}
-        />
-        {!bar ? (
-          <button
-            ref={showButton}
-            type="button"
-            className="rf-show"
-            data-ver={earlier ? "" : undefined}
-            aria-label={earlier && version !== null && newest !== null ? V.showLabel(version, newest) : REVIEW.bar.show}
-            title={REVIEW.bar.show}
-            onClick={() => showBar(true)}
-          >
-            {earlier && version !== null && newest !== null ? (
-              <span className="rf-show-ver" aria-hidden="true">
-                {V.word} {V.position(version, newest)}
-              </span>
+      <div className="rf-body">
+        <div className="rf-stage">
+          <iframe
+            ref={frame}
+            className="rf-design"
+            title={REVIEW.frameTitle(page.name)}
+            src={firstSrc}
+            data-src={src}
+            onLoad={(e) => {
+              const doc = e.currentTarget.contentDocument;
+              if (doc) onFramed?.(doc);
+              setLoads((n) => n + 1);
+            }}
+          />
+          {!bar ? (
+            <button
+              ref={showButton}
+              type="button"
+              className="rf-show"
+              data-ver={earlier ? "" : undefined}
+              aria-label={earlier && version !== null && newest !== null ? V.showLabel(version, newest) : REVIEW.bar.show}
+              title={REVIEW.bar.show}
+              onClick={() => showBar(true)}
+            >
+              {earlier && version !== null && newest !== null ? (
+                <span className="rf-show-ver" aria-hidden="true">
+                  {V.word} {V.position(version, newest)}
+                </span>
+              ) : null}
+              <span className="rf-chev is-down" aria-hidden="true" />
+            </button>
+          ) : null}
+          <div className="rf-away-region" role="status">
+            {away ? (
+              <div className="rf-away">
+                <Say
+                  className="rf-away-say"
+                  state="idle"
+                  word={REVIEW.away[away.kind]}
+                  rest={
+                    <span className="rf-away-where">{away.label ? `${away.label} · ${away.where}` : away.where}</span>
+                  }
+                />
+                <Button variant="quiet" onClick={() => setAway(null)}>
+                  {REVIEW.away.dismiss}
+                </Button>
+              </div>
             ) : null}
-            <span className="rf-chev is-down" aria-hidden="true" />
-          </button>
-        ) : null}
-        <div className="rf-away-region" role="status">
-          {away ? (
-            <div className="rf-away">
-              <Say
-                className="rf-away-say"
-                state="idle"
-                word={REVIEW.away[away.kind]}
-                rest={
-                  <span className="rf-away-where">{away.label ? `${away.label} · ${away.where}` : away.where}</span>
-                }
-              />
-              <Button variant="quiet" onClick={() => setAway(null)}>
-                {REVIEW.away.dismiss}
-              </Button>
+          </div>
+          {showFb ? (
+            <div className="rf-pins">
+              {marks.target ? <Outline box={marks.target.box} kind="aim" /> : null}
+              {shown.map((p) => {
+                const mark = marks[p.n];
+                if (!mark) return null;
+                const draft = draftNumbers.has(p.n);
+                return (
+                  <span key={p.n}>
+                    <Outline box={mark.box} kind={draft || sel === p.n ? "on" : "sent"} />
+                    <button
+                      type="button"
+                      className="rf-pin"
+                      data-draft={draft ? "" : undefined}
+                      data-mine={mineNumbers.has(p.n) ? "" : undefined}
+                      data-on={sel === p.n ? "" : undefined}
+                      style={{ left: mark.tag.x, top: mark.tag.y }}
+                      aria-label={F.pinLabel(p.n)}
+                      onMouseEnter={() => setSel(p.n)}
+                      onMouseLeave={() => setSel(null)}
+                      onClick={() => {
+                        setSel(p.n);
+                        const said = notes.find((n) => mentions(n.text).includes(p.n));
+                        if (!said) return;
+                        setView("notes");
+                        window.requestAnimationFrame(() =>
+                          document.getElementById(noteDom(said.id))?.scrollIntoView({ block: "nearest" }),
+                        );
+                      }}
+                    >
+                      {p.n}
+                    </button>
+                  </span>
+                );
+              })}
+              {pinning && marks.target ? (
+                <span
+                  className="rf-pin is-next"
+                  aria-hidden="true"
+                  style={{ left: marks.target.tag.x, top: marks.target.tag.y }}
+                >
+                  {nextPin}
+                </span>
+              ) : null}
             </div>
           ) : null}
         </div>
+
+        {showFb && feedback ? (
+          <aside
+            id={fbId}
+            className="rf-fb"
+            aria-label={F.title}
+            data-view={fbView}
+            data-sent={sent && !readOnly ? "" : undefined}
+          >
+            <div className="rf-fb-head">
+              <h2 className="rf-fb-title">{F.title}</h2>
+              {notes.length > 0 ? <span className="rf-fb-count meta">{F.count(notes.length)}</span> : null}
+              <div className="seg rf-fb-views" role="group" aria-label={F.views} hidden={readOnly}>
+                <button
+                  type="button"
+                  className="seg-item"
+                  aria-pressed={view === "notes"}
+                  onClick={() => setView("notes")}
+                >
+                  {F.notes}
+                  {notes.length > 0 ? <span className="rf-view-n">{notes.length}</span> : null}
+                </button>
+                <button
+                  type="button"
+                  className="seg-item"
+                  aria-pressed={view === "write"}
+                  onClick={() => setView("write")}
+                >
+                  {F.write}
+                </button>
+              </div>
+              <Button variant="quiet" className="rf-fb-close" onClick={() => setFbOpen(false)}>
+                {F.close}
+              </Button>
+            </div>
+            {notes.length === 0 ? (
+              <p className="rf-none dim">{earlier ? V.none : F.none}</p>
+            ) : (
+              <ol ref={list} className="rf-notes">
+                {notes.map((n) => (
+                  <li
+                    key={n.id}
+                    id={noteDom(n.id)}
+                    className="rf-note"
+                    data-on={sel !== null && mentions(n.text).includes(sel) ? "" : undefined}
+                  >
+                    <p className="rf-note-by">
+                      <span className="strong">{n.by.name}</span>
+                      {n.mine ? <Badge>{F.you}</Badge> : n.by.guest ? <Badge>{F.guest}</Badge> : null}
+                      <time className="meta" dateTime={n.at}>
+                        {when(n.at, { now })}
+                      </time>
+                      {feedback.remove && removing !== n.id ? (
+                        <Button
+                          variant="quiet"
+                          className="rf-note-remove"
+                          aria-label={F.removeLabel(n.by.name)}
+                          onClick={() => setRemoving(n.id)}
+                        >
+                          {F.remove}
+                        </Button>
+                      ) : null}
+                    </p>
+                    {feedback.remove && removing === n.id ? (
+                      <div className="rf-note-ask" role="group" aria-label={F.removeLabel(n.by.name)}>
+                        <span className="meta">{F.removeAsk}</span>
+                        <Button variant="quiet" onClick={() => setRemoving(null)}>
+                          {F.keep}
+                        </Button>
+                        <Button variant="danger" onClick={() => void removeNote(n.id)}>
+                          {F.remove}
+                        </Button>
+                      </div>
+                    ) : null}
+                    <p className="rf-note-text">
+                      {noteParts(n.text, knownNumbers).map((part, i) => {
+                        if ("text" in part) return <span key={i}>{part.text}</span>;
+                        const pin = known.get(part.pin)!;
+                        const there = pages.find((p) => p.entry === pin.entry);
+                        const elsewhere = pin.entry !== open.entry || pin.state !== open.state;
+                        return (
+                          <a
+                            key={i}
+                            className="rf-at"
+                            href={hrefOf(pin.entry, pin.state)}
+                            aria-label={
+                              elsewhere && there
+                                ? F.pinElsewhere(
+                                    pin.n,
+                                    there.name,
+                                    there.states?.find((s) => s.key === pin.state)?.label ?? null,
+                                  )
+                                : F.pinLabel(pin.n)
+                            }
+                            onMouseEnter={() => setSel(pin.n)}
+                            onMouseLeave={() => setSel(null)}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              showPin(pin);
+                            }}
+                          >
+                            @{pin.n}
+                          </a>
+                        );
+                      })}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {earlier && versions && version !== null && newest !== null ? (
+              <div className="rf-foot is-closed">
+                <p className="dim">{V.closed(version)}</p>
+                {problemLine}
+                {versionList?.find((v) => v.n === newest)?.closed ? null : (
+                  <ButtonLink
+                    href={versions.hrefOf(newest)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      openVersion(newest);
+                    }}
+                  >
+                    {V.openNewest(newest)}
+                  </ButtonLink>
+                )}
+              </div>
+            ) : (
+              <div className="rf-foot">
+                {sent && !pinning && problem === null ? (
+                  <Say className="rf-sent" state="done" word={F.sent} rest={F.sentRest} />
+                ) : null}
+                {problemLine}
+                <form className="rf-compose" onSubmit={submit} noValidate>
+                  {needsName ? (
+                    <Field className="rf-name">
+                      <Label htmlFor={nameId}>{F.name}</Label>
+                      <Input
+                        id={nameId}
+                        value={name}
+                        autoComplete="name"
+                        maxLength={60}
+                        required
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                    </Field>
+                  ) : null}
+                  <Field className="rf-write">
+                    <div className="rf-write-head">
+                      <Label htmlFor={noteId}>{F.note}</Label>
+                      {viewer?.kind === "member" ? (
+                        <span className="meta">{F.as(viewer.account)}</span>
+                      ) : writer !== null ? (
+                        <span className="meta">{F.as(writer)}</span>
+                      ) : null}
+                    </div>
+                    <Textarea
+                      id={noteId}
+                      rows={3}
+                      maxLength={NOTE_MAX}
+                      value={text}
+                      disabled={busy}
+                      onChange={(e) => {
+                        setText(e.target.value);
+                        caret.current = e.target.selectionStart;
+                        setSent(false);
+                      }}
+                      onSelect={(e) => {
+                        caret.current = e.currentTarget.selectionStart;
+                      }}
+                    />
+                  </Field>
+                  <div className="rf-acts">
+                    {pinning ? (
+                      <>
+                        <p className="rf-mode" role="status">
+                          {F.pinning}
+                        </p>
+                        <Button onClick={() => setPinning(false)}>{F.cancel}</Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button disabled={busy} onClick={() => setPinning(true)}>
+                          {F.pin}
+                        </Button>
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          busy={busy}
+                          busyLabel={F.sending}
+                          disabled={!canSend}
+                        >
+                          {F.send}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </form>
+              </div>
+            )}
+          </aside>
+        ) : null}
       </div>
 
       <dialog
@@ -852,5 +1582,15 @@ export function ReviewFrame({
         )}
       </dialog>
     </div>
+  );
+}
+
+function Outline({ box, kind }: { box: Box; kind: "sent" | "on" | "aim" }) {
+  return (
+    <span
+      className={kind === "sent" ? "rf-outline is-sent" : kind === "aim" ? "rf-outline is-aim" : "rf-outline"}
+      aria-hidden="true"
+      style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
+    />
   );
 }

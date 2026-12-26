@@ -39,7 +39,7 @@ import {
  * A build's viewer (P77, next version for P170-v1), `/projects/<id>/design/<build>`:
  * - Human-readable round title as `h1` (clean fallback to `Build <short commit>` when untitled).
  * - Version switcher in the page head when the chain has > 1 version (`Version 3 / 3`), using the Shell's `.menu`
- *   pattern with timestamps and change summaries.
+ *   pattern with timestamps, change summaries, and notes counts.
  * - Clear earlier-version banner with a one-click jump to the newest version when inspecting an earlier build.
  * - Per-version changed vs unchanged page and state discovery on v2+ when `build.changes` is present (and zero
  *   diff noise on v1 / builds without change metadata).
@@ -374,6 +374,9 @@ export function DesignBuildView({
                               {V.name(v.n)}
                               {isNewest ? <Badge>{V.newest}</Badge> : null}
                             </span>
+                            {typeof v.notes === "number" ? (
+                              <span className="menu-end">{V.notes(v.notes)}</span>
+                            ) : null}
                             <span className="menu-sub">
                               <time dateTime={v.at}>{when(v.at, { now })}</time>
                               {stats ? ` · ${V.changedSummary(stats.pages, stats.states)}` : ""}

@@ -80,8 +80,6 @@ export const ITEM_STATES = pageStates("Agenda item", [
 ]);
 const LIST = "src/sikstack/design/list.tsx";
 const VIEW = "src/sikstack/design/viewer.tsx";
-/** The viewer's next version, not in production yet: its states are the answers its data can give. */
-const VIEW_NEXT = "next/sikstack/design/viewer.tsx";
 
 /** The Design list's states: grouped version chains with round titles and untitled fallback (`design-data.ts`). */
 export const DESIGN_LIST_STATES = pageStates("Design", [
@@ -91,23 +89,20 @@ export const DESIGN_LIST_STATES = pageStates("Design", [
   { order: 4, key: "private", label: "A private round", from: `${LIST} Private · design-private.json + made titles` },
   { order: 5, key: "empty", label: "No builds yet", from: `${LIST} none · data/sample/states/design-empty.json` },
 ]);
-/** A build's page (its next version): a round with a path first, its versions, then the builds without one, as today. */
+/** The viewer's states: round titles, version switching, earlier-version banner, per-version changes, and untitled fallback. */
 export const DESIGN_BUILD_STATES = pageStates("Design build", [
-  { order: 1, key: "path", label: "A path of 7 in a round of 33", from: `${VIEW_NEXT} the path over the rest of the round · path-data.ts PATH_FULL (made)` },
-  { order: 2, key: "path-v2", label: "Version 2, with a path of its own", from: `${VIEW_NEXT} what changed marked, shared · path-data.ts PATH_TWO (made)` },
-  { order: 3, key: "path-two", label: "A round of 2 screens", from: `${VIEW_NEXT} the path is the whole round: no second list · path-data.ts TWO_PATH (made)` },
-  { order: 4, key: "versions", label: "Six versions, the third signed", from: `${VIEW_NEXT} the versions menu, open · path-data.ts PATH_SIX (made)` },
-  { order: 5, key: "signed", label: "The signed version, opened", from: `${VIEW_NEXT} the earlier-version bar says signed · path-data.ts PATH_SIX (made)` },
-  { order: 6, key: "long", label: "The longest names", from: `${VIEW_NEXT} the longest title, page and state, marked and shared · path-data.ts PATH_LONG (made)` },
-  { order: 7, key: "old", label: "An old build: every page, no path", from: `${VIEW_NEXT} roundTitle fallback (mono), no round, no path · this build's own pages` },
-  { order: 8, key: "round", label: "No path: what version 3 changed", from: `${VIEW} partitionPagesByChanges, partitionPageStatesByChanges · made ROUND_V3_CHANGES` },
-  { order: 9, key: "round-all", label: "No path: all of version 3", from: `${VIEW} the Shown control on All: the changed groups, then Unchanged · made ROUND_V3_CHANGES` },
-  { order: 10, key: "no-options", label: "No options", from: `${VIEW} pages · recording design.details (no manifest options)` },
-  { order: 11, key: "options", label: "Options", from: `${VIEW} options side by side · recording design.details (manifest options)` },
-  { order: 12, key: "options-only", label: "A round of the options", from: `${VIEW} optionsOnly (roundPages []) · data/sample/states/design-options-round.json` },
-  { order: 13, key: "shared", label: "Shared", from: `${VIEW} share on, Copy · recording design.details (share.on)` },
-  { order: 14, key: "private", label: "Private", from: `${VIEW} one line · recording design.shareRefused (409)` },
-  { order: 15, key: "gone", label: "Gone", from: `${VIEW} DesignBuildGone · recording design.gone (404)` },
+  { order: 1, key: "no-options", label: "No options", from: `${VIEW} pages · recording design.details (no manifest options)` },
+  { order: 2, key: "options", label: "Options", from: `${VIEW} options side by side · recording design.details (manifest options)` },
+  { order: 3, key: "shared", label: "Shared", from: `${VIEW} share on, Copy · recording design.details (share.on)` },
+  { order: 4, key: "private", label: "Private", from: `${VIEW} one line · recording design.shareRefused (409)` },
+  { order: 5, key: "round", label: "Round v3 (newest, changes)", from: `${VIEW} roundTitle, version switcher (v3/3), partitionPagesByChanges & partitionPageStatesByChanges · made ROUND_V3_CHANGES` },
+  { order: 6, key: "round-all", label: "Round v3: all, not only changed", from: `${VIEW} the Shown control on All: the changed groups, then Unchanged · made ROUND_V3_CHANGES` },
+  { order: 7, key: "round-versions", label: "Round v3: versions open", from: `${VIEW} design-ver-menu open · made ROUND_BUILD_VERSIONS` },
+  { order: 8, key: "round-earlier", label: "Round v2 (earlier version)", from: `${VIEW} design-earlier banner with Open version 3, Changed in v2 · made ROUND_V2_CHANGES` },
+  { order: 9, key: "round-v1", label: "Round v1 (single version)", from: `${VIEW} single version: no switcher, changes null (no diff noise) · made` },
+  { order: 10, key: "untitled", label: "Untitled legacy build", from: `${VIEW} roundTitle fallback Build 19ba502 (mono) · recording bnhcgusl` },
+  { order: 11, key: "options-only", label: "A round of the options", from: `${VIEW} optionsOnly (roundPages []) · data/sample/states/design-options-round.json` },
+  { order: 12, key: "gone", label: "Gone", from: `${VIEW} DesignBuildGone · recording design.gone (404)` },
 ]);
 
 const FB = "src/sikstack/feedback";
@@ -347,42 +342,50 @@ export const BACKLOG_STATES = pageStates("Backlog", [
 ]);
 
 /**
- * The design review frame (`next/sikstack/design/review-frame.tsx`, the next version of production's
- * `src/sikstack/design/review-frame.tsx`, served by the design host at `/_review/` through `web/review`), over this
- * build's own pages (`lib/pages.ts`). Production has no path yet, so the path's states are the answers its data can
- * give (`path-data.ts`, made); the others name the branch that draws them.
+ * The design review frame (production's `src/sikstack/design/review-frame.tsx`, served by the design host at
+ * `/_review/` through `web/review`; each state names that component and the data it draws). The round
+ * is the recorded one (`data/sample/states/design-round.json`), over this build's own pages (`lib/pages.ts`); the
+ * notes and pins are made (`answers.ts` REVIEW_FEEDBACK). The states control is one dropdown (:1071), its menu the
+ * Shell's `.menu` (:1090).
  */
 /** The review frame's own entry: the frame never lists itself among the pages it frames. */
 export const FRAME_ENTRY = "/frame/";
-const RF = "next/sikstack/design/review-frame.tsx";
-const RM = "next/sikstack/design/review-model.ts";
+const RF = "src/sikstack/design/review-frame.tsx";
+const RM = "src/sikstack/design/review-model.ts";
 export const REVIEW_FRAME_STATES = pageStates("Review frame", [
-  { order: 1, key: "path", label: "Path: the first screen", from: `${RF} the short line walked, 1 / 7 · ${RM} shortLine, path-data.ts PATH_FULL (made)` },
-  { order: 2, key: "path-middle", label: "Path: a screen on another page", from: `${RF} 4 / 7, the second page (made)` },
-  { order: 3, key: "path-list", label: "Path: its list", from: `${RF} the pill's list, the screens under their pages · ${RM} lineParts (made)` },
-  { order: 4, key: "path-last", label: "Path: the last screen", from: `${RF} 7 / 7, Last in Next's place, back on the first page (made)` },
-  { order: 5, key: "all", label: "All, from the path", from: `${RF} All pressed on the path's fourth screen: its place among the 33 · ${RM} allSteps (made)` },
-  { order: 6, key: "off-path", label: "All: a screen off the path", from: `${RF} Path goes back to the screen left, 4 of 7 (made)` },
-  { order: 7, key: "all-list", label: "All: a page's states", from: `${RF} the states menu, the path's screens marked (made)` },
-  { order: 8, key: "all-pages", label: "All: the round's pages", from: `${RF} the pages sheet, in the build's order (made)` },
-  { order: 9, key: "v2-path", label: "Version 2, with a path of its own", from: `${RF} what changed marked beside the name · path-data.ts PATH_TWO (made)` },
-  { order: 10, key: "v2-path-list", label: "Version 2: its path's list", from: `${RF} what changed marked in the list (made)` },
-  { order: 11, key: "v2-all-pages", label: "Version 2: the round's pages", from: `${RF} what changed marked in the pages sheet (made)` },
-  { order: 12, key: "v2-off", label: "Version 2: come from a screen its path lacks", from: `${RF} fromPath: the notice, off, and Start the path · ${RM} FROM_PATH (made)` },
-  { order: 13, key: "v4-no-path", label: "Version 4: come from a path, it has none", from: `${RF} fromPath with no path: the notice, off · path-data.ts PATH_SIX (made)` },
-  { order: 14, key: "v-list", label: "Six versions, the third signed", from: `${RF} the versions menu, open · path-data.ts PATH_SIX (made)` },
-  { order: 15, key: "v-signed", label: "The signed version, opened", from: `${RF} the earlier-version strip says signed (made)` },
-  { order: 16, key: "v-hidden", label: "An earlier version, bar hidden", from: `${RF} Hide on an earlier version: the tab names it (made)` },
-  { order: 17, key: "gone", label: "A screen the newer version lacks", from: `${RF} the notice, gone: the address named a state this version does not have (made)` },
-  { order: 18, key: "path-two", label: "A round of 2 screens", from: `${RF} the path is the whole round: no Path or All (made)` },
-  { order: 19, key: "path-long", label: "The longest names", from: `${RF} the bar and the list with the longest title, page and state (made)` },
-  { order: 20, key: "changed", label: "No path: what version 3 changed", from: `${RF} Changed walked · ${RM} changedSteps, answers.ts REVIEW_VERSIONS (made)` },
-  { order: 21, key: "changed-list", label: "No path: the changed screens, the list", from: `${RF} the pill's list on Changed (made)` },
-  { order: 22, key: "old", label: "An old build: every page, no path", from: `${RF} untitled (mono), its first page, All alone · roundPages null` },
-  { order: 23, key: "old-pages", label: "An old build: its pages", from: `${RF} the pages sheet, every page of the build` },
-  { order: 24, key: "named", label: "A stored round that names its states", from: `${RF} This round, Not in this round; on one outside it · answers.ts REVIEW_ROUND_STATES (made)` },
-  { order: 25, key: "bar-hidden", label: "Bar hidden", from: `${RF} Hide: no bar, the tab on the design's top edge` },
-  { order: 26, key: "away", label: "Not covered: a page the build lacks", from: `${RF} the notice, lacks · the rail's Library link (answers.ts REVIEW_AWAY)` },
+  { order: 1, key: "states", label: "A page with states", from: `${RF} round title in bar + states dropdown closed · manifest pages[].states, a round's build, shared` },
+  { order: 2, key: "states-open", label: "States: the list", from: `${RF} the states menu open, the Shell's .menu · the round's first page, 17 states` },
+  { order: 3, key: "states-few", label: "States: a page with a few", from: `${RF} the states menu open · the round's second page, 7 states, on its Shared state` },
+  { order: 4, key: "round-open", label: "States: the round's first, the list", from: `${RF} This round / Not in this round (v1 / no changes) · ${RM} stateTiers (made: answers.ts REVIEW_ROUND_STATES)` },
+  { order: 5, key: "round-last", label: "States: the round's last", from: `${RF} the steps and the count go through the round's states, 4 / 4 (made)` },
+  { order: 6, key: "round-out", label: "States: one not in the round", from: `${RF} the count's place says Not in this round (made)` },
+  { order: 7, key: "round-out-open", label: "States: the list, on one not in the round", from: `${RF} the state on screen checked in Not in this round (made)` },
+  // P170-v1: per-version changed vs unchanged discovery + titled bar + earlier strip + untitled fallback.
+  { order: 8, key: "v3-changes-open", label: "v3: changed alone, the list", from: `${RF} Changed on (its start): the menu lists the changed states alone · ${RM} changedSteps (made)` },
+  { order: 9, key: "v3-drawer", label: "v3: changed alone, the pages", from: `${RF} pages sheet with Changed on: the changed page alone · partitionPagesByChanges (made)` },
+  { order: 10, key: "v3-all-open", label: "v3: all, the list", from: `${RF} All: 3-tier state dropdown (Changed in v3 → Unchanged in this round → Not in this round) + bar Changed cue · ${RM} stateTiers (made)` },
+  { order: 11, key: "v3-all-drawer", label: "v3: all, the pages", from: `${RF} pages sheet on All: Changed in v3 (2 changed), then Unchanged · partitionPagesByChanges (made)` },
+  { order: 12, key: "v3-unchanged-page", label: "v3: unchanged page states", from: `${RF} unchanged page in v3: All, though Changed was on; States · Unchanged in v3, no spurious split (made)` },
+  { order: 13, key: "v-newest", label: "Versions: the newest of three", from: `${RF} titled bar, Version 3 / 3, Changed on, the steps through its changes (made: answers.ts REVIEW_VERSIONS)` },
+  { order: 14, key: "v-list", label: "Versions: the list", from: `${RF} the versions menu with change summaries and notes counts (made)` },
+  { order: 15, key: "v-earlier-bar", label: "Versions: earlier (Feedback closed)", from: `${RF} earlier-version strip below bar with Open version 3, Feedback closed (made)` },
+  { order: 16, key: "v-earlier", label: "Versions: an earlier one, its notes and pins", from: `${RF} Earlier on the control, earlier strip, Feedback read only (made)` },
+  { order: 17, key: "v-earlier-hidden", label: "Versions: an earlier one, bar hidden", from: `${RF} Hide on an earlier version: the tab names it (made)` },
+  { order: 18, key: "v-one", label: "Versions: only one (v1)", from: `${RF} no version control, titled bar, changes null (no diff noise) (made)` },
+  { order: 19, key: "untitled", label: "Untitled legacy build", from: `${RF} fallback Build 54a2288 in mono when build has no title (made)` },
+  { order: 20, key: "no-states", label: "A page with no states", from: `${RF} no states control · a build with no round, not shared` },
+  { order: 21, key: "drawer", label: "Pages: this round (v1)", from: `${RF} the pages sheet with round title, changes null · manifest round (recorded)` },
+  { order: 22, key: "all-pages", label: "Pages: a build with no round", from: `${RF} the pages sheet · roundPages null: every page` },
+  { order: 23, key: "bar-hidden", label: "Bar hidden", from: `${RF} Hide: no bar, the tab on the design's top edge` },
+  { order: 24, key: "bar-hidden-fb", label: "Bar hidden, a note being written", from: `${RF} Hide with Feedback open (made)` },
+  { order: 25, key: "fb-empty", label: "Feedback: no notes yet", from: `${RF} Feedback, no note (made)` },
+  { order: 26, key: "others", label: "Feedback: other reviewers' notes", from: `${RF} Feedback, notes and pins (made: answers.ts REVIEW_FEEDBACK)` },
+  { order: 27, key: "pinning", label: "Feedback: pinning", from: `${RF} Add a pin: the target, a placed pin (made)` },
+  { order: 28, key: "writing", label: "Feedback: writing a note", from: `${RF} the note, its @N and their pins (made)` },
+  { order: 29, key: "name", label: "Feedback: a visitor gives a name", from: `${RF} Your name, a share-link visitor (made)` },
+  { order: 30, key: "sent", label: "Feedback: note sent", from: `${RF} Sent, the note in the list (made)` },
+  { order: 31, key: "away", label: "Not covered: a page the build lacks", from: `${RF} the notice, lacks · the rail's Library link (answers.ts REVIEW_AWAY)` },
+  { order: 32, key: "away-round", label: "Not covered: a page outside the round", from: `${RF} the notice, round · the rail's Workspace link (answers.ts REVIEW_AWAY)` },
 ]);
 export type ReviewFrameState = (typeof REVIEW_FRAME_STATES.list)[number]["key"];
 

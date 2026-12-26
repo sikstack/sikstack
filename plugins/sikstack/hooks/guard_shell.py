@@ -48,7 +48,7 @@ ENGINE_COMMANDS = {
     "pr team --record": SIGN_OFF, "repo convention --confirm": SIGN_OFF, "repo check --fast": SIGN_OFF,
     "close": WORD, "pr land": WORD, "design-publish": WORD, "design-delete": WORD, "link": WORD, "unlink": WORD, "sign-in": WORD,
     **{name: STATE for name in (
-        "mark-committed", "task", "slice start", "slice finish", "slice status", "phase new", "phase status",
+        "mark-committed", "task", "design-feedback", "slice start", "slice finish", "slice status", "phase new", "phase status",
         "phase reopen", "phase archive", "phase rotate", "worktree start", "worktree add-repo", "worktree merge-finish",
         "worktree teardown", "repo add", "repo remove")}}
 # The temp folders, and their macOS real paths written out: a path the session gives on a Mac (/private/tmp/...) is

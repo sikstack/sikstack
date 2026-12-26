@@ -426,12 +426,13 @@ async def revisable(project_id: UUID, build_id: str) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Version:
-    """One version of a design: its place (1 is the first), its build and when."""
+    """One version of a design: its place (1 is the first), its build, when, and its notes."""
 
     n: int
     id: str
     name: str
     published_at: datetime
+    notes: int
     #: The build's share link while it is on (a visitor of another version opens this one by it), else ``None``.
     share_token: str | None
     #: Human-readable round title (``None`` for legacy or untitled builds).
@@ -493,7 +494,7 @@ def chain_summaries(rows: list[tuple[str, str | None, datetime]]) -> dict[str, V
 
 
 async def version_summary(project_id: UUID, build_id: str) -> VersionSummary:
-    """Scalar-only version summary for one build (never reads ``manifest``)."""
+    """Scalar-only version summary for one build (never reads ``manifest`` or notes)."""
 
     try:
         async with get_session_maker()() as session:
@@ -515,8 +516,10 @@ async def version_summary(project_id: UUID, build_id: str) -> VersionSummary:
 
 
 async def versions(project_id: UUID, build_id: str) -> list[Version]:
-    """The versions of the build's design, oldest first (``chain``); one version (the build alone)
-    when nothing revises it and it revises nothing."""
+    """The versions of the build's design, oldest first (``chain``), each with its note count; one
+    version (the build alone) when nothing revises it and it revises nothing."""
+
+    from server.persistence.models import DesignNoteModel
 
     try:
         async with get_session_maker()() as session:
@@ -535,9 +538,22 @@ async def versions(project_id: UUID, build_id: str) -> list[Version]:
                     ).where(DesignBuildModel.project_id == project_id)
                 )
             ).all()
+            ids = chain([(r.id, r.revises, r.published_at) for r in rows], build_id)
+            counts = (
+                dict(
+                    (
+                        await session.execute(
+                            select(DesignNoteModel.build_id, func.count())
+                            .where(DesignNoteModel.build_id.in_(ids))
+                            .group_by(DesignNoteModel.build_id)
+                        )
+                    ).all()
+                )
+                if ids
+                else {}
+            )
     except SQLAlchemyError as exc:
         raise DesignStoreError("could not read the versions") from exc
-    ids = chain([(r.id, r.revises, r.published_at) for r in rows], build_id)
     by_id = {r.id: r for r in rows}
     return [
         Version(
@@ -545,6 +561,7 @@ async def versions(project_id: UUID, build_id: str) -> list[Version]:
             id=bid,
             name=by_id[bid].name,
             published_at=by_id[bid].published_at,
+            notes=int(counts.get(bid, 0)),
             share_token=(
                 by_id[bid].share_token
                 if by_id[bid].share_on and not by_id[bid].private and by_id[bid].share_token
@@ -573,6 +590,19 @@ async def sign(project_id: UUID, build_id: str) -> datetime | None:
             )
     except SQLAlchemyError as exc:
         raise DesignStoreError("could not mark the build") from exc
+
+
+async def has_newer(build_id: str) -> bool:
+    """Whether another build revises this one: it is then an earlier version, and takes no new notes."""
+
+    try:
+        async with get_session_maker()() as session:
+            found = await session.scalar(
+                select(DesignBuildModel.id).where(DesignBuildModel.revises == build_id).limit(1)
+            )
+            return found is not None
+    except SQLAlchemyError as exc:
+        raise DesignStoreError("could not read the versions") from exc
 
 
 async def delete_build(project_id: UUID, build_id: str, *, pruning: bool = False) -> bool:
@@ -867,5 +897,26 @@ async def is_member(tenant_id: UUID, user_id: UUID) -> bool:
                 )
             )
             return found is not None
+    except SQLAlchemyError as exc:
+        raise DesignStoreError("could not read the membership") from exc
+
+
+async def member_email(tenant_id: UUID, user_id: UUID) -> str | None:
+    """The user's address when they are an approved member of the org (``is_member``), else ``None``.
+
+    The review frame's read names a member by it (``server.design.review.build_read``).
+    """
+
+    try:
+        async with get_session_maker()() as session:
+            return await session.scalar(
+                select(UserModel.email)
+                .join(TenantMemberModel, TenantMemberModel.user_id == UserModel.id)
+                .where(
+                    TenantMemberModel.tenant_id == tenant_id,
+                    TenantMemberModel.user_id == user_id,
+                    UserModel.status == "approved",
+                )
+            )
     except SQLAlchemyError as exc:
         raise DesignStoreError("could not read the membership") from exc

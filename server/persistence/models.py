@@ -81,22 +81,18 @@ class UserModel(Base):
     )
 
 
-#: Columns ``(table, column)`` and tables the migrations made that no model maps any more.
-#: They stay in the database (a drop is its own revision, in a later deploy);
-#: :func:`include_object` keeps them out of an autogenerate comparison, so a schema check
-#: against ``alembic upgrade head`` still answers no difference.
-UNMAPPED_COLUMNS: frozenset[tuple[str, str]] = frozenset({("tenants", "plan"), ("design_builds", "last_pin")})
-UNMAPPED_TABLES: frozenset[str] = frozenset({"design_pins", "design_notes"})
+#: Columns the migrations made that no model maps any more: ``(table, column)``. They stay
+#: in the table (a drop is its own revision); :func:`include_object` keeps them out of an
+#: autogenerate comparison, so a schema check against ``alembic upgrade head`` still
+#: answers no difference.
+UNMAPPED_COLUMNS: frozenset[tuple[str, str]] = frozenset({("tenants", "plan")})
 
 
 def include_object(obj: Any, name: str | None, type_: str, reflected: bool, compare_to: Any) -> bool:
-    """Alembic's ``include_object`` hook: skip a reflected column of ``UNMAPPED_COLUMNS`` and a
-    reflected table of ``UNMAPPED_TABLES`` (its indexes with it)."""
+    """Alembic's ``include_object`` hook: skip a reflected column of ``UNMAPPED_COLUMNS``."""
 
     if type_ == "column" and reflected and compare_to is None:
         return (obj.table.name, name) not in UNMAPPED_COLUMNS
-    if type_ == "table" and reflected and compare_to is None:
-        return name not in UNMAPPED_TABLES
     return True
 
 
@@ -1393,6 +1389,9 @@ class DesignBuildModel(Base):
     revises: Mapped[str | None] = mapped_column(
         Text, ForeignKey("design_builds.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # The last pin number given on this build (revision ``0030``): the next note's pins count on from it,
+    # so a number is never given twice, even after the note that held it was removed.
+    last_pin: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
     # Human-readable round title (revision ``0031``): null on legacy or untitled builds.
     title: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Per-version changed pages and states relative to the revised parent (revision ``0031``):
@@ -1425,6 +1424,49 @@ class DesignFrameSessionModel(Base):
     user_id: Mapped[UUID] = _uuid_fk("users.id")
     created_at: Mapped[datetime] = _ts()
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+# Reviewers' feedback on a build (revision ``0028``, ``server.design.notes``): its pins and its
+# notes, both ``CASCADE`` with the build. A pin's number ``n`` is the build's own (the key is
+# ``(build_id, n)``), given by the server when it stores the note that carries the pin (a pin
+# travels with its note; none is kept without one); a note is plain text that mentions pins as ``@N``. ``writer`` names who wrote it: ``u:<user id>`` for a member,
+# ``g:<random>`` for a share-link visitor (minted into their share cookie).
+
+
+class DesignPinModel(Base):
+    """One pin on a build: its number, the page and state it was placed on, and the element it marks."""
+
+    __tablename__ = "design_pins"
+
+    build_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("design_builds.id", ondelete="CASCADE"), primary_key=True
+    )
+    n: Mapped[int] = mapped_column(Integer, primary_key=True)
+    entry: Mapped[str] = mapped_column(Text, nullable=False)
+    state: Mapped[str | None] = mapped_column(Text, nullable=True)
+    anchor: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    writer: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = _ts()
+
+
+class DesignNoteModel(Base):
+    """One reviewer's note on a build: plain text, its author (a member or a named guest)."""
+
+    __tablename__ = "design_notes"
+    __table_args__ = (Index("ix_design_notes_build_id_created_at", "build_id", "created_at"),)
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    build_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("design_builds.id", ondelete="CASCADE"), nullable=False
+    )
+    author_user_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    author_name: Mapped[str] = mapped_column(Text, nullable=False)
+    guest: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    writer: Mapped[str] = mapped_column(Text, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = _ts()
 
 
 # One row per org invite (``org_invites``, revision ``0014``): the org, the invited

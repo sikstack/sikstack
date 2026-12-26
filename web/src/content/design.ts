@@ -60,6 +60,7 @@ export const DESIGN = {
     earlierNotice: (at: number, of: number) => `Version ${at} of ${of}`,
     earlierRest: "An earlier version.",
     openNewest: (n: number) => `Open version ${n}`,
+    notes: (n: number) => (n === 0 ? "No notes" : n === 1 ? "1 note" : `${n} notes`),
     changedSummary: (pages: number, states: number) => {
       const p = pages === 1 ? "1 page" : `${pages} pages`;
       if (states <= 0) return `${p} changed`;
@@ -116,7 +117,7 @@ export const DESIGN = {
   /**
    * The design review frame's words (P121, next version for P170-v1): the bar around one page of a build on the
    * design host (`/_review/`), its round title, pages sheet with per-version changes, states dropdown with
-   * changed vs unchanged tiers, versions, earlier-version strip, and away notice.
+   * changed vs unchanged tiers, versions, earlier-version strip, away notice, and Feedback.
    */
   review: {
     pages: {
@@ -184,14 +185,15 @@ export const DESIGN = {
       earlier: "Earlier",
       earlierLine: (at: number, of: number) => `Version ${at} of ${of}`,
       earlierRest: "Earlier",
-      /** A version a share-link visitor cannot open. */
-      notShared: "Not shared",
+      notes: (n: number) => (n === 0 ? "No notes" : n === 1 ? "1 note" : `${n} notes`),
       changedSummary: (pages: number, states: number) => {
         const p = pages === 1 ? "1 page" : `${pages} pages`;
         if (states <= 0) return `${p} changed`;
         const s = states === 1 ? "1 state" : `${states} states`;
         return `${p}, ${s} changed`;
       },
+      none: "No notes on this version.",
+      closed: (n: number) => `Version ${n} takes no new notes.`,
       openNewest: (n: number) => `Open version ${n}`,
       showLabel: (at: number, of: number) => `Show the bar: version ${at} of ${of}, an earlier one`,
     },
@@ -204,5 +206,37 @@ export const DESIGN = {
     frameTitle: (page: string) => `${page}, the design`,
     /** The frame's read failed (not refused: a refusal reloads to the host's own page). */
     unavailable: "This design build could not be opened. Reload the page to try again.",
+    feedback: {
+      title: "Feedback",
+      count: (n: number) => (n === 1 ? "1 note" : `${n} notes`),
+      close: "Close",
+      notShared: "Not shared",
+      notes: "Notes",
+      write: "Write",
+      views: "Feedback, notes or write",
+      guest: "Guest",
+      you: "You",
+      none: "No notes yet. Add a pin to what you mean, then write.",
+      name: "Your name",
+      note: "Note",
+      as: (name: string) => `as ${name}`,
+      pin: "Add a pin",
+      pinning: "Pick what you mean.",
+      cancel: "Cancel",
+      send: "Send",
+      sending: "Sending",
+      sent: "Sent",
+      sentRest: "read at the next design stop",
+      remove: "Remove",
+      removeLabel: (name: string) => `Remove the note by ${name}`,
+      removeAsk: "Remove this note?",
+      keep: "Keep",
+      /** A write the host refused without a line of its own, or a network failure. */
+      failed: "Not sent. Try again.",
+      removeFailed: "The note could not be removed. Try again.",
+      pinLabel: (n: number) => `Pin ${n}`,
+      pinElsewhere: (n: number, page: string, state: string | null) =>
+        state ? `Pin ${n}, on ${page}, ${state}` : `Pin ${n}, on ${page}`,
+    },
   },
 } as const;

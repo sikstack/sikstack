@@ -124,11 +124,12 @@ if [ -f "$PLUGIN/templates/design/check.mjs" ] && [ -f "$PLUGIN/templates/design
         assert(read(f + "\n" + ex + f + "\n") === "" && read(f + "\n" + ex + f + "\n\n" + one) === "1440,768", "an example in " + f);
         stops(one + "\n" + f + "\n- /ops/*: 1440\n" + f + "\n", 5, "in the section, " + f);
       }
+      assert(read("# T\n\n```\nx\n\n" + one).startsWith("T.md:3: a code fence that is never closed") && read(one + "\n## Never\n\n~~~\nx\n").startsWith("T.md:7: a code fence"), "a fence never closed");
       assert([1, 2, 4, 12, 64].map(m.defaultJobs).join() === "1,1,3,6,6", "jobs " + [1, 2, 4, 12, 64].map(m.defaultJobs));
       console.log("plan ok");
     ' 2>&1)
     [ "$ck_plan" = "plan ok" ] \
-      && ok "the layout check's run plan (no browser): 1440, 768 and 375 by default, pages x widths x states in order, the default first expecting the first listed state at every width, one switch step a page; pages and states by their order; the widths TASTE.md rules, a line that does not parse refused by name; with WebKit the phone width's runs again on WebKit with the iPhone 13 Mini profile" \
+      && ok "the layout check's run plan (no browser): 1440, 768 and 375 by default, pages x widths x states in order, the default first expecting the first listed state at every width, one switch step a page; pages and states by their order; the widths TASTE.md rules, a line that does not parse or a code fence never closed refused by name; with WebKit the phone width's runs again on WebKit with the iPhone 13 Mini profile" \
       || bad "the layout check's run plan is wrong -- $ck_plan"
     # a --widths with a part that is no whole number is a usage error in both scripts, before anything opens
     newtmp CWT
@@ -274,10 +275,10 @@ if command -v node >/dev/null 2>&1 && [ -f "$PLUGIN/templates/design/check.mjs" 
       && ok "the layout check in Chrome (fixtures), at 1440, 768 and 375: overlapping text of different elements fails, and so does an overlap no scroll or close moves off (a fixed header over the first link, a foot bar over the last, a lifted badge, a stray scrim beside an open disclosure); an opacity-0 skip link, a bar the page scrolls out from under, a header with its room kept and an open menu pass; 20 px checkboxes behind an open modal dialog or under inert pass, one beside a button inside the dialog fails target" \
       || bad "the layout check's fixtures in Chrome (rc=$ck_fx_rc) -- $(printf '%s' "$ck_fx" | head -4 | tr '\n' '|')"
     # a whole small build (tests/check_build.mjs): its pages and states out of their order, widths ruled in TASTE.md, and
-    # widgets the review frame can and cannot switch in place
+    # widgets the review frame can and cannot switch in place; then what a driver may answer, by stand-ins for both
     ck_bd=$(node "$PLUGIN/tests/check_build.mjs" 2>&1); ck_bd_rc=$?
     [ "$ck_bd_rc" = 0 ] && [ "$ck_bd" = "build ok" ] \
-      && ok "the layout check over a small build: --jobs 3 prints the same bytes as --jobs 1, by the pages' order; a page TASTE.md rules at 1440 runs there alone, --widths wins, a width line that does not parse is exit 2 naming it; a page whose widget reloads or does nothing fails switch in each state, one that pushes or has no pill does not; a page that opens on another state than its first fails state" \
+      && ok "the layout check over a small build: --jobs 3 prints the same bytes as --jobs 1, by the pages' order; a page TASTE.md rules at 1440 runs there alone, --widths wins, a width line that does not parse is exit 2 naming it; a page whose widget reloads or does nothing fails switch in each state, one that pushes or has no pill does not; a page that opens on another state than its first fails state; a driver answer of any other shape than one result a run is a driver error naming the page and width, exit 2, after what came before it, with every session closed, on both engines, for one job and three" \
       || bad "the layout check over a small build (rc=$ck_bd_rc) -- $(printf '%s' "$ck_bd" | head -12 | tr '\n' '|')"
   else ok "the layout check's fixtures in a browser (playwright-cli absent: skipped)"; fi
 fi

@@ -11,11 +11,13 @@
 // The check runs over it with --jobs 1 and with --jobs 3, which must print the same bytes, those lines in the pages'
 // order; then with --widths 375, which wins over TASTE.md; then with a line in TASTE.md that does not parse, which
 // is exit 2 naming it before a browser opens.
+// Then, with a stand-in for each driver (no browser), over 16 pages: whatever one call answers, the check prints what
+// came before it in the plan, once, then a driver error naming the page and width, exit 2, and closes all it opened.
 // Needs node and playwright-cli.
 //   node tests/check_build.mjs [<check.mjs>]   (default: the plugin's templates/design/check.mjs)
 // Prints "build ok", or each problem and exits 1.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -83,8 +85,86 @@ const run = (...args) => new Promise((resolve) => {
 });
 const plain = (text) => text.trim().split("\n").map((l) => l.replace(/-> .*\//, "-> ").replace(/by \d+x\d+px/, "by <n>px"));
 
+// The stand-ins: a playwright-cli on PATH and a playwright-core in a SIKSTACK_WEBKIT_HOME, both answering by one table. A
+// run fails `page` on every page; the call of the engine named that holds /p10/, the second of its call, answers badly.
+const BAD = {
+  good: [0, "all"],
+  "[]": [9, "[]"], "{}": [9, "({})"], null: [9, "null"], "a string": [9, "'text'"], "a longer list": [9, "[...all, all[0]]"],
+  "a shorter list": [10, "all.slice(0, at)"], "a list holding null": [10, "all.map((r, k) => (k === at ? null : r))"],
+  "an empty error": [10, "[...all.slice(0, at), { error: '' }]"], "neither error nor failures": [10, "all.map((r, k) => (k === at ? {} : r))"],
+  "a null failure": [10, "all.map((r, k) => (k === at ? { failures: [null] } : r))"],
+};
+const ANSWER = `const { appendFileSync } = require("node:fs");
+exports.log = (line) => appendFileSync(process.env.STUB_LOG, line + "\\n");
+exports.answer = (source, engine) => {
+  const steps = JSON.parse(/for \\(const C of (\\[.*\\])\\) \\{/.exec(source)[1]), at = steps.findIndex((C) => C.url.endsWith("/p10/"));
+  const all = steps.map(() => ({ failures: [{ kind: "page", detail: "planted", png: "x.png" }], states: [], widget: false }));
+  return JSON.stringify(engine === process.env.STUB_ENGINE && at >= 0 ? new Function("all", "at", "return " + process.env.STUB_BAD)(all, at) : all);
+};`;
+const CLI = `#!/usr/bin/env node
+const { log, answer } = require("../answer.cjs"), [name, ...a] = process.argv.slice(2);
+if (a[0] === "open" || a[0] === "close") log(a[0] + " " + name);
+else console.log(answer(require("node:fs").readFileSync(a.find((x) => x.startsWith("--filename=")).slice(11), "utf8"), "chromium"));`;
+const CORE = `const { log, answer } = require("../../../answer.cjs");
+exports.devices = { "iPhone 13 Mini": {} };
+exports.webkit = { executablePath: () => __filename, launch: async () => {
+  log("open webkit");
+  globalThis.eval = (source) => async () => answer(source, "webkit"); // how the check runs a script on this browser's page
+  return { newContext: async () => ({ newPage: async () => ({}) }), version: () => "0", close: async () => log("close webkit") };
+} };`;
+const standIns = (root) => {
+  const core = path.join(root, "wk", "node_modules", "playwright-core");
+  for (const d of [path.join(root, "bin"), core]) mkdirSync(d, { recursive: true });
+  writeFileSync(path.join(root, "answer.cjs"), ANSWER);
+  writeFileSync(path.join(root, "bin", "playwright-cli"), CLI);
+  chmodSync(path.join(root, "bin", "playwright-cli"), 0o755);
+  writeFileSync(path.join(core, "package.json"), JSON.stringify({ name: "playwright-core", version: "1.49.1", main: "index.js" }));
+  writeFileSync(path.join(core, "index.js"), CORE);
+  const pages = Array.from({ length: 16 }, (_, i) => ({ name: `p${i + 1}`, entry: `/p${i + 1}/`, order: i + 1 }));
+  writeFileSync(path.join(root, "listed.json"), JSON.stringify({ pages: pages.map((p) => ({ ...p, states: [] })) }));
+  writeFileSync(path.join(root, "unlisted.json"), JSON.stringify({ pages }));
+  writeFileSync(path.join(root, "null.json"), "null");
+};
+let runs = 0;
+const answered = (root, engine, bad, jobs, list = "listed") => new Promise((resolve) => {
+  const dir = path.join(root, `run-${++runs}`), tmp = path.join(dir, "tmp"), log = path.join(dir, "log");
+  mkdirSync(tmp, { recursive: true });
+  writeFileSync(log, "");
+  const p = spawn(process.execPath, [check, "--base", "http://127.0.0.1:9", "--manifest", path.join(root, `${list}.json`), "--out", path.join(dir, "crops"), "--jobs", String(jobs), ...(engine === "webkit" ? ["--widths", "375"] : ["--widths", "1440"])],
+    { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PATH: `${path.join(root, "bin")}${path.delimiter}${process.env.PATH}`, TMPDIR: tmp, SIKSTACK_WEBKIT_HOME: path.join(root, "wk"), STUB_LOG: log, STUB_ENGINE: engine, STUB_BAD: bad } });
+  let out = "", err = "";
+  p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (err += d));
+  p.on("close", (rc) => {
+    const said = readFileSync(log, "utf8").split("\n").filter(Boolean), of = (verb) => said.filter((l) => l.startsWith(`${verb} `)).map((l) => l.slice(verb.length + 1)).sort().join();
+    resolve({ rc, out: out.trim(), err, open: of("open"), closed: of("close"), left: readdirSync(tmp) });
+  });
+});
+const answers = async (root) => {
+  standIns(root);
+  const wrong = [];
+  const one = async (label, engine, bad, jobs, named, list) => {
+    const r = await answered(root, engine, bad, jobs, list), at = engine === "webkit" ? "w=375 webkit" : "w=1440";
+    // Chrome's runs come first in the plan, then WebKit's, which fail the same: a line more under each page's
+    const want = Array.from({ length: list ? 0 : 16 }, (_, i) => i + 1).flatMap((n) => {
+      const before = !named || n < named;
+      if (engine === "webkit") return [`FAIL page /p${n}/ w=375 :: planted -> x.png`, ...(before ? ["  the same at w=375 webkit"] : [])];
+      return before ? [`FAIL page /p${n}/ w=1440 :: planted -> x.png`] : [];
+    }).join("\n");
+    const error = named ? r.rc === 2 && r.err.startsWith(`driver error: http://127.0.0.1:9/p${named}/ ${at} :: the page script answered no result`) : r.rc === 1 && !r.err;
+    if (!error || r.out !== want || r.open.split(",").length !== jobs + (engine === "webkit" ? 1 : 0) || r.closed !== r.open || r.left.length)
+      wrong.push(`${engine}, --jobs ${jobs}, an answer of ${label} (rc ${r.rc}; opened ${r.open}, closed ${r.closed}, left ${r.left}): ${r.err.trim().slice(0, 300)}\nprinted:\n${r.out}`);
+  };
+  for (const engine of ["chromium", "webkit"]) for (const jobs of [1, 3])
+    await Promise.all(Object.entries(BAD).map(([label, [named, bad]]) => one(label, engine, bad, jobs, named)));
+  await one("no states where they are asked for", "chromium", "all.map((r, k) => (k === at ? { failures: [], widget: true } : r))", 1, 10, "unlisted");
+  const broken = await answered(root, "chromium", "all", 1, "null");
+  if (broken.rc !== 2 || !broken.err.startsWith("driver error: ")) wrong.push(`a check that breaks (rc ${broken.rc}): ${broken.err.trim()}`);
+  return wrong;
+};
+
 const problems = [];
 try {
+  problems.push(...(await answers(path.join(work, "stand-ins"))));
   const one = await run("--jobs", "1"), three = await run("--jobs", "3");
   if (one.rc !== 1 || plain(one.text).join("\n") !== WANT.join("\n")) problems.push(`--jobs 1 (rc ${one.rc}) printed:\n${one.text.trim()}\nwanted:\n${WANT.join("\n")}`);
   if (three.rc !== one.rc || three.text !== one.text) problems.push(`--jobs 3 (rc ${three.rc}) does not print what --jobs 1 does:\n${three.text.trim()}`);

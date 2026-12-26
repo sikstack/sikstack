@@ -12,8 +12,8 @@
 //   - /ops/*: 1440 — <where this was ruled>                  a page's, by its entry
 // A pattern starts with `/`; in it `*` matches any run of characters; of the patterns that match a page, the last one
 // wins. Words after " — " are the source, which may go on over indented lines right below. Any other line there, a code
-// fence too, is exit 2, naming it. A section inside a code fence is an example. No section: 1440, 768, 375. --widths
-// wins over all.
+// fence too, is exit 2, naming it. A section inside a code fence is an example; a fence never closed is exit 2 too.
+// No section: 1440, 768, 375. --widths wins over all.
 // Desktop 1440 has a 900 px window, tablet 768 one of 1024 and phone 375 one of 812, the iPhone 13 mini: a page that
 // fits it fits every phone. A phone width (under 600) runs twice: in Chrome through playwright-cli, and in WebKit
 // 18.2 with the iPhone 13 Mini profile (every iOS browser is WebKit; this old one is pinned because it shows a class
@@ -134,8 +134,9 @@ exit 0: nothing failed, one ok line
 exit 1: layout failures, one FAIL line each (page, console, request, overflow, clipped, overlap, target, state,
         switch: the review frame cannot switch to the state without loading the page again)
 exit 2: a usage error, or a driver error (no server, a playwright-cli failure, WebKit not installed or not
-        launching, the check's page script failing), printed as "driver error: ..."; nothing after it is checked.
-        A line under TASTE.md's "## Widths" that does not parse is a usage error naming it
+        launching, the check's page script failing or answering no result), printed as "driver error: ...";
+        nothing after it is checked. A line under TASTE.md's "## Widths" that does not parse, or a code fence in
+        that file never closed, is a usage error naming it
 SIGTERM, SIGINT or SIGHUP: its browser sessions, WebKit and scratch folder are closed, then exit 128 + the signal's
         number (143, 130, 129); during the first run's WebKit install, only when that install ends (exit 2 if it
         failed); after a SIGKILL each session ends itself when idle for ${IDLE_TIMEOUT_MS / 60000} minutes`;
@@ -163,11 +164,13 @@ export const widthList = (text) => (/^\s*[1-9]\d*(?:\s*,\s*[1-9]\d*)*\s*$/.test(
 export function ruledWidths(text, name = "TASTE.md") {
   const rules = { every: null, pages: [] };
   const lines = text.replace(/<!--[^]*?-->/g, (c) => c.replace(/[^\n]/g, "")).split(/\r?\n/);
-  let inside = false, fenced = false, sourced = false; // sourced: the line above gave a source, so an indented one goes on with it
+  let fence = 0; // the line an open code fence starts on
+  let inside = false, sourced = false; // sourced: the line above gave a source, so an indented one goes on with it
+  const stop = (n, why) => { throw new Error(`${name}:${n}: ${why}: ${lines[n - 1].trim()}`); };
   lines.forEach((line, i) => {
-    const bad = (why) => { throw new Error(`${name}:${i + 1}: ${why}: ${line.trim()}`); };
-    if (!inside && /^\s*(?:```|~~~)/.test(line)) fenced = !fenced;
-    if (fenced) return;
+    const bad = (why) => stop(i + 1, why);
+    if (!inside && /^\s*(?:```|~~~)/.test(line)) fence = fence ? 0 : i + 1;
+    if (fence) return;
     const heading = /^(#{1,6})\s+(.*?)\s*#*$/.exec(line);
     if (heading && /^widths?$/i.test(heading[2]) && line.trimEnd() !== "## Widths") bad('the section that rules the widths is written "## Widths"');
     if (heading && (heading[1].length < 3 || !inside)) { inside = line.trimEnd() === "## Widths"; sourced = false; return; }
@@ -181,6 +184,7 @@ export function ruledWidths(text, name = "TASTE.md") {
     if (m[2] === "every page") rules.every = widths;
     else rules.pages.push({ pattern: m[2], widths });
   });
+  if (fence) stop(fence, "a code fence that is never closed hides what follows it");
   return rules;
 }
 
@@ -476,6 +480,11 @@ const script = (cfgs) => `async sessionPage => {
   return JSON.stringify(out);
 }`;
 
+/** Whether a step's answer is a result the check can read: the one place that says what a driver must answer. */
+const isResult = (r, step) => !!r && r.error === undefined
+  && Array.isArray(r.failures) && r.failures.every((f) => typeof f?.kind === "string" && typeof f.detail === "string")
+  && (!step.discover || (Array.isArray(r.states) && r.states.every((s) => typeof s === "string")));
+
 const slug = (s) => s.replace(/^https?:\/\/[^/]+/, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(-60) || "root";
 
 async function main(argv) {
@@ -567,18 +576,25 @@ async function main(argv) {
       while (!stop && next < end) {
         const from = next, call = steps.slice(from, from + Math.min(CALL_STEPS, Math.ceil((end - from) / (2 * jobs))));
         next += call.length;
-        let got;
+        let got, failed = null;
         try { got = await (engine === "webkit" ? wk.runCode : runCode)(script(call.map(cfgOf)), at(call[0]), i); }
-        catch (e) { if (!(e instanceof DriverError)) throw e; got = [{ failed: e }]; }
-        got.forEach((r, k) => { results[from + k] = r.error ? { failed: new DriverError(`${at(call[k])} :: ${r.error.split("\n").slice(0, 3).join(" ")}`) } : r; });
-        if (results[from + got.length - 1].failed) stop = true;
+        catch (e) { if (!(e instanceof DriverError)) throw e; failed = e; }
+        const answers = Array.isArray(got) && got.length <= call.length ? got : [];
+        for (const [k, step] of call.entries()) {
+          const r = answers[k];
+          if (isResult(r, step)) { results[from + k] = { r }; continue; }
+          const why = r?.error && typeof r.error === "string" ? r.error.split("\n").slice(0, 3).join(" ") : `the page script answered no result for this run: ${String(JSON.stringify(r ?? got)).slice(0, 200)}`;
+          results[from + k] = { failed: failed ?? new DriverError(`${at(step)} :: ${why}`) };
+          stop = true;
+          break;
+        }
       }
     };
     for (const engine of ["chromium", "webkit"]) {
       const end = next + steps.slice(next).filter((s) => s.engine === engine).length;
       await Promise.all(Array.from({ length: jobs }, (_, i) => job(engine, end, i)));
     }
-    steps.every((step, i) => { if (results[i].failed) throw results[i].failed; take(step, results[i]); return true; });
+    steps.every((step, i) => { if (results[i].failed) throw results[i].failed; take(step, results[i].r); return true; });
   };
 
   let failures = 0, stateCount = 0, driver = null, tileCount = 0;
@@ -644,4 +660,5 @@ const entry = () => {
     return false;
   }
 };
-if (entry()) process.exitCode = await main(process.argv.slice(2));
+// Exit 1 says layout failures: a check that breaks is exit 2 (node's own for an uncaught error is 1).
+if (entry()) process.exitCode = await main(process.argv.slice(2)).catch((e) => { console.error(`driver error: ${e?.stack ?? e}`); return 2; });

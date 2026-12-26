@@ -4,19 +4,22 @@ import Image from "next/image";
 import { useState } from "react";
 
 import { DesignListView } from "@/sikstack/design/list";
-import { DesignBuildGone, DesignBuildView } from "@/sikstack/design/viewer";
 
+import type { DesignManifestPage } from "../next/sikstack/design/model";
+import { DesignBuildGone, DesignBuildView } from "../next/sikstack/design/viewer";
 import {
   DESIGN_LISTS,
   DESIGN_PART,
   DIRECTION_SHOTS,
   detailFor,
+  fullVersionDetail,
   kindOf,
   madeShareUrl,
   OPTIONS_ROUND_MANIFEST,
   ROUND_BUILD_VERSIONS,
   roundVersionDetail,
   untitledBuildDetail,
+  wholeBuildDetail,
   type BuildKind,
   type DesignDetail,
 } from "./design-data";
@@ -27,7 +30,7 @@ import { StatePage } from "./states";
 
 /**
  * The Design service's screens (P77, updated for P170-v1): the list and a build's viewer, drawn by production's
- * components (`src/sikstack/design/`) inside the Shell, on recorded + made P170-v1 answers (`design-data.ts`).
+ * components (`src/sikstack/design/`; the viewer its next version, `next/sikstack/design/`) inside the Shell, on recorded + made P170-v1 answers (`design-data.ts`).
  */
 
 type ListState = (typeof DESIGN_LIST_STATES.list)[number]["key"];
@@ -61,10 +64,13 @@ function shotOf(d: { key: string; label: string }) {
 
 function Viewer({
   detail,
+  versionOf,
   initialVersionsOpen = false,
   initialAll = false,
 }: {
   detail: DesignDetail;
+  /** A version of the design by its number, where it is not the round of three. */
+  versionOf?: (n: number) => DesignDetail;
   initialVersionsOpen?: boolean;
   initialAll?: boolean;
 }) {
@@ -74,11 +80,11 @@ function Viewer({
   const [share, setShare] = useState({ on: build.share.on, url: build.share.url ?? null });
   const handleOpenVersion = versions
     ? (targetId: string) => {
-        const hit = ROUND_BUILD_VERSIONS.find((v) => v.id === targetId);
+        const hit = versions.find((v) => v.id === targetId);
         if (!hit) return;
-        const next = roundVersionDetail(hit.n as 1 | 2 | 3);
+        const next = versionOf?.(hit.n) ?? roundVersionDetail(hit.n as 1 | 2 | 3);
         // Keep the full version chain visible even when stepping to v1 from the switcher.
-        setActive({ ...next, versions: ROUND_BUILD_VERSIONS });
+        setActive({ ...next, versions: versionOf ? versions : ROUND_BUILD_VERSIONS });
         setShare({ on: next.build.share.on, url: next.build.share.url ?? null });
       }
     : undefined;
@@ -101,7 +107,7 @@ function Viewer({
   );
 }
 
-export function DesignBuildRoute({ id }: { id: string }) {
+export function DesignBuildRoute({ id, pages }: { id: string; pages: DesignManifestPage[] }) {
   const own = DESIGN_PART.details[id];
   const implied: BuildState = own ? kindOf(own.build) : "gone";
   return (
@@ -123,6 +129,16 @@ export function DesignBuildRoute({ id }: { id: string }) {
             <Viewer key={`${state}:${id}`} detail={roundVersionDetail(1)} />
           ) : state === "untitled" ? (
             <Viewer key={`${state}:${id}`} detail={untitledBuildDetail()} />
+          ) : state === "whole" ? (
+            <Viewer key={`${state}:${id}`} detail={wholeBuildDetail(pages)} />
+          ) : state === "round-full" || state === "round-signed" || state === "long" ? (
+            <Viewer
+              key={`${state}:${id}`}
+              detail={fullVersionDetail(pages, 6, state === "long")}
+              versionOf={(n) => fullVersionDetail(pages, n, state === "long")}
+              initialVersionsOpen={state === "round-signed"}
+              initialAll
+            />
           ) : state === "options-only" ? (
             <Viewer
               key={`${state}:${id}`}

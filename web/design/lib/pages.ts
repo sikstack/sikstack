@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import type { DesignManifestPage } from "@/sikstack/design/model";
+
 import { buildPageIds, DESIGN_PART } from "./design-data";
 import {
   ACCOUNT_STATES,
@@ -358,14 +360,15 @@ export const PAGES: readonly BuildPage[] = inOrder("the build's pages", [
     production: "review/app/page.tsx",
     entry: FRAME_ENTRY,
     reads: [
-      "src/sikstack/design/review-frame.tsx",
-      "src/sikstack/styles/design/review-frame.css",
-      "src/sikstack/design/review-model.ts",
+      "next/sikstack/design/review-frame.tsx",
+      "next/sikstack/styles/design/review-frame.css",
+      "next/sikstack/design/review-model.ts",
       "src/sikstack/design/model.ts roundPages",
       "lib/pages.ts (this build's pages and their states)",
       "data/sample/states/design-round.json (recorded: the round)",
       "lib/answers.ts REVIEW (made: notes and pins)",
       "lib/answers.ts REVIEW_VERSIONS (made: three versions, each with its notes and pins)",
+      "lib/round-data.ts (made: a round of 4 pages and 33 states, six versions, the longest names)",
       "lib/answers.ts REVIEW_AWAY (the Shell rail's own links, src/sikstack/shell/model.ts railFor)",
     ],
     states: REVIEW_FRAME_STATES,
@@ -391,6 +394,16 @@ export const INDEX_PAGE: BuildPage = {
   reads: ["lib/pages.ts", "lib/page-states.ts"],
   states: null,
 };
+
+/** This build's pages as a viewer reads them (production's read of a build): the front page first, each with its states. */
+export function viewedPages(): DesignManifestPage[] {
+  return [INDEX_PAGE, ...PAGES].map(({ name, route, entry, states }) => ({
+    name,
+    route,
+    entry,
+    ...(states ? { states: states.list.map(({ key, label }) => ({ key, label })) } : {}),
+  }));
+}
 
 /** The source the build was made from, as `scripts/build.mjs` reads it before `next build`; null when it did not. */
 export function buildSource(): { commit: string; branch: string | null; dirty: boolean } | null {

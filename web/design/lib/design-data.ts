@@ -15,9 +15,11 @@ import type {
   DesignBuildVersion,
   DesignChanges,
   DesignManifest,
-} from "@/sikstack/design/model";
+  DesignManifestPage,
+} from "../next/sikstack/design/model";
 
 import { NOW, RECORDING } from "./recording";
+import { FULL_PAGES, FULL_TITLE, FULL_VERSIONS, fullBuildVersions, LONG_TITLE, longNames } from "./round-data";
 
 /**
  * The Design service's answers (`design/scripts/record.mjs --design`), recorded from the local stack's members'
@@ -109,9 +111,14 @@ const [ROUND_FIRST, ROUND_SECOND] = ROUND_MANIFEST.round?.pages ?? [];
 
 // Made, not recorded: adds the round's Feedback item states (`resolved`, `confirm-drop`, `dropped`, matching
 // `page-states.ts` FEEDBACK_STATES) onto the recorded round manifest so Build detail and Review frame show the
-// exact same changed vs unchanged states across v2 and v3.
+// exact same changed vs unchanged states across v2 and v3, and the states the round names (`answers.ts`
+// REVIEW_ROUND_STATES names the same).
 export const ROUND_WITH_CHANGES_MANIFEST: DesignManifest = {
   ...ROUND_MANIFEST,
+  round: {
+    pages: ROUND_MANIFEST.round?.pages ?? [],
+    states: ROUND_FIRST ? { [ROUND_FIRST]: ["offered", "resolved", "confirm-drop", "dropped"] } : {},
+  },
   pages: (ROUND_MANIFEST.pages ?? []).map((p) =>
     p.entry === ROUND_FIRST
       ? {
@@ -237,6 +244,33 @@ export function untitledBuildDetail(): DesignDetail {
     manifest: base.manifest,
     versions: null,
   };
+}
+
+/** Made: one version of the round of 4 pages and 33 states, on a recorded build's facts, over this build's own pages. */
+export function fullVersionDetail(pages: DesignManifestPage[], n: number, long = false): DesignDetail {
+  const own = part!.builds.find((b) => kindOf(b) === "shared") ?? part!.builds[0];
+  const base = part!.details[own.id].build;
+  const ids = [...buildPageIds().filter((id) => id !== own.id), own.id].slice(-FULL_VERSIONS.length);
+  const versions = fullBuildVersions(ids);
+  const v = versions.find((x) => x.n === n) ?? versions[versions.length - 1];
+  return {
+    build: {
+      ...base,
+      id: v.id,
+      title: long ? LONG_TITLE : FULL_TITLE,
+      published_at: v.at,
+      version: { n: v.n, total: versions.length },
+      changes: v.changes ?? null,
+    },
+    manifest: { pages: long ? longNames(pages) : pages, round: { pages: [...FULL_PAGES] } },
+    versions,
+  };
+}
+
+/** Made: a build with no round, every page this build has: 23 pages and about 200 states. */
+export function wholeBuildDetail(pages: DesignManifestPage[]): DesignDetail {
+  const base = part!.details[part!.builds[0].id].build;
+  return { build: { ...base, title: null, version: { n: 1, total: 1 }, changes: null }, manifest: { pages }, versions: null };
 }
 
 /** Made, not recorded: the share link a turned-on build shows, the recorded links' shape and fixed token. */

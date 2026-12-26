@@ -11,7 +11,7 @@ import {
   source,
 } from "@/lib/fonts";
 import "../../src/app/globals.css";
-import "../../src/sikstack/styles/index.css";
+import "../next/sikstack/styles/index.css";
 import "@/sikstack/shell/shell.css";
 import "../../src/app/canvas.css";
 

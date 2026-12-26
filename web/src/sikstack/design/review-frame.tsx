@@ -51,8 +51,10 @@ import {
   noteParts,
   PIN_REFUSED,
   pinPathOk,
+  plainPath,
   reach,
   REVIEW,
+  standsAt,
   stateTiers,
   withMention,
   type PageState,
@@ -261,7 +263,8 @@ export async function switchInPlace(
   try {
     doc = win.document;
     hist = win.history;
-    if (entry.includes("?") || decodeURI(win.location.pathname) !== entry || doc.readyState !== "complete") return false;
+    const at = plainPath(win.location.pathname);
+    if (entry.includes("?") || at === null || at !== plainPath(entry) || doc.readyState !== "complete") return false;
   } catch {
     return false;
   }
@@ -523,13 +526,7 @@ export function ReviewFrame({
     const doc = el?.contentDocument;
     const win = el?.contentWindow;
     if (!doc || !win) return;
-    let here: string;
-    try {
-      here = decodeURI(win.location.pathname) + win.location.search;
-    } catch {
-      return;
-    }
-    if (here !== src) return;
+    if (!standsAt(win.location, src)) return;
     const taken: { x: number; y: number }[] = [];
     const markOf = (id: string, found: Element): Mark => {
       const own = boxOf(found);

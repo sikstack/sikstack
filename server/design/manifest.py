@@ -18,11 +18,17 @@ own order, the one ``design-publish --page`` gave.
 **What the upload refuses** (``refusal``, called by ``server.design.unpack`` with the build's file names): everything
 the reading drops, and what it still opens for a build stored earlier but no new one may hold. That is an ``order``
 missing, not a whole number from 1 or used twice; a ``?`` or ``#`` in a page's entry (a direction's
-``?direction=`` is right); a ``.`` or ``..`` part, which a browser rewrites; two pages the review frame reads as one
-address; a direction at a page's address; a state's ``key`` used twice; a blank ``key`` or ``label``; an address over
-``pages.MAX_NEXT`` characters; an entry no file of the build answers; an options page without directions; and, anywhere
-in the file, what the database cannot hold (a NUL, half a surrogate pair, a number that is not finite, nesting over
-``MAX_DEPTH``). It is one line under 300 characters: the first thing wrong, what to write where, and how many more.
+``?direction=`` is right); a ``.`` or ``..`` part, which a browser rewrites, or a space at the end, which it drops; two
+pages the review frame reads as one address; a direction at a page's address; a state's ``key`` used twice; a blank
+``key`` or ``label``; an address over ``pages.MAX_NEXT`` characters (below); an entry no file of the build answers; an
+options page without directions; and, anywhere in the file, what the database cannot hold (a NUL, half a surrogate pair,
+a number that is not finite, nesting over ``MAX_DEPTH``). It is one line under 300 characters: the first thing wrong,
+what to write where, and how many more.
+
+**Too long** is counted where the address is used. A page: the review frame's address on it (``pages.frame_href``) in its
+longest state and at the width with the longest name, which a step to another version carries whole. The options page and
+each direction: the ``entry`` itself, as the app opens it. An entry may be written percent-encoded (``/my%20page/``) or
+plain (``/my page/``): both are taken, and the frame and the layout check compare addresses decoded.
 
 A manifest with no pages at all is no fault: it opens as a build that lists none.
 """
@@ -41,6 +47,8 @@ from server.design import pages as host
 MAX_DEPTH = 64
 #: The longest number a browser reads exactly (``Number.MAX_SAFE_INTEGER``).
 _MAX_ORDER = 2**53 - 1
+#: The longest width the review frame's address may end in (``review.WIDTHS``).
+_WIDTH = "&width=tablet"
 _UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 _SHOWN = 44
 _NUMBERS = 'write "order", a whole number from 1, beside each page\'s "entry" and each state\'s "key", in the order to look at them'
@@ -167,10 +175,10 @@ class _Read:
             states = self._states(what, item.get("states"))
             if self.files is not None:
                 longest = max((len(host.component(s.key)) + len("&state=") for s in states), default=0)
-                if len(host.frame_href(entry)) + longest > host.MAX_NEXT:
+                if len(host.frame_href(entry)) + longest + len(_WIDTH) > host.MAX_NEXT:
                     self.faults.add(
-                        f'{what} is over {host.MAX_NEXT:,} characters as an address: shorten its "entry", or its states\' '
-                        '"key"'
+                        f"{what} is over {host.MAX_NEXT:,} characters as the review frame's address, with its longest state "
+                        'and a width: shorten its "entry", or its states\' "key"'
                     )
             name, route = item.get("name"), item.get("route")
             page = Page(
@@ -246,9 +254,18 @@ class _Read:
             )
         elif decoded is not None and any(part in (".", "..") for part in decoded.split("/")):
             self.faults.add(f'{what} has a "." or ".." part in its "entry", which a browser rewrites: write the path it leads to')
+        elif entry.endswith(" "):
+            self.faults.add(f'{what} has a space at the end of its "entry", which a browser drops: write it as %20, or take it out')
         elif self.files is not None and (decoded is None or not host.answers(self.files, decoded)):
             self.faults.add(f"{what} has no file in the build: {host.FIX}")
         return True
+
+    def _length(self, what: str, entry: str) -> None:
+        """The options page's or a direction's entry against what the app opens, counted as the browser counts (UTF-16)."""
+
+        long = len(entry) + sum(c > "\uffff" for c in entry)
+        if long > host.MAX_NEXT:
+            self.faults.add(f'{what} has an "entry" of {long:,} characters, over the {host.MAX_NEXT:,} an address may have: shorten it')
 
     def _words(self, what: str, item: dict[str, Any], key: str) -> None:
         if item.get(key) is not None and not isinstance(item[key], str):
@@ -269,6 +286,7 @@ class _Read:
         what = f"the options page {shown(entry)}"
         if not self._entry(what, entry, page=True):
             return None
+        self._length(what, entry)
         self._words(what, raw, "name")
         own = host.address(host.decode_entry(entry))
         taken = {host.address(host.decode_entry(p.entry)): p.entry for p in pages}
@@ -291,6 +309,7 @@ class _Read:
             named = f"the direction {shown(target)}"
             if not self._entry(named, target, page=False):
                 continue
+            self._length(named, target)
             address = host.address(host.decode_entry(target))
             if address is not None and address != own and address in taken:
                 self.faults.add(

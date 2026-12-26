@@ -11,9 +11,10 @@
 export async function switchHere(win, entry, key, limit) {
   const until = Date.now() + limit;
   const doc = win.document, hist = win.history;
-  let at = null;
-  try { at = decodeURI(win.location.pathname); } catch {}
-  if (entry.includes("?") || at !== entry) return "the page on screen is " + at + ", not its entry";
+  // the browser's path is always encoded and an entry may be written either way: both are compared decoded
+  const plain = (p) => { try { return decodeURIComponent(p); } catch { return null; } };
+  const at = plain(win.location.pathname);
+  if (entry.includes("?") || at === null || at !== plain(entry)) return "the page on screen is " + (at ?? win.location.pathname) + ", not its entry";
   if (doc.readyState !== "complete") return "the page is still loading";
   const live = () => win.document === doc;
   const root = () => doc.querySelector("[data-design-states]");

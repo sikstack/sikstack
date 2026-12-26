@@ -29,6 +29,7 @@ import {
   REVIEW_NOTES,
   reviewHref,
   reviewSrc,
+  standsAt,
   stateSections,
   stateTiers,
   versionHref,
@@ -91,6 +92,49 @@ describe("the frame's addresses", () => {
     expect(reviewSrc("/feedback/", null)).toBe("/feedback/");
     expect(reviewSrc("/feedback/", "filed")).toBe("/feedback/?state=filed");
     expect(reviewSrc("/x/?a=1", "b c")).toBe("/x/?a=1&state=b%20c");
+  });
+
+  // What a browser's `location` says after it loads `src`, or after the page's widget writes its own address.
+  const at = (url: string) => new URL(url, HOST);
+
+  it.each([
+    ["/my%20page/", "/my%20page/"],
+    ["/my page/", "/my%20page/"],
+    ["/100%25/", "/100%25/"],
+    ["/%ED%95%9C%EA%B8%80/", "/%ED%95%9C%EA%B8%80/"],
+    ["/한글/", "/%ED%95%9C%EA%B8%80/"],
+    ["/feedback/", "/feedback/"],
+    ["/feedback", "/feedback"],
+  ])("knows the page %s where the browser is at %s, in each state", (entry, path) => {
+    expect(at(entry).pathname).toBe(path);
+    expect(standsAt(at(entry), reviewSrc(entry, null))).toBe(true);
+    for (const state of ["filed", "in progress", "it's", "가 나"]) {
+      const src = reviewSrc(entry, state);
+      expect(standsAt(at(src), src)).toBe(true);
+      // A widget that writes its address by `URLSearchParams`: a space is "+".
+      expect(standsAt(at(`${path}?${new URLSearchParams({ state })}`), src)).toBe(true);
+      expect(standsAt(at(entry), src)).toBe(false);
+    }
+  });
+
+  it("tells another address apart: a path, a slash, a state, a query more, a path that does not decode", () => {
+    expect(standsAt(at("/feedback/"), "/settings/")).toBe(false);
+    expect(standsAt(at("/feedback"), "/feedback/")).toBe(false);
+    expect(standsAt(at("/a%2523/"), "/a%23/")).toBe(false);
+    expect(standsAt(at("/feedback/?state=open"), "/feedback/?state=filed")).toBe(false);
+    expect(standsAt(at("/feedback/?state=open&tab=a"), "/feedback/?state=open")).toBe(false);
+    expect(standsAt(at("/%E0%A4%A/"), "/%E0%A4%A/")).toBe(false);
+  });
+
+  it("opens the page its address names, two that decode apart kept apart", () => {
+    const pages = ["/a%23/", "/a%2523/", "/my%20page/"].map((entry) => ({ name: entry, entry }));
+    for (const { entry } of pages)
+      expect(openFrom(pages, at(reviewHref(entry, null)).searchParams)).toEqual({ entry, state: null });
+    expect(reach("/my page/", `${HOST}/a%23/`, { entry: "/a%23/", state: null }, pages, () => false)).toEqual({
+      kind: "page",
+      entry: "/my%20page/",
+      state: null,
+    });
   });
 
   it("reads the width its address names, else the window's own", () => {

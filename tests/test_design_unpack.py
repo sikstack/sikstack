@@ -20,8 +20,9 @@ import tracemalloc
 
 import pytest
 
-from server.design import settings
+from server.design import pages, settings
 from server.design import unpack as unpack_module
+from server.design.manifest import read, refusal
 from server.design.unpack import BuildRefused, facts, unpack
 
 MANIFEST = {
@@ -544,7 +545,8 @@ _UNUSABLE = {
     "a query alone": ({"pages": [_HOME, {**_SYSTEM, "entry": "?state=a"}]}, 'the page ?state=a: its "entry" is no path on the build\'s host'),
     "an entry that is a number": ({"pages": [_HOME, {**_SYSTEM, "entry": 5}]}, 'pages[1] in manifest.json has no "entry"'),
     "no entry": ({"pages": [_HOME, _without(_SYSTEM, "entry")]}, 'pages[1] in manifest.json has no "entry"'),
-    "too long": ({"pages": [_HOME, {**_SYSTEM, "states": [{"key": "k" * 2048, "label": "K", "order": 1}]}]}, "the page /system/ is over 2,048 characters as an address"),
+    "too long": ({"pages": [_HOME, {**_SYSTEM, "states": [{"key": "k" * 2048, "label": "K", "order": 1}]}]}, "the page /system/ is over 2,048 characters as the review frame's address"),
+    "a space at the end": ({"pages": [_HOME, {**_SYSTEM, "entry": "/system/ "}]}, 'the page /system/  has a space at the end of its "entry"'),
     # the pages
     "a null page": ({"pages": [_HOME, None]}, "pages[1] in manifest.json is not an object"),
     "pages as an object": ({"pages": {"home": _HOME}}, '"pages" in manifest.json is not a list'),
@@ -587,6 +589,43 @@ def test_a_manifest_the_viewer_cannot_work_with_is_refused_naming_the_fault_and_
     files = [("system/index.html", b"system"), ("options/index.html", b"options")]
     line = _refusal(dest, _manifest({**_without(MANIFEST, "pages"), **manifest}), *files)
     assert said in line, line
+
+
+def _directed(entry: str, *directions: str) -> dict:
+    items = [{"key": f"d{n}", "label": "D", "entry": d} for n, d in enumerate(directions)]
+    return {**MANIFEST, "pages": [_HOME], "options": {"entry": entry, "directions": items}}
+
+
+def test_an_options_page_or_a_direction_over_the_limit_is_refused_and_at_it_taken():
+    files = {"index.html", "options/index.html", "a" * 700 + "/index.html"}
+    limit = pages.MAX_NEXT
+    for over in (1, 100):
+        direction = "/options/?direction=".ljust(limit + over, "a")
+        line = refusal(_directed("/options/", direction), files)
+        assert line == (
+            f'the direction /options/?direction={"a" * 21}... has an "entry" of {limit + over:,} characters, over the '
+            "2,048 an address may have: shorten it"
+        )
+    assert refusal(_directed("/options/", "/options/?direction=".ljust(limit, "a")), files) is None
+    # As the browser counts: a character past the basic plane is two.
+    emoji = "/options/?direction=" + "\U0001f600" * ((limit - 20) // 2)
+    assert refusal(_directed("/options/", emoji), files) is None
+    assert "of 2,049 characters" in refusal(_directed("/options/", emoji + "a"), files)
+    # Written out in escapes, an options page of 702 characters is over it too.
+    at = "/" + "%61" * 672 + "a" * 28 + "/"
+    long = at.replace("a" * 28, "%61" * 28)
+    assert len(at) <= limit < len(long)
+    assert refusal(_directed(at, "/options/"), files) is None
+    line = refusal(_directed(long, "/options/"), files)
+    assert line.startswith("the options page /%61") and 'has an "entry" of 2,102 characters' in line and len(line) < 300
+    # What was stored before still opens.
+    assert read(_directed(long, "/options/?direction=".ljust(9000, "a"))).options.directions
+
+
+@pytest.mark.parametrize("entry", ["/my%20page/", "/my page/", "/100%25/", "/%ED%95%9C%EA%B8%80/", "/한글/", "/plain", "/plain/"])
+def test_an_entry_is_taken_encoded_or_plain(entry):
+    files = {"my page/index.html", "100%/index.html", "한글/index.html", "plain/index.html"}
+    assert refusal({**MANIFEST, "pages": [{**_SYSTEM, "entry": entry, "states": _STATES}]}, files) is None
 
 
 @pytest.mark.parametrize("raw", [

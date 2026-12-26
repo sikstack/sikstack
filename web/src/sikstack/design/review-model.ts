@@ -86,15 +86,29 @@ export type Reach =
   | { kind: "page"; entry: string; state: string | null }
   | { kind: ReviewAway["kind"]; where: string };
 
-/** A path as the frame compares it: decoded, with no slash at its end. */
-export function pathKey(path: string): string {
-  let plain = path;
+/**
+ * A path decoded once, as the design host reads one (`server/design/pages.py`), or null when it does not decode. A
+ * browser's `location` is always encoded and a manifest may write an entry either way, so two paths are compared decoded.
+ */
+export function plainPath(path: string): string | null {
   try {
-    plain = decodeURI(path);
+    return decodeURIComponent(path);
   } catch {
-    // A path that does not decode is compared as written.
+    return null;
   }
-  return plain.replace(/\/+$/, "") || "/";
+}
+
+/** A path as the frame compares it: decoded (as written when it does not decode), with no slash at its end. */
+export function pathKey(path: string): string {
+  return (plainPath(path) ?? path).replace(/\/+$/, "") || "/";
+}
+
+/** Whether the framed page is at `src` (`reviewSrc`): the same path decoded, and the same query however it is encoded. */
+export function standsAt(at: Pick<Location, "pathname" | "search">, src: string): boolean {
+  const [path, ...query] = src.split("?");
+  const plain = plainPath(path);
+  const pairs = (search: string) => new URLSearchParams(search).toString();
+  return plain !== null && plainPath(at.pathname) === plain && pairs(at.search) === pairs(query.join("?"));
 }
 
 /** One state of a page, as the manifest lists it. */

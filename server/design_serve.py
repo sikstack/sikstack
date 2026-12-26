@@ -329,7 +329,8 @@ def _page_list(served: ServedBuild, frame: bool = False) -> HTMLResponse:
     fallback = share_list.build_title(build.source_commit, build.id)
     title = build.title or fallback
     subtitle = fallback if build.title else None
-    return HTMLResponse(share_list.render(build.manifest, title=title, subtitle=subtitle, frame=frame))
+    changes = _effective_changes(build)
+    return HTMLResponse(share_list.render(build.manifest, title=title, subtitle=subtitle, frame=frame, changes=changes))
 
 
 def _shared(served: ServedBuild) -> bool:

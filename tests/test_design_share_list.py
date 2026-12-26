@@ -2,7 +2,8 @@
 
 A build with a round lists only the round's pages (the options only when the round names
 them), with no link to any other list; a build with no round lists every manifest page in
-its order, each page's route and states as ``?state=`` links, the options
+its order, each page's route and states as ``?state=`` links; each page and state stands after the
+number the review frame's lists give it; the options
 page's directions; a manifest lacking ``states``, ``route`` or ``options`` still renders;
 every manifest string is escaped; entries that are not paths on the host are dropped;
 nothing left is said in one line.
@@ -11,6 +12,7 @@ nothing left is said in one line.
 from __future__ import annotations
 
 import re
+from types import SimpleNamespace
 
 from server.design.pages import frame_href, is_host_path
 from server.design.share_list import build_title, render
@@ -82,6 +84,55 @@ def test_a_round_lists_its_pages_in_the_rounds_order():
 
     old = render({**FULL, "round": {"pages": ["/feedback-item/", "/q/?tab=1"]}}, title="t")
     assert [h for h in _hrefs(old) if "state=" not in h] == ["/feedback-item/", "/q/?tab=1"]
+
+
+def _numbered(html: str) -> list[tuple[str, str]]:
+    """Each page and state as it stands in the list: the number, then the link's own text."""
+
+    return re.findall(r'<span class="meta[^"]*">(\d+)</span><a [^>]*>([^<]*)</a>', html)
+
+
+def test_each_page_and_state_stands_after_its_number_in_the_frames_order():
+    def page(name: str, order: int | None, *states: str) -> dict:
+        numbers = [{} if order is None else {"order": 10 - i} for i, _ in enumerate(states)]
+        return {"name": name, "entry": f"/{name}/", **({} if order is None else {"order": order}),
+                "states": [{"key": s, "label": s.upper(), **n} for s, n in zip(states, numbers)]}
+
+    # By their `order`, counted from 1 whatever the numbers are; a page with no states has its number alone.
+    pages = [page("late", 9, "c", "b", "a"), page("bare", 7), page("early", 2, "y", "x")]
+    assert _numbered(render({"pages": pages}, title="t", frame=True)) == [
+        ("1", "early"), ("1", "X"), ("2", "Y"), ("2", "bare"), ("3", "late"), ("1", "A"), ("2", "B"), ("3", "C"),
+    ]
+    # A build stored before the numbers were required: as the file lists them.
+    old = [page("late", None, "c", "b"), page("early", None)]
+    assert _numbered(render({"pages": old}, title="t")) == [("1", "late"), ("1", "C"), ("2", "B"), ("2", "early")]
+    # A round: its pages in its order; the states it names first, in its order, one count over them and the rest.
+    round_ = {"pages": ["/late/", "/early/"], "states": {"/late/": ["c", "a", "c"]}}
+    assert _numbered(render({"pages": pages, "round": round_}, title="t", frame=True)) == [
+        ("1", "late"), ("1", "C"), ("2", "A"), ("3", "B"), ("2", "early"), ("1", "X"), ("2", "Y"),
+    ]
+
+
+def test_a_changed_versions_states_are_counted_as_the_frame_counts_them():
+    """The changed states first (the round's before others), then the round's others, then the rest: as ``stateTiers``."""
+
+    from server.design_serve import _page_list
+
+    page = {"name": "P", "entry": "/p/", "states": [{"key": k, "label": k.upper()} for k in "abcde"]}
+    round_ = {"pages": ["/p/"], "states": {"/p/": ["d", "b", "c"]}}
+
+    def listed(manifest: dict, *changed: str, revises: str | None = "older") -> str:
+        build = SimpleNamespace(manifest=manifest, title=None, source_commit=None, id="babcdefghijk", revises=revises,
+                                changes={"pages": ["/p/"], "states": {"/p/": list(changed)} if changed else {}})
+        numbered = _numbered(_page_list(SimpleNamespace(build=build), frame=True).body.decode())
+        assert [n for n, _ in numbered] == ["1", "1", "2", "3", "4", "5"]
+        return "".join(label for _, label in numbered[1:])
+
+    assert listed({"pages": [page], "round": round_}, "a", "c") == "CADBE"
+    assert listed({"pages": [page]}, "d", "b") == "DBACE"
+    # A page changed whole names no state; a first version has no changes.
+    assert listed({"pages": [page], "round": round_}) == "DBCAE"
+    assert listed({"pages": [page]}, "d", revises=None) == "ABCDE"
 
 
 def test_render_has_no_whole_design_list():

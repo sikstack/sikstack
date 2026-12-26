@@ -41,20 +41,21 @@ layout or options is designing. The work happens in the product repo's **design 
      there. One you cannot see, or a change past their words, goes back to the drafter.
   4. **Publish** to sikstack web: `sikstack design-publish --folder <folder> [--repo <name>] --slice <S>`, each value
      below quoted (a bracketed route is a shell glob):
-     - **the first version:** `--title '<round title>'`, short, then the **path**: the 5 to 8 screens that carry the
-       decision (fewer when the round has fewer), in the order to look at them. Give each of their pages once,
-       `--page '<entry or route>'`, then a `--state '<key>'` per screen on it (an options page: its `options.entry`).
-       The round's other pages follow, a `--page` each. All that is off the path stays in the viewer's menus.
+     - **the first version:** `--title '<round title>'`, short, then a `--page '<entry or route>'` per page of the round,
+       in the order to look at them (an options page: its `options.entry`). A page the round drew whole takes no
+       `--state`; any other, a `--state '<key>'` per state the round made or changed, all of them, in their `order`: the
+       viewer marks each state left out "Not in this round".
      - **a revise pass:** no `--title`, `--page` or `--state` (the version keeps them); name all this pass changed,
        `--changed-page '<entry or route>'`, then a `--changed-state '<key>'` for each state of it: reviewers open on
-       those, and an edit left unnamed is not shown. The report's path is the 5 to 8 that matter most.
+       those, and an edit left unnamed is not shown.
 
      It prints `url=`, the build's list page. A screen's link, a refusal naming `/sikstack:link`, the local fallback,
      sharing and versions: `reference/publish.md`.
   5. **Stop:** `slice status <S> pending --stop-kind wave --on-words "…"`. Write the report in the operator's language,
      for someone who knows the product and not the slice. No slice, state key, file name or word only this round uses;
      every address a named link, `[Orders, a quiet week](<link>)`, never bare.
-     - **What to look at:** the build, then the path, numbered, and what to judge on each; the rest is optional.
+     - **What to look at:** the build, then the path: the 5 to 8 screens that carry the decision (fewer when there are
+       fewer), numbered links in the order to look at them, and what to judge on each; the rest is optional.
      - **Their points:** each one, its screen's link, and what it shows now.
      - **Questions,** numbered: what they would see or lose by each answer, what you recommend, its screen's link.
 

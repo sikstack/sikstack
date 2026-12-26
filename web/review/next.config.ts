@@ -7,7 +7,7 @@ import type { NextConfig } from "next";
  * files (`out/`) that the design host serves under `/_review/` on every build's own host (`server/design_serve.py`,
  * `KB_DESIGN_FRAME_DIR`), so the frame and the build's pages share one origin and the frame reads the framed page.
  * Its one page renders production's `ReviewFrame` (`src/sikstack/design/review-frame.tsx`) from what the host answers
- * (`/_review/api/build`) and its own address (`?page=&state=`).
+ * (`/_review/api/build`) and its own address (`?page=&state=&width=`).
  *
  * `basePath` puts every asset under `/_review/_next/...`, where the host looks them up in the export. Build it with
  * `next build review` from `web/`, in a scratch copy of `web/` (never in a checkout whose dev server runs: the build

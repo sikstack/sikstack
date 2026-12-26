@@ -1397,6 +1397,9 @@ class DesignBuildModel(Base):
     # Per-version changed pages and states relative to the revised parent (revision ``0031``):
     # ``{"pages": [...], "states": {...}}``, null on v1 or when no changes exist.
     changes: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    # When the operator's sign-off marked this build (revision ``0032``): retention keeps a marked
+    # one and never counts it. Null: not signed.
+    signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 # One row per frame session of the members' viewer (``design_frame_sessions``, revision

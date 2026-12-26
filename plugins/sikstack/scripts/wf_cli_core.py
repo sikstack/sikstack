@@ -116,7 +116,7 @@ def add_core_parsers(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--repo", action="append", default=None, metavar="NAME", help="multi-repo host only: measure only this registered repo (repeatable); with exactly one --repo, --base/--head set that repo's range instead of the host's")
     p.set_defaults(func=phase_scope)
 
-    p = phase("rounds", help="Print the rounds a phase's open slices run in, as the engine determines them from the declarations (v77), and any middle slice still undeclared, as advice; read-only")
+    p = phase("rounds", help="Print the rounds a phase's open slices run in, as the engine determines them from the declarations (v77), what each declared design slice's stop holds, and any middle slice still undeclared, as advice; read-only")
     p.add_argument("phase", help=PHASE_ARG_HELP)
     p.set_defaults(func=cmd_parallel_plan)
 

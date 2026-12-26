@@ -7,6 +7,7 @@ stand-in export from ``test_design_review``). Each rule has its test:
 - an upload's ``revises`` must name a build of the same project (another project's, an unknown or a
   malformed id is a 422 and nothing is stored); deleting the earlier build leaves ``revises`` null;
   the publish never prunes the build it revises;
+- a signed build is never pruned and never counted, also when the sign-off and the publish meet;
 - the chain: what a build revises back to the first, then its next versions (``store.chain``);
 - the frame's read answers the chain (number, build, published time, note count, the frame's
   address on each), and a visitor gets no address for a version whose share link is off;
@@ -37,6 +38,7 @@ from tests.test_design_builds import (  # noqa: F401 - the fixture
     _origin,
     _publish,
     db,
+    numbered,
 )
 from tests.test_design_review import ROUND_FILES, ROUND_MANIFEST, _member, _shared, frame  # noqa: F401
 from tests.test_design_notes import _draft, _guest, _note, _own, _send
@@ -203,6 +205,171 @@ def test_a_publish_never_prunes_the_build_it_revises(db, monkeypatch):
     assert first in ids and third in ids
 
 
+# -- signed builds stay ---------------------------------------------------------------------------
+
+
+def _sign(client, owner, build_id: str):
+    return client.post(f"/api/design/{owner['project']}/builds/{build_id}/sign", headers=owner["key"])
+
+
+def _ids(client, owner) -> list[str]:
+    listed = client.get(f"/api/design/{owner['project']}/builds", headers=owner["key"]).json()["builds"]
+    return [b["id"] for b in listed]
+
+
+def test_a_signed_build_stays_after_twelve_more_with_the_ten_newest_others(db):
+    client, _engine, tmp = db
+    owner = _account(client)
+    signed = _version(client, owner)
+    marked = _sign(client, owner, signed)
+    assert marked.status_code == 200, marked.text
+    assert marked.json()["build"] == signed and marked.json()["signed_at"].endswith("Z")
+
+    later = [_version(client, owner) for _ in range(12)]
+    assert _ids(client, owner) == [*reversed(later[2:]), signed]
+    assert set(_builds_on_disk(tmp)) == {signed, *later[2:]}
+    assert _member(client, owner, signed).get("/system/").status_code == 200
+    listed = client.get(f"/app/projects/{owner['project']}/design/builds", headers=owner["session"]).json()["builds"]
+    assert {b["id"]: b["signed_at"] for b in listed}[signed] == marked.json()["signed_at"]
+    assert all(b["signed_at"] is None for b in listed if b["id"] != signed)
+
+    # Marking it again answers the first time; the deliberate delete still works.
+    assert _sign(client, owner, signed).json() == marked.json()
+    assert client.delete(f"/api/design/{owner['project']}/builds/{signed}", headers=owner["key"]).status_code == 200
+    assert signed not in _ids(client, owner) and signed not in _builds_on_disk(tmp)
+    assert _sign(client, owner, signed).status_code == 404
+
+
+def test_only_the_projects_own_workspace_key_marks_a_build(db):
+    client, _engine, _tmp = db
+    owner, other = _account(client), _account(client)
+    a = _version(client, owner)
+    url = f"/api/design/{owner['project']}/builds/{a}/sign"
+    assert client.post(url).status_code == 401
+    assert client.post(url, headers=owner["session"]).status_code == 403
+    assert client.post(url, headers=other["key"]).status_code == 404
+    assert _sign(client, other, a).status_code == 404  # their project holds no such build
+    assert _sign(client, owner, "nope").status_code == 404
+    assert client.get(url, headers=owner["key"]).status_code == 405
+    assert client.get(f"/api/design/{owner['project']}/builds", headers=owner["key"]).json()["builds"][0]["signed_at"] is None
+
+
+@pytest.mark.parametrize("marks", ["sign", "share"])
+def test_a_build_marked_after_the_prune_chose_it_stays(db, monkeypatch, marks):
+    """The publish has made its list; the sign-off (or the share) lands before its delete."""
+
+    client, _engine, tmp = db
+    monkeypatch.setenv("KB_DESIGN_KEEP_BUILDS", "1")
+    owner = _account(client)
+    first = _version(client, owner)
+    real = store.prune
+    chosen: list[str] = []
+
+    async def marked_in_between(project_id, builds):
+        chosen.extend(b.id for b in builds)
+        for build in builds:
+            if marks == "sign":
+                assert await store.sign(project_id, build.id) is not None
+            else:
+                assert await store.set_share(project_id, build.id, True) is not None
+        return await real(project_id, builds)
+
+    monkeypatch.setattr(store, "prune", marked_in_between)
+    second = _version(client, owner)
+    assert chosen == [first]
+    assert _ids(client, owner) == [second, first] and set(_builds_on_disk(tmp)) == {first, second}
+
+
+@pytest.mark.parametrize("commits", [True, False])
+def test_a_prune_waits_for_a_sign_off_that_holds_the_row(db, commits):
+    """The mark is written and not yet committed when the prune reaches the build: the prune waits, then reads the
+    row as the sign-off left it."""
+
+    import asyncio
+    import threading
+    import time
+    from uuid import UUID
+
+    client, engine, _tmp = db
+    owner = _account(client)
+    pid = UUID(owner["project"])
+    a = _version(client, owner)
+    removed: list[list[str]] = []
+    with engine.connect() as holder:
+        sign = holder.begin()
+        holder.execute(text("UPDATE design_builds SET signed_at = now() WHERE id = :i"), {"i": a})
+        prune = threading.Thread(
+            target=lambda: removed.append(asyncio.run(store.prune(pid, [store.PrunableRow(a, None, datetime.now(UTC), False)])))
+        )
+        prune.start()
+        deadline = time.monotonic() + 10
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as watch:
+            while not watch.execute(
+                text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")
+            ).scalar():
+                assert prune.is_alive() and time.monotonic() < deadline, "the prune never waited"
+                time.sleep(0.02)
+        sign.commit() if commits else sign.rollback()
+        prune.join(10)
+    assert removed == ([[]] if commits else [[a]])
+    assert (a in _ids(client, owner)) is commits
+
+
+def test_a_sign_off_that_comes_after_the_prunes_delete_finds_no_build(db):
+    import asyncio
+    from uuid import UUID
+
+    client, _engine, _tmp = db
+    owner = _account(client)
+    a = _version(client, owner)
+    assert asyncio.run(store.prune(UUID(owner["project"]), [store.PrunableRow(a, None, datetime.now(UTC), False)])) == [a]
+    gone = _sign(client, owner, a)
+    assert gone.status_code == 404 and gone.json()["detail"] == "build not found"
+
+
+def test_pruning_never_counts_a_signed_build_and_counts_a_shared_one():
+    def row(n: int, *, signed: bool = False, shared: bool = False) -> store.PrunableRow:
+        at = datetime(2026, 12, 1, tzinfo=UTC) + timedelta(hours=n)
+        return store.PrunableRow(f"b{n}", None, at, shared, at if signed else None)
+
+    def dropped(rows, keep, **kwargs):
+        return [r.id for r in store.prunable(list(reversed(rows)), keep, **kwargs)]  # oldest first in, newest first read
+
+    assert dropped([row(1, signed=True), row(2), row(3)], 3) == []
+    assert dropped([row(1, signed=True), row(2), row(3), row(4)], 3) == ["b2"]
+    assert dropped([row(n, signed=True) for n in range(1, 30)], 1) == []
+    assert dropped([row(1, shared=True), row(2), row(3)], 3) == ["b2"]
+    assert dropped([row(1, signed=True, shared=True), row(2), row(3)], 2, keep_id="b2") == ["b3"]
+
+
+def test_0032_adds_the_nullable_mark_that_an_older_copy_never_names(scratch):
+    from alembic import command
+
+    engine, cfg = scratch
+    command.upgrade(cfg, "0031_design_round_metadata")
+    org, project = uuid4(), uuid4()
+    insert = text(
+        "INSERT INTO design_builds (id, name, project_id, size_bytes, file_count, manifest) VALUES (:i, :n, :p, 10, 1, '{}')"
+    )
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO tenants (id, name) VALUES (:id, 'Org')"), {"id": org})
+        conn.execute(text("INSERT INTO projects (id, tenant_id, name) VALUES (:id, :t, 'default')"), {"id": project, "t": org})
+        conn.execute(insert, {"i": "b-before", "n": "quiet-before-000001", "p": project})
+    command.upgrade(cfg, "head")
+    with engine.begin() as conn:
+        conn.execute(insert, {"i": "b-after", "n": "quiet-after-000001", "p": project})  # as the older copy writes one
+        assert conn.execute(text("SELECT id, signed_at FROM design_builds ORDER BY id")).all() == [
+            ("b-after", None), ("b-before", None),
+        ]
+        nullable = conn.execute(text(
+            "SELECT is_nullable, data_type FROM information_schema.columns "
+            "WHERE table_name = 'design_builds' AND column_name = 'signed_at'"
+        )).one()
+        assert nullable == ("YES", "timestamp with time zone")
+    command.downgrade(cfg, "0031_design_round_metadata")
+    command.upgrade(cfg, "head")
+
+
 # -- 3. the chain --------------------------------------------------------------------------------
 
 
@@ -260,6 +427,28 @@ def test_the_frames_read_answers_the_version_chain_with_numbers_notes_and_addres
     assert [v["frame"] for v in seen["list"]] == [f"/_review/api/version?build={v1}", None, "/_review/"]
 
 
+def test_a_signed_version_is_true_in_both_reads_and_a_visitor_gets_the_word_alone(db, frame):
+    client, _engine, _tmp = db
+    owner = _account(client)
+    v1 = _version(client, owner)
+    v2 = _version(client, owner, revises=v1)
+    marked = _sign(client, owner, v1).json()["signed_at"]
+    email = client.get("/auth/me", headers=owner["session"]).json()["user"]["email"]
+
+    own = client.get(f"/app/projects/{owner['project']}/design/builds/{v2}", headers=owner["session"]).json()
+    assert [(v["n"], v["signed"]) for v in own["versions"]] == [(1, True), (2, False)]
+    read = _member(client, owner, v2).get("/_review/api/build").json()["versions"]
+    assert [(v["n"], v["signed"]) for v in read["list"]] == [(1, True), (2, False)]
+
+    guest = _guest(client, owner, v2, _shared(client, owner, v2))
+    answer = guest.get("/_review/api/build")
+    seen = answer.json()["versions"]
+    assert [v["signed"] for v in seen["list"]] == [True, False]
+    assert {key for v in seen["list"] for key in v} == {"n", "build", "at", "title", "notes", "changes", "signed", "frame"}
+    assert "signed_at" not in answer.text and marked not in answer.text
+    assert email not in answer.text and email.split("@")[0] not in answer.text
+
+
 # -- 5. stepping between versions ------------------------------------------------------------------
 
 
@@ -282,6 +471,15 @@ def test_stepping_moves_a_member_by_a_ticket_and_a_visitor_by_the_share_link_to_
     assert landed.status_code == 303 and landed.headers["location"] == "/_review/?page=%2Fsystem%2F&state=full"
     assert there.get("/_review/api/build").json()["versions"]["open"] == 1
     # And back to v2, with no page asked: the frame's first.
+    # The width the page is laid out at goes along; one the frame does not know is dropped, and so is a bare one.
+    for asked, kept in [("tablet", "&width=tablet"), ("phone", "&width=phone"), ("desktop", ""), ("900", ""), ("", "")]:
+        step = member.get(f"/_review/api/version?build={v1}&page=/system/&state=full&width={asked}")
+        assert parse_qs(urlsplit(step.headers["location"]).query)["next"] == [
+            f"/_review/?page=%2Fsystem%2F&state=full{kept}"
+        ]
+        landed = _enter(_origin(v1), step.headers["location"])
+        assert landed.status_code == 303
+        assert landed.headers["location"] == f"/_review/?page=%2Fsystem%2F&state=full{kept}"
     back = there.get(f"/_review/api/version?build={v2}")
     assert back.status_code == 303 and parse_qs(urlsplit(back.headers["location"]).query)["next"] == ["/_review/"]
 
@@ -412,7 +610,7 @@ def test_0031_adds_nullable_title_and_changes_preserves_legacy_nulls_and_downgra
     command.upgrade(cfg, "head")
     assert _has_round_metadata(engine) == {"title", "changes"}
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0031_design_round_metadata"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0032_design_signed_at"
         row = conn.execute(text("SELECT title, changes FROM design_builds WHERE id = 'b-legacy'")).one()
         assert row == (None, None)
 
@@ -515,7 +713,7 @@ def test_publish_title_precedence_inheritance_validation_and_deterministic_chang
 
     # v3: ?title= overrides manifest.round.title and parent; unions explicit changes + manifest structural diff.
     # Adding /summary/ to the round is detected; an out-of-round page /ignored/ does NOT leak into changes.
-    v3_manifest = {
+    v3_manifest = numbered({
         **ROUND_MANIFEST,
         "pages": [
             *ROUND_MANIFEST["pages"][:1],
@@ -538,7 +736,7 @@ def test_publish_title_precedence_inheritance_validation_and_deterministic_chang
             "title": "Should Be Overridden",
             "changes": {"pages": ["/feedback/"], "states": {"/system/": ["full"]}},
         },
-    }
+    })
     res3 = _publish_custom(
         client,
         owner,
@@ -1412,7 +1610,7 @@ def test_latest_version_redirect_drops_removed_page_end_to_end(db, frame):
     client, _engine, _tmp = db
     owner = _account(client)
 
-    v1_manifest = {
+    v1_manifest = numbered({
         **ROUND_MANIFEST,
         "pages": [
             {"name": "All pages", "entry": "/"},
@@ -1423,8 +1621,8 @@ def test_latest_version_redirect_drops_removed_page_end_to_end(db, frame):
             ]},
         ],
         "round": {"pages": ["/legacy/", "/system/"]},
-    }
-    v2_manifest = {
+    })
+    v2_manifest = numbered({
         **ROUND_MANIFEST,
         "pages": [
             {"name": "All pages", "entry": "/"},
@@ -1434,7 +1632,7 @@ def test_latest_version_redirect_drops_removed_page_end_to_end(db, frame):
             ]},
         ],
         "round": {"pages": ["/system/"]},
-    }
+    })
     v1 = _publish_custom(
         client,
         owner,

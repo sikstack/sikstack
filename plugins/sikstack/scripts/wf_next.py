@@ -4,7 +4,7 @@ from __future__ import annotations
 from wf_store import shown, WORKFLOW_CMD, WORKFLOW_COMMITS_NONE
 from wf_model import ACTIVE, _one_line, read_json, WORKS
 from wf_ids import phase_in_flight
-from wf_select import acceptance_gate_is_open, _active_phase, phase_acceptance, wave_lines
+from wf_select import acceptance_gate_is_open, _active_phase, goes_on_beside, phase_acceptance, ready_set, wave_lines
 from wf_notebook import notebook_step_lines
 from wf_streams import parallel_facts_suffix
 from wf_section import rebuild_index_and_state
@@ -107,8 +107,11 @@ def cmd_next(args: argparse.Namespace) -> None:
         for line in _pr_next_lines(state.get("current_phase")):  # P51: silent for a phase without a pr block
             print(line)
         print(f"waiting_on_operator={waiting}")
+        phase = _active_phase(state.get("current_phase"))
+        beside = phase is not None and goes_on_beside(ready_set(phase))  # a declared design's stop, with work beside it
         print(f"WAITING ON OPERATOR: {kind} {waiting} is pending [~] -- operator co-work needed (validation or an operator-run action) "
-              "-- stop: start, finish or advance nothing until the operator's words clear it")
+              + ("-- a design stop that holds only what builds on it: its report goes to the operator, then go on with the "
+                 "slices listed below" if beside else "-- stop: start, finish or advance nothing until the operator's words clear it"))
         if kind == "slice":
             try:
                 record = read_json(require_slice(waiting) / "slice.json").get("pending")
@@ -119,8 +122,9 @@ def cmd_next(args: argparse.Namespace) -> None:
                 print(f"on_words={_one_line(record.get('on_words') or '')}")
             else:
                 print("stop_kind=untyped (set it with --stop-kind/--on-words)")
-        print("Do not start, finish, or advance past it. Report what you need, then wait for the operator.")
-        for line in wave_lines(_active_phase(state.get("current_phase"))):  # P42: declared phases only
+        print("Do not finish it, or start a slice not listed in ready_slices=, before the operator's words." if beside else
+              "Do not start, finish, or advance past it. Report what you need, then wait for the operator.")
+        for line in wave_lines(phase):  # P42: declared phases only
             print(line)
         if gate:
             print(f"acceptance_gate=open (requested_at={gate.get('requested_at')}) -- the operator must walk what the phase made before this phase's review can pass "

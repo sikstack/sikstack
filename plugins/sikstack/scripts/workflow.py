@@ -306,7 +306,7 @@ from wf_cold import (  # noqa: E402
     add_cold_parsers,
 )
 from wf_design import (  # noqa: E402
-    design_api_only, design_publish, resolve_design_slice,
+    DESIGN_API_COMMANDS, design_publish, resolve_design_slice,
 )
 from wf_design_feedback import (  # noqa: E402
     add_design_parsers,
@@ -402,11 +402,10 @@ def run(args: argparse.Namespace, tokens: list) -> int:
     handed = retire_handoff(args, tokens)  # P130-3g: inside a worktree set, phase archive <P> runs in the main checkout
     if handed is not None:
         return handed
-    if not cloud_linked() or args.cmd in CLOUD_OWN or design_api_only(args) or args.cmd in FEEDBACK_API_COMMANDS:
+    if not cloud_linked() or args.cmd in CLOUD_OWN or args.cmd in DESIGN_API_COMMANDS or args.cmd in FEEDBACK_API_COMMANDS:
         # local mode: no link, so the command runs exactly as before; link, unlink, sync and mirror each take the lock
-        # themselves and never run the begin step; the design API verbs (and design-publish --revises without --slice
-        # when its folder needs no cloud repo fold) and agenda-feedback list and dismiss touch no workspace truth, so
-        # they need neither (bare design-publish, design-publish --slice, multi-repo relative --folder, and
+        # themselves and never run the begin step; design-builds, design-delete, design-link and agenda-feedback list
+        # and dismiss touch no workspace truth, so they need neither (design-publish, design-sign and
         # agenda-feedback file cross). Every typed phase / agenda / slice argument becomes its
         # stored id here, once. The engine stamp's verdict is taken here, before the command (sync and an online
         # unlink take it after their pull, before anything is sent: a stamp sikstack holds is judged too).

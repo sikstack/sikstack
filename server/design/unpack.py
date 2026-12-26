@@ -36,10 +36,9 @@ for a subclass) before ``tarfile`` reads what it declares:
   entries read keeps no header text, and a malformed header is one refusal line.
 
 Then the folder must hold ``manifest.json`` marked ``$design: sikstack-design-build``,
-and every page it names (``pages[].entry``, ``options.entry``) must be a file the design
-host finds at that address (``server.design.pages``: ``<route>.html`` or
-``<route>/index.html``), else one line that says where page files must sit and names
-the entries it could not find. That check reads no file: it matches the entries
+and all it holds must be what the viewer can open (``server.design.manifest.refusal``: each
+page at an address a file of the build answers, with its ``order``, and so on), else one line that
+names the first thing wrong and the fix. That check reads no file: it matches the entries
 against the names written here, so its work is linear in the manifest's bytes. Any
 refusal raises ``BuildRefused`` with one line; the caller removes the folder.
 An upload into ``.staging/<random>/`` first sweeps what dead uploads left beside it
@@ -48,6 +47,7 @@ An upload into ``.staging/<random>/`` first sweeps what dead uploads left beside
 
 from __future__ import annotations
 
+import errno
 import gzip
 import json
 import logging
@@ -65,7 +65,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from server.design import pages, settings
+from server.design import manifest as manifests
+from server.design import settings
 
 _CHUNK = 1024 * 1024
 _KIB = 1024
@@ -292,20 +293,29 @@ def _filter(member: tarfile.TarInfo, root: Path) -> None:
         raise BuildRefused(f"the entry {member.name!r} is both a file and a folder") from None
 
 
+#: What the filesystem answers about the name itself.
+_NAME_ERRORS = frozenset(
+    {errno.ENAMETOOLONG, errno.EILSEQ, errno.EINVAL, errno.ELOOP, errno.ENOTDIR, errno.EISDIR, errno.EEXIST}
+)
+
+
 @contextmanager
 def _named(name: str) -> Iterator[None]:
     """Where an entry's name meets the filesystem: a name it refuses is one refusal naming the entry.
 
     A part over ``NAME_MAX``, a whole path over ``PATH_MAX`` under the staging folder
-    (macOS: 1024 bytes), a byte sequence the filesystem will not store: ``OSError`` from
-    resolving, making a folder or creating the file is the entry's fault, never a 500.
-    Writing the entry's bytes is outside this (a full disk is the server's). A long name
-    is cut, so the reason stays inside the 300 characters an engine relays.
+    (macOS: 1024 bytes), a byte sequence the filesystem will not store (``_NAME_ERRORS``) is
+    the entry's fault. Any other ``OSError`` (a full disk, no file handle left, a folder this
+    server may not write) is the server's, here as while the entry's bytes are written: it goes
+    up as it is, and the upload answers a 500. A long name is cut, so the reason stays inside the
+    300 characters an engine relays.
     """
 
     try:
         yield
     except OSError as exc:
+        if exc.errno not in _NAME_ERRORS:
+            raise
         shown = name if len(name) <= 80 else name[:77] + "..."
         raise BuildRefused(f"the entry {shown!r} could not be written: {exc.strerror or exc}") from None
 
@@ -409,9 +419,9 @@ def unpack(stream: IO[bytes], dest: Path) -> Unpacked:
     if files == 0:
         raise BuildRefused("the archive holds no files")
     manifest = _manifest(root)
-    missing = pages.unreachable(names, manifest)
-    if missing:
-        raise BuildRefused(pages.refusal(missing))
+    unusable = manifests.refusal(manifest, names)
+    if unusable is not None:
+        raise BuildRefused(unusable)
     return Unpacked(size=total, files=files, manifest=manifest)
 
 
@@ -474,8 +484,8 @@ def _manifest(root: Path) -> dict[str, Any]:
         raise BuildRefused(f"the build's manifest.json is over {mb(settings.MAX_MANIFEST_BYTES)}")
     try:
         manifest = json.loads(path.read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        raise BuildRefused("the build's manifest.json is not JSON") from None
+    except (ValueError, RecursionError):  # not UTF-8, not JSON, a number of thousands of digits, nested thousands deep
+        raise BuildRefused("the build's manifest.json is not JSON this server can read") from None
     if not isinstance(manifest, dict) or manifest.get("$design") != settings.MANIFEST_MARK:
         raise BuildRefused(
             f"the build's manifest.json is not marked $design: {settings.MANIFEST_MARK}: build it with design:build"

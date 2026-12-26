@@ -8,9 +8,9 @@ workspace key or a member (what the stop's pull reads). Rows: ``design_pins`` an
 **A pin travels with its note.** While a reviewer writes, the frame keeps the note's pins itself
 (placed, outlined, numbered by its own guess); the host holds no pin that no note mentions. Send
 is one write: the note's text and its pins (``note_pins``: each with the number the frame gave it,
-its page among the frame's pages, ``review.frame_pages``, one of that page's states or none, and
-the element it marks, ``anchor``: ``{css, text?}``, a CSS path in the framed page and, optionally,
-the element's opening words). The host numbers them under the build row's lock (``SELECT ... FOR
+its page among the frame's pages, ``manifest.Reading.shown_pages``, one of that page's states or
+none, and the element it marks, ``anchor``: ``{css, text?}``, a CSS path in the framed page and,
+optionally, the element's opening words). The host numbers them under the build row's lock (``SELECT ... FOR
 UPDATE``), next after the build's last (``design_builds.last_pin``, revision ``0030``, so a number
 once given is never given again, even after its note is removed), and rewrites the note's ``@N``
 from the frame's numbers to the build's. So two reviewers whose frames guessed the same numbers get pins of their
@@ -60,7 +60,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
-from server.design import review
+from server.design import manifest as manifests
 from server.design.store import DesignStoreError
 from server.persistence.engine import get_session_maker
 from server.persistence.models import DesignBuildModel, DesignNoteModel, DesignPinModel
@@ -156,11 +156,11 @@ def pin_asked(body: dict[str, Any], manifest: Any) -> PinAsked:
     """A pin's page, state and anchor, checked against the build's frame pages and the caps."""
 
     entry = body.get("entry")
-    page = next((p for p in review.frame_pages(manifest) if p["entry"] == entry), None)
+    page = next((p for p in manifests.read(manifest).shown_pages if p.entry == entry), None)
     if not isinstance(entry, str) or page is None:
         raise Refused(422, "A pin is placed on one of this build's pages.")
     state = body.get("state")
-    keys = [key for key, _label in page["states"]]
+    keys = [s.key for s in page.states]
     if keys:
         if not isinstance(state, str) or state not in keys:
             raise Refused(422, "A pin is placed in one of its page's states.")

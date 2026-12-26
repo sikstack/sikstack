@@ -115,7 +115,7 @@ kill "$si_hp" 2>/dev/null; wait "$si_hp" 2>/dev/null
   || bad "the look-back's send form -- [$si_hm] out=[$(cat "$SIW/ac/out.txt")] shim=[$(cat "$SIW/ac/shim.log" 2>/dev/null)] marker=$(ls "$SIW/repo2/acmark" 2>/dev/null)"
 
 # ---------------------------------------------------------------------------
-echo "== Test 33: the design publish verbs against the local fake sikstack -- design-publish refuses an unlinked checkout with the sign-in line, a folder with no manifest or an unmarked one, and a build over a cap (files, unpacked, compressed) naming the size and the cap, each before any request; it uploads out/ as one tar.gz (manifest.json at its root) with the workspace key as a Bearer (bare design-publish crosses the cloud boundary with 0 workspace commits when no co-work slice is active, while --revises none and design-builds stay outside with 0 workspace requests), and prints the build's viewer on sikstack first (url=, as the server answers it), private= and the build's host last (host=); a second publish is a second row listed first; a local/ recording is private; design-delete removes one (a second delete is the server's 404 line); a wrong key and the server's 403 and 413 are one line each; --page names the round's pages (an entry or a route) into the packed manifest's round, a value no page has refused unsent; --state after a --page names that page's states into round.states, a misplaced or unknown key, or one whose entry is no {key, label}, refused unsent; a build from another commit than its repo's HEAD is refused unsent, a dirty one publishes with a stale: line =="
+echo "== Test 33: the design publish verbs against the local fake sikstack -- design-publish refuses an unlinked checkout with the sign-in line, a folder with no manifest or an unmarked one, and a build over a cap (files, unpacked, compressed) naming the size and the cap, each before any request; it uploads out/ as one tar.gz (manifest.json at its root) with the workspace key as a Bearer (bare design-publish crosses the cloud boundary with 0 workspace commits when no co-work slice is active, with --revises none or without, while design-builds stays outside with 0 workspace requests), and prints the build's viewer on sikstack first (url=, as the server answers it), private= and the build's host last (host=); a second publish is a second row listed first; a local/ recording is private; design-delete removes one (a second delete is the server's 404 line); a wrong key and the server's 403 and 413 are one line each; --page names the round's pages (an entry or a route) into the packed manifest's round, a value no page has refused unsent; --state after a --page names that page's states into round.states, a misplaced or unknown key, or one whose entry is no {key, label}, refused unsent; a build from another commit than its repo's HEAD is refused unsent, a dirty one publishes with a stale: line =="
 newtmp DPW; DPX="$DPW/xdg"; DPH="$DPW/prod"; DPU="$DPW/unlinked"
 dp() { _h=$1; shift; ( cd "$_h" && XDG_CONFIG_HOME="$DPX" python3 "$ENG" "$@" ) 2>&1; }
 { mkhost "$DPH" && printf 'prod\n' > "$DPH/README.md" && git -C "$DPH" add README.md && git -C "$DPH" commit -qm "chore: product" && git -C "$DPH/.sikstack" add -A && git -C "$DPH/.sikstack" commit -q --allow-empty -m install && mkhost "$DPU"; } > "$DPW/setup.txt" 2>&1 \
@@ -143,12 +143,12 @@ dp_o1b=$(dp "$DPU" design-builds); dp_rc1b=$?
   && ok "an unlinked checkout is refused with the one sign-in line, publish and list alike" \
   || bad "the unlinked refusal is wrong -- rc=$dp_rc1/$dp_rc1b [$dp_o1] [$dp_o1b]"
 # (b) two publishes of the same commit: two rows, newest first; the body is one tar.gz with manifest.json at its root;
-# bare design-publish crosses the cloud boundary to check for an active co-work slice (0 workspace commits when none
-# exists), while --revises none and design-builds stay outside the boundary (0 workspace requests).
+# design-publish, bare or with --revises none, crosses the cloud boundary to check for an active co-work slice (0
+# workspace commits when none exists), while design-builds stays outside the boundary (0 workspace requests).
 dp_ws0=$(ws_requests "$DPL"); dp_wc0=$(dp_ws_commits); dp_hd0=$(fake_head "$DPS")
 dp_o2=$(dp "$DPH" design-publish --folder web/design); dp_rc2=$?
 dp_ws1=$(ws_requests "$DPL"); dp_wc1=$(dp_ws_commits); dp_hd1=$(fake_head "$DPS")
-dp_o3=$(dp "$DPH" design-publish --folder web/design --revises none); dp_rc3=$?
+dp_o3=$(dp "$DPH" design-publish --folder web/design --revises none); dp_rc3=$?; dp_ws2=$(ws_requests "$DPL")
 dp_id2=$(printf '%s\n' "$dp_o2" | sed -n 's/^published=\([^ ]*\) .*/\1/p'); dp_id3=$(printf '%s\n' "$dp_o3" | sed -n 's/^published=\([^ ]*\) .*/\1/p')
 dp_o4=$(dp "$DPH" design-builds); dp_rc4=$?
 dp_post=$(grep '"route": "design"' "$DPL" | grep '"method": "POST"' | head -1)
@@ -158,8 +158,8 @@ dp_post=$(grep '"route": "design"' "$DPL" | grep '"method": "POST"' | head -1)
   && printf '%s\n' "$dp_o4" | sed -n 2p | grep -q "^$dp_id3 " && printf '%s\n' "$dp_o4" | sed -n 3p | grep -q "^$dp_id2 url=$DPS/projects/proj-1/design/$dp_id2 published_at=.* private=no share=off host=http://$dp_id2.design.fake.localhost/\$" \
   && printf '%s\n' "$dp_post" | grep -q '"auth": "ok"' && printf '%s\n' "$dp_post" | grep -q '"content_type": "application/gzip"' \
   && printf '%s\n' "$dp_post" | grep -q '"names": \["_next", "_next/static", "_next/static/a.js", "index.html", "manifest.json", "system", "system/index.html"\]' \
-  && [ "$dp_ws1" -gt "$dp_ws0" ] && [ "$dp_wc1" = "$dp_wc0" ] && [ "$dp_hd1" = "$dp_hd0" ] && [ "$(ws_requests "$DPL")" = "$dp_ws1" ] \
-  && ok "design-publish uploads out/ as one tar.gz (manifest.json at its root) with the key as a Bearer, prints published= led by the build's viewer on sikstack (url=), private=no and its host last (host=); design-builds leads each row with the id and that url=; a second publish of the same commit is a second row, listed first by design-builds; bare design-publish crosses the cloud boundary with 0 workspace commits when no co-work slice is active, while --revises none and design-builds make 0 workspace requests" \
+  && [ "$dp_ws1" -gt "$dp_ws0" ] && [ "$dp_ws2" -gt "$dp_ws1" ] && [ "$(dp_ws_commits)" = "$dp_wc0" ] && [ "$(fake_head "$DPS")" = "$dp_hd0" ] && [ "$(ws_requests "$DPL")" = "$dp_ws2" ] \
+  && ok "design-publish uploads out/ as one tar.gz (manifest.json at its root) with the key as a Bearer, prints published= led by the build's viewer on sikstack (url=), private=no and its host last (host=); design-builds leads each row with the id and that url=; a second publish of the same commit is a second row, listed first by design-builds; design-publish, bare or with --revises none, crosses the cloud boundary with 0 workspace commits when no co-work slice is active, while design-builds makes 0 workspace requests" \
   || bad "publish and list are wrong -- rc=$dp_rc2/$dp_rc3/$dp_rc4 [$dp_o2] [$dp_o4] post=[$dp_post] ws=$dp_ws0/$dp_ws1/$(ws_requests "$DPL") wc=$dp_wc0/$dp_wc1 hd=$dp_hd0/$dp_hd1"
 # (c) a local/ recording publishes as private, and the verb says so.
 dp_o5=$(dp "$DPH" design-publish --folder "$DPW/private"); dp_rc5=$?
@@ -217,8 +217,7 @@ dp_o16s=$(dp "$DPH" design-builds); dp_rc16=$dp_rc16$?
 fake_ctl "$DPS" '{"design_answer": {"status": 413, "detail": "the build is 104,857,601 bytes (100.0 MB) unpacked: the cap is 100 MB", "method": "POST"}}'
 dp_o17=$(dp "$DPH" design-publish --folder web/design); dp_rc17=$?
 # a wrong key on a big upload: the server refuses before reading the body, so the key is checked before the upload
-# (--revises none hits the design API's 1 small GET with 0 workspace requests; bare design-publish hits cloud begin's
-# 1 small workspace head request with 0 design requests, both before uploading 4 MB).
+# (with --revises none or without: cloud begin's 1 small workspace head request, 0 design requests).
 mkdir -p "$DPW/wide/out" && cp "$DPW/files/out/manifest.json" "$DPW/wide/out/" && head -c 4000000 /dev/urandom > "$DPW/wide/out/noise"
 python3 - "$DPX/sikstack/workspace-keys.json" <<'PY2'
 import json, sys
@@ -237,15 +236,14 @@ cp "$DPW/keys.saved" "$DPX/sikstack/workspace-keys.json"; chmod 600 "$DPX/siksta
 dp_refused_body() { printf '%s' "sikstack refused this checkout's workspace key (HTTP $1 at $DPS): the key was revoked, or its account was removed from the project's org; run \`sikstack link\` to get a new key through the connect page (an account still in the org gets back in), or \`sikstack unlink --from-disk\` to go back to local mode with the disk as it is ($2)"; }
 dp_refused() { printf '%s: %s' "$1" "$(dp_refused_body "$2" "$3")"; }
 [ "$dp_rc15$dp_rc16$dp_rc17$dp_rc18$dp_rc18b" = 111111 ] \
-  && [ "$dp_o18" = "$(dp_refused design-publish 401 'nothing was published')" ] \
-  && [ "$dp_n18b" = "$((dp_n18 + 1))" ] && [ "$dp_ws18b" = "$dp_ws18" ] \
+  && [ "$dp_o18" = "$dp_o18b" ] && [ "$dp_n18b" = "$dp_n18" ] && [ "$dp_ws18b" = "$((dp_ws18 + 1))" ] \
   && [ "$dp_o18b" = "$(dp_refused_body 401 'nothing was changed')" ] \
   && [ "$dp_n18c" = "$dp_n18b" ] && [ "$dp_ws18c" = "$((dp_ws18b + 1))" ] \
   && [ "$dp_o15" = "$(dp_refused design-builds 401 'nothing was read')" ] \
   && [ "$dp_o16s" = "$(dp_refused design-builds 403 'nothing was read')" ] \
   && [ "$dp_o16" = "design-builds: sikstack refused (HTTP 403): this key cannot reach a workspace (nothing was read)" ] \
   && [ "$dp_o17" = "design-publish: sikstack refused (HTTP 413): the build is 104,857,601 bytes (100.0 MB) unpacked: the cap is 100 MB (nothing was published)" ] \
-  && ok "a wrong key's 401 and the server's scope 403 read as the workspace key refused, naming link and unlink --from-disk; another 403 and a 413 end the verb in one line naming the status and the server's words; a wrong key on a 4 MB publish is refused in 1 small request before the upload (--revises none via design GET with 0 workspace requests; bare design-publish via cloud begin with 0 design requests)" \
+  && ok "a wrong key's 401 and the server's scope 403 read as the workspace key refused, naming link and unlink --from-disk; another 403 and a 413 end the verb in one line naming the status and the server's words; a wrong key on a 4 MB publish is refused in 1 small request before the upload (cloud begin, with 0 design requests)" \
   || bad "the server's refusals are wrong -- rc=$dp_rc15$dp_rc16$dp_rc17$dp_rc18$dp_rc18b n=$dp_n18/$dp_n18b/$dp_n18c ws=$dp_ws18/$dp_ws18b/$dp_ws18c [$dp_o15] [$dp_o16] [$dp_o16s] [$dp_o17] [$dp_o18] [$dp_o18b]"
 # (g) the round (--page): entries and routes (a route selects every page with it) give round.pages, unique, in the
 # order given (the manifest holds /f/1/, /f/2/, /d/: /d/ first stays first; a route's pages sit at its place in the
@@ -296,10 +294,10 @@ dp_build "$DPW/states" design/data/sample/recording.json && python3 - "$DPW/stat
 import json, sys
 m = json.load(open(sys.argv[1]))
 for p in m["pages"]:
-    p["states"] = {"/d/": [{"key": "empty", "label": "Empty"}, {"key": "full", "label": "Full"}],
-                   "/f/1/": [{"key": "a", "label": "A"}, {"key": "b", "label": "B"}],
-                   "/f/2/": [{"key": "a", "label": "A"}]}.get(p["entry"], [])
-m["pages"].append({"name": "Odd", "entry": "/odd/", "states": ["bare", {"key": "nolabel"}, {"key": "ok", "label": "OK"}]})
+    p["states"] = {"/d/": [{"key": "empty", "label": "Empty", "order": 1}, {"key": "full", "label": "Full", "order": 2}],
+                   "/f/1/": [{"key": "a", "label": "A", "order": 1}, {"key": "b", "label": "B", "order": 2}],
+                   "/f/2/": [{"key": "a", "label": "A", "order": 1}]}.get(p["entry"], [])
+m["pages"].append({"name": "Odd", "entry": "/odd/", "order": 6, "states": ["bare", {"key": "nolabel"}, {"key": "ok", "label": "OK"}]})
 m["options"] = {"name": None, "entry": "/options/", "directions": [{"key": "a", "label": "A", "entry": "/options/?direction=a"}]}
 json.dump(m, open(sys.argv[1], "w"))
 PY2

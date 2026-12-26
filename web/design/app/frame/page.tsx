@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { FRAME_ENTRY } from "../../lib/page-states";
-import { INDEX_PAGE, PAGES } from "../../lib/pages";
+import { viewedPages } from "../../lib/pages";
 import { ReviewFrameRoute } from "../../lib/review-screens";
 
 // The design review frame (production's `src/sikstack/design/review-frame.tsx`; its sheet comes with the system's,
@@ -11,13 +11,6 @@ import { ReviewFrameRoute } from "../../lib/review-screens";
 export const metadata: Metadata = { title: "Design review" };
 
 export default function FramePage() {
-  const pages = [INDEX_PAGE, ...PAGES]
-    .filter((p) => p.entry !== FRAME_ENTRY)
-    .map(({ name, route, entry, states }) => ({
-      name,
-      route,
-      entry,
-      ...(states ? { states: states.list.map(({ key, label }) => ({ key, label })) } : {}),
-    }));
+  const pages = viewedPages().filter((p) => p.entry !== FRAME_ENTRY);
   return <ReviewFrameRoute pages={pages} />;
 }

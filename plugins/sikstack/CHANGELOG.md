@@ -12,6 +12,62 @@ integer version per release, `## v<N>` below; that history continues here.
 The plugin is numbered 0.x until it is declared 1.0. Releases 1.0.0, 2.0.0 and 2.1.0 came before this numbering; an
 install on any of them updates to 0.3.0, because `claude plugin update` follows a changed version, not a higher one.
 
+## 0.87.0 — 2026-12-25
+
+Design rounds you can judge at a glance.
+
+- **A design stop shows a short path** of 5 to 8 screens in order, asks its questions in plain words with a link each, and
+  says what each point you raised looks like on screen. A passing layout check no longer counts as that.
+- **A screen's link opens from anywhere.** Clicked in a chat, a mail or a pull request, sikstack asks first, with one
+  button, then shows the screen; before, it was refused. A state whose key holds `&`, `=`, `%`, `+` or `#` can be linked
+  too. The first part needs the server's update.
+- **Drafts are made at the product's real amount of data,** with nothing, full, the longest text and the oldest item, and a
+  new page draws its waiting, empty, refused, off and unknown screens. The drafter and the critic do each page's task to
+  its end.
+- **Every page and state has an `order`,** a whole number from 1, written by hand in the design folder's page list. sikstack
+  lists, opens and steps through them by it, and refuses a build without it in one line that names what is missing and
+  what to write. A build published before still opens in the order it had.
+- **What sikstack stores, it can open.** A build is refused before it is stored when a page has no file, two pages hold one
+  address, an address is too long to open, or a state or a round cannot be read, instead of losing that part later
+  without a word.
+- **A build you signed stays.** `design-sign` marks the slice's last published build and prints it, and no later publish
+  removes it. When it cannot be shown to be the build you approved (the design folder changed since the publish, or the
+  build was made from uncommitted changes), your words are recorded and one note says why no build was marked. When the
+  mark could not be sent, the same command later sends only the mark. `design-builds` shows `signed=yes`, and
+  `design-delete` still removes a signed build. Signed builds have no limit on disk: the daily mail to the server's
+  operator stays the only watch on it.
+- **The review frame shows a page at a tablet's and a phone's width.** Three marks in its bar lay the page out at the
+  window's own width, 768 px or 375 px without resizing the browser; the choice stays while you change the page, the state
+  or the version. The lists of pages and states, in the frame and on the build's page on sikstack, number each item as the
+  bar counts it, and so does the build's own page list (`/_pages` on its address); a version you signed says `Signed`. It
+  needs the server's update, not the plugin's.
+- **A page whose address is written percent-encoded** (`/my%20page/`: a space, a percent sign, letters outside English)
+  takes pins and changes its state in the review frame without loading again. It needs the server's update.
+- **A publish with `--revises` is recorded in its slice too,** so the sign-off after it finds the right build.
+- **The widths a page is judged at are said once,** in the design folder's `TASTE.md` under `## Widths`; the brief, the
+  agents, the review and the layout check read them there.
+- **The layout check runs several pages at once** (`--jobs`, by default one less than the cores, at most 6): a build of 23
+  pages and about 200 states went from 21 minutes to about 3, and what it prints does not depend on the number of jobs.
+  It measures each page at its `## Widths` line (`- /ops/*: 1440`); a line there it cannot read, or a code fence in that
+  file never closed, stops it. `--widths` still wins; one with a part that is no whole number (`375px`, an empty one) is
+  refused, here and in the canvas copy, where that part was dropped before. It walks pages and states by their `order`,
+  and fails `switch` when the review page could not go to a state without loading the page again. Exit 1 means layout
+  failures alone: an answer from the browser it cannot use is a driver error, exit 2, printed after what was found before
+  it. A killed check closes every browser it opened.
+- **Work that does not build on a design goes on while the design waits for you.** A design slice made with `--depends-on`
+  (now allowed on `co-work`, by `slice new` and `slice deps`) holds, at its design stop, only the slices that name it,
+  directly or through another, and every decomposition, review, other design and undeclared slice. `next` and the resume
+  card list the rest as ready. Made without the flag it holds everything, as does every other stop. `phase rounds` prints
+  `design_stop=`: what may run while such a design waits, and what is held. `gate open` is refused while one waits.
+
+**Migration notes:** once your sikstack server runs this release, every design folder adds the numbers before its next
+publish, whatever the plugin's version: in the folder's page list, write `order: 1`, `order: 2` and so on beside each page
+and, starting again from 1, beside each state of a page, in the order you want to look at them, and see that the build
+writes them into `out/manifest.json` (each page and each state there has its `order`). A page opens on its first state by
+number. A server older than this release marks no build: `design-sign` records your words, says so, and marks it when you
+run the same command again after the update. An engine older than this release starts nothing while a design made with
+`--depends-on` waits, and its `check` warns that the declaration has no effect: ignore that.
+
 ## 0.86.0 — 2026-12-25
 
 You choose which model reads your code, critiques a design and drafts it, and the other provider's strong model checks

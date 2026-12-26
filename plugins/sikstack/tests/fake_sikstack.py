@@ -72,8 +72,9 @@ The design API (S1's, P77): POST /api/design/<project>/builds (the raw tar.gz of
 manifest.json at its root, else 400; a recording under design/data/local/ is private) -> 201 {build, viewer, url, round}
 (viewer: the build's viewer on this server, http://<Host>/projects/<project>/design/<id>; url: its own host);
 GET .../builds -> {builds}, newest first (each build includes title, changes and chain version {n, total, latest_id});
-DELETE .../builds/<id> -> {deleted} (re-parenting children to the deleted build's revises), an unknown id 404; a wrong key 401,
-another project 404. A POST's `?revises=<id>` (0.33.0) must name one of the builds, else 422 (the server's line),
+DELETE .../builds/<id> -> {deleted} (re-parenting children to the deleted build's revises), an unknown id 404; POST
+.../builds/<id>/sign -> {build, signed_at}, the build's signed_at from then on (null before); a wrong key 401,
+another project 404. control design_older: true answers as a server from before that mark (no sign route, no signed_at). A POST's `?revises=<id>` (0.33.0) must name one of the builds, else 422 (the server's line),
 nothing stored; the build keeps it as `revises` (null without one), inherits its parent's `title` when neither `?title=`
 nor `manifest.round.title` is given, and keeps `manifest.round.changes` when revising. `round` is the entries the build's
 round lists: with no `manifest.round.pages`, a revision's are its parent's, then its changed pages. GET
@@ -208,7 +209,7 @@ class Store:
         self.control = {"offline": False, "commit": None, "race": None, "gate": None, "fetch_page": None,
                         "inbox_race": None, "break": None, "slow": 0, "drip": 0, "drip_route": None,
                         "rate": 0, "feedback_limit": 2, "design_answer": None, "design_wait": None,
-                        "design_stall": None, "triage_answer": None, "block": None, "block_form": "text", "workspace_answer": None, "no_release": False}
+                        "design_stall": None, "design_older": False, "triage_answer": None, "block": None, "block_form": "text", "workspace_answer": None, "no_release": False}
         self.gate = threading.Condition()
         self.gate_seen = 0
 

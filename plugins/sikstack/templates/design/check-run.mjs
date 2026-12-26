@@ -1,16 +1,109 @@
-// The layout check's in-page program (check.mjs runs it; split out of check.mjs to keep each file small enough for
-// an agent to read whole). Pure text, no imports: check.mjs fills `__READ_STATE__` with its READ_STATE and `__CFG__`
-// with each run's config, then hands it to playwright-cli's run-code (or the WebKit driver). Copy it with check.mjs.
+// The layout check's in-page programs (check.mjs runs them; split out of check.mjs to keep each file small enough for
+// an agent to read whole). No imports: check.mjs fills `__READ_STATE__` with its READ_STATE and hands both programs,
+// with the configs of several steps, to one playwright-cli run-code call (or the WebKit driver), which runs them in
+// lanes, several steps at once. Copy it with check.mjs.
 
-// The page-side run: one playwright-cli run-code call per step, in a fresh browser context it opens and closes.
-// It returns { failures: [...], states: [...], shows, widget }.
-export const RUN_PAGE = String.raw`async sessionPage => {
+/** The review frame's state switch, as it runs in the framed page (platform's `web/src/sikstack/design/
+ * review-frame.tsx`, `switchInPlace`): the state is picked through the page's own widget, never by a load. It must do
+ * what the frame does, step for step: `web/tests/design-switch.test.ts` holds the two to one behaviour. It answers
+ * null when the state arrived, else why the frame would load the page again: "no widget", "no pill" (a mark with
+ * nothing to press, on purpose) or a sentence. Self-contained: it is sent to the page as text. */
+export async function switchHere(win, entry, key, limit) {
+  const until = Date.now() + limit;
+  const doc = win.document, hist = win.history;
+  // the browser's path is always encoded and an entry may be written either way: both are compared decoded
+  const plain = (p) => { try { return decodeURIComponent(p); } catch { return null; } };
+  const at = plain(win.location.pathname);
+  if (entry.includes("?") || at === null || at !== plain(entry)) return "the page on screen is " + (at ?? win.location.pathname) + ", not its entry";
+  if (doc.readyState !== "complete") return "the page is still loading";
+  const live = () => win.document === doc;
+  const root = () => doc.querySelector("[data-design-states]");
+  const pill = () => Array.from(root()?.children ?? []).find((c) => c.tagName === "BUTTON") ?? null;
+  const button = () => Array.from(root()?.querySelectorAll("[data-design-state]") ?? []).find((b) => b.getAttribute("data-design-state") === key) ?? null;
+  const shows = () => new URLSearchParams(win.location.search).get("state") === key
+    && doc.querySelector("[data-design-current]")?.getAttribute("data-design-current") === key;
+  const wait = async (get) => {
+    for (;;) {
+      if (!live()) return null;
+      const got = get();
+      if (got) return got;
+      if (Date.now() >= until) return null;
+      await new Promise((r) => setTimeout(r, 16));
+    }
+  };
+  if (shows()) return null;
+  if (!root()) return "no widget";
+  // a pick that pushes to the history replaces instead, once for the document's life
+  if (!doc.designCheckStands) {
+    doc.designCheckStands = true;
+    hist.pushState = (data, unused, url) => hist.replaceState(data, unused, url);
+  }
+  const length = hist.length;
+  let pick = button();
+  if (!pick) {
+    const p = pill();
+    if (!p) return "no pill";
+    if (p.getAttribute("aria-expanded") !== "true") p.click();
+    pick = await wait(button);
+    if (!pick) return live() ? "the widget's open list has no button for it" : "the page loads again";
+  }
+  try { pick.click(); } catch (e) { return "its button throws: " + (e && e.message || e); }
+  if (!(await wait(shows))) return live() ? "picked in the widget, it does not arrive (the address must say ?state=<key>, and the widget's data-design-current name it)" : "the page loads again";
+  const p = pill();
+  if (p?.getAttribute("aria-expanded") === "true") p.click();
+  if (!live()) return "the page loads again";
+  return hist.length === length ? null : "picking it adds a step to the browser's history";
+}
+
+// The switch run: one page, at one width, in a fresh browser context; every state it lists is switched to in place, one
+// after another in the same document, as a person steps through them in the frame. After a miss the page is loaded at
+// the state, as the frame does, and the walk goes on. It returns { failures: [{ kind, state, detail, png }] }.
+// A page that answers 400 or more, or has no widget, fails in its own runs (page, state), not here; a widget with no
+// pill is loaded again on purpose, so it is no failure.
+export const RUN_SWITCH = String.raw`async (sessionPage, C) => {
+  const switchHere = ${switchHere.toString()};
+  const ctx = await sessionPage.context().browser().newContext(C.ctx);
+  const page = await ctx.newPage();
+  const failures = [];
+  const load = async (url) => {
+    const resp = await page.goto(url, { waitUntil: "commit", timeout: 30000 });
+    if (!resp || resp.status() >= 400) return false;
+    await page.waitForLoadState("networkidle", { timeout: 30000 });
+    await page.waitForTimeout(250);
+    return true;
+  };
+  try {
+    if (!(await load(C.url))) return { failures };
+    for (const s of C.switches) {
+      let why;
+      try {
+        why = await page.evaluate("(" + switchHere + ")(window," + [C.entry, s.key, C.limit].map((v) => JSON.stringify(v)).join() + ")");
+      } catch (e) {
+        // the document went away under the switch: the pick loaded a page
+        if (!/context was destroyed|navigation|Cannot find context/i.test(String(e && e.message))) throw e;
+        why = "the page loads again";
+      }
+      if (why === "no widget" || why === "no pill") break;
+      if (why === null) continue;
+      await page.waitForLoadState("load", { timeout: 5000 }).catch(() => {});
+      await page.screenshot({ path: s.png, scale: "css" });
+      failures.push({ kind: "switch", state: s.key, detail: "the review frame cannot switch to this state in place: " + why, png: s.png });
+      if (!(await load(s.url))) break;
+    }
+  } finally {
+    await ctx.close();
+  }
+  return { failures };
+}`;
+
+// The page-side run of one step, in a fresh browser context it opens and closes.
+// It returns { failures: [...], states: [...], shows, widget, tiles }.
+export const RUN_PAGE = String.raw`async (sessionPage, C) => {
   __READ_STATE__
-  const C = __CFG__;
   const browser = sessionPage.context().browser();
   if (!browser) throw new Error("the session's browser cannot open a fresh context (a persistent profile?)");
-  const ctx = C.fresh ? await browser.newContext(C.ctx) : sessionPage.context();
-  const page = C.fresh ? await ctx.newPage() : sessionPage;
+  const ctx = await browser.newContext(C.ctx);
+  const page = await ctx.newPage();
   const failures = [];
   // A failed load is reported once, as its request; its console twin ("Failed to load resource") is dropped.
   const onConsole = (m) => { if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) failures.push({ kind: "console", detail: m.text().slice(0, 300) }); };
@@ -20,7 +113,6 @@ export const RUN_PAGE = String.raw`async sessionPage => {
   page.on("console", onConsole); page.on("pageerror", onError); page.on("requestfailed", onFailed); page.on("response", onResponse);
   let states = [], shows = null, widget = false, tiles = 0;
   try {
-    if (!C.fresh) await page.setViewportSize(C.ctx.viewport);
     // The document's status is read as soon as it answers, before any wait for the network to settle: an error page
     // (a build's 404.html under a path whose folder exists can keep fetching and never settle) is one "page"
     // failure, and the run is not measured.
@@ -36,17 +128,17 @@ export const RUN_PAGE = String.raw`async sessionPage => {
       const png = C.shot + "-page.png";
       await page.waitForLoadState("load", { timeout: 5000 }).catch(() => {});
       await page.screenshot({ path: png, scale: "css" }).catch(() => {});
-      return JSON.stringify({ failures: [{ kind: "page", detail: "the server answered " + status + " for this page; not measured" + hint, png }], states: [], shows: null, widget: false, tiles: 0 });
+      return { failures: [{ kind: "page", detail: "the server answered " + status + " for this page; not measured" + hint, png }], states: [], shows: null, widget: false, tiles: 0 };
     }
     await page.waitForLoadState("networkidle", { timeout: 30000 });
     await page.evaluate(() => document.fonts && document.fonts.ready);
     await page.waitForTimeout(250);
     ({ states, shows, widget } = await readState(page, C));
-    if (C.discover) return JSON.stringify({ failures: [], states, shows, widget });
+    if (C.discover) return { failures: [], states, shows, widget };
     if (C.expect !== null && shows !== C.expect) {
       const png = C.shot + "-state.png";
       await page.screenshot({ path: png, scale: "css" });
-      return JSON.stringify({ failures: [{ kind: "state", detail: (widget ? "shows " + (shows === null ? "no marked state" : shows) : "has no state widget") + ", not " + C.expect + "; not measured", png }], states, shows, widget, mismatch: true });
+      return { failures: [{ kind: "state", detail: (widget ? "shows " + (shows === null ? "no marked state" : shows) : "has no state widget") + ", not " + C.expect + "; not measured", png }], states, shows, widget, mismatch: true };
     }
     const found = await page.evaluate((C) => {
       const W = innerWidth, out = [];
@@ -377,7 +469,7 @@ export const RUN_PAGE = String.raw`async sessionPage => {
     }
   } finally {
     page.off("console", onConsole); page.off("pageerror", onError); page.off("requestfailed", onFailed); page.off("response", onResponse);
-    if (C.fresh) await ctx.close();
+    await ctx.close();
   }
-  return JSON.stringify({ failures, states, shows, widget, tiles });
+  return { failures, states, shows, widget, tiles };
 }`;

@@ -26,7 +26,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from server.design import share_list
+from server.design.manifest import read
 
 MAX_TITLE_CHARS = 120
 
@@ -72,26 +72,6 @@ def resolve_title(query_title: Any, manifest: Any, parent_title: str | None) -> 
     return parent_title
 
 
-def _effective_scope(manifest: Any) -> tuple[list[dict[str, Any]], dict[str, Any] | None, bool]:
-    """Return ``(pages, options, is_round)`` for a build's effective displayed scope.
-
-    When a valid round is present (``share_list.round_pages(manifest) is not None``), scopes
-    to the round's kept pages (in review order) and ``options`` only when ``options["entry"]``
-    is named by ``manifest.round.pages``. Otherwise returns all kept manifest pages and options.
-    """
-
-    pages, options, round_names = share_list.listed(manifest)
-    r_pages = share_list.round_pages(manifest)
-    if r_pages is not None:
-        eff_options = (
-            options
-            if (options is not None and round_names is not None and options["entry"] in round_names)
-            else None
-        )
-        return r_pages, eff_options, True
-    return pages, options, False
-
-
 def validate_explicit_changes(raw: Any, manifest: Any) -> dict[str, Any] | None:
     """Validate ``manifest.round.changes`` against the build's effective displayed scope.
 
@@ -109,17 +89,17 @@ def validate_explicit_changes(raw: Any, manifest: Any) -> dict[str, Any] | None:
     if unknown_keys:
         raise ChangeRefused(f"round.changes has unknown key(s): {', '.join(unknown_keys)}")
 
-    pages, options, is_round = _effective_scope(manifest)
-    page_states: dict[str, set[str]] = {p["entry"]: {key for key, _ in p["states"]} for p in pages}
+    kept = read(manifest)
+    is_round = kept.round is not None
+    page_states: dict[str, set[str]] = {p.entry: {s.key for s in p.states} for p in kept.shown_pages}
     known_entries: set[str] = set(page_states)
-    if options is not None:
-        known_entries.add(options["entry"])
+    if kept.shown_options is not None:
+        known_entries.add(kept.shown_options.entry)
 
-    all_pages, all_options, _ = share_list.listed(manifest) if is_round else (pages, options, None)
-    all_page_entries: set[str] = {p["entry"] for p in all_pages}
+    all_page_entries: set[str] = {p.entry for p in kept.pages}
     all_entries: set[str] = set(all_page_entries)
-    if all_options is not None:
-        all_entries.add(all_options["entry"])
+    if kept.options is not None:
+        all_entries.add(kept.options.entry)
 
     pages_out: list[str] = []
     seen_pages: set[str] = set()
@@ -182,12 +162,13 @@ def inherit_round(manifest: Any, parent_manifest: Any | None) -> Any:
 
     if parent_manifest is None or not isinstance(manifest, dict):
         return manifest
-    pages, options, names = share_list.listed(manifest)
-    if names is not None or share_list.round_pages(parent_manifest) is None:
+    new, parent = read(manifest), read(parent_manifest)
+    options = new.options
+    if new.round is not None or parent.round is None:
         return manifest
-    states_of = {p["entry"]: [key for key, _ in p["states"]] for p in pages}
-    drawn = set(states_of) | ({options["entry"]} if options is not None else set())
-    kept = [e for e in share_list.listed(parent_manifest)[2] or [] if e in drawn]
+    states_of = {p.entry: [s.key for s in p.states] for p in new.pages}
+    drawn = set(states_of) | ({options.entry} if options is not None else set())
+    kept = [e for e in parent.round.pages if e in drawn]
     if not kept:
         return manifest
 
@@ -195,20 +176,18 @@ def inherit_round(manifest: Any, parent_manifest: Any | None) -> Any:
     changes = own.get("changes") if isinstance(own.get("changes"), dict) else {}
     changed_states = changes["states"] if isinstance(changes.get("states"), dict) else {}
     named = [*(changes["pages"] if isinstance(changes.get("pages"), list) else []), *changed_states]
-    old_pages, old_options, _ = share_list.listed(parent_manifest)
-    had = {p["entry"]: {key for key, _ in p["states"]} for p in old_pages}
+    had = {p.entry: {s.key for s in p.states} for p in parent.pages}
     added = [e for e in states_of if e not in had]
-    if options is not None and old_options is None:
-        added.append(options["entry"])
+    if options is not None and parent.options is None:
+        added.append(options.entry)
     entries = list(dict.fromkeys([*kept, *(e for e in named if isinstance(e, str) and e in drawn), *added]))
-    if options is not None and options["entry"] in entries:
-        entries.remove(options["entry"])
-        entries.append(options["entry"])
+    if options is not None and options.entry in entries:
+        entries.remove(options.entry)
+        entries.append(options.entry)
 
-    parent_states = parent_manifest["round"].get("states")
     states: dict[str, list[str]] = {}
-    for e, raw in (parent_states if isinstance(parent_states, dict) else {}).items():
-        if e not in kept or e not in states_of or not isinstance(raw, list):
+    for e, raw in parent.round.states.items():
+        if e not in kept or e not in states_of:
             continue
         flagged = changed_states.get(e)
         fresh = [k for k in states_of[e] if k not in had.get(e, ())]
@@ -223,27 +202,6 @@ def inherit_round(manifest: Any, parent_manifest: Any | None) -> Any:
             states[e] = keys
     round_ = {k: v for k, v in own.items() if k != "states"}
     return {**manifest, "round": {**round_, "pages": entries, **({"states": states} if states else {})}}
-
-
-def _option_directions(manifest: Any) -> dict[str, tuple[str, str]]:
-    """Map kept option direction ``key`` → ``(label, entry)`` using the same rules as ``share_list``."""
-
-    if not isinstance(manifest, dict):
-        return {}
-    options = manifest.get("options")
-    if not isinstance(options, dict) or not share_list._listed(options.get("entry")):
-        return {}
-    raw = options.get("directions")
-    out: dict[str, tuple[str, str]] = {}
-    for d in raw if isinstance(raw, list) else []:
-        if (
-            isinstance(d, dict)
-            and isinstance(d.get("key"), str)
-            and isinstance(d.get("label"), str)
-            and share_list._listed(d.get("entry"))
-        ):
-            out[d["key"]] = (d["label"], d["entry"])
-    return out
 
 
 def compute_changes(
@@ -267,12 +225,12 @@ def compute_changes(
     if parent_manifest is None:
         return None
 
-    new_pages, new_options, _ = _effective_scope(new_manifest)
-    old_pages, old_options, _ = share_list.listed(parent_manifest)
+    new, old = read(new_manifest), read(parent_manifest)
+    new_pages, new_options = new.shown_pages, new.shown_options
 
-    old_by_entry = {p["entry"]: p for p in old_pages}
-    new_page_entries = {p["entry"] for p in new_pages}
-    new_options_entry = new_options["entry"] if new_options is not None else None
+    old_by_entry = {p.entry: p for p in old.pages}
+    new_page_entries = {p.entry for p in new_pages}
+    new_options_entry = new_options.entry if new_options is not None else None
 
     changed_pages: set[str] = set()
     changed_states: dict[str, list[str]] = {}
@@ -298,29 +256,27 @@ def compute_changes(
 
     # 2. Structural diff on effective pages and their states.
     for page in new_pages:
-        entry = page["entry"]
+        entry = page.entry
         old_page = old_by_entry.get(entry)
         if old_page is None:
             changed_pages.add(entry)
             continue
         if entry in whole:
             continue
-        old_states = {key: label for key, label in old_page["states"]}
-        for key, label in page["states"]:
-            if key not in old_states or old_states[key] != label:
-                _add_state(entry, key)
+        old_states = {s.key: s.label for s in old_page.states}
+        for state in page.states:
+            if old_states.get(state.key) != state.label:
+                _add_state(entry, state.key)
 
     # 3. Structural diff on effective options and directions.
     if new_options is not None:
-        if old_options is None or old_options["entry"] != new_options["entry"]:
-            changed_pages.add(new_options["entry"])
-        else:
-            old_dirs = _option_directions(parent_manifest)
-            new_dirs = _option_directions(new_manifest)
-            for key, pair in new_dirs.items():
-                if key not in old_dirs or old_dirs[key] != pair:
-                    changed_pages.add(new_options["entry"])
-                    break
+        drawn_before = old.options.directions if old.options is not None else ()
+        if (
+            old.options is None
+            or old.options.entry != new_options.entry
+            or any(direction not in drawn_before for direction in new_options.directions)
+        ):
+            changed_pages.add(new_options.entry)
 
     if not changed_pages:
         return None
@@ -329,7 +285,7 @@ def compute_changes(
     order: list[str] = []
     seen: set[str] = set()
     for page in new_pages:
-        entry = page["entry"]
+        entry = page.entry
         if entry != new_options_entry and entry not in seen:
             seen.add(entry)
             order.append(entry)

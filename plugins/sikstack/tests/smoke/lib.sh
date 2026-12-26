@@ -111,7 +111,8 @@ PY
 
 # dp_build <folder> <recording file> [no-mark] [commit] [dirty]: a small design build at <folder>/out. Its source
 # commit is the folder's repo HEAD when it sits in one (as build.mjs stamps it), else a fixed one; [commit] overrides
-# it (none: no source at all), [dirty] marks the tree dirty. Two pages share a route, as the real build's do.
+# it (none: no source at all), [dirty] marks the tree dirty. Two pages share a route, as the real build's do. Every page
+# and state has its order, as the server asks.
 dp_build() { mkdir -p "$1/out/_next/static" "$1/out/system" && printf '<html>%s</html>\n' "$1" > "$1/out/index.html" \
   && printf 'x' > "$1/out/_next/static/a.js" && printf '<html>system</html>\n' > "$1/out/system/index.html" \
   && python3 - "$1/out/manifest.json" "$2" "${3:-}" "${4:-$(git -C "$1" rev-parse HEAD 2>/dev/null || echo 0123456789abcdef0123)}" "${5:-}" <<'PY2'
@@ -119,11 +120,11 @@ import json, sys
 path, rec, nomark, commit, dirty = sys.argv[1:]
 m = {"source": {"repo": "prod", "commit": commit, "branch": "main", "dirty": bool(dirty)},
      "recording": {"file": rec, "name": "x"},
-     "pages": [{"name": "All pages", "route": "/", "entry": "/"},
-               {"name": "Feedback item", "route": "/f/[id]", "entry": "/f/1/", "states": [{"key": "a", "label": "A"}]},
-               {"name": "Feedback item on the agenda", "route": "/f/[id]", "entry": "/f/2/"},
-               {"name": "Design", "route": "/d", "entry": "/d/"},
-               {"name": "System", "route": "/system", "entry": "/system/"}]}
+     "pages": [{"name": "All pages", "route": "/", "order": 1, "entry": "/"},
+               {"name": "Feedback item", "route": "/f/[id]", "order": 2, "entry": "/f/1/", "states": [{"key": "a", "label": "A", "order": 1}]},
+               {"name": "Feedback item on the agenda", "route": "/f/[id]", "order": 3, "entry": "/f/2/"},
+               {"name": "Design", "route": "/d", "order": 4, "entry": "/d/"},
+               {"name": "System", "route": "/system", "order": 5, "entry": "/system/"}]}
 if commit == "none":
     del m["source"]
 if not nomark:

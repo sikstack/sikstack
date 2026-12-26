@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { buildPageIds } from "../../../../../lib/design-data";
 import { DesignBuildRoute } from "../../../../../lib/design-screens";
+import { viewedPages } from "../../../../../lib/pages";
 import { PROJECT } from "../../../../../lib/recording";
 
 // A design build's viewer, at the address production will give it (`…/design/[build]/`): one page for each
@@ -19,5 +20,5 @@ export default async function DesignBuildPage({
   params: Promise<{ build: string }>;
 }) {
   const { build } = await params;
-  return <DesignBuildRoute id={build} />;
+  return <DesignBuildRoute id={build} pages={viewedPages()} />;
 }

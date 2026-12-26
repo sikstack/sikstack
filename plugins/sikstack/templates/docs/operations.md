@@ -24,7 +24,7 @@ the production build when the two differ.
 - Run command(s):
 - Mode: <dev or production build; say where they differ — dev may enable StrictMode / Fast Refresh, production does not>
 - Origin / host the operator browses: <localhost, LAN IP, Tailscale host, deployed URL>
-- Devices / viewports / browsers: <e.g. desktop 1440px Chrome, tablet 768px Safari, phone 375px Safari (iPhone 13 mini)>
+- Devices / browsers: <e.g. desktop Chrome, tablet Safari, phone Safari (iPhone 13 mini)>; widths: <the design folder's `TASTE.md`, `## Widths`; no design folder: name them here>
 - Browser instrument for the agent: playwright-cli (`@playwright/cli`, driven from the shell; the agent installs, starts and closes it itself, headless on a throwaway profile but for the hand-off window, never the operator's)
 - Saved sign-in: <path of a `playwright-cli state-save` file made by the hand-off (`design-cowork`'s `reference/build.md`): the account the operator signs in to in the hand-off window (a test account where the product has one), mode 600, outside every repo; the agent `state-load`s it, never prints it; or none>
 - Production build command + origin (when different):

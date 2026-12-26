@@ -27,7 +27,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_WIDTHS, DriverError, READ_STATE, applyWidths, discoverStep, makeDriver, pagesFromManifest, plan, tasteOf, viewportHeight } from "./check.mjs";
+import { DEFAULT_WIDTHS, DriverError, READ_STATE, applyWidths, discoverStep, makeDriver, pagesFromManifest, plan, tasteOf, viewportHeight, widthList } from "./check.mjs";
 
 export const USAGE = `usage: node canvas.mjs --base <url> --manifest <out/manifest.json> --out <dir> [--pages <name,name>] [--widths <w,w>] [--title <text>] [--format png|jpeg]
        node canvas.mjs --plan-only <shots dir> --manifest <out/manifest.json> --out <dir> [--pages …] [--widths …] [--title …]
@@ -230,14 +230,14 @@ async function main(argv) {
   const planOnly = opt("--plan-only"), outArg = opt("--out"), base = opt("--base"), manifestPath = opt("--manifest");
   const only = opt("--pages"), title = opt("--title", "Design screens"), format = opt("--format", "png");
   const widthsArg = opt("--widths");
-  let widths = (widthsArg === null ? DEFAULT_WIDTHS.join(",") : widthsArg ?? "").split(",").map(Number).filter((n) => n > 0);
+  let widths = widthsArg === null ? DEFAULT_WIDTHS : widthList(widthsArg);
   if (args.length) return usage(`unexpected ${args[0]}\n${USAGE}`);
   if (!outArg) return usage(`--out is required\n${USAGE}`);
   const out = path.resolve(outArg);
   if (!manifestPath) return usage(`--manifest is required\n${USAGE}`);
   if (!planOnly && !base) return usage(`--base is required to shoot (or --plan-only <shots dir>)\n${USAGE}`);
   if (!planOnly && !/^https?:\/\//.test(base)) return usage(`--base must be an http(s) server (playwright-cli blocks file:); serve the folder first`);
-  if (!widths.length) return usage(`--widths takes comma-separated widths, e.g. ${DEFAULT_WIDTHS.join(",")}`);
+  if (!widths) return usage(`--widths takes comma-separated widths, whole numbers, e.g. ${DEFAULT_WIDTHS.join(",")}`);
   if (format !== "png" && format !== "jpeg") return usage(`--format is png or jpeg`);
   let pages;
   try { pages = pagesFromManifest(JSON.parse(readFileSync(manifestPath, "utf8"))); } catch (e) { return usage(`cannot read the manifest ${manifestPath}: ${e.message}`); }

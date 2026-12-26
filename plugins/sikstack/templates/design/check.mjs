@@ -10,8 +10,10 @@
 // <folder>/out/manifest.json, or --taste <file>), under `## Widths`, a list:
 //   - every page: 1440, 768, 375 — <where this was ruled>    the default
 //   - /ops/*: 1440 — <where this was ruled>                  a page's, by its entry
-// `*` matches any run of characters; of the patterns that match a page, the last one wins. Words after " — " are the
-// source. A line there that does not parse is exit 2, naming it. No section: 1440, 768, 375. --widths wins over all.
+// A pattern starts with `/`; in it `*` matches any run of characters; of the patterns that match a page, the last one
+// wins. Words after " — " are the source, which may go on over indented lines right below. Any other line there, a code
+// fence too, is exit 2, naming it. A section inside a code fence is an example. No section: 1440, 768, 375. --widths
+// wins over all.
 // Desktop 1440 has a 900 px window, tablet 768 one of 1024 and phone 375 one of 812, the iPhone 13 mini: a page that
 // fits it fits every phone. A phone width (under 600) runs twice: in Chrome through playwright-cli, and in WebKit
 // 18.2 with the iPhone 13 Mini profile (every iOS browser is WebKit; this old one is pinned because it shows a class
@@ -118,8 +120,8 @@ export const USAGE = `usage: node check.mjs --base <url> [--manifest <out/manife
   --all-entries  also check each page's other entries (pages[].entries, presetItems)
   --taste        the taste file whose "## Widths" section rules the widths (default: with --manifest, the TASTE.md
                  of the design folder the build sits in, <folder>/out/manifest.json; URLs alone: none)
-  --widths       comma-separated widths for every page, over what TASTE.md rules (default: TASTE.md's, else
-                 1440,768,375: desktop, tablet, phone)
+  --widths       comma-separated widths, whole numbers, for every page, over what TASTE.md rules (default:
+                 TASTE.md's, else 1440,768,375: desktop, tablet, phone)
   --jobs         runs at once, each job in its own Chrome (default here: ${defaultJobs()}, one less than the cores, at most 6); it changes
                  the time, never what is printed
   --no-webkit    do not run the phone widths (under 600) a second time on ${WEBKIT.name} (default: run them; the
@@ -153,19 +155,26 @@ export function pagesFromManifest(manifest, allEntries = false) {
   return pages;
 }
 
+/** Widths as they are written, "1440, 768, 375": whole numbers from 1 with commas between; null when any part is not. */
+export const widthList = (text) => (/^\s*[1-9]\d*(?:\s*,\s*[1-9]\d*)*\s*$/.test(text ?? "") ? text.split(",").map(Number) : null);
+
 /** The widths a TASTE.md rules, from its `## Widths` section: { every: widths or null, pages: [{ pattern, widths }] }.
  * A line there that does not parse throws, naming it (`name` is the file as the message says it). */
 export function ruledWidths(text, name = "TASTE.md") {
   const rules = { every: null, pages: [] };
   const lines = text.replace(/<!--[^]*?-->/g, (c) => c.replace(/[^\n]/g, "")).split(/\r?\n/);
-  let inside = false, sourced = false; // sourced: the last item gave its source, so an indented line goes on with it
+  let inside = false, fenced = false, sourced = false; // sourced: the line above gave a source, so an indented one goes on with it
   lines.forEach((line, i) => {
     const bad = (why) => { throw new Error(`${name}:${i + 1}: ${why}: ${line.trim()}`); };
+    if (!inside && /^\s*(?:```|~~~)/.test(line)) fenced = !fenced;
+    if (fenced) return;
     const heading = /^(#{1,6})\s+(.*?)\s*#*$/.exec(line);
     if (heading && /^widths?$/i.test(heading[2]) && line.trimEnd() !== "## Widths") bad('the section that rules the widths is written "## Widths"');
     if (heading && (heading[1].length < 3 || !inside)) { inside = line.trimEnd() === "## Widths"; sourced = false; return; }
-    if (!inside || !line.trim() || (sourced && /^\s+[^\s*-]/.test(line))) return;
-    const m = /^- (`?)(every page|[/*][^`\s]*)\1: *([1-9]\d*(?: *, *[1-9]\d*)*)( +—.*)?$/.exec(line.trimEnd());
+    if (!line.trim()) sourced = false;
+    // what starts as an item, an address or a fence, or holds a colon and a width, is never words of the source
+    if (!inside || !line.trim() || (sourced && /^\s+(?!every page|[-*+|/`~]|\d+[.)]\s|.*: *\d{3})\S/.test(line))) return;
+    const m = /^- (`?)(every page|\/[^`\s]*)\1: *([1-9]\d*(?: *, *[1-9]\d*)*)( +—.*)?$/.exec(line.trimEnd());
     if (!m) bad('not a width rule ("- every page: 1440, 768, 375" or "- /ops/*: 1440", then " — " and its source)');
     const widths = [...new Set(m[3].split(",").map(Number))];
     sourced = !!m[4];
@@ -495,7 +504,7 @@ async function main(argv) {
   const manifestPath = opt("--manifest");
   const out = path.resolve(opt("--out", "design-check"));
   const widthsArg = opt("--widths"), tasteArg = opt("--taste");
-  let widths = (widthsArg === null ? DEFAULT_WIDTHS.join(",") : widthsArg ?? "").split(",").map(Number).filter((n) => n > 0);
+  let widths = widthsArg === null ? DEFAULT_WIDTHS : widthList(widthsArg);
   const jobs = Number(opt("--jobs", defaultJobs()));
   const allEntries = flag("--all-entries");
   const noWebkit = flag("--no-webkit");
@@ -504,7 +513,8 @@ async function main(argv) {
   if (!base) return usage(`--base is required\n${USAGE}`);
   if (!/^https?:\/\//.test(base)) return usage(`--base must be an http(s) server (playwright-cli blocks file:); serve the folder first`);
   if (args.some((a) => a.startsWith("--"))) return usage(`unknown option ${args.find((a) => a.startsWith("--"))}\n${USAGE}`);
-  if (!widths.length) return usage(`--widths takes comma-separated widths, e.g. ${DEFAULT_WIDTHS.join(",")}`);
+  if (!widths) return usage(`--widths takes comma-separated widths, whole numbers, e.g. ${DEFAULT_WIDTHS.join(",")}`);
+  if (tasteArg !== null && !tasteArg) return usage("--taste takes the taste file");
   if (!Number.isInteger(jobs) || jobs < 1) return usage("--jobs takes a whole number from 1");
 
   let pages = [];

@@ -111,12 +111,38 @@ if [ -f "$PLUGIN/templates/design/check.mjs" ] && [ -f "$PLUGIN/templates/design
       for (const bad of ["- /ops/*: 1440 px", "- /ops/*: 0", "- /ops/*:", "* /ops/*: 1440", "- ops/*: 1440", "- /ops/*: 1440 - ruled", "phones only"]) assert(String(rule(bad)).startsWith("T.md:5: not a width rule") && rule(bad).endsWith(": " + bad), "parsed " + bad);
       let near = ""; try { m.ruledWidths("### Widths\n- /a/: 1440\n", "T.md"); } catch (e) { near = e.message; }
       assert(near.startsWith("T.md:1: "), "a near miss of the heading");
+      // emphasis is no wildcard; a line under a sourced rule goes on with the source only right below it, and never when it
+      // reads as a rule; a section in a code fence is an example, and a fence in the section stops
+      const read = (text) => { try { const r = m.ruledWidths(text, "T.md"); return [r.every, ...r.pages.map((p) => p.pattern + p.widths)].join(" "); } catch (e) { return e.message; } };
+      const stops = (text, line, what) => assert(read(text).startsWith("T.md:" + line + ": not a width rule"), what + " is read as: " + read(text));
+      const one = "## Widths\n\n- every page: 1440, 768 — ruled in a review\n", ex = "## Widths\n- every page: 1000\n";
+      for (const l of ["- **ops**: 1440", "- *ops*: 1440", "- **Desktop**: 1440"]) stops("## Widths\n\n" + l + "\n", 3, l);
+      for (const l of ["  /ops/*: 1440", "  1. /ops/*: 1440", "  every page: 1440", "  Desktop: 1440"]) { stops(one + l + "\n", 4, l); stops(one + "\n" + l + "\n", 5, "after a blank line, " + l); }
+      stops(one + "\n  over two lines\n", 5, "a source after a blank line");
+      assert(read(one + "  on 2026-01-02, 14:30,\n  over three lines\n") === "1440,768", "a source goes on");
+      for (const f of ["```", "~~~", "  ```"]) {
+        assert(read(f + "\n" + ex + f + "\n") === "" && read(f + "\n" + ex + f + "\n\n" + one) === "1440,768", "an example in " + f);
+        stops(one + "\n" + f + "\n- /ops/*: 1440\n" + f + "\n", 5, "in the section, " + f);
+      }
       assert([1, 2, 4, 12, 64].map(m.defaultJobs).join() === "1,1,3,6,6", "jobs " + [1, 2, 4, 12, 64].map(m.defaultJobs));
       console.log("plan ok");
     ' 2>&1)
     [ "$ck_plan" = "plan ok" ] \
       && ok "the layout check's run plan (no browser): 1440, 768 and 375 by default, pages x widths x states in order, the default first expecting the first listed state at every width, one switch step a page; pages and states by their order; the widths TASTE.md rules, a line that does not parse refused by name; with WebKit the phone width's runs again on WebKit with the iPhone 13 Mini profile" \
       || bad "the layout check's run plan is wrong -- $ck_plan"
+    # a --widths with a part that is no whole number is a usage error in both scripts, before anything opens
+    newtmp CWT
+    printf '{"pages":[{"name":"A","entry":"/","states":[]}]}' > "$CWT/manifest.json"
+    ck_w=""
+    for ck_w_file in check.mjs canvas.mjs; do
+      for ck_w_arg in 1440,375px 0 1440,,375 1440, 1440.5 ""; do
+        ck_w_out=$(cd "$CWT" && node "$PLUGIN/templates/design/$ck_w_file" --base http://127.0.0.1:9 --manifest manifest.json --out out --widths "$ck_w_arg" 2>&1); ck_w_rc=$?
+        [ "$ck_w_rc" = 2 ] && printf '%s\n' "$ck_w_out" | grep -q -- '--widths takes comma-separated widths' || ck_w="$ck_w $ck_w_file '$ck_w_arg' (rc=$ck_w_rc)"
+      done
+    done
+    [ -z "$ck_w" ] \
+      && ok "check.mjs and canvas.mjs refuse a --widths with a part that is no whole number from 1 (375px, 0, an empty one) as a usage error, exit 2" \
+      || bad "a --widths that does not parse is taken:$ck_w"
     # Nothing served: a driver error, exit 2, never a layout FAIL (playwright-cli absent is a driver error too).
     ck_port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
     newtmp CKT

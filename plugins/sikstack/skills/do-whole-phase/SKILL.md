@@ -20,7 +20,7 @@ disable-model-invocation: true
 3. **Read the verdict** and act on it (`reference/verdicts.md`).
 4. Then `section <P> Now` and only the sections the next plan needs.
 
-While an executor runs you may prepare the **next** slice only, read-only, and drop it on any verdict but `done`; never write to the repo or move state meanwhile. Declared slices (`next` prints `ready_slices=` with more than one id) run together by `reference/wave.md`, whose *Resume* runs first at every session start and after every compaction in a declared phase.
+While an executor runs you may prepare the **next** slice only, read-only, and drop it on any verdict but `done`; never write to the repo or move state meanwhile. Declared slices (`next` prints `ready_slices=` with more than one id, or with any beside a waiting design) run together by `reference/wave.md`, whose *Resume* runs first at every session start and after every compaction in a declared phase.
 
 A decomposition: `reference/decomposition.md`, and `reference/ground.md` when a contract is new or fails. The review: `reference/review.md`. Scratch made by anyone (an install, a clone, a probe, a draft): `reference/scratch.md`. `next` printing `merge_ready=`: `parallel-phase`'s *Integrate*.
 
@@ -39,5 +39,7 @@ Research, a plan, replies, ops: the intent changes no product file, and `phase s
 ## Stops
 
 **The stop rules**, for every stop and report you make: at most about 5 decisions, and only those that change a contract, contradict the operator's own words, or are costly to undo; the rest, taken as you recommend, in one "decided as drawn" list; about 2k characters plus links; one word ("accept", "moveon") signs everything presented.
+
+**A stop halts the run, but one:** while a design slice made with `--depends-on` waits, go on with the slices `next` lists, by `wave.md`'s *Stops*; the design's report is still what you show the operator.
 
 Do not continue into the next phase: **one session per phase.** Report and end.

@@ -160,7 +160,6 @@ COOKIE = "sikstack_design"
 #: no sibling host on the user-pages domain can set one for this host.
 SECURE_COOKIE = "__Host-" + COOKIE
 _LEDGER = tokens.TicketLedger()
-_MAX_NEXT = 2048
 _TYPES = {
     ".html": "text/html; charset=utf-8",
     ".txt": "text/plain; charset=utf-8",
@@ -242,14 +241,7 @@ def _framed_refused(request: Request, served: ServedBuild) -> HTMLResponse:
 
 
 def _safe_next(value: str | None, fallback: str = "/") -> str:
-    if (
-        not value
-        or not value.startswith("/")
-        or value.startswith("//")
-        or "\\" in value
-        or len(value) > _MAX_NEXT
-        or any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
-    ):
+    if not pages.is_host_path(value) or len(value) > pages.MAX_NEXT:
         return fallback
     return value
 
@@ -337,7 +329,8 @@ def _page_list(served: ServedBuild, frame: bool = False) -> HTMLResponse:
     fallback = share_list.build_title(build.source_commit, build.id)
     title = build.title or fallback
     subtitle = fallback if build.title else None
-    return HTMLResponse(share_list.render(build.manifest, title=title, subtitle=subtitle, frame=frame))
+    changes = _effective_changes(build)
+    return HTMLResponse(share_list.render(build.manifest, title=title, subtitle=subtitle, frame=frame, changes=changes))
 
 
 def _shared(served: ServedBuild) -> bool:
@@ -559,7 +552,7 @@ async def _notes_api(request: Request, served: ServedBuild, entry: tokens.Entry,
 
 
 def _step(request: Request, entry: tokens.Entry, versions: list[store.Version]) -> Response:
-    """``GET /_review/api/version?build=<id>&page=&state=``: a 303 to another version of this build's
+    """``GET /_review/api/version?build=<id>&page=&state=&width=``: a 303 to another version of this build's
     design, on that build's own host, with the way in this browser may take there (``review``'s
     module text): a member's fresh ticket, or a visitor's share link of that build while it is on.
     A build outside the chain, or one this visitor cannot open, is a 404."""

@@ -2,15 +2,18 @@
 
 import { useCallback, useState } from "react";
 
-import type { DesignChanges, DesignManifestPage } from "@/sikstack/design/model";
 import { UiRoot } from "@/sikstack/ui/root";
 
+import type { DesignChanges, DesignManifestPage } from "@/sikstack/design/model";
 import { ReviewFrame, type ReviewFrameProps } from "@/sikstack/design/review-frame";
 import {
+  DEVICES,
   framePages,
   pathKey,
+  type ReviewDevice,
   type ReviewNote,
   type ReviewPin,
+  type ReviewVersion,
   type ReviewViewer,
 } from "@/sikstack/design/review-model";
 import {
@@ -24,16 +27,29 @@ import {
 import { ROUND_MANIFEST } from "./design-data";
 import { FRAME_ENTRY, REVIEW_FRAME_STATES, type ReviewFrameState } from "./page-states";
 import { NOW } from "./recording";
+import {
+  FULL_DIALOG,
+  FULL_OPEN,
+  FULL_PAGES,
+  FULL_TITLE,
+  FULL_VERSIONS,
+  LONG_OPEN,
+  LONG_TITLE,
+  longNames,
+} from "./round-data";
 import { StatePage } from "./states";
 
 /**
- * The design review frame's screens (P121 + P170-v1): draws `src/sikstack/design/review-frame.tsx`
+ * The design review frame's screens: draws `src/sikstack/design/review-frame.tsx`
  * around this build's own pages, covering human-readable round titles, untitled fallback, version switching with
  * change summaries, earlier-version strip, changed vs unchanged pages in the drawer, and 3-tier changed vs
- * unchanged states in the dropdown.
+ * unchanged states in the dropdown; and the page laid out at a tablet's and a phone's width, on `round-data.ts`'s
+ * round of 4 pages and 33 states too.
  */
 
 const NO_SYSTEM = "/system/";
+
+type FrameVersion = Omit<ReviewVersion, "notes"> & { notes: ReviewNote[]; pins: ReviewPin[] };
 
 interface Preset {
   /** Human-readable round title (or fallback when `titleFallback` is true); null omits the round title. */
@@ -41,6 +57,10 @@ interface Preset {
   titleFallback?: boolean;
   /** A round's build (the recorded round), or a build with no round (every page). */
   round: boolean;
+  /** The made round of 4 pages (`round-data.ts`), as it is or with the longest names, in place of the recorded one. */
+  full?: "plain" | "long";
+  /** The width the page is laid out at from the start. */
+  device?: ReviewDevice;
   /** The round names its first page's states (made: REVIEW_ROUND_STATES); without it, pages only, as recorded. */
   named?: boolean;
   /** Explicit changes override when `versions` is not supplied. */
@@ -52,7 +72,7 @@ interface Preset {
   notes?: ReviewNote[];
   pins?: ReviewPin[];
   /** The design's versions (each with its notes, pins, title and changes) and the one the frame opens on. */
-  versions?: { list: typeof REVIEW_VERSIONS; open: number };
+  versions?: { list: readonly FrameVersion[]; open: number };
   initial?: ReviewFrameProps["initial"];
 }
 
@@ -67,7 +87,30 @@ const SENT_NOTE: ReviewNote = {
   mine: true,
 };
 
+const ONE = { title: REVIEW_ROUND_TITLE, round: true, open: R.first, viewer: R.member, notes: R.notes, pins: R.pins } as const;
+const FULL = { title: FULL_TITLE, round: true, full: "plain", open: FULL_OPEN, viewer: R.member } as const;
+/** The made round's versions, each with as many of the made notes as it counts. */
+const SIX: readonly FrameVersion[] = FULL_VERSIONS.map((v) => ({ ...v, notes: R.notes.slice(0, v.notes), pins: v.notes > 0 ? R.pins : [] }));
+const LONG = {
+  title: LONG_TITLE,
+  round: true,
+  full: "long",
+  open: LONG_OPEN,
+  viewer: R.member,
+  versions: { list: SIX.map((v) => ({ ...v, title: LONG_TITLE })), open: 6 },
+} as const;
+
 const PRESETS: Record<ReviewFrameState, Preset> = {
+  tablet: { ...ONE, device: "tablet" },
+  phone: { ...ONE, device: "phone" },
+  "phone-dialog": { ...FULL, open: FULL_DIALOG, device: "phone" },
+  "phone-pins": { ...ONE, device: "phone", initial: { feedback: true } },
+  "phone-pinning": { ...ONE, device: "phone", initial: { feedback: true, pinning: true, ...R.pinning } },
+  "full-states": { ...FULL, initial: { states: true } },
+  "full-pages": { ...FULL, initial: { drawer: true } },
+  "v-signed": { ...FULL, versions: { list: SIX, open: 6 }, initial: { all: true, versions: true } },
+  long: { ...LONG, initial: { states: true } },
+  "long-pages": { ...LONG, initial: { all: true, drawer: true } },
   states: { title: REVIEW_ROUND_TITLE, round: true, open: R.first, viewer: R.member, notes: R.notes, pins: R.pins },
   "states-open": {
     title: REVIEW_ROUND_TITLE,
@@ -364,6 +407,7 @@ function Framed({
   build,
   asked,
   askedVersion,
+  askedDevice,
   live,
 }: {
   stateKey: ReviewFrameState;
@@ -372,11 +416,13 @@ function Framed({
   build: ReadonlySet<string>;
   asked: { entry: string; state: string | null } | null;
   askedVersion: number | null;
+  askedDevice: ReviewDevice | null;
   live: boolean;
 }) {
   const list = preset.versions?.list ?? null;
   const newest = list ? list[list.length - 1] : null;
   const [open, setOpen] = useState(asked ?? preset.open);
+  const [device, setDevice] = useState<ReviewDevice>(askedDevice ?? preset.device ?? "desktop");
   const [version, setVersion] = useState(askedVersion ?? preset.versions?.open ?? null);
   const [notes, setNotes] = useState(newest ? newest.notes : (preset.notes ?? []));
   const [pins, setPins] = useState(newest ? newest.pins : (preset.pins ?? []));
@@ -385,6 +431,8 @@ function Framed({
   const drawn = useCallback((path: string) => build.has(path), [build]);
   const viewer = preset.viewer;
   const activeChanges = activeVersion ? activeVersion.changes : (preset.changes ?? null);
+  // The width goes along in every address the frame gives, so a page, a state or a version opens at it.
+  const atWidth = device === "desktop" ? "" : `&width=${device}`;
   const activeTitle = activeVersion?.title ?? preset.title ?? null;
 
   return (
@@ -397,9 +445,11 @@ function Framed({
         roundStates={preset.named ? N.states : null}
         changes={activeChanges}
         open={open}
-        hrefOf={hrefOf}
+        hrefOf={(entry, state) => `${hrefOf(entry, state)}${atWidth}`}
         srcOf={live ? srcOf : noSrc}
         onOpen={(entry, state) => setOpen({ entry, state })}
+        device={device}
+        onDevice={setDevice}
         now={NOW}
         initial={preset.initial}
         onFramed={hideWidget}
@@ -412,10 +462,11 @@ function Framed({
                   at: v.at,
                   title: v.title,
                   changes: v.changes,
+                  signed: v.signed,
                   notes: v === newest ? notes.length : v.notes.length,
                 })),
                 open: version,
-                hrefOf: (n) => `${FRAME_ENTRY}?state=${encodeURIComponent(stateKey)}&v=${n}`,
+                hrefOf: (n) => `${FRAME_ENTRY}?state=${encodeURIComponent(stateKey)}&v=${n}${atWidth}`,
                 onOpen: setVersion,
               }
             : null
@@ -453,11 +504,14 @@ export function ReviewFrameRoute({ pages }: { pages: DesignManifestPage[] }) {
     <StatePage states={REVIEW_FRAME_STATES} bare>
       {(state: ReviewFrameState, _pick, query) => {
         const preset = PRESETS[state];
-        const listed = framePages(preset.round ? { pages, round: ROUND_MANIFEST.round } : { pages }).pages;
+        const shown = preset.full === "long" ? longNames(pages) : pages;
+        const round = preset.full ? { pages: [...FULL_PAGES] } : ROUND_MANIFEST.round;
+        const listed = framePages(preset.round ? { pages: shown, round } : { pages }).pages;
         if (preset.round && listed.length === pages.length)
           throw new Error("the recorded round names no page of this build");
         const v = Number(query?.get("v"));
         const askedVersion = preset.versions?.list.find((x) => x.n === v)?.n ?? null;
+        const askedDevice = DEVICES.find((d) => d === query?.get("width")) ?? null;
         const page = listed.find((p) => p.entry === query?.get("page"));
         const at = query?.get("at") ?? null;
         const named = preset.named && page ? (N.states[page.entry] ?? []) : [];
@@ -475,7 +529,7 @@ export function ReviewFrameRoute({ pages }: { pages: DesignManifestPage[] }) {
           : null;
         return (
           <Framed
-            key={`${state}|${asked?.entry ?? ""}|${asked?.state ?? ""}|${askedVersion ?? ""}|${query ? "live" : "built"}`}
+            key={`${state}|${asked?.entry ?? ""}|${asked?.state ?? ""}|${askedVersion ?? ""}|${askedDevice ?? ""}|${query ? "live" : "built"}`}
             live={query !== null}
             stateKey={state}
             preset={preset}
@@ -483,6 +537,7 @@ export function ReviewFrameRoute({ pages }: { pages: DesignManifestPage[] }) {
             build={new Set(pages.map((p) => pathKey(p.entry)))}
             asked={asked}
             askedVersion={askedVersion}
+            askedDevice={askedDevice}
           />
         );
       }}

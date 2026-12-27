@@ -1,8 +1,9 @@
 name: design layout check
 
 # The layout check (plugins/sikstack/templates/design/check.mjs) over the whole design build (web/design/): every
-# page and state at 1440, 768 and 375, and 375 again on WebKit 18.2. A failure fails the job; its crops are the
-# run's artifact.
+# page and state at the widths web/design/TASTE.md rules, the phone width again on WebKit 18.2, and each state switched
+# to in place as the review frame does. A failure fails the job; its crops are the run's artifact. The check's copy of the
+# frame's switch is first held to the frame's own (web/tests/design-switch.test.ts).
 #
 # The browsers run in Playwright's image, pinned at check.mjs's WebKit pin (playwright-core 1.49.1), which carries
 # the browsers' system libraries. It runs by `docker run` as the runner's own user, with a home inside the container:
@@ -39,9 +40,9 @@ jobs:
   layout:
     name: design layout check
     runs-on: ubuntu-latest
-    # The whole step (installs, build, check over the whole manifest) took 24 minutes alone on a faster arm64
-    # machine and has not been timed on this runner (4 CPUs, x64), so the room is wide.
-    timeout-minutes: 120
+    # The step took 26 minutes on this runner (4 CPUs, x64), 25 of them the check, one run at a time. The check now runs
+    # three at once here (its default), about twice as fast in this image held to 4 CPUs; not timed on the runner yet.
+    timeout-minutes: 60
     env:
       IMAGE: mcr.microsoft.com/playwright:v1.49.1-noble
     steps:
@@ -58,6 +59,7 @@ jobs:
             "$(node -p 'require("./web/package.json").packageManager')" @playwright/cli@0.1.25
           playwright-cli install-browser chromium --no-shell
           pnpm --dir web install --frozen-lockfile
+          pnpm --dir web exec vitest run tests/design-switch.test.ts
           pnpm --dir web design:build
           node web/design/scripts/serve.mjs --port 3040 &
           for _ in $(seq 60); do curl -fsso /dev/null http://127.0.0.1:3040/ && break; sleep 1; done

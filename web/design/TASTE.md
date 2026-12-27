@@ -16,6 +16,10 @@ tokens and components say the rest: `src/sikstack/styles/tokens.css`, `@/sikstac
 3. **Every page fits a desktop (1440), a tablet (768) and a phone (375, the iPhone 13 mini, in Safari).** The design
    shows all three. 375 is the floor: what fits the mini fits any other phone.
 
+## Widths
+
+- every page: 1440, 768, 375 — rule 3 above
+
 ## The look (the signed foundations, "Instrument")
 
 Source: the foundations and Shell design, its signed "Instrument" round: its house style and layout rules.

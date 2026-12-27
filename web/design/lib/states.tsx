@@ -7,8 +7,8 @@
  * `page-states.ts` (plain data: the build's front page and manifest read it too), and the widget in its route:
  *
  *   export const STATES = pageStates("Agenda", [
- *     { key: "recorded", label: "Recorded", from: "workspace/page.tsx:75", data: true },
- *     { key: "loading", label: "Loading", from: "workspace/loading.tsx" },
+ *     { order: 1, key: "recorded", label: "Recorded", from: "workspace/page.tsx:75", data: true },
+ *     { order: 2, key: "loading", label: "Loading", from: "workspace/loading.tsx" },
  *   ]);
  *   <StatePage states={STATES} implied={keyOfTheStoreNow} enter={putDataInPlace} reset={reset}>
  *     {(state, pick, query) => <Screen state={state} retry={() => pick("recorded")} query={query} />}

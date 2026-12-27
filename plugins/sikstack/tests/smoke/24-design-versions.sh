@@ -193,8 +193,8 @@ dp_held=$(curl -s "$DPS/_fake/file?path=works/phases/active/P1/slices/P1.S1/desi
   && printf '%s\n' "$dp_o34b" | grep -q "^design-publish: refused -- --revises 'nope' is not a build id" \
   && printf '%s\n' "$dp_o35" | sed -n 2p | grep -q "^revises=$dp_id31 slice=P1.S1 publishes=4 " \
   && [ "$dp_rec" = "P1.S1 $dp_id30<None>/d/ $dp_id31<$dp_id30>/d/ $dp_id32<None> $dp_id35<$dp_id31>/d/" ] && [ "$dp_held" = 4 ] \
-  && [ "$dp_ws31" -gt "$dp_ws30" ] && [ "$dp_ws34" = "$dp_ws33" ] && [ "$dp_ws36" -gt "$dp_ws34" ] \
-  && ok "design-publish --slice records each publish (build, url, revises, pages) in the slice's design-publishes.json, crossing the cloud boundary (sikstack holds the record), and the next publish from it sends revises=<its last build> (a brief slice id too); --revises none sends none, --revises <build> sends it with no slice and no workspace request; a --revises the project lacks or not a build id is refused with no upload; with the slice's last build deleted the next publish revises the one before it" \
+  && [ "$dp_ws31" -gt "$dp_ws30" ] && [ "$dp_ws34" -gt "$dp_ws33" ] && [ "$dp_ws36" -gt "$dp_ws34" ] \
+  && ok "design-publish --slice records each publish (build, url, revises, pages) in the slice's design-publishes.json, crossing the cloud boundary (sikstack holds the record), and the next publish from it sends revises=<its last build> (a brief slice id too); --revises none sends none, --revises <build> sends it with no slice (none is in progress, so nothing records it); a --revises the project lacks or not a build id is refused with no upload; with the slice's last build deleted the next publish revises the one before it" \
   || bad "the publish's revises are wrong -- rc=$dp_rc30/$dp_rc31/$dp_rc32/$dp_rc33/$dp_rc34/$dp_rc35 revs=[$(dp_revs)] rec=[$dp_rec] held=$dp_held ws=$dp_ws30/$dp_ws31/$dp_ws33/$dp_ws34/$dp_ws36/$(ws_requests "$DPL") [$dp_o30] [$dp_o31] [$dp_o33] [$dp_o34] [$dp_o35]"
 # design-feedback: notes on the slice's second build, pulled by the build alone (its slice found from the record).
 dp_notes() { curl -s -X POST "$DPS/_fake/design_notes" -H 'Content-Type: application/json' -d @- >/dev/null; }
@@ -404,10 +404,10 @@ python3 - "$DVH/web/design/out/manifest.json" <<'PY2'
 import json, sys
 m = json.load(open(sys.argv[1]))
 for p in m["pages"]:
-    p["states"] = {"/d/": [{"key": "empty", "label": "Empty"}, {"key": "full", "label": "Full"}],
-                   "/f/1/": [{"key": "a", "label": "A"}, {"key": "b", "label": "B"}],
-                   "/f/2/": [{"key": "a", "label": "A"}]}.get(p["entry"], [])
-m["pages"].append({"name": "Odd", "entry": "/odd/", "states": ["bare", {"key": "nolabel"}, {"key": "ok", "label": "OK"}]})
+    p["states"] = {"/d/": [{"key": "empty", "label": "Empty", "order": 1}, {"key": "full", "label": "Full", "order": 2}],
+                   "/f/1/": [{"key": "a", "label": "A", "order": 1}, {"key": "b", "label": "B", "order": 2}],
+                   "/f/2/": [{"key": "a", "label": "A", "order": 1}]}.get(p["entry"], [])
+m["pages"].append({"name": "Odd", "entry": "/odd/", "order": 6, "states": ["bare", {"key": "nolabel"}, {"key": "ok", "label": "OK"}]})
 m["options"] = {"name": None, "entry": "/options/", "directions": [{"key": "a", "label": "A", "entry": "/options/?direction=a"}]}
 json.dump(m, open(sys.argv[1], "w"))
 PY2
@@ -429,8 +429,8 @@ posts = [json.loads(l) for l in open(sys.argv[1]) if '"route": "design"' in l an
 print(json.dumps(posts[int(sys.argv[2])].get("round", "unlogged"), ensure_ascii=False))
 PY2
 }
-# (a) 0 active co-work slices: omitted --slice crosses cloud_run with 0 workspace commits and emits 1 line; explicit
-# --revises (and design-builds) make 0 workspace requests; --title packs round.title while out/manifest.json stays
+# (a) 0 active co-work slices: omitted --slice, with --revises or without, crosses cloud_run with 0 workspace commits
+# and emits 1 line; design-builds makes 0 workspace requests; --title packs round.title while out/manifest.json stays
 # untouched; v2 inherits title, v3 overrides; design-builds prints version= and title=.
 dv_m0=$(sha_stdin < "$DVH/web/design/out/manifest.json"); dv_ws0=$(ws_requests "$DVL"); dv_wc0=$(dv_ws_commits); dv_hd0=$(fake_head "$DVS")
 dv_o1=$(dv "$DVH" design-publish --folder web/design --title "  Round   One  " --page /d/ --state empty --state full); dv_rc1=$?
@@ -440,8 +440,8 @@ dv_o2=$(dv "$DVH" design-publish --folder web/design --revises "$dv_id1" --page 
 dv_id2=$(printf '%s\n' "$dv_o2" | sed -n 's/^published=\([^ ]*\) .*/\1/p'); dv_r2=$(dv_round -1)
 dv_o3=$(dv "$DVH" design-publish --folder web/design --revises "$dv_id2" --title "Round Three" --page /d/ --state empty --state full --changed-state empty); dv_rc3=$?
 dv_id3=$(printf '%s\n' "$dv_o3" | sed -n 's/^published=\([^ ]*\) .*/\1/p'); dv_r3=$(dv_round -1)
-dv_ls=$(dv "$DVH" design-builds); dv_lrc=$?
-dv_ws2a=$(ws_requests "$DVL")
+dv_ws2b=$(ws_requests "$DVL"); dv_ls=$(dv "$DVH" design-builds); dv_lrc=$?
+dv_ws2a=$(ws_requests "$DVL"); dv_wc1=$(dv_ws_commits); dv_hd1=$(fake_head "$DVS")
 dv_o4=$(dv "$DVH" design-publish --folder web/design --page /options/ --page '/f/[id]' --changed-page /options/ --changed-page '/f/[id]' --changed-state a); dv_rc4=$?
 dv_r4=$(dv_round -1)
 # a revision with no --page keeps the round of the build it revises (sikstack's answer), and says so; one that names no
@@ -459,7 +459,7 @@ dv_o6=$(dv "$DVH" design-publish --folder web/design --revises "$dv_id5"); dv_rc
   && ok "a revision with no --page keeps its parent's round plus its changed pages and says so in one note; one naming no change gets one note, a flagged revision none, and flags on a first version one that they mark nothing" \
   || bad "round inheritance or its notes are wrong -- rc=$dv_rc5$dv_rc6 r5=[$dv_r5] o5=[$dv_o5] o6=[$dv_o6]"
 [ "$dv_rc1$dv_rc2$dv_rc3$dv_rc4$dv_lrc" = 00000 ] && [ "$(printf '%s\n' "$dv_o1" | grep -c '')" = 1 ] \
-  && [ "$dv_ws1" -gt "$dv_ws0" ] && [ "$dv_wc1" = "$dv_wc0" ] && [ "$dv_hd1" = "$dv_hd0" ] && [ "$dv_ws2a" = "$dv_ws1" ] \
+  && [ "$dv_ws1" -gt "$dv_ws0" ] && [ "$dv_wc1" = "$dv_wc0" ] && [ "$dv_hd1" = "$dv_hd0" ] && [ "$dv_ws2b" -gt "$dv_ws1" ] && [ "$dv_ws2a" = "$dv_ws2b" ] \
   && [ "$(sha_stdin < "$DVH/web/design/out/manifest.json")" = "$dv_m0" ] \
   && [ "$dv_r1" = '{"pages": ["/d/"], "states": {"/d/": ["empty", "full"]}, "title": "Round One"}' ] \
   && [ "$dv_r2" = '{"pages": ["/d/"], "states": {"/d/": ["empty", "full"]}, "changes": {"pages": ["/d/"], "states": {"/d/": ["full"]}}}' ] \
@@ -468,7 +468,7 @@ dv_o6=$(dv "$DVH" design-publish --folder web/design --revises "$dv_id5"); dv_rc
   && printf '%s\n' "$dv_ls" | grep -q "^$dv_id1 .* version=v1/3 title=\"Round One\" " \
   && printf '%s\n' "$dv_ls" | grep -q "^$dv_id2 .* version=v2/3 title=\"Round One\" " \
   && printf '%s\n' "$dv_ls" | grep -q "^$dv_id3 .* version=v3/3 title=\"Round Three\" " \
-  && ok "design-publish packs --title and --changed-page/--changed-state into manifest.round (leaving out/manifest.json untouched); v2 inherits v1's title, v3 overrides it; design-builds prints version=v<n>/<total> and title=\"...\"; 0 active co-work slices emits 1 line with 0 workspace commits while explicit --revises makes 0 workspace requests" \
+  && ok "design-publish packs --title and --changed-page/--changed-state into manifest.round (leaving out/manifest.json untouched); v2 inherits v1's title, v3 overrides it; design-builds prints version=v<n>/<total> and title=\"...\"; 0 active co-work slices emits 1 line with 0 workspace commits, with --revises or without" \
   || bad "title/changes publish or design-builds is wrong -- rc=$dv_rc1$dv_rc2$dv_rc3$dv_rc4$dv_lrc ws=$dv_ws0/$dv_ws1/$dv_ws2a wc=$dv_wc0/$dv_wc1 hd=$dv_hd0/$dv_hd1 r1=[$dv_r1] r2=[$dv_r2] r3=[$dv_r3] r4=[$dv_r4] ls=[$dv_ls]"
 # (b) pre-upload refusals (zero total HTTP requests, workspace + design, and dirty .sikstack/ truth untouched).
 cp "$DVH/.sikstack/docs/current/product.md" "$DVW/product.saved"

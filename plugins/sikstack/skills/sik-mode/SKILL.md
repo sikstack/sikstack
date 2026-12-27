@@ -11,7 +11,7 @@ Run `sikstack next` and route on what it prints. The operator's ask, if any: $AR
 
 - **`no sikstack workspace found`** → offer `sikstack init` (it makes `.sikstack/` here, hidden from git, and commits nothing in the repo); run it on the operator's yes, or at once when they already asked for work here. Then `sikstack next` again.
 - **`no active slice`** (nothing planned) with an ask → follow `${CLAUDE_PLUGIN_ROOT}/skills/create-phase/SKILL.md` for it. With no ask, say the workspace is idle and ask what to do.
-- **A phase in flight** (a current slice) → follow `${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/SKILL.md`.
+- **A phase in flight** (a `current_slice=`, or `waiting_on_operator=`: its stop, and what may go on beside it) → follow `${CLAUDE_PLUGIN_ROOT}/skills/do-whole-phase/SKILL.md`.
 - **`open_task=<T>`** → that task is in flight: finish it (below) before new work, unless the operator says otherwise.
 - **`commit_style=not agreed yet`** → never the session's first question: it rides on a phase's branch proposal (`create-phase`).
 

@@ -14,7 +14,7 @@ Ids, one per line, sorted (anything after two spaces is a note, not part of the 
   pins/<hash>[~k]  <first line>   each top-level statement of tests/static_pins*.py (Test 0 runs each as one check),
                                   hashed over its source with whitespace collapsed, so it survives a move to another
                                   file; the k-th repeat of one statement gets ~k
-  fixtures/<engine>/<case>  <want>  each case of tests/check_fixtures.mjs's table (ALL) whose engine's test passed in
+  fixtures/<engine>/<case>  <want>  each case of tests/check_fixtures.mjs's table (EXPECT) whose engine's test passed in
                                   the logs (27b chromium, 27d webkit): those tests print one PASS line for every case
 A cut line: `<id> => <replacing id> :: <proof>`. --renames t=s,...: a test split off s (5b off 5) counts as s, so
 smoke/5b/<m> matches smoke/5/<m> (repeats are re-numbered across the joined tests).
@@ -90,7 +90,7 @@ def pin_ids(plugin):
 def fixture_ids(plugin, raw):
     src = (plugin / "tests" / "check_fixtures.mjs").read_text(encoding="utf-8")
     cases = re.findall(r'"([^"]+)"', re.search(r"^const CASES = \[(.*?)\];", src, re.M | re.S).group(1))
-    table = re.search(r"^const ALL = \{(.*?)\n\}\[mode\];", src, re.M | re.S).group(1)
+    table = re.search(r"^const EXPECT = \{(.*?)\n\}\[mode\];", src, re.M | re.S).group(1)
     out = []
     for engine, body in re.findall(r"^\s*(\w+): \{(.*?)\n?\s*\},?$", table, re.M | re.S):
         test, line = FIXTURE_RUNS[engine]

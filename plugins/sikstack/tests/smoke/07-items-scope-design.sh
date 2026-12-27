@@ -195,7 +195,7 @@ echo "== Test 62b: size advice (0.66.0) -- check warns once for a durable doc or
 python3 "$PLUGIN/tests/size_advice_test.py" "$PLUGIN" && ok "size advice: tests/size_advice_test.py (its lines above)" || bad "size advice: tests/size_advice_test.py failed (its FAIL lines above)"
 
 # ---------------------------------------------------------------------------
-echo "== Test 13: design-sign, the one design command left (2.0.0) -- the ten canvas commands are gone from --help; an empty --words and a missing design folder refuse with nothing written; a real sign-off records the words verbatim, the product repo's HEAD, the folder's last commit and its uncommitted paths in the slice folder, and a second one is appended; the retired canvas record on disk is read by nothing (check passes over a broken one) =="
+echo "== Test 13: design-sign, the one design command left (2.0.0) -- the ten canvas commands are gone from --help; an empty --words and a missing design folder refuse with nothing written; a real sign-off records the words verbatim, the product repo's HEAD, the folder's last commit and its uncommitted paths in the slice folder, and a second one is appended; the retired canvas record on disk is read by nothing (check passes over a broken one); in a linked checkout it marks the slice's last recorded build on sikstack and prints it, and a mark that cannot be sent, or a build that cannot be the approved one, leaves the words recorded and one note =="
 newtmp DS
 mkhost "$DS/prod" || bad "design-sign probe: mkhost failed"
 dw() { ( cd "$DS/prod/.sikstack" && python3 "$ENG" "$@" ); }
@@ -248,6 +248,95 @@ assert last["uncommitted"] == want, last["uncommitted"]
 assert last["renamed"] == [{"path": "web/design/app/pa ge.tsx", "from": "web/design/app/page.tsx"}], last.get("renamed")
 assert all(os.path.exists(os.path.join(sys.argv[2], p)) for p in last["uncommitted"]), last["uncommitted"]
 PY
+# An unlinked checkout has nothing to mark: with no recorded publish one note says so, and with one (an older link's)
+# the words are recorded and the note names the link.
+printf '%s\n' "$s_out" | grep -q "^note: no build is marked as signed: this slice has no recorded publish" \
+  && printf '{"schema": 1, "slice": "P1.S1", "publishes": [{"build": "baaaaaaaaaaaaaaaaaaaaaaaaa"}]}' > "$(dirname "$SO")/design-publishes.json" \
+  && u_out=$(dw design-sign --slice P1.S1 --words "unlinked: yes" --folder web/design 2>&1) && rm "$(dirname "$SO")/design-publishes.json" \
+  && grep -q '"unlinked: yes"' "$SO" && ! grep -q marked_at "$SO" \
+  && printf '%s\n' "$u_out" | grep -q "^note: build baaaaaaaaaaaaaaaaaaaaaaaaa is not marked as signed yet: this checkout is not linked to sikstack .* The same command again sends only the mark\$" \
+  && ok "unlinked, design-sign records the words and says in one note that no build is marked, and why" \
+  || bad "design-sign in an unlinked checkout is wrong -- [$s_out] [$u_out]"
+# The mark, in a checkout linked to a fake sikstack of its own (tests/fake_sikstack.py).
+newtmp SGW; SGH="$SGW/prod"; SGX="$SGW/xdg"; SGK="sign-smoke-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+sg_scale0=$SIKSTACK_TEST_TIME_SCALE; export SIKSTACK_TEST_TIME_SCALE=1
+sg() { ( cd "$SGH" && XDG_CONFIG_HOME="$SGX" python3 "$ENG" "$@" ) 2>&1; }
+sg_build() { dp_build "$SGH/web/design" design/data/sample/recording.json "" "" "${1:-}"; }
+sg_commit() { printf '%s\n' "$1" > "$SGH/web/design/page.txt" && git -C "$SGH" add web && git -C "$SGH" commit -qm "$1"; }
+sg_id() { printf '%s\n' "$1" | sed -n 's/^published=\([^ ]*\) .*/\1/p'; }
+sg_sign() { sg design-sign --slice "${2:-P1.S1}" --words "$1" --folder web/design; }
+printf '%s\n' "$SGK" > "$SGW/key"; chmod 600 "$SGW/key"
+python3 "$REPO_ROOT/tests/fake_sikstack.py" --dir "$SGW/fake" --port-file "$SGW/port" --key-file "$SGW/key" \
+  --project proj-sg --org org-sg --lifetime 600 > "$SGW/fake.txt" 2>&1 &
+SG_PID=$!
+for _ in $(seq 1 100); do [ -s "$SGW/port" ] && break; sleep 0.1; done
+SGS="http://127.0.0.1:$(cat "$SGW/port" 2>/dev/null)"; SGO="$SGH/.sikstack/works/phases/active/P1/slices/P1.S1/design-signoff.json"
+sg_posts() { grep '"route": "design"' "$SGW/fake/requests.jsonl" | grep -c '/sign"' || true; }
+{ mkhost "$SGH" && mkdir -p "$SGH/web/design" && printf 'out/\n' > "$SGH/web/design/.gitignore" && sg_commit one \
+  && git -C "$SGH/.sikstack" add -A && git -C "$SGH/.sikstack" commit -q --allow-empty -m install \
+  && printf '%s\n' "$SGK" | sg link "$SGS/projects/proj-sg" --paste-key \
+  && sg phase new --phase P1 --name design --objective design && sg slice new --phase P1 --slice P1.S1 --name look --kind co-work \
+  && sg slice new --phase P1 --slice P1.S2 --name other --kind co-work && sg slice start P1.S1 && sg_build; } > "$SGW/setup.txt" 2>&1 \
+  || bad "design-sign mark probe: setup failed -- $(tail -3 "$SGW/setup.txt")"
+# (a) the last recorded publish is marked, also when it was made with --revises and no --slice; the same command again adds
+# nothing, other words are appended.
+sg_1=$(sg_id "$(sg design-publish --folder web/design)"); sg_2=$(sg_id "$(sg design-publish --folder web/design --revises none)")
+sg_a=$(sg_sign "approved"); sg_arc=$?; sg_a1=$(sg_sign "approved"); sg_a2=$(sg_sign "approved again"); sg_ls=$(sg design-builds)
+sg_held=$(curl -s "$SGS/_fake/file?path=works/phases/active/P1/slices/P1.S1/design-signoff.json" | python3 -c 'import base64,json,sys; print(" ".join(str(e.get("build")) + ("+" if e.get("marked_at") else "-") for e in json.loads(base64.b64decode(json.load(sys.stdin)["content"]))["signoffs"]))' 2>/dev/null)
+[ "$sg_arc" = 0 ] && [ -n "$sg_1" ] && [ -n "$sg_2" ] && [ "$sg_1" != "$sg_2" ] \
+  && printf '%s\n' "$sg_a" | sed -n 2p | grep -q "^marked=$sg_2 url=$SGS/projects/proj-sg/design/$sg_2 (later publishes no longer remove it)\$" \
+  && [ "$(printf '%s\n' "$sg_a" | grep -c '')" = 2 ] && printf '%s\n' "$sg_a1" | grep -q " signoffs=1 " && printf '%s\n' "$sg_a2" | grep -q " signoffs=2 " \
+  && printf '%s\n' "$sg_ls" | grep -q "^$sg_2 .* signed=yes " && ! printf '%s\n' "$sg_ls" | grep "^$sg_1 " | grep -q signed \
+  && [ "$sg_held" = "$sg_2+ $sg_2+" ] \
+  && ok "design-sign marks the slice's last publish (one made with --revises none and no --slice is recorded too), prints it, and sikstack holds the build's id and the mark's time in design-signoff.json; design-builds shows signed=yes" \
+  || bad "design-sign did not mark the last publish -- rc=$sg_arc builds=[$sg_1 $sg_2] held=[$sg_held] [$sg_a] [$sg_a1] [$sg_a2] [$sg_ls]"
+# (b) an older server, then a failed request: the words are recorded and the same command later sends only the mark.
+sg_3=$(sg_id "$(sg design-publish --folder web/design)"); fake_ctl "$SGS" '{"design_older": true}'
+sg_b=$(sg_sign "ship it"); sg_brc=$?; fake_ctl "$SGS" '{"design_older": false}'
+fake_ctl "$SGS" '{"design_answer": {"status": 503, "detail": "the design builds store is unavailable", "method": "POST"}}'
+sg_b2=$(sg_sign "ship it"); sg_brc=$sg_brc$?; sg_b3=$(sg_sign "ship it"); sg_brc=$sg_brc$?
+[ "$sg_brc" = 000 ] && printf '%s\n' "$sg_b" | grep -q " signoffs=3 " && printf '%s\n' "$sg_b2$sg_b3" | grep -c " signoffs=3 " | grep -q 2 \
+  && printf '%s\n' "$sg_b" | grep -q "^note: build $sg_3 is not marked as signed yet: this sikstack server is older and marks no build. The same command again sends only the mark\$" \
+  && printf '%s\n' "$sg_b2" | grep -q "^note: build $sg_3 is not marked as signed yet: sikstack refused (HTTP 503): the design builds store is unavailable (the words are recorded). The same" \
+  && printf '%s\n' "$sg_b3" | grep -q "^note: these words are recorded already: nothing is added but the build's mark\$" \
+  && printf '%s\n' "$sg_b3" | grep -q "^marked=$sg_3 " \
+  && ok "an older server or a failed request leaves the words recorded with one note, and the same command later appends nothing and sends only the mark" \
+  || bad "a mark that could not be sent is wrong -- rc=$sg_brc [$sg_b] [$sg_b2] [$sg_b3]"
+# (c) the mark still waiting when the folder and HEAD have moved on: the sign-off that approved the build marks it.
+sg_4=$(sg_id "$(sg design-publish --folder web/design)"); fake_ctl "$SGS" '{"design_older": true}'; sg_sign "good" >/dev/null
+fake_ctl "$SGS" '{"design_older": false}'; sg_commit "a rule after the sign-off"; sg_c=$(sg_sign "good"); sg_crc=$?
+[ "$sg_crc" = 0 ] && printf '%s\n' "$sg_c" | grep -q " signoffs=5 " && printf '%s\n' "$sg_c" | grep -q "^marked=$sg_4 " \
+  && printf '%s\n' "$sg_c" | grep -q "^note: it is marked by the sign-off of .*, not by this one: web/design changed between the build's commit" \
+  && ok "a mark that waited is sent by a later sign-off, judged by where the design stood when its words were said" \
+  || bad "the waiting mark was not sent -- rc=$sg_crc [$sg_c]"
+# (d) a build that cannot be shown to be the approved one: recorded, unmarked, one note with the reason, nothing sent.
+sg_build; sg_5=$(sg_id "$(sg design-publish --folder web/design)"); sg_n=$(sg_posts)
+printf 'edit\n' >> "$SGH/web/design/page.txt"; sg_d1=$(sg_sign "yes 1"); sg_drc=$?
+sg_commit "changed after the publish"; sg_d2=$(sg_sign "yes 2"); sg_drc=$sg_drc$?
+sg_build dirty; sg_6=$(sg_id "$(sg design-publish --folder web/design)"); sg_d3=$(sg_sign "yes 3"); sg_drc=$sg_drc$?
+sg_build; sg_7=$(sg_id "$(sg design-publish --folder web/design)"); sg_8=$(sg_id "$(sg design-publish --folder web/design --slice P1.S2 --revises "$sg_7")")
+sg_d4=$(sg_sign "yes 4"); sg_drc=$sg_drc$?; sg design-delete "$sg_7" >/dev/null; sg_d5=$(sg_sign "yes 5"); sg_drc=$sg_drc$?
+sg_no() { printf '%s\n' "$1" | sed -n 2p | grep -q "^note: build $2 was not marked as signed: $3. A later publish may remove it: " && [ "$(printf '%s\n' "$1" | grep -c '')" = 2 ]; }
+[ "$sg_drc" = 00000 ] && [ "$(sg_posts)" = "$sg_n" ] \
+  && sg_no "$sg_d1" "$sg_5" "web/design had uncommitted changes at the sign-off (web/design/page.txt)" \
+  && sg_no "$sg_d2" "$sg_5" "web/design changed between the build's commit [0-9a-f]* and the sign-off" \
+  && sg_no "$sg_d3" "$sg_6" "it was made from uncommitted changes" \
+  && sg_no "$sg_d4" "$sg_7" "its next version $sg_8 was out by then, and this slice has no record of it" \
+  && sg_no "$sg_d5" "$sg_7" "the project holds no such build any more" \
+  && python3 - "$SGO" <<'PY' && ok "design-sign marks no build when the folder changed after the publish, had uncommitted changes, the build was dirty, a next version was out or the build is gone: the words are recorded and one note says why" || bad "a build that cannot be the approved one is wrong -- rc=$sg_drc posts=$sg_n/$(sg_posts) [$sg_d1] [$sg_d2] [$sg_d3] [$sg_d4] [$sg_d5]"
+import json, sys
+last = json.load(open(sys.argv[1]))["signoffs"][-5:]
+assert [e["words"] for e in last] == [f"yes {n}" for n in range(1, 6)], last
+assert all(e["unmarked"] and "marked_at" not in e for e in last), last
+PY
+# (e) linked and offline: refused before anything is written, as every command is; the same command signs later.
+sg_sum=$(sha "$SGO"); fake_ctl "$SGS" '{"offline": true}'; sg_e=$(sg_sign "offline"); sg_erc=$?; sg_sum2=$(sha "$SGO")
+fake_ctl "$SGS" '{"offline": false}'; sg_e2=$(sg_sign "offline"); sg_e2rc=$?
+[ "$sg_erc" = 1 ] && [ "$sg_sum" = "$sg_sum2" ] && printf '%s\n' "$sg_e" | grep -q "nothing was changed" && [ "$sg_e2rc" = 0 ] \
+  && grep -q '"offline"' "$SGO" && ok "linked and offline, design-sign is refused with nothing written, and the same command signs later" \
+  || bad "the offline sign-off is wrong -- rc=$sg_erc/$sg_e2rc [$sg_e] [$sg_e2]"
+kill "$SG_PID" 2>/dev/null; wait "$SG_PID" 2>/dev/null
+export SIKSTACK_TEST_TIME_SCALE="$sg_scale0"
 mkdir -p "$DS/prod/.sikstack/docs/reference/design/jobs/01-x" && printf '{broken' > "$DS/prod/.sikstack/docs/reference/design/design.json" \
   && printf '{' > "$DS/prod/.sikstack/docs/reference/design/jobs/01-x/job.json"
 c_out=$(dw check 2>&1); c_rc=$?

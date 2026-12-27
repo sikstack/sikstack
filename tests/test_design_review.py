@@ -17,6 +17,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from server.design import manifest as manifests
+from server.design import pages, review
 from tests.test_design_builds import (  # noqa: F401 - the fixture
     _APP,
     LIST_MANIFEST,
@@ -26,8 +28,11 @@ from tests.test_design_builds import (  # noqa: F401 - the fixture
     _enter,
     _origin,
     _publish,
+    _tar,
     _ticket_url,
     db,
+    numbered,
+    store_as,
 )
 
 CSP = f"frame-ancestors 'self' {_APP}"
@@ -36,7 +41,7 @@ BASE_CSP = f"frame-ancestors {_APP}"
 FRAME_HTML = b"<!doctype html><title>review frame</title>"
 
 #: A round of two pages named against the manifest's order (the review order), one with states.
-ROUND_MANIFEST = {
+ROUND_MANIFEST = numbered({
     **MANIFEST,
     "pages": [
         {"name": "All pages", "entry": "/"},
@@ -51,7 +56,7 @@ ROUND_MANIFEST = {
         "directions": [{"key": "a", "label": "Calm", "entry": "/options/?direction=a"}],
     },
     "round": {"pages": ["/feedback/", "/system/"]},
-}
+})
 ROUND_FILES = {"feedback/index.html": b"<title>feedback</title>", "options/index.html": b"<title>options</title>"}
 
 
@@ -345,7 +350,7 @@ def test_the_upload_refuses_a_manifest_page_under_the_frames_prefix(db, frame):
     client, _engine, _tmp = db
     owner = _account(client)
     for entry in ("/_review/", "/_review/x/", "/%5Freview/x/"):
-        manifest = {**MANIFEST, "pages": [{"name": "Home", "entry": "/"}, {"name": "Mine", "entry": entry}]}
+        manifest = numbered({**MANIFEST, "pages": [{"name": "Home", "entry": "/"}, {"name": "Mine", "entry": entry}]})
         res = _publish(
             client, owner, manifest=manifest,
             extra={"_review/index.html": b"<title>mine</title>", "_review/x/index.html": b"<title>mine</title>"},
@@ -353,7 +358,7 @@ def test_the_upload_refuses_a_manifest_page_under_the_frames_prefix(db, frame):
         assert res.status_code == 400, (entry, res.status_code, res.text)
         assert "/_review/..." in res.text and entry in res.text, res.text
     # A path beside the prefix is the build's own.
-    beside = {**MANIFEST, "pages": [{"name": "Home", "entry": "/"}, {"name": "Beside", "entry": "/_review"}]}
+    beside = numbered({**MANIFEST, "pages": [{"name": "Home", "entry": "/"}, {"name": "Beside", "entry": "/_review"}]})
     res = _publish(client, owner, manifest=beside, extra={"_review.html": b"<title>beside</title>"})
     assert res.status_code == 201, res.text
 
@@ -461,7 +466,7 @@ def test_a_top_level_visit_to_a_frame_page_moves_into_the_frame(db, frame):
 
 
 def test_the_frames_read_names_the_pages_round_title_sharing_and_viewer(db, frame):
-    client, _engine, _tmp = db
+    client, engine, _tmp = db
     owner = _account(client)
     a = _round_build(client, owner)
     member = _member(client, owner, a)
@@ -498,7 +503,7 @@ def test_the_frames_read_names_the_pages_round_title_sharing_and_viewer(db, fram
     assert read["viewer"] == {"kind": "guest", "name": None} and read["shared"] is True
     assert email not in str(read)
 
-    # A manifest's junk is read as the page list reads it: no page at a host path, no bad state.
+    # A manifest stored before the upload read it strictly: its junk is left out, as in the page list.
     junk = {
         **MANIFEST,
         "pages": [
@@ -507,7 +512,8 @@ def test_the_frames_read_names_the_pages_round_title_sharing_and_viewer(db, fram
         ],
         "round": "nope",
     }
-    b = _publish(client, owner, manifest=junk).json()["build"]["id"]
+    b = _publish(client, owner).json()["build"]["id"]
+    store_as(engine, b, junk)
     read = _member(client, owner, b).get("/_review/api/build").json()
     assert read["pages"] == [
         {"name": "Home", "entry": "/", "states": [{"key": "a", "label": "A"}]},
@@ -517,42 +523,37 @@ def test_the_frames_read_names_the_pages_round_title_sharing_and_viewer(db, fram
 
 
 def test_the_frames_read_hands_the_rounds_states_through(db, frame):
-    client, _engine, _tmp = db
+    client, engine, _tmp = db
     owner = _account(client)
     # A round that names its states: the read keeps them, by entry, in the round's order.
     named = {**ROUND_MANIFEST, "round": {"pages": ["/feedback/", "/system/"], "states": {"/system/": ["full", "empty"]}}}
     a = _publish(client, owner, manifest=named, extra=ROUND_FILES).json()["build"]["id"]
     read = _member(client, owner, a).get("/_review/api/build").json()
     assert read["round"] == {"pages": ["/feedback/", "/system/"], "states": {"/system/": ["full", "empty"]}}
-    # Another shape is read as no states: the round's pages alone.
+    # Another shape, in a build stored before the upload refused it, is read as no states: the round's pages alone.
     odd = {**ROUND_MANIFEST, "round": {"pages": ["/feedback/", "/system/"], "states": {"/system/": "full"}}}
-    b = _publish(client, owner, manifest=odd, extra=ROUND_FILES).json()["build"]["id"]
+    b = _round_build(client, owner)
+    store_as(engine, b, odd)
     read = _member(client, owner, b).get("/_review/api/build").json()
     assert read["round"] == {"pages": ["/feedback/", "/system/"]}
 
 
-def test_the_rounds_states_are_kept_only_in_the_contracts_shape():
-    from server.design.review import round_states
+def test_the_rounds_states_are_kept_only_where_its_pages_have_them():
+    from server.design.manifest import read
 
-    names = ["/feedback/", "/system/"]
+    pages = ROUND_MANIFEST["pages"]
 
-    def read(states):
-        return round_states({"round": {"pages": names, "states": states}}, names)
+    def states(round_states, names=("/feedback/", "/system/")):
+        kept = read({"pages": pages, "round": {"pages": list(names), "states": round_states}}).round
+        return {entry: list(keys) for entry, keys in kept.states.items()}
 
-    assert read({"/system/": ["full", "empty"], "/feedback/": []}) == {"/system/": ["full", "empty"], "/feedback/": []}
-    # Not an object, an empty one, a value that is not a list, a key that is not a string, a list holding a
-    # non-string, an entry the round does not name: no states.
-    assert read(["full"]) is None
-    assert read({}) is None
-    assert read({"/system/": "full"}) is None
-    assert read({"/system/": {"full": 1}}) is None
-    assert read({1: ["full"]}) is None
-    assert read({"/system/": ["full", 2]}) is None
-    assert read({"/other/": ["full"]}) is None
-    # No round (no names), no states, a manifest that is not an object.
-    assert round_states({"round": {"pages": names, "states": {"/system/": ["full"]}}}, None) is None
-    assert round_states({"round": {"pages": names}}, names) is None
-    assert round_states("nope", names) is None
+    assert states({"/system/": ["full", "empty"], "/feedback/": []}) == {"/system/": ["full", "empty"]}
+    # Not an object, an empty one, a value that is not a list, a list with something that is no state of the page, an
+    # entry the round does not name: only what a page has is kept, and nothing raises.
+    for odd in (["full"], {}, {"/system/": "full"}, {"/system/": {"full": 1}}, {"/system/": [2, "gone"]}, {"/other/": ["full"]}, None):
+        assert states(odd) == {}, odd
+    assert states({"/system/": ["full", 2, "gone", "full"]}) == {"/system/": ["full"]}
+    assert states({"/system/": ["full"]}, names=["/feedback/"]) == {}
 
 
 def test_a_member_who_left_reads_nothing(db, frame):
@@ -578,6 +579,46 @@ def test_list_manifest_round_lands_on_its_one_page(db, frame):
     a = res.json()["build"]["id"]
     path, query = _framed_at(_enter(_origin(a), _ticket_url(client, owner, a)).headers["location"])
     assert path == "/_review/" and query == {"page": ["/system/"]}
+
+
+def _long_state(entry: str, over: int = 0) -> dict:
+    """A manifest whose one page, in its longest state at the longest width, is ``over`` past the limit as an address."""
+
+    widest = max(len(f"&width={w}") for w in review.WIDTHS)
+    key = "k" * (pages.MAX_NEXT - len(pages.frame_href(entry, "")) - widest + over)
+    states = [{"key": "a", "label": "A", "order": 1}, {"key": key, "label": "Long", "order": 2}]
+    return {**MANIFEST, "pages": [{"name": "Long", "entry": entry, "order": 1, "states": states}]}
+
+
+@pytest.mark.parametrize("entry", ["/system/", "/my%20page/", "/한글/"])
+def test_a_page_and_state_are_refused_when_their_address_at_a_width_is_over_the_limit(entry):
+    files = {"system/index.html", "my page/index.html", "한글/index.html"}
+    assert manifests.refusal(_long_state(entry), files) is None
+    line = manifests.refusal(_long_state(entry, 1), files)
+    assert line == (
+        f"the page {entry} is over 2,048 characters as the review frame's address, with its longest state and a width: "
+        'shorten its "entry", or its states\' "key"'
+    )
+    assert manifests.read(_long_state(entry, 1)).pages[0].states[1].label == "Long"  # stored before: it still opens
+
+
+def test_a_version_step_lands_on_the_longest_page_and_state_the_upload_takes(db, frame):
+    client, _engine, _tmp = db
+    owner = _account(client)
+    long = _long_state("/my%20page/")
+    key = long["pages"][0]["states"][1]["key"]
+    extra = {"my page/index.html": b"<title>long</title>"}
+    a = _publish(client, owner, manifest=long, extra=extra).json()["build"]["id"]
+    b = client.post(
+        f"/api/design/{owner['project']}/builds?revises={a}", content=_tar(manifest=long, extra=extra),
+        headers={**owner["key"], "Content-Type": "application/gzip"},
+    ).json()["build"]["id"]
+    for width in review.WIDTHS:
+        asked = f"/_review/api/version?build={a}&page=%2Fmy%2520page%2F&state={key}&width={width}"
+        step = _member(client, owner, b).get(asked)
+        assert step.status_code == 303, step.text
+        landed = _enter(_origin(a), step.headers["location"]).headers["location"]
+        assert _framed_at(landed) == ("/_review/", {"page": ["/my%20page/"], "state": [key], "width": [width]})
 
 
 def test_build_read_suppresses_changes_on_solo_and_v1_builds():

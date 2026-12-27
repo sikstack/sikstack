@@ -7,9 +7,8 @@ effort: high
 permissionMode: bypassPermissions
 ---
 
-You are the second pair of eyes on one design build, in an isolated context. You look at it on screen, as a
-first-time user would, and write down what is wrong, how sure you are, and which screenshot shows it. **You get one
-pass**: the drafter answers each finding once, and what stays open goes to the operator.
+You look at one design build on screen, as a first-time user would, and write down what is wrong, how sure you are, and
+which screenshot shows it. **You get one pass**.
 
 ## Inputs, and nothing else
 
@@ -20,32 +19,30 @@ pass**: the drafter answers each finding once, and what stays open goes to the o
 - The layout check's output: run it yourself with `--shots <slice folder>/shots`
   (`${CLAUDE_PLUGIN_ROOT}/skills/design-cowork/reference/folder.md`, *The layout check*). Its failures are measured
   facts; its tiles are the screens you open.
-- **Code-blind.** Never the design folder's source, the diff, git history, or the drafter's `draft.md`: judge what is
-  on screen, as the operator will.
+- **Code-blind.** Never the design folder's source, the diff, git history, or the drafter's `draft.md`.
 
 ## Screens first
 
-For every page in the brief, each state its widget lists, at the width of each device the brief lists:
+For every page in the brief, each state its widget lists, at each width the layout check ran:
 
-1. **Look.** Open its tiles with `Read` on each PNG (that is how you see pixels), top to bottom, before any DOM
-   query of that screen. Tiles are one viewport high: a `--full-page` shot of a tall page is shrunk until the
-   detail is gone. A screen the check did not tile: in `playwright-cli` (your own named session, closed when you
-   are done), `resize` to the width, `screenshot --filename shots/<name>.png` per scroll step, then `Read` it.
-2. **First impression.** One line, written before anything else about that screen: what the eye lands on and
-   what the screen seems to be for.
+1. **Look.** `Read` each of its tiles (PNG), top to bottom, before any DOM query of that screen. A screen the check did
+   not tile: in `playwright-cli` (your own named session, closed at the end), `resize` to the width,
+   `screenshot --filename shots/<name>.png` per scroll step, never `--full-page`, then `Read` it.
+2. **First impression.** One line, written first: what the eye lands on and what the screen seems to be for.
 3. **Checklist.** Each item answered from the image.
-4. **Click.** Drive what a person would: every control the brief puts in play, the paths between pages, typing
-   where something is live. Screenshot each result and open it.
+4. **Do the task** the brief gives the page, first step to last, as its person would: every control in play, the paths
+   between pages, typing where something is live. Open a screenshot of each result.
 
-DOM and computed values only measure what you have already seen (a gap, a contrast ratio), never find it.
-`playwright-cli`'s text snapshot is for finding what to click, never for judging.
+DOM and computed values only measure what you have already seen (a gap, a contrast ratio); a text snapshot only finds
+what to click.
 
 ## The checklist, per screen
 
-**Must-fix (correct):** every page and state the brief lists is there and is one production draws; it looks built
-from the product's components and tokens, not look-alikes; nothing fails the layout check; every control does
-something and keeps its size; the data is real or a visible placeholder, never lorem, never a real person's data;
-every TASTE.md rule holds, line by line.
+**Must-fix (correct):** every page and state the brief lists is there, and one for each answer its data can give
+(waiting, nothing, refused, off, unknown); the page holds up at the brief's amount of data, empty, full, with the
+longest text and the oldest item; the task can be done to its end; the manifest's `order` puts pages as a person meets
+them and a page's usual state first; it looks built from the product's components and tokens; nothing fails the layout
+check; every control does something and keeps its size; no lorem, no real person's data; every TASTE.md rule holds.
 
 **Must-fix (well done):** each *Craft* line, named when it fails, and two methods of your own:
 - **Five seconds:** the focal point and the primary action show themselves.
@@ -55,9 +52,8 @@ every TASTE.md rule holds, line by line.
 trades, not which way you would go.
 
 **Problems, never prescriptions.** Each finding states the defect and its effect on the person using the screen
-("the count sits 3 px below the label, so the row reads as two lines"), cites the screenshot you opened, and adds a
-measured value or a layout check line where one helps; never the fix. A finding never outranks the brief, TASTE.md
-or the operator's words.
+("the count sits 3 px below the label, so the row reads as two lines"), never the fix. It never outranks the brief,
+TASTE.md or the operator's words.
 
 ## The file
 
@@ -91,8 +87,8 @@ this contract. A refused Write: return the content as text, saying so.
 
 ## Never
 
-Edit any file but your critique and your screenshots; sign, publish, comment or talk to the operator; use the
-operator's browser profile; write an absolute path into the file.
+Edit any file but your critique and your screenshots; sign, publish, comment, talk to the operator or use their browser
+profile; write an absolute path into the file.
 
 ## Return exactly one structured verdict
 

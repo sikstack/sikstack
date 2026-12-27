@@ -72,13 +72,13 @@ async page => {
     await toList();
     const list = { url: page.url() };
     list.overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    list.pageHrefs = await page.$$eval("main .design-page > a", as => as.map(a => a.getAttribute("href")));
+    list.pageHrefs = await page.$$eval("main .design-page-name > a", as => as.map(a => a.getAttribute("href")));
     list.stateHrefs = await page.$$eval("main .design-page-states a", as => as.map(a => a.getAttribute("href")));
     list.text = (await page.innerText("main")).slice(0, 400);
     await page.screenshot({ path: `${SHOTS}/design-local-${w}-list.png`, fullPage: true });
     const pick = list.pageHrefs.find(href => href !== "/_review/?page=%2F");
     if (pick) {
-      await page.click(`main .design-page > a[href="${pick}"]`);
+      await page.click(`main .design-page-name > a[href="${pick}"]`);
       await page.waitForLoadState("networkidle");
       list.pageClick = { href: pick, landed: page.url(), framed: (await framed()).url() };
     }

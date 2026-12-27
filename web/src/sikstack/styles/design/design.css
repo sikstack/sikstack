@@ -1,5 +1,5 @@
-/* sikstack — the Design service's sheet (P77, next version for P170-v1): the project's Design list and a build's
-   viewer (`next/sikstack/design/list.tsx`, `next/sikstack/design/viewer.tsx`). Scoped like every system sheet:
+/* sikstack — the Design service's sheet: the project's Design list and a build's
+   viewer (`src/sikstack/design/list.tsx`, `src/sikstack/design/viewer.tsx`). Scoped like every system sheet:
    it applies inside a `.ui` root and stops at `[data-ui-legacy]`. It declares no custom property. */
 @scope (.ui) to ([data-ui-legacy]) {
 
@@ -63,7 +63,7 @@
 .design-frame { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); }
 .design-frame > iframe { display: block; width: 100%; height: 36em; border: 0; }
 
-/* Changed or All (`next/sikstack/design/shown.tsx`): each word's count of states, quieter than the word */
+/* Changed or All (`src/sikstack/design/shown.tsx`): each word's count of states, quieter than the word */
 .design-shown-n { margin-left: var(--space-1); color: var(--ink-2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; font-weight: 400; }
 
 /* the manifest's pages, optionally grouped by Changed in vN vs Unchanged */
@@ -74,34 +74,40 @@
 .design-pages-group.is-changed { color: var(--accent); }
 .design-pages-list { margin: 0; padding: 0; list-style: none; }
 .design-page { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--space-4); padding-block: 0; }
+/* a page's number hangs before its name; the route (stacked) and the states start under the name */
+.design-page-name { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
+.design-page-n { flex: none; width: calc(var(--space-6) - var(--space-3)); color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right; }
 .design-page > .mono { min-width: 0; padding-block: var(--space-3); overflow-wrap: anywhere; text-align: right; }
-.design-page.is-unchanged > .link-strong { color: var(--ink-2); }
-.design-page.is-unchanged > .link-strong:hover { color: var(--ink); }
+.design-page.is-unchanged .link-strong { color: var(--ink-2); }
+.design-page.is-unchanged .link-strong:hover { color: var(--ink); }
 .design-page.has-copy { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%) auto; align-items: baseline; }
 .design-page-copy { flex: none; }
 .design-page.has-copy > .design-page-copy-failed { grid-column: 1 / -1; margin: 0 0 var(--space-3); }
 /* a page's states: flat list on v1, or grouped Changed in vN / Unchanged on v2+ */
 .design-page-states { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 0 var(--space-3); min-width: 0;
-  margin: 0; padding: 0 0 var(--space-2); list-style: none; }
+  margin: 0; padding: 0 0 var(--space-2) var(--space-6); list-style: none; }
+.design-page-states > li { display: flex; align-items: baseline; gap: var(--space-1); min-width: 0; }
+.design-state-n { flex: none; color: var(--ink-2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .design-page-states a { display: inline-flex; align-items: center; min-height: 1.5rem; }
 .design-page.has-copy > .design-page-states,
 .design-page.has-copy > .design-page-state-groups { grid-column: 1 / -1; }
-.design-page-state-groups { display: flex; flex: 1 0 100%; flex-direction: column; gap: var(--space-2); min-width: 0; padding: 0 0 var(--space-3); }
+.design-page-state-groups { display: flex; flex: 1 0 100%; flex-direction: column; gap: var(--space-2); min-width: 0; padding: 0 0 var(--space-3) var(--space-6); }
 .design-state-group { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .design-state-group-label { color: var(--ink-2); font-size: var(--fs-meta); font-weight: 500; line-height: var(--lh-meta); }
 .design-state-group-label.is-changed { color: var(--accent); }
-.design-state-group > .design-page-states { padding-bottom: 0; }
+.design-state-group > .design-page-states { padding: 0; }
 .design-state-changed { gap: var(--space-1); font-weight: 500; }
+.design-page-states a.design-state-changed { align-items: baseline; }
 .design-state-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .design-state-unchanged { color: var(--ink-2); text-decoration-color: var(--edge); }
 .design-state-unchanged:hover { color: var(--accent); text-decoration-color: currentColor; }
 /* every manifest string breaks anywhere rather than scroll the page sideways */
-#design-options, .design-direction-head > .link-strong, .design-page > .link-strong, .design-page-states a {
+#design-options, .design-direction-head > .link-strong, .design-page-name > .link-strong, .design-page-states a {
   overflow-wrap: anywhere; }
 @container dpages (max-width: 40em) {
   .design-page { flex-direction: column; align-items: flex-start; }
-  .design-page > .link-strong { padding-block: var(--space-2); }
-  .design-page > .mono { margin-top: calc(-1 * var(--space-2)); padding-block: 0 var(--space-3); text-align: left; }
+  .design-page-name > .link-strong { padding-block: var(--space-2); }
+  .design-page > .mono { margin-top: calc(-1 * var(--space-2)); padding: 0 0 var(--space-3) var(--space-6); text-align: left; }
   .design-page.has-copy { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
   .design-page.has-copy > .mono { grid-column: 1 / -1; grid-row: 2; }
 }

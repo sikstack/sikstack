@@ -54,6 +54,7 @@ from tests.test_design_builds import (  # noqa: F401 - the fixture
     _origin,
     _publish,
     db,
+    store_as,
 )
 from tests.test_design_review import (  # noqa: F401 - the fixture
     ROUND_FILES,
@@ -452,6 +453,34 @@ def test_over_the_caps_and_unknown_pins_are_refused_with_a_clear_status(db, fram
     monkeypatch.setattr(notes, "MAX_NOTES", 1)
     capped = _note(guest, a, "one more")
     assert capped.status_code == 409 and "most notes" in capped.json()["detail"]
+
+
+def test_a_pin_names_a_page_and_a_state_as_the_builds_one_reading_keeps_them(db, frame):
+    """A build stored before an upload was read strictly: a pin goes where the frame's own pages and states are."""
+
+    client, engine, _tmp = db
+    owner = _account(client)
+    a = _round_build(client, owner)
+    store_as(engine, a, {
+        **ROUND_MANIFEST,
+        "pages": [
+            "junk",
+            {"name": "Mine", "entry": "/_review/x/"},
+            {"name": "System", "entry": "/system/", "states": [{"key": "full", "label": "Full"}, {"key": "bare"}]},
+            {"name": "Feedback", "entry": "/feedback/", "states": "none"},
+        ],
+        "round": {"pages": ["/system/", "/gone/"]},
+    })
+    member = _member(client, owner, a)
+    read = member.get("/_review/api/build").json()
+    assert read["round"] == {"pages": ["/system/"]}
+    assert [p["states"] for p in read["pages"]] == [[{"key": "full", "label": "Full"}], []]
+
+    assert _pinned(member, a, "/system/", "full") == 1
+    # A state the reading drops, a page outside the round, one it drops, one the round alone names.
+    for entry, state in (("/system/", "bare"), ("/system/", None), ("/feedback/", None), ("/_review/x/", None), ("/gone/", None)):
+        res = _send(member, a, "@1 here", [_draft(1, entry, state)])
+        assert res.status_code == 422, (entry, state, res.text)
 
 
 # -- 5. the rate limit -----------------------------------------------------------------------------

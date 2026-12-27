@@ -67,7 +67,7 @@ call("PUT", "/app/reader/positions", {"org": org, "project": "atlas", "doc": "20
 ws = call("POST", f"/app/projects/{pid}/credentials", {"name": "ws", "scope": "workspace"}, token=other)["key"]
 files = {"index.html": b"<!doctype html><title>home</title>", "manifest.json": json.dumps({
     "$design": "sikstack-design-build", "source": {"repo": "atlas", "commit": "c0ffee1", "branch": "main", "dirty": False},
-    "recording": {"file": "design/data/sample/recording.json", "name": "sample"}, "pages": [{"name": "Home", "entry": "/"}]}).encode()}
+    "recording": {"file": "design/data/sample/recording.json", "name": "sample"}, "pages": [{"order": 1, "name": "Home", "entry": "/"}]}).encode()}
 buf = io.BytesIO()
 with tarfile.open(fileobj=buf, mode="w:gz") as tar:
     for name, data in files.items():

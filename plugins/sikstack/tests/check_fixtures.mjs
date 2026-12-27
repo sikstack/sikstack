@@ -48,9 +48,7 @@
 //     modal-behind, inert-region ok; modal-inside, modal-front FAIL target at w=375 webkit (as in Chrome)
 // Needs node and playwright-cli; webkit also needs the check's WebKit driver (the smoke runs it only when the driver
 // is already installed: check.mjs's webkitReady()).
-//   node tests/check_fixtures.mjs chromium|webkit [--part i/N] [<check.mjs>]   (default: the plugin's templates/design/check.mjs)
-// --part i/N checks only the i-th of N slices of the mode's pages (every N-th page from the i-th), so N runs at once,
-// each its own check.mjs and playwright-cli session, together check every page.
+//   node tests/check_fixtures.mjs chromium|webkit [<check.mjs>]   (default: the plugin's templates/design/check.mjs)
 // Prints "<mode> ok", or each problem and exits 1; exits 2 when the check itself fails to run. CHECK_FIXTURES_OUT=<dir>
 // keeps the check's crops there; CHECK_FIXTURES_VERBOSE=1 prints its output.
 import { spawn } from "node:child_process";
@@ -62,13 +60,9 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mode = process.argv[2];
-const rest = process.argv.slice(3);
-const partAt = rest.indexOf("--part");
-const part = partAt < 0 ? "1/1" : rest.splice(partAt, 2)[1] ?? "";
-const [partI, partN] = part.split("/").map(Number);
-const check = path.resolve(rest[0] ?? path.join(here, "..", "templates", "design", "check.mjs"));
-if ((mode !== "chromium" && mode !== "webkit") || !/^\d+\/\d+$/.test(part) || partI < 1 || partI > partN) {
-  console.log("usage: node check_fixtures.mjs chromium|webkit [--part i/N] [<check.mjs>]");
+const check = path.resolve(process.argv[3] ?? path.join(here, "..", "templates", "design", "check.mjs"));
+if (mode !== "chromium" && mode !== "webkit") {
+  console.log("usage: node check_fixtures.mjs chromium|webkit [<check.mjs>]");
   process.exit(2);
 }
 const page = (style, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>f</title><style>body{margin:0;padding:16px;background:#fff;color:#111;font:16px/1.5 sans-serif} ${style}</style></head><body>${body}</body></html>`;
@@ -151,7 +145,7 @@ const HINT = {
   "nf%24slug": "/nf$slug/index.html",
 };
 const CASES = ["headtop-link", "headtop-text", "sticky-text", "footcover", "bar-end", "badge-link", "badge-text", "straywithopen", "zerowrap", "disabledpair", "sheet-unopened"];
-const ALL = {
+const EXPECT = {
   chromium: {
     labels: "fail", link: "fail", barstuck: "fail", stray: "fail", ...Object.fromEntries(CASES.map((c) => [c, "fail"])),
     skip: "ok", bar: "ok", "head-kept": "ok", "sticky-head": "ok", menu: "ok", "menu-controls": "ok", "sheet-scrolled": "ok", "tiles-broken": "ok", "tiles-fixed": "ok",
@@ -160,7 +154,6 @@ const ALL = {
   },
   webkit: { "tiles-broken": "webkit-only", "tiles-fixed": "ok", "headtop-link": "webkit-too", "modal-behind": "ok", "modal-inside": "target", "modal-front": "target", "inert-region": "ok" },
 }[mode];
-const EXPECT = Object.fromEntries(Object.entries(ALL).filter((_, k) => k % partN === partI - 1));
 
 const server = createServer((req, res) => {
   const name = new URL(req.url, "http://x").pathname.replace(/^\/|\/$/g, "");

@@ -4,7 +4,7 @@
 
 `run.sh workspace <dir>` makes that checkout: a scratch repo with a `sikstack init` workspace (the branch's engine), linked to the test account's project `sikstack` by a workspace key it mints through the API and hands to `link` on stdin. The key stays in the home's XDG folder (0700, its file 0600), which `down` removes. `run.sh signin other` signs a second account (its own org, a member of nothing here) into `$SESSION-other`; `run.sh api <method> <path> [json]` calls the API as the test account. Every build is made in a scratch copy of `web/` (deleted when the block ends), never in the design folder itself.
 
-**Drive it:** publish four builds (one with the plugin's options page, one from a `design/data/local/` recording, one carrying a test script, one to delete) and an oversized folder; then the printed URL (the build's viewer), its friendly `host=` and the bare build host (a 403 linking to it), and an old host's 404 (the build is newer than the cutover); the viewer's pages, states and options (framed from a frame session's host, with no cookie); each page opened top level from the viewer, in the build's review frame (`/_review/`), a state picked from its states menu; a non-member, a share link on and off (each share link landing in the review frame, the page list still open to it); the private build; the test script against the member's session; the size cap and `design-delete`; the list and the viewer at 1440 and 375; a round's build (`--page` twice): its viewer's two rows and count with no options section and nothing of the whole design, the old every-page address landing on it, its share list signed out (the round alone, `/_pages?all=1` the same body); a build without a round (every page, in the viewer and on its share list); an options-only round (`--page <options entry>`): the options alone.
+**Drive it:** publish four builds (one with the plugin's options page, one from a `design/data/local/` recording, one carrying a test script, one to delete) and an oversized folder; then the printed URL (the build's viewer), its friendly `host=` and the bare build host (a 403 linking to it), and an old host's 404 (the build is newer than the cutover); the viewer's pages, states and options (framed from a frame session's host, with no cookie); each page opened top level from the viewer, in the build's review frame (`/_review/`), a state picked from its states menu; a non-member, a share link on and off (each share link landing in the review frame, the page list still open to it); the private build; the test script against the member's session; the size cap and `design-delete`; the list and the viewer at 1440 and 375; a round's build (`--page` twice): its viewer's two rows and count with no options section and nothing of the whole design, the old every-page address landing on it, its share list signed out (the round alone, `/_pages?all=1` the same body); a build without a round (every page, in the viewer and on its share list); an options-only round (`--page <options entry>`): the options alone; a build with no `order` on a page, then on a state (each refused in one line), one listed by its numbers, and that one signed (`design-sign`), still listed and open after 12 more publishes.
 
 ```bash drive
 OTHER="$SESSION-other"; GUEST="$SESSION-guest"
@@ -80,7 +80,7 @@ mkdir -p "$SCR/web/design/data/local" && cp "$SCR/web/design/data/sample/recordi
 mkdir -p "$SCR/private" && mv "$SCR/web/design/out" "$SCR/private/out" && source_of "$SCR/private"
 # (c) the test script: posts, a form post, reads and document.cookie against the app, from the build's own host
 mkdir -p "$SCR/attack/out"
-printf '{"$design": "sikstack-design-build", "recording": {"file": "design/data/sample/recording.json"}, "pages": [{"name": "Attack", "route": "/", "entry": "/"}]}\n' >"$SCR/attack/out/manifest.json"
+printf '{"$design": "sikstack-design-build", "recording": {"file": "design/data/sample/recording.json"}, "pages": [{"order": 1, "name": "Attack", "route": "/", "entry": "/"}]}\n' >"$SCR/attack/out/manifest.json"
 cat >"$SCR/attack/out/index.html" <<'HTML'
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Attack build</title></head>
@@ -218,7 +218,7 @@ see 'document.querySelectorAll("iframe").length === 3' '[...document.querySelect
 js '() => { window.scrollTo(0, 0); return true; }' >/dev/null
 shot 02-options --full-page
 noerrors
-links=$(js '() => JSON.stringify([...document.querySelectorAll(".design-pages > .design-page > a")].map(a => [a.textContent, a.getAttribute("href")]))' \
+links=$(js '() => JSON.stringify([...document.querySelectorAll(".design-pages > .design-page > .design-page-name > a")].map(a => [a.textContent, a.getAttribute("href")]))' \
   | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))')
 manifest=$("$RUN" api GET "/app/projects/$PROJECT/design/builds/$OPT" | sed 1d)
 python3 - "$manifest" "$links" <<'PY' >"$EV/pages.tsv"
@@ -444,7 +444,7 @@ rm=$("$RUN" api GET "/app/projects/$PROJECT/design/builds/$RND" | sed 1d)
 must "the round's manifest names the two pages' entries, in the manifest's order" "$rm" \
   '[p["route"] for p in d["manifest"]["pages"] if p["entry"] in d["manifest"]["round"]["pages"]] == ["'"$WS_ROUTE"'", "'"$DB_ROUTE"'"] and len(d["manifest"]["round"]["pages"]) == 2'
 ALL=$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])["manifest"]["pages"]))' "$rm")
-rows() { js '() => JSON.stringify([...document.querySelectorAll(".design-pages > .design-page > a")].map(a => a.textContent))' | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))'; }
+rows() { js '() => JSON.stringify([...document.querySelectorAll(".design-pages > .design-page > .design-page-name > a")].map(a => a.textContent))' | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))'; }
 NOWHOLE=("!document.body.innerText.includes('whole design')" "!document.body.innerText.includes('Every page')" \
   '!document.querySelector("a[href$=\"/pages\"]")')
 for size in "1440 900" "375 812"; do
@@ -462,7 +462,7 @@ for size in "1440 900" "375 812"; do
 done
 pw resize 1440 900
 pw goto "$VIEW/$RND"
-wsrow=$(js '() => document.querySelector(".design-pages > .design-page > a").getAttribute("href")' | tr -d '"')
+wsrow=$(js '() => document.querySelector(".design-pages > .design-page > .design-page-name > a").getAttribute("href")' | tr -d '"')
 page=$(visit "$SESSION" "$WEB$wsrow")
 must "a round row (Workspace · Agenda) opens framed on the build's host" "$page" 'd["status"] == 200 and d["url"].startswith("'"$(host "$RND")"'/_review/?page=%2Fprojects%2F")'
 echo "round: the viewer lists the round's 2 pages of $ALL, no options, nothing of the whole design"
@@ -528,10 +528,60 @@ noerrors
 echo "round: an options-only round shows the options alone"
 playwright-cli -s="$GUEST" close >/dev/null 2>&1 || true
 
+# 10. The order, and a signed build. A build whose page, then whose state, has no "order" is refused in one line naming
+#     the first and what to write, and nothing is stored; one whose numbers do not follow the manifest is listed by them
+#     and opens on the first. Then the slice's build is signed (design-sign prints it) and 12 more are published: the
+#     signed one is still in design-builds and still opens, and the project's oldest unsigned ones are gone.
+DF="$WS/web/design"; mkdir -p "$DF/out"
+( cd "$WS" && printf 'out/\n' >web/design/.gitignore && echo page >web/design/page.txt && git add web \
+  && git -c user.name=verify -c user.email=verify@example.invalid commit -qm "design: the folder" ) >>"$EV/run.log" 2>&1
+small() { # pages (JSON): $DF/out holds them, one file each, built from the checkout's HEAD
+  python3 - "$DF/out" "$(git -C "$WS" rev-parse HEAD)" "$1" <<'PY'
+import json, pathlib, sys
+out, commit, pages = pathlib.Path(sys.argv[1]), sys.argv[2], json.loads(sys.argv[3])
+for p in pages:
+    f = out / p["entry"].strip("/") / "index.html"; f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f"<!doctype html><meta charset='utf-8'><title>{p['name']}</title><h1>{p['name']}</h1>")
+(out / "manifest.json").write_text(json.dumps({"$design": "sikstack-design-build", "source": {"commit": commit, "branch": "main", "dirty": False},
+    "recording": {"file": "design/data/sample/recording.json"}, "pages": pages}))
+PY
+}
+rowsb() { sk design-builds | sed -n 's/^\([a-z0-9]*\) url=.*/\1/p'; }
+before=$(rowsb)
+refused_for() { # pages, what the line must hold: the publish is refused in one line under 300 characters, nothing stored
+  small "$1"; local out rc=0; out=$(sk design-publish --folder web/design 2>&1) || rc=$?; printf '%s\n' "$out" | tee -a "$EV/order-refusals.txt"
+  [ "$rc" = 1 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] && printf '%s' "$out" | grep -qF "$2" && printf '%s' "$out" | grep -qF 'write "order"' \
+    && [ "$(rowsb)" = "$before" ] || { echo "not refused as it should be (wanted: $2)"; exit 1; }
+}
+refused_for '[{"name": "Home", "entry": "/"}, {"name": "Second", "entry": "/second/"}]' 'the page / has no "order"'
+refused_for '[{"order": 1, "name": "Home", "entry": "/", "states": [{"key": "empty", "label": "Empty"}]}]' 'the state empty of the page / has no "order"'
+small '[{"order": 9, "name": "Last", "entry": "/"}, {"order": 1, "name": "First", "entry": "/first/", "states": [{"order": 2, "key": "b", "label": "Second state"}, {"order": 1, "key": "a", "label": "First state"}]}]'
+sk phase new --phase P1 --name "Design round" --objective "sign a build" >>"$EV/run.log" 2>&1
+sk slice new --phase P1 --slice P1.S1 --name "look" --kind co-work >>"$EV/run.log" 2>&1
+SIGNED=$(sk design-publish --folder web/design --slice P1.S1 --revises none | tee -a "$EV/publish.log" | sed -n 's/^published=\([a-z0-9]*\) .*/\1/p')
+pw goto "$VIEW/$SIGNED"
+see "$(shows "2 pages")"
+must "the viewer lists the pages by their numbers" "$(rows)" 'd == ["First", "Last"]'
+sm=$("$RUN" api GET "/app/projects/$PROJECT/design/builds/$SIGNED" | sed 1d)
+must "the states come by their numbers" "$sm" '[s["key"] for s in d["manifest"]["pages"][0]["states"]] == ["a", "b"]'
+sk design-sign --slice P1.S1 --words "approved: this one" --folder web/design | tee "$EV/design-sign.txt"
+grep -q "^marked=$SIGNED url=$VIEW/$SIGNED " "$EV/design-sign.txt" || { echo "design-sign did not print the marked build"; exit 1; }
+for i in $(seq 1 12); do
+  sk design-publish --folder web/design --slice P1.S1 --revises none >>"$EV/publish.log" || { echo "publish $i of 12 failed"; exit 1; }
+done
+sk design-builds | tee "$EV/builds-after.log"
+grep -q "^$SIGNED .* signed=yes " "$EV/builds-after.log" || { echo "the signed build was dropped"; exit 1; }
+if grep -q "^$ATK " "$EV/builds-after.log"; then echo "no old unsigned build was dropped"; exit 1; fi
+page=$(visit "$SESSION" "$VIEW/$SIGNED")
+must "the signed build still opens after 12 more publishes" "$page" 'd["status"] == 200 and "2 pages" in d["text"]'
+noerrors
+shot "10-signed-1440"
+echo "order and sign: two refusals, a build read by its numbers, the signed build kept"
+
 pw resize 1440 900
 pw goto "$VIEW"
 pw screenshot --filename="$EV/design-service.png"
 echo "design-service: PASS"
 ```
 
-**Proof:** the block ends `design-service: PASS`, each step's `ok` line in the log above it. In `$EV`: `design-service-01-printed-url.png` (the URL `design-publish` printed, opened by the member: the viewer), `design-service-01-bare-host.png` (the build's own host without a ticket: a 403 whose one link is the viewer), `design-service-02-options.png` (the three directions side by side, full height, no bar), `design-service-02-page-<n>.png` (each manifest page in the review frame, a state picked from its states menu), `design-service-03-guest-system.png` (a signed-out browser on System by its copy link, framed), `design-service-04-private.png`, `design-service-08-list-<1440|375>.png`, `design-service-08-viewer-<1440|375>.png` and `design-service-08-viewer-shared-375.png`; `design-service-09-round-<1440|375>.png` (a `--page` build's viewer: the round's two pages with their states first under the header, no options section, nothing of the whole design), `design-service-09-old-address-1440.png` (the old `…/<build>/pages` address, landed on that viewer), `design-service-09-share-round-<1440|375>.png` (its share list, signed out: the round alone), `design-service-09-no-round-1440.png` (a build without a round: every page) and `design-service-09-options-round-1440.png` (an options-only round: the directions, "The options above"); `frames.json` (every request the viewer's frames made on the user-pages domain, with the cookies each carried: none, and a page and state opened inside a frame), `legacy-body.txt` (an old host's 404 body: none of the build), `attack.json` (the script's own results and every response it caused, with the cookies each request carried; the build is another site, so its form post carries no session cookie) and `attack-web.log` (the app's answers to its posts: 403, or 415 for a content type the route refuses first; the JSON and server-action posts never sent, stopped at the browser's preflight); `publish.log`, `pages.tsv`, `console.log`. The linked checkout is `$EV/design-ws` (no key in it). A run takes about two minutes, most of it the two design builds.
+**Proof:** the block ends `design-service: PASS`, each step's `ok` line in the log above it. In `$EV`: `design-service-01-printed-url.png` (the URL `design-publish` printed, opened by the member: the viewer), `design-service-01-bare-host.png` (the build's own host without a ticket: a 403 whose one link is the viewer), `design-service-02-options.png` (the three directions side by side, full height, no bar), `design-service-02-page-<n>.png` (each manifest page in the review frame, a state picked from its states menu), `design-service-03-guest-system.png` (a signed-out browser on System by its copy link, framed), `design-service-04-private.png`, `design-service-08-list-<1440|375>.png`, `design-service-08-viewer-<1440|375>.png` and `design-service-08-viewer-shared-375.png`; `design-service-09-round-<1440|375>.png` (a `--page` build's viewer: the round's two pages with their states first under the header, no options section, nothing of the whole design), `design-service-09-old-address-1440.png` (the old `…/<build>/pages` address, landed on that viewer), `design-service-09-share-round-<1440|375>.png` (its share list, signed out: the round alone), `design-service-09-no-round-1440.png` (a build without a round: every page) and `design-service-09-options-round-1440.png` (an options-only round: the directions, "The options above"); `design-service-10-signed-1440.png` (the signed build after 12 more publishes), `order-refusals.txt`, `design-sign.txt` and `builds-after.log` (`signed=yes`); `frames.json` (every request the viewer's frames made on the user-pages domain, with the cookies each carried: none, and a page and state opened inside a frame), `legacy-body.txt` (an old host's 404 body: none of the build), `attack.json` (the script's own results and every response it caused, with the cookies each request carried; the build is another site, so its form post carries no session cookie) and `attack-web.log` (the app's answers to its posts: 403, or 415 for a content type the route refuses first; the JSON and server-action posts never sent, stopped at the browser's preflight); `publish.log`, `pages.tsv`, `console.log`. The linked checkout is `$EV/design-ws` (no key in it). A run takes about two minutes, most of it the two design builds.

@@ -1,8 +1,8 @@
 # design-cowork — a copy on a claude.ai canvas
 
-One artboard per page and state holds its 1440, 768 and 375
-full-page shots side by side, for teammates to comment on in claude.ai. The design folder stays the source, and the
-clickable build stays the sikstack web viewer's share link.
+One artboard per page and state holds its full-page shots side by side, one at each width the folder's `TASTE.md`
+rules for the page (1440, 768 and 375 when it rules none), for teammates to comment on in claude.ai. The design folder
+stays the source, and the clickable build stays the sikstack web viewer's share link.
 
 It needs a session with the Artifact tool; without it, say so and offer sikstack web (`design-publish`). The tool takes
 canvas files only when you write them with your own file tool, so the script writes a plan, and you write the files

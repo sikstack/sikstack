@@ -10,8 +10,8 @@ from wf_stamp import engine_mutation, engine_stale, write_json
 from wf_ids import all_active_phases, append_event, phase_dirs, phase_execution, slice_dirs
 from wf_gitio import _branch_exists, _git, _git_available
 from wf_select import (
-    acceptance_gate_is_open, current_stream, phase_acceptance, phase_declared, ready_set, resolve_current, _slice_ids,
-    STOP_STATUSES, stream_phases, wave_held,
+    acceptance_gate_is_open, current_stream, goes_on_beside, phase_acceptance, phase_declared, ready_set, resolve_current,
+    _slice_ids, slice_declared, STOP_STATUSES, stream_phases, wave_held,
 )
 from wf_notebook import notebook_step
 from wf_section import rebuild_index_and_state
@@ -79,7 +79,12 @@ def wave_card_lines(phase: dict, sid) -> list:
         return lines
     returned = [s for s in wave["running"] if (ACTIVE / phase["id"] / "slices" / s["id"] / "result.md").is_file()]
     stops = ([phase["id"]] if phase.get("status") in STOP_STATUSES else []) + [s["id"] for s in wave["stops"]]
-    then = "start nothing new: a stop is on disk" if stops else "start the ready set only while no stop is on disk"
+    if wave["design"]:
+        then = f"start the ready ones: the design stop of {_slice_ids(wave['design'])} holds only what builds on it, and every barrier"
+    else:
+        designs = any(s.get("kind") == "co-work" and slice_declared(s) and not slice_closed(s) for s in phase["slices"])
+        then = "start nothing new: a stop is on disk" if stops else (
+            "start the ready set only while no stop" + (" but a declared design's" if designs else "") + " is on disk")
     lines.append(f"wave: running={_slice_ids(wave['running'])}; returned={_slice_ids(returned)}; ready={_slice_ids(wave['ready'])}; "
                  f"stops={','.join(stops) or 'none'} -- in a /do-whole-phase run, wait for every running span (never re-dispatch one), "
                  f"finish each returned slice, and {then}")
@@ -140,7 +145,11 @@ def _card_next_action(sid: str, sdata: dict, sdir: Path, spans, phase=None) -> s
     status = sdata.get("status")
     if status == "blocked":
         return "blocked: report the blocker (result.md) to the operator; nothing advances until it clears"
-    return review_line(phase, sdata, spans) or _plain_next_action(sid, sdata, sdir, spans)
+    action = review_line(phase, sdata, spans) or _plain_next_action(sid, sdata, sdir, spans)
+    if (phase and status == "in_progress" and sdata.get("kind") == "co-work" and slice_declared(sdata)
+            and ready_set(phase)["running"]):
+        action += "; it goes on beside the running wave slices, never waiting for them"  # the operator answered meanwhile
+    return action
 
 
 def _plain_next_action(sid: str, sdata: dict, sdir: Path, spans) -> str:
@@ -218,7 +227,8 @@ def resume_card(spans=None, read_spans: bool = False) -> str:
             lines.append(f"stop: {record.get('kind')} (since {record.get('since')}) -- the operator's words will: {_card_cut(record.get('on_words'))}")
         else:
             lines.append("stop: untyped pending -- say what you need and what the operator's words will do")
-        lines.append(f"next action: wait for the operator; their words clear it with slice status {sid} in_progress")
+        go_on = "the design's report goes to the operator, then go on with the wave below" if goes_on_beside(ready_set(phase)) else "wait for the operator"
+        lines.append(f"next action: {go_on}; their words clear it with slice status {sid} in_progress")
     elif sdata:
         lines.append(f"next action: {_card_next_action(sid, sdata, sdir, spans, phase)}")
     else:

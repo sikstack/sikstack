@@ -262,11 +262,12 @@ def new_slice(args: argparse.Namespace) -> None:
 
 def set_slice_deps(args: argparse.Namespace) -> None:
     """Declare an existing slice (v77): write its `depends_on` and the declared marker, under the same rules
-    as `slice new --depends-on`. Refused for a barrier kind (it runs alone); a `done` slice gets advice and nothing is written (no effect)."""
+    as `slice new --depends-on`. Refused for a decomposition or a review (it runs alone); a co-work slice's declaration
+    narrows what its design stop holds. A `done` slice gets advice and nothing is written (no effect)."""
     sdir = require_slice(args.slice)
     data = read_json(sdir / "slice.json")
     phase_id = sdir.parents[1].name
-    if data.get("kind") in BARRIER_KINDS:
+    if data.get("kind") in BARRIER_KINDS and data.get("kind") != "co-work":
         raise SystemExit(f"slice deps {args.slice}: kind {data.get('kind')} is a barrier that runs alone; refused, nothing was written")
     if slice_closed(data):
         print(f"advice: slice deps {args.slice}: the slice is {data.get('status')}, so a declaration has no effect; nothing was written")
@@ -335,7 +336,8 @@ def set_slice_status(slice_id: str, status: str, pending=None) -> None:
 
 def cmd_set_slice_status(args: argparse.Namespace) -> None:
     """slice status: a `pending` stop is typed with --stop-kind and --on-words, both, and only with `pending`;
-    a `pending` without them is refused, nothing written (the invariant: a pending stop halts the run).
+    a `pending` without them is refused, nothing written (the invariant: a pending stop halts the run, a
+    declared design's only what builds on it: wf_select.design_stop).
     `dropped` (0.66) ends a slice that will not land, and needs --note (why, and what was or was not applied),
     stored as its `outcome` and rendered in `## Slices`; --note goes with `dropped` only."""
     stop_kind, on_words = getattr(args, "stop_kind", None), getattr(args, "on_words", None)

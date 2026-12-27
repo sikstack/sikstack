@@ -30,7 +30,7 @@ You work this repo's sikstack workspace (`.sikstack/`) for its operator. Four in
 |---|---|---|
 | A visible phase passes after the operator walks it | invariant 2 | `review --verdict pass` refuses until `gate <P> clear` |
 | Sign-offs carry literal words | invariant 2 | `gate clear`, `design-sign` refuse empty `--words`; `close`, a gate cleared without them |
-| A pending stop halts the run | invariant 2 | `next` prints `WAITING ON OPERATOR`; `slice status` refuses a stop lacking `--stop-kind` or `--on-words` |
+| A pending stop halts the run (a declared design's, only what builds on it) | invariant 2 | `next` prints `WAITING ON OPERATOR`; `slice status` refuses a stop lacking `--stop-kind` or `--on-words` |
 | No force-push; `rm -rf` only in temp folders | invariants 1, 3 | the guard hook denies the rest |
 | A PR waits for its review | invariant 1 | the guard holds that phase's work and no other; the pass record (R0 to R2) |
 | An executor never pushes, writes to a PR, signs off or discards the tree | invariants 1, 2, 3 | the guard hook, for the plugin's agents |

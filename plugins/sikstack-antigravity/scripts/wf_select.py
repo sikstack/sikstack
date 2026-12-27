@@ -345,13 +345,18 @@ def operator_wait_target(phases: list, current_phase, current_slice):
 # ready, and -- unless wave slices also run -- no wave line prints, so a declared phase then reads exactly as
 # an undeclared one in the same state (at an open acceptance gate the running REVIEW is the gate's, not a
 # returned wave slice to finish). slice start warns, never refuses, at a start the ready set would not make.
+# One stop holds less than the phase: a DECLARED co-work slice waiting at its design stop (design_stop). It is still a
+# barrier in every other state; while it waits, only what builds on it and every other barrier waits with it, and the
+# independent declared slices are ready. An undeclared design slice's stop, and any other stop, holds everything.
 DEPENDS_DECLARED = "depends_declared"
 BARRIER_KINDS = ("decomposition", "review", "co-work")
 STOP_STATUSES = ("pending", "blocked")
 DEPENDS_ON_HELP = ("a slice of this phase ordered before this one (repeat the flag for several), or `none`; either form "
                    "DECLARES the slice: its dependencies bind, and /do-whole-phase may run it beside other declared slices "
                    "once they are done. Refused (nothing written) for an id of another phase, one not ordered strictly "
-                   "before this slice, or `none` beside an id. Without the flag the slice is undeclared and runs alone")
+                   "before this slice, or `none` beside an id. Without the flag the slice is undeclared and runs alone. A declared co-work "
+                   "slice still runs alone, but while it waits at its design stop only what names it here, directly or through "
+                   "another slice, waits with it; undeclared, its stop holds everything")
 
 
 def slice_declared(s) -> bool:
@@ -369,16 +374,37 @@ def slice_barrier(s: dict) -> bool:
     return s.get("kind") in BARRIER_KINDS or not slice_declared(s)
 
 
+def design_stop(s: dict) -> bool:
+    """A declared co-work slice waiting for the operator at its design stop (`pending`, typed `wave`): the one stop
+    that holds only its own work (ready_set)."""
+    record = s.get("pending")
+    return (s.get("kind") == "co-work" and slice_declared(s) and s.get("status") == "pending"
+            and isinstance(record, dict) and record.get("kind") == "wave")
+
+
+def builds_on(slices: list, ids) -> set:
+    """The ids of the slices whose `depends_on` names one of `ids`, directly or through another slice, whatever the
+    status of the one between (a design reopened after its first builder was done still holds the second)."""
+    held, grew = set(ids), True
+    while grew:
+        more = {s.get("id") for s in slices if s.get("id") not in held and held & set(s.get("depends_on") or [])}
+        held |= more
+        grew = bool(more)
+    return held - set(ids)
+
+
 def _order_of(s: dict):
     order = s.get("order", 999999)
     return order if isinstance(order, (int, float)) else 999999
 
 
 def ready_set(phase: dict) -> dict:
-    """`{ready, running, stops, barrier}` of one phase: lists of slices by order, and `barrier` the first
+    """`{ready, running, stops, barrier, design}` of one phase: lists of slices by order, and `barrier` the first
     barrier `in_progress` (else None). `running` is the wave: the non-barrier slices `in_progress`; a barrier
-    never joins it, it holds the phase alone. `stops` are the open slices `pending` or `blocked`; any stop, a
-    barrier in progress, or the phase itself `pending`/`blocked`, leaves `ready` empty. Else a walk over the
+    never joins it, it holds the phase alone. `stops` are the open slices `pending` or `blocked`; any stop but
+    a design_stop, a barrier in progress, or the phase itself `pending`/`blocked`, leaves `ready` empty. `design` is
+    the design stops when they are all that holds the phase, else empty: the walk then steps over them, and admits no
+    other barrier and nothing that builds on one (builds_on). Else a walk over the
     open slices admits a barrier only as the first open slice with nothing running, ends at the first barrier
     either way, and admits a declared slice that is todo/ready with every dependency closed (`done`, or `dropped`:
     nothing more will come of it). So an undeclared phase's ready set is its first open slice when that can
@@ -389,18 +415,48 @@ def ready_set(phase: dict) -> dict:
     in_progress = [s for s in open_slices if s.get("status") == "in_progress"]
     out = {"ready": [], "running": [s for s in in_progress if not slice_barrier(s)],
            "barrier": next((s for s in in_progress if slice_barrier(s)), None),
-           "stops": [s for s in open_slices if s.get("status") in STOP_STATUSES]}
-    if out["stops"] or out["barrier"] is not None or phase.get("status") in STOP_STATUSES + ("done",):
+           "stops": [s for s in open_slices if s.get("status") in STOP_STATUSES], "design": []}
+    if (not all(design_stop(s) for s in out["stops"]) or out["barrier"] is not None
+            or phase.get("status") in STOP_STATUSES + ("done",)):
         return out
+    out["design"] = out["stops"]
+    held = builds_on(slices, [s["id"] for s in out["design"]]) if out["design"] else set()
     for i, s in enumerate(open_slices):
         startable = s.get("status") in ("todo", "ready")
+        if design_stop(s):
+            continue
         if slice_barrier(s):
-            if i == 0 and startable and not out["running"]:
+            if i == 0 and startable and not out["running"] and not out["design"]:
                 out["ready"].append(s)
             break
-        if startable and all(dep in done for dep in s.get("depends_on") or []):
+        if startable and s.get("id") not in held and all(dep in done for dep in s.get("depends_on") or []):
             out["ready"].append(s)
     return out
+
+
+def goes_on_beside(wave: dict) -> bool:
+    """True while design stops alone hold the phase and something is ready or running beside them: the run shows the
+    operator the design's report and goes on (`next`, the card). With nothing beside it, a design stop halts the run."""
+    return bool(wave["design"] and (wave["ready"] or wave["running"]))
+
+
+def beside_design(phase: dict, slice_id: str) -> list:
+    """The later slices that may run while the declared design `slice_id` waits at its stop, by order: ready_set asked
+    again and again, everything before the design closed and each slice it lists then closed too. Pure (phase rounds)."""
+    slices = [dict(s) for s in phase.get("slices", [])]
+    at = next(i for i, s in enumerate(slices) if s.get("id") == slice_id)
+    for i, s in enumerate(slices):
+        if not slice_closed(s):
+            s["status"] = "done" if i < at else "todo"
+    slices[at].update(status="pending", pending={"kind": "wave"})
+    found, plan = [], {"id": phase.get("id"), "status": "in_progress", "slices": slices}
+    while True:
+        ready = ready_set(plan)["ready"]
+        if not ready:
+            return [s for s in slices if s in found]
+        for s in ready:
+            s["status"] = "done"
+            found.append(s)
 
 
 def wave_wait_target(phase: dict):
@@ -435,7 +491,10 @@ def wave_lines(phase) -> list:
     stops = _wave_stops(phase, wave)
     ready = f"ready_slices={_slice_ids(wave['ready'])}"
     running = f"running_slices={_slice_ids(wave['running'])}"
-    if stops:
+    if wave["design"]:
+        ready += (f" -- beside the design stop of {_slice_ids(wave['design'])}: nothing that builds on it, and no barrier "
+                  "(a decomposition, a review, a design or an undeclared slice), starts until the operator's words")
+    elif stops:
         ready += f" -- stopped by {', '.join(stops)}: nothing new starts while a stop is on disk"
         if wave["running"]:
             running += " -- already running beside the stop: wait for each, then finish and commit it"
@@ -454,8 +513,9 @@ def _active_phase(phase_id):
 
 def start_warning(slice_id: str):
     """slice start's one `warning:` line in a declared phase (OQ3, P42.F1), for a start the ready set would not
-    make: a declared slice with a dependency not yet `done`, or a barrier while another slice of the phase is
-    `in_progress`. None otherwise, and always None in an undeclared phase. It warns, never refuses."""
+    make: a declared slice with a dependency not yet `done` or that builds, through a closed slice, on a design waiting at
+    its design_stop, or a barrier while another slice of the phase is `in_progress` or such a design waits (that design
+    itself goes on beside a running slice, unwarned). None otherwise, and always None in an undeclared phase. It warns, never refuses."""
     try:
         phase = _active_phase(slice_id.split(".", 1)[0]) if isinstance(slice_id, str) else None
     except (OSError, ValueError, TypeError):  # an unreadable slice.json: the start goes on as before, unwarned
@@ -472,10 +532,16 @@ def start_warning(slice_id: str):
                 for dep in me.get("depends_on") or [] if not slice_closed(by_id.get(dep))]
         if deps:
             reasons.append(f"depends on {', '.join(deps)}, not done yet")
-    if slice_barrier(me):
+    waiting = [s["id"] for s in phase["slices"] if design_stop(s) and s.get("id") != slice_id]
+    waits = f"{', '.join(waiting)} {'waits' if len(waiting) == 1 else 'wait'} for the operator at a design stop"
+    if slice_barrier(me) and not design_stop(me):
         beside = [s["id"] for s in phase["slices"] if s.get("status") == "in_progress" and s.get("id") != slice_id]
-        if beside:
-            reasons.append(f"is a barrier that runs alone, but {', '.join(beside)} {'is' if len(beside) == 1 else 'are'} in_progress")
+        why = [f"{', '.join(beside)} {'is' if len(beside) == 1 else 'are'} in_progress"] if beside else []
+        why += [waits] if waiting else []
+        if why:
+            reasons.append(f"is a barrier that runs alone, but {' and '.join(why)}")
+    elif waiting and not reasons and slice_id in builds_on(phase["slices"], waiting):
+        reasons.append(f"builds on a design through a slice already closed, and {waits}")
     if not reasons:
         return None
     return f"warning: {slice_id} {', and '.join(reasons)} -- the ready set would not start it; started anyway (slice start warns, never refuses)"
@@ -523,9 +589,13 @@ def declared_dependencies(phase_id: str, slice_id: str, order, values):
 def declared_slice_lines(kind: str, deps, slice_id: str = "") -> list:
     """slice new's lines for a declared slice (none for an undeclared one). A barrier kind's dependencies gate nothing
     (ready_set admits a barrier only as the phase's first open slice and never reads its depends_on), so it gets one
-    advice line instead; its marker still makes the phase a declared one (phase_declared), which validate warns of."""
+    advice line instead; its marker still makes the phase a declared one (phase_declared), which validate warns of. A
+    co-work slice's declaration is what lets the rest go on while it waits (design_stop), and its line says so."""
     if deps is None:
         return []
+    if kind == "co-work":
+        return [f"depends_on={','.join(deps) or 'none'} (declared design: it runs alone, in order; while it waits at its design "
+                "stop, only what names it in --depends-on, directly or through another slice, and every barrier wait with it)"]
     if kind in BARRIER_KINDS:
         return [f"advice: {slice_id} is a barrier: it runs alone, in order, and its --depends-on is not read "
                 "(validate warns; the declaration only marks the phase declared)"]
@@ -542,7 +612,7 @@ def declaration_checks(phase: dict, s: dict, errors: list, warnings: list) -> No
         errors.append(f"slice {s['id']} has invalid {DEPENDS_DECLARED} {s.get(DEPENDS_DECLARED)!r}; expected true "
                       "(written by slice new --depends-on) or no key at all")
         return
-    if s.get("kind") in BARRIER_KINDS:
+    if s.get("kind") in BARRIER_KINDS and s.get("kind") != "co-work":  # a design's declaration narrows its stop
         warnings.append(f"slice {s['id']} declares its dependencies, but kind {s.get('kind')} is a barrier that runs alone: "
                         f"the declaration has no effect -- drop {DEPENDS_DECLARED} from its slice.json")
     orders = {x.get("id"): x for x in phase.get("slices", [])}

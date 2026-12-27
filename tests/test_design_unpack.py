@@ -656,10 +656,12 @@ def test_the_manifest_refusals_still_come_first(dest):
 
 # -- the page check's cost: bounded by the manifest cap whatever ``pages`` holds ---------------
 # Each case is one upload under every cap. The check makes no filesystem call, so its work is
-# linear in the manifest's bytes; the ceiling leaves room for a slow CI runner (each case takes
-# well under half a second here, where a lookup per entry took 37 s for the first one).
+# linear in the manifest's bytes. The cases held to the ceiling take 0.1 to 0.5 s each on a
+# laptop; a shared CI runner took 2.1 s for one that takes 0.44 s there, about five times as long.
+# The ceiling is not a speed target: it is there to catch a check whose cost explodes, as a
+# lookup per entry did (37 s for the first case).
 
-_CEILING_S = 2.0
+_CEILING_S = 10.0
 
 
 def _timed_unpack(dest, manifest: dict, *files: tuple[str, bytes]):
